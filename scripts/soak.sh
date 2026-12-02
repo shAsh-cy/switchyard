@@ -18,6 +18,12 @@ set -euo pipefail
 
 secs="${1:?usage: soak.sh SECONDS [START_SEED]}"
 start="${2:-$(date -u +%Y%m%d)000000}"
+for n in "${secs}" "${start}"; do
+  if [[ ! "${n}" =~ ^[0-9]+$ ]]; then
+    echo "soak: SECONDS and START_SEED must be decimal integers, got ${n}" >&2
+    exit 2
+  fi
+done
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
 GO="${GO:-go}"
