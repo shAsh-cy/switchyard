@@ -1,0 +1,9 @@
+# Determinism corpus. Format: see README.md in this directory.
+1                # the default seed of make sim
+7 calm           # no faults
+11 lossy         # message loss, duplication, delay, reordering
+13 partitions    # symmetric and asymmetric partitions
+17 crashy        # crashes, torn writes, restarts
+19 clocks        # clock skew, drift, and jumps
+1000003 swarm    # a seed far from the small ones
+18446744073709551615  # the largest seed
