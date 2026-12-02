@@ -99,6 +99,9 @@ type Env struct {
 	Mut      mutation.Set
 	Config   Config
 	Genesis  Genesis // used by banks only
+	// Banks is the number of banks in the deployment. Bank i is BankNode(i).
+	// The switch fails a payment whose payer or payee bank is out of range.
+	Banks int
 }
 
 // Factory constructs an actor for env. The simulator calls it at start and on

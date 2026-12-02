@@ -92,7 +92,7 @@ are zero.
 | `From`, `To` | `NodeID` | all |
 | `Amount` | `Paise` | `ClientPay`, `Pay`, `DebitReserve`, `Credit`, and their replies |
 | `Payer`, `Payee` | `AccountID` | `ClientPay`, `Pay`, `DebitReserve`, `Credit` |
-| `Key`, `Fingerprint` | `IdemKey`, `Fingerprint` | `ClientPay`, `ClientStatus`, `ClientReply` |
+| `Key`, `Fingerprint` | `IdemKey`, `Fingerprint` | `ClientPay`, `ClientStatus`, `ClientReply`; also copied into `Pay` so that the runtime's audit trail and scenario hooks can correlate a transaction with its client request. The switch ignores them. |
 | `Tenant` | `TenantID` | `ClientPay`, `Pay`, `DebitReserve`, `Credit`, `OpenAccount`; 0 in the simulator |
 | `Result` | `Result` | bank replies |
 | `Reason` | `Reason` | `DECLINED` and `REJECTED` replies; informational only |
