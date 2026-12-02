@@ -45,6 +45,9 @@ type Transport struct {
 	admitLimit int
 	log        *slog.Logger
 	dropped    atomic.Uint64
+	// queued counts inputs sitting in mailboxes or in a drain that has not
+	// yet committed (see Runtime.Quiet).
+	queued *atomic.Int64
 }
 
 // Dropped returns the number of messages dropped because a mailbox was full,
@@ -96,7 +99,9 @@ func (t *Transport) deliver(m *core.Message) {
 		t.drop(m, "no route")
 		return
 	}
+	t.queued.Add(1)
 	if !t.boxes[m.To].offer(m) {
+		t.queued.Add(-1)
 		t.drop(m, "mailbox full")
 	}
 }

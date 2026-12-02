@@ -87,6 +87,7 @@ type Runtime struct {
 	transport *Transport
 	nodes     []*node
 	seq       atomic.Uint64
+	queued    atomic.Int64
 	wg        sync.WaitGroup
 }
 
@@ -102,7 +103,7 @@ func New(cfg Config, deps Deps, specs []NodeSpec) (*Runtime, error) {
 	}
 	rt := &Runtime{cfg: cfg, deps: deps}
 	rt.transport = &Transport{auth: deps.Auth, chain: deps.Interceptors, client: deps.Client,
-		admitLimit: cfg.AdmitLimit, log: deps.Log}
+		admitLimit: cfg.AdmitLimit, log: deps.Log, queued: &rt.queued}
 	for _, s := range specs {
 		if err := rt.addNode(s); err != nil {
 			return nil, err
@@ -131,9 +132,15 @@ func (rt *Runtime) addNode(s NodeSpec) error {
 // processes its mailbox until ctx ends. Call Wait to join them.
 func (rt *Runtime) Start(ctx context.Context) {
 	for _, n := range rt.nodes {
+		rt.queued.Add(1) // the initial recovery, released by run
 		rt.wg.Go(func() { n.run(ctx) })
 	}
 }
+
+// Quiet reports whether no input is queued or being processed and no actor
+// is recovering. Timers that are armed but have not fired do not count.
+// Tests use it to advance a manual clock only when the system is idle.
+func (rt *Runtime) Quiet() bool { return rt.queued.Load() == 0 }
 
 // Wait blocks until every actor goroutine has returned.
 func (rt *Runtime) Wait() { rt.wg.Wait() }

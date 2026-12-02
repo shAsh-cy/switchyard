@@ -57,18 +57,21 @@ func (n *node) env() core.Env {
 	}
 }
 
-// run is the actor goroutine. It returns when ctx ends.
+// run is the actor goroutine. It returns when ctx ends. The runtime's
+// queued count includes this actor's recovery (added by Start) and every
+// input of a drain until the drain has committed or failed.
 func (n *node) run(ctx context.Context) {
-	if !n.recoverUntilReady(ctx) {
-		return
-	}
-	for n.next(ctx) {
-		if err := n.process(); err != nil {
+	ok := n.recoverUntilReady(ctx)
+	n.rt.queued.Add(-1)
+	for ok && n.next(ctx) {
+		err := n.process()
+		if err != nil {
+			n.rt.queued.Add(1)
 			n.fail(err)
-			if !n.recoverUntilReady(ctx) {
-				return
-			}
+			ok = n.recoverUntilReady(ctx)
+			n.rt.queued.Add(-1)
 		}
+		n.rt.queued.Add(-int64(len(n.inputs)))
 	}
 }
 
@@ -136,10 +139,24 @@ func (n *node) commit() error {
 	gen := n.box.generation()
 	for _, a := range n.fx.arms {
 		t := a.timer
-		n.rt.deps.Time.AfterFunc(a.after, func() { n.box.postTimer(gen, t) })
+		n.rt.deps.Time.AfterFunc(a.after, func() { n.postTimer(gen, t) })
 	}
 	n.fx.reset()
 	return nil
+}
+
+// postTimer queues a fired timer, counting it as queued before it becomes
+// visible to the loop.
+func (n *node) postTimer(gen uint64, t core.Timer) {
+	n.rt.queued.Add(1)
+	if !n.box.postTimer(gen, t) {
+		n.rt.queued.Add(-1)
+	}
+}
+
+// discardTimers invalidates the timers of the current incarnation.
+func (n *node) discardTimers() {
+	n.rt.queued.Add(-int64(n.box.invalidateTimers()))
 }
 
 // fail drops the drain's effects and the actor. Timers armed by the dropped
@@ -150,7 +167,7 @@ func (n *node) fail(err error) {
 	n.fx.reset()
 	n.store.discard()
 	n.actor = nil
-	n.box.invalidateTimers()
+	n.discardTimers()
 	n.rt.record(&Observation{Event: core.Event{Kind: core.EvCrash, Node: n.spec.ID}, At: n.rt.deps.Time.Now()})
 }
 
@@ -189,7 +206,7 @@ func (n *node) rebuild() error {
 	if err != nil {
 		n.fx.reset()
 		n.store.discard()
-		n.box.invalidateTimers()
+		n.discardTimers()
 		return fmt.Errorf("runtime: %s recover: %w", n.spec.ID, err)
 	}
 	n.actor = actor

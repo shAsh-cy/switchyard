@@ -59,6 +59,26 @@ func (m *ManualTime) Pending() int {
 	return len(m.pending)
 }
 
+// AdvanceToNext moves the clock to the earliest pending function and runs
+// every function due by then. It reports false if nothing is pending.
+func (m *ManualTime) AdvanceToNext() bool {
+	m.mu.Lock()
+	if len(m.pending) == 0 {
+		m.mu.Unlock()
+		return false
+	}
+	next := m.pending[0].at
+	for _, p := range m.pending[1:] {
+		if p.at.Before(next) {
+			next = p.at
+		}
+	}
+	d := max(next.Sub(m.now), 0)
+	m.mu.Unlock()
+	m.Advance(d)
+	return true
+}
+
 // Advance moves the clock forward by d and runs every function that has
 // become due, in time order, on the caller's goroutine.
 func (m *ManualTime) Advance(d time.Duration) {

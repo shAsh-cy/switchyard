@@ -35,12 +35,13 @@ func (b *mailbox) offer(m *core.Message) bool {
 }
 
 // postTimer queues a fired timer armed by incarnation gen and wakes the
-// loop. A timer from an earlier incarnation is discarded.
-func (b *mailbox) postTimer(gen uint64, t core.Timer) {
+// loop. A timer from an earlier incarnation is discarded and false is
+// returned.
+func (b *mailbox) postTimer(gen uint64, t core.Timer) bool {
 	b.mu.Lock()
 	if gen != b.gen {
 		b.mu.Unlock()
-		return
+		return false
 	}
 	b.timers = append(b.timers, t)
 	b.mu.Unlock()
@@ -48,6 +49,7 @@ func (b *mailbox) postTimer(gen uint64, t core.Timer) {
 	case b.signal <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // generation returns the current incarnation.
@@ -58,12 +60,15 @@ func (b *mailbox) generation() uint64 {
 }
 
 // invalidateTimers starts a new incarnation: queued timers and timers still
-// armed by the previous one are discarded.
-func (b *mailbox) invalidateTimers() {
+// armed by the previous one are discarded. It returns the number of queued
+// timers discarded.
+func (b *mailbox) invalidateTimers() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.gen++
+	n := len(b.timers)
 	b.timers = b.timers[:0]
+	return n
 }
 
 // takeTimers moves up to limit fired timers into dst.
