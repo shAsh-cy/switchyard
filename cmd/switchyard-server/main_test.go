@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/ledger"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
@@ -76,10 +77,9 @@ func TestRunRejectsUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestDatabaseNeedsPgstoreSeam(t *testing.T) {
-	_, err := openActorStorage(context.Background(), config{DatabaseURL: "postgres://unused"})
-	if !errors.Is(err, errPGStoreNotWired) {
-		t.Fatalf("err = %v", err)
+func TestBadDatabaseURL(t *testing.T) {
+	if _, err := openActorStorage(context.Background(), config{DatabaseURL: "postgres://%zz"}); err == nil {
+		t.Fatal("bad database URL accepted")
 	}
 }
 
@@ -92,8 +92,7 @@ func TestAudit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok := func(core.Storage) error { return nil }
-	if err := auditBanks(stores, ok, &out); err != nil || strings.Count(out.String(), ": ok") != sandboxBanks {
+	if err := auditBanks(stores, ledger.VerifyJournal, &out); err != nil || strings.Count(out.String(), ": ok") != sandboxBanks {
 		t.Fatalf("audit = %v, %q", err, out.String())
 	}
 	out.Reset()

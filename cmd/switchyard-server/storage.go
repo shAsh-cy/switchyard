@@ -2,21 +2,24 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
 	"github.com/shAsh-cy/switchyard/internal/api/pgrepo"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/memstore"
+	"github.com/shAsh-cy/switchyard/internal/pgstore"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
-// errPGStoreNotWired reports that the PostgreSQL actor storage is not yet
-// plugged into openActorStorage.
-var errPGStoreNotWired = errors.New("PostgreSQL actor storage (internal/pgstore) is not wired into the server yet")
+// deploymentNamespace is the pgstore namespace of the sandbox server's
+// actors. One database holds one deployment; audit reads the same
+// namespace.
+const deploymentNamespace int64 = 1
 
 // actorStorage provides each actor's core.Storage.
 type actorStorage struct {
@@ -24,16 +27,34 @@ type actorStorage struct {
 	close    func()
 }
 
-// openActorStorage is the seam where the PostgreSQL core.Storage of
-// internal/pgstore plugs in. Without a database URL every actor gets a
+// openActorStorage opens the actors' storage. With a database URL every
+// actor gets a pgstore.Store in deploymentNamespace on one shared pool, and
+// the pgstore migrations are applied first. Without one every actor gets a
 // memstore, for local runs: state is lost when the process exits.
-//
-// PGSTORE SEAM: when SWITCHYARD_DATABASE_URL is set, open one pgstore.Store
-// per node here (sharing one pool) and return them through storeFor.
-func openActorStorage(_ context.Context, cfg config) (actorStorage, error) {
-	if cfg.DatabaseURL != "" {
-		return actorStorage{}, errPGStoreNotWired
+func openActorStorage(ctx context.Context, cfg config) (actorStorage, error) {
+	if cfg.DatabaseURL == "" {
+		return memoryStorage(), nil
 	}
+	pcfg, err := pgstore.ParsePoolConfig(cfg.DatabaseURL)
+	if err != nil {
+		return actorStorage{}, fmt.Errorf("open actor storage: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		return actorStorage{}, fmt.Errorf("open actor storage: %w", err)
+	}
+	if err := pgstore.Migrate(ctx, pool); err != nil {
+		pool.Close()
+		return actorStorage{}, fmt.Errorf("open actor storage: %w", err)
+	}
+	storeFor := func(n core.NodeID) (core.Storage, error) {
+		return pgstore.New(pool, deploymentNamespace, n), nil
+	}
+	return actorStorage{storeFor: storeFor, close: pool.Close}, nil
+}
+
+// memoryStorage gives every actor its own memstore, kept across rebuilds.
+func memoryStorage() actorStorage {
 	var mu sync.Mutex
 	stores := map[core.NodeID]*memstore.Store{}
 	storeFor := func(n core.NodeID) (core.Storage, error) {
@@ -46,7 +67,7 @@ func openActorStorage(_ context.Context, cfg config) (actorStorage, error) {
 		}
 		return s, nil
 	}
-	return actorStorage{storeFor: storeFor, close: func() {}}, nil
+	return actorStorage{storeFor: storeFor, close: func() {}}
 }
 
 // repository is every repository the API and the runtime need.

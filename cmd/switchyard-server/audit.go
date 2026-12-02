@@ -7,13 +7,11 @@ import (
 	"io"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/ledger"
 )
 
 // Audit errors.
 var (
-	// errVerifierNotWired reports that the journal verifier is not plugged
-	// in yet.
-	errVerifierNotWired = errors.New("journal verification is not wired: waiting for ledger.VerifyJournal")
 	// errAuditNeedsDatabase reports an audit without durable storage.
 	errAuditNeedsDatabase = errors.New("audit reads the banks' journals from PostgreSQL: set " + envDatabaseURL)
 	// errAuditFailed reports that at least one journal failed verification.
@@ -23,28 +21,18 @@ var (
 // journalVerifier verifies one bank's journal hash chain.
 type journalVerifier func(s core.Storage) error
 
-// LEDGER SEAM: return ledger.VerifyJournal here once internal/core/ledger
-// provides it.
-func newJournalVerifier() (journalVerifier, error) {
-	return nil, errVerifierNotWired
-}
-
 // audit verifies every bank's journal and prints one line per bank.
 func audit(ctx context.Context, getenv func(string) string, out io.Writer) error {
 	cfg := config{DatabaseURL: getenv(envDatabaseURL)}
 	if cfg.DatabaseURL == "" {
 		return errAuditNeedsDatabase
 	}
-	verify, err := newJournalVerifier()
-	if err != nil {
-		return err
-	}
 	stores, err := openActorStorage(ctx, cfg)
 	if err != nil {
 		return err
 	}
 	defer stores.close()
-	return auditBanks(stores, verify, out)
+	return auditBanks(stores, ledger.VerifyJournal, out)
 }
 
 // auditBanks runs verify on each bank's storage.
