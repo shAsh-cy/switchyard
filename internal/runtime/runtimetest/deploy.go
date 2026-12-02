@@ -3,6 +3,7 @@ package runtimetest
 import (
 	"context"
 	goruntime "runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -35,47 +36,46 @@ func FakeRoles() runtime.Roles {
 	return runtime.Roles{PSP: p, Switch: s, Bank: b}
 }
 
-// RealRoles returns the internal/core actors, or skips the test while they
-// are still stubs that refuse to construct.
-func RealRoles(t testing.TB) runtime.Roles {
-	t.Helper()
-	roles := runtime.Roles{PSP: psp.Factory, Switch: switching.Factory, Bank: bank.Factory}
-	auth, err := runtime.NewLinkAuth(LinkKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ids, err := runtime.NewIDs(context.Background(), &runtime.MemoryEpochs{}, time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range []core.Factory{roles.PSP, roles.Switch, roles.Bank} {
-		env := core.Env{Node: core.NodePSP, Clock: probeClock{}, Rand: runtime.CryptoRand{}, Net: probeNet{},
-			Store: memstore.New(), Observer: core.Fanout{}, IDs: ids, Auth: auth, Config: core.DefaultConfig(), Banks: Banks}
-		if _, err := f(env); err != nil {
-			t.Skipf("real actors not available yet: %v", err)
-		}
-	}
-	return roles
+// RealRoles returns the internal/core actors.
+func RealRoles() runtime.Roles {
+	return runtime.Roles{PSP: psp.Factory, Switch: switching.Factory, Bank: bank.Factory}
 }
 
-type probeClock struct{}
-
-func (probeClock) Now() core.Time                { return 0 }
-func (probeClock) Arm(core.Duration, core.Timer) {}
-
-type probeNet struct{}
-
-func (probeNet) Send(*core.Message) {}
-
-// Deployment is a started sandbox on memstore and a manual clock.
+// Deployment is a started sandbox on a manual clock.
 type Deployment struct {
 	*runtime.Sandbox
 	Clock *ManualTime
+	// Stores is the storage of each actor.
+	Stores runtime.StoreFor
 }
 
-// Deploy starts a sandbox with roles. sink, if not nil, receives every
-// observation before the tracker. The deployment stops when the test ends.
+// MemStores returns a store source that keeps one memstore per node, so an
+// actor rebuilt after a failure recovers what it committed.
+func MemStores() runtime.StoreFor {
+	var mu sync.Mutex
+	stores := map[core.NodeID]core.Storage{}
+	return func(n core.NodeID) (core.Storage, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		s, ok := stores[n]
+		if !ok {
+			s = memstore.New()
+			stores[n] = s
+		}
+		return s, nil
+	}
+}
+
+// Deploy starts a sandbox with roles on memstore. sink, if not nil,
+// receives every observation before the tracker. The deployment stops when
+// the test ends.
 func Deploy(t testing.TB, roles runtime.Roles, sink runtime.Sink) *Deployment {
+	t.Helper()
+	return DeployOn(t, roles, sink, MemStores())
+}
+
+// DeployOn is Deploy on the given storage.
+func DeployOn(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runtime.StoreFor) *Deployment {
 	t.Helper()
 	clock := NewManualTime(Start)
 	auth, err := runtime.NewLinkAuth(LinkKey)
@@ -88,7 +88,6 @@ func Deploy(t testing.TB, roles runtime.Roles, sink runtime.Sink) *Deployment {
 		t.Fatal(err)
 	}
 	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth, Sink: sink}
-	stores := func(core.NodeID) (core.Storage, error) { return memstore.New(), nil }
 	cfg := runtime.Config{Protocol: core.DefaultConfig(), Banks: Banks}
 	sb, err := runtime.NewSandbox(cfg, deps, roles, stores, runtime.SandboxLimits{Trails: sandboxLimit, Scenarios: sandboxLimit})
 	if err != nil {
@@ -96,13 +95,13 @@ func Deploy(t testing.TB, roles runtime.Roles, sink runtime.Sink) *Deployment {
 	}
 	sb.Start(ctx)
 	t.Cleanup(func() { cancel(); sb.Wait() })
-	return &Deployment{Sandbox: sb, Clock: clock}
+	return &Deployment{Sandbox: sb, Clock: clock, Stores: stores}
 }
 
 // Drive runs the deployment until done reports true. Whenever no input is
 // queued or in progress it advances the manual clock to the next armed
 // timer, so deadlines and retries fire without sleeping. It fails the test
-// if the deployment stalls or driveTimeout passes.
+// if done is still false when driveTimeout passes.
 func (d *Deployment) Drive(t testing.TB, done func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(driveTimeout)
@@ -118,7 +117,10 @@ func (d *Deployment) Drive(t testing.TB, done func() bool) {
 			return
 		}
 		if !d.Clock.AdvanceToNext() {
-			t.Fatal("deployment stalled: nothing queued and no timer armed")
+			// Nothing queued and no timer armed: a sink that forwards
+			// to the tracker later, such as the API's projector, may
+			// still be catching up.
+			goruntime.Gosched()
 		}
 	}
 }

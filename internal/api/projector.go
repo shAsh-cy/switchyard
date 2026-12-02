@@ -10,33 +10,82 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
+// DefaultProjectorBacklog is the number of observations a Projector
+// queues before Record waits for the writer.
+const DefaultProjectorBacklog = 4096
+
 // Projector is the runtime Sink that keeps the API's read model: account
 // balances and ledger entries from postings, switch transitions, and the
-// PSP's terminal statuses. The runtime calls it after each commit and before
-// releasing the messages committed with it, so the read model is never
-// behind what a client can learn from the protocol.
+// PSP's terminal statuses.
+//
+// Record only queues the observation, so a slow read-model store does not
+// stall the actors' loops. One writer goroutine, Run, applies the queue in
+// order and then forwards each observation to the next Sink (the tracker),
+// so a waiter the tracker wakes reads a read model that includes the
+// event. An actor waits in Record only while the backlog is full, that is
+// when the store has fallen DefaultProjectorBacklog observations behind;
+// each write is bounded by the Projector's timeout.
 //
 // If a write fails the event is logged and skipped; the read model is a
-// projection and the banks' ledgers remain authoritative.
+// projection and the banks' ledgers remain authoritative. Observations still
+// queued when the process stops are lost, as are the events of a commit
+// whose outcome was unknown (ADR 0013): for those payments the read model
+// can miss balance changes, transitions, or the final status. The ledger
+// journal, which switchyard-server audit verifies, is the record of truth.
 type Projector struct {
 	model   ReadModel
 	log     *slog.Logger
 	timeout time.Duration
+	queue   chan runtime.Observation
+	stopped chan struct{}
+	next    runtime.Sink
 	mu      sync.Mutex
 	payers  map[core.TxnID]core.AccountID
 }
 
 // NewProjector returns a Projector writing to model, bounding each write
-// by timeout.
+// by timeout. It applies nothing until Run is started.
 func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration) *Projector {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Projector{model: model, log: log, timeout: timeout, payers: map[core.TxnID]core.AccountID{}}
+	return &Projector{
+		model: model, log: log, timeout: timeout,
+		queue:   make(chan runtime.Observation, DefaultProjectorBacklog),
+		stopped: make(chan struct{}),
+		payers:  map[core.TxnID]core.AccountID{},
+	}
 }
 
-// Record implements runtime.Sink.
+// Forward implements runtime.Forwarder.
+func (p *Projector) Forward(next runtime.Sink) { p.next = next }
+
+// Record implements runtime.Sink. It queues o, waiting while the backlog is
+// full, and drops o once Run has returned.
 func (p *Projector) Record(o *runtime.Observation) {
+	select {
+	case p.queue <- *o:
+	case <-p.stopped:
+	}
+}
+
+// Run applies queued observations in order until ctx ends. Start it once.
+func (p *Projector) Run(ctx context.Context) {
+	defer close(p.stopped)
+	for {
+		select {
+		case o := <-p.queue:
+			p.apply(&o)
+			if p.next != nil {
+				p.next.Record(&o)
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func (p *Projector) apply(o *runtime.Observation) {
 	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
 	defer cancel()
 	e := &o.Event

@@ -7,6 +7,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/pgrepo/pgrepotest"
+	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
 
 // TestOnPostgreSQL runs the end-to-end API checks with pgrepo in place of
@@ -25,4 +26,11 @@ func TestOnPostgreSQL(t *testing.T) {
 	for name, check := range checks {
 		t.Run(name, func(t *testing.T) { check(t, newEnvWith(t, api.Config{}, pgrepotest.Open(t))) })
 	}
+}
+
+// TestScenarioPayeesOnPostgreSQL runs every scenario payee through the API
+// on the internal/core actors, with pgrepo and pgstore.
+func TestScenarioPayeesOnPostgreSQL(t *testing.T) {
+	stores := runtimetest.PGStores(t)
+	checkScenarioPayees(t, newEnvStores(t, api.Config{}, pgrepotest.Open(t), runtimetest.RealRoles(), stores))
 }

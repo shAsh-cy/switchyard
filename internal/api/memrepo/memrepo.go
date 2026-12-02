@@ -4,6 +4,7 @@
 package memrepo
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -255,6 +256,29 @@ func (r *Repo) Payment(_ context.Context, id core.TxnID) (api.Payment, error) {
 		p.Status = st
 	}
 	return p, nil
+}
+
+// PendingScenarios implements api.PaymentRepo.
+func (r *Repo) PendingScenarios(_ context.Context, limit int) (map[core.TxnID]runtime.Scenario, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var pending []api.Payment
+	for id, p := range r.payments {
+		if _, done := r.outcomes[id]; !done && p.Scenario != runtime.ScenarioNone {
+			pending = append(pending, p)
+		}
+	}
+	slices.SortFunc(pending, func(a, b api.Payment) int {
+		if c := a.CreatedAt.Compare(b.CreatedAt); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	out := map[core.TxnID]runtime.Scenario{}
+	for _, p := range pending[:min(limit, len(pending))] {
+		out[p.ID] = p.Scenario
+	}
+	return out, nil
 }
 
 // CountPayments implements api.PaymentRepo.

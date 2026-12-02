@@ -33,11 +33,12 @@ func coreRoles() runtime.Roles {
 
 // app is the composed server: actors under the runtime, behind the API.
 type app struct {
-	log     *slog.Logger
-	sandbox *runtime.Sandbox
-	api     *api.Server
-	handler http.Handler
-	closers []func()
+	log       *slog.Logger
+	sandbox   *runtime.Sandbox
+	projector *api.Projector
+	api       *api.Server
+	handler   http.Handler
+	closers   []func()
 }
 
 // newApp composes the server. ctx bounds the runtime's background work
@@ -71,14 +72,20 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	if err != nil {
 		return err
 	}
+	a.projector = api.NewProjector(repo, a.log, statementTimeout)
 	deps := runtime.Deps{Time: runtime.SystemTime{}, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth,
-		Sink: api.NewProjector(repo, a.log, statementTimeout), Log: a.log}
+		Sink: a.projector, Log: a.log}
 	rcfg := runtime.Config{Protocol: core.DefaultConfig(), Banks: sandboxBanks}
 	a.sandbox, err = runtime.NewSandbox(rcfg, deps, roles, stores.storeFor,
 		runtime.SandboxLimits{Trails: trailLimit, Scenarios: scenarioLimit})
 	if err != nil {
 		return err
 	}
+	restored, err := api.RestoreScenarios(ctx, repo, a.sandbox.Scenarios, scenarioLimit)
+	if err != nil {
+		return err
+	}
+	a.log.Info("restored scenarios of payments in flight", "payments", restored)
 	a.api, err = api.New(api.Config{WebOrigin: cfg.WebOrigin}, api.Deps{
 		Protocol: a.sandbox, Correlator: a.sandbox.Client, Trails: a.sandbox.Tracker, Scenarios: a.sandbox.Scenarios,
 		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo,
@@ -91,8 +98,10 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	return nil
 }
 
-// start launches the actors and the expiry cleanup task until ctx ends.
+// start launches the read-model writer, the actors, and the expiry
+// cleanup task until ctx ends.
 func (a *app) start(ctx context.Context) {
+	go a.projector.Run(ctx)
 	a.sandbox.Start(ctx)
 	go a.api.RunCleanup(ctx)
 }

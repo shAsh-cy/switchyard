@@ -163,6 +163,9 @@ type PaymentRepo interface {
 	CreatePayment(ctx context.Context, p Payment) error
 	Payment(ctx context.Context, id core.TxnID) (Payment, error)
 	CountPayments(ctx context.Context, sandbox core.TenantID) (int, error)
+	// PendingScenarios returns up to limit payments that have a scenario
+	// and no outcome yet, oldest first, mapped to their scenario.
+	PendingScenarios(ctx context.Context, limit int) (map[core.TxnID]runtime.Scenario, error)
 }
 
 // IdempotencyRepo stores idempotency records.

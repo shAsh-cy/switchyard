@@ -44,12 +44,16 @@ func NewSandbox(cfg Config, deps Deps, roles Roles, stores StoreFor, limits Sand
 	}
 	sb := &Sandbox{Client: NewClient(), Scenarios: NewScenarios(limits.Scenarios), Tracker: NewTracker(limits.Trails)}
 	// The tracker runs last, so a waiter it wakes sees what deps.Sink (the
-	// API's read model) recorded for the same event.
-	sinks := Sinks{sb.Tracker}
-	if deps.Sink != nil {
-		sinks = Sinks{deps.Sink, sb.Tracker}
+	// API's read model) recorded for the same event. A Forwarder passes
+	// each observation on once it has finished with it.
+	switch s := deps.Sink.(type) {
+	case nil:
+		deps.Sink = sb.Tracker
+	case Forwarder:
+		s.Forward(sb.Tracker)
+	default:
+		deps.Sink = Sinks{s, sb.Tracker}
 	}
-	deps.Sink = sinks
 	// Scenarios runs before Client, so a scenario is bound to its TxnID
 	// before any waiter learns that TxnID.
 	deps.Interceptors = append([]Interceptor{sb.Scenarios, sb.Client}, deps.Interceptors...)

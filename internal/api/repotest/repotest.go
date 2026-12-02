@@ -73,15 +73,17 @@ const (
 	bigHash   core.IdemKey  = 0xf000000000000001
 	hashK2    core.IdemKey  = 2
 	hashTake  core.IdemKey  = 3
-	hashGone  core.IdemKey  = 4
-	opening   core.Paise    = 1000
-	reserved  core.Paise    = 300
-	stillOpen core.Paise    = 5
-	okStatus  int           = 200
-	longLife  time.Duration = 48 * time.Hour
-	newLock   time.Duration = 3 * time.Minute
-	noBank    core.NodeID   = 3
-	noNumber  uint64        = 99
+
+	scenarioLimit               = 10
+	hashGone      core.IdemKey  = 4
+	opening       core.Paise    = 1000
+	reserved      core.Paise    = 300
+	stillOpen     core.Paise    = 5
+	okStatus      int           = 200
+	longLife      time.Duration = 48 * time.Hour
+	newLock       time.Duration = 3 * time.Minute
+	noBank        core.NodeID   = 3
+	noNumber      uint64        = 99
 )
 
 var (
@@ -220,6 +222,27 @@ func testPayments(t *testing.T, r Repo) {
 	must(t, err)
 	if payer != acctA1 {
 		t.Fatalf("payer = %x", uint64(payer))
+	}
+	testPendingScenarios(t, r)
+}
+
+// testPendingScenarios runs after testPayments has stored payTxn with a
+// scenario and no outcome.
+func testPendingScenarios(t *testing.T, r Repo) {
+	ctx := context.Background()
+	plain := payment(payTxn+1, tenantA)
+	plain.Scenario = runtime.ScenarioNone
+	settled := payment(payTxn+2, tenantA)
+	must(t, r.CreatePayment(ctx, plain))
+	must(t, r.CreatePayment(ctx, settled))
+	must(t, r.SetOutcome(ctx, settled.ID, core.StatusReversed))
+	got, err := r.PendingScenarios(ctx, scenarioLimit)
+	must(t, err)
+	if len(got) != 1 || got[payTxn] != runtime.ScenarioCreditTimeout {
+		t.Fatalf("pending scenarios = %v", got)
+	}
+	if got, err := r.PendingScenarios(ctx, 0); err != nil || len(got) != 0 {
+		t.Fatalf("pending scenarios with limit 0 = %v, %v", got, err)
 	}
 }
 
