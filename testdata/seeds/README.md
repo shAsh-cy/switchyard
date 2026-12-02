@@ -10,14 +10,23 @@ a seed that once exposed a bug, or one that exercises an unusual fault mix.
 Every `*.txt` file in this directory is read. One seed per line:
 
 ```text
-<seed> [profile] [# comment]
+<seed> [profile] [<mutation>:<invariant>] [# comment]
 ```
 
 - `seed` is a decimal `uint64`.
 - `profile` is optional and names a fault profile (`swarm`, `calm`, `lossy`,
   `partitions`, `crashy`, `clocks`). It defaults to `swarm`.
+- `<mutation>:<invariant>`, for example `M04:I3`, makes the line a mutation
+  seed: the run enables that mutation, and `TestMutationCorpus` requires that
+  invariant to be the first one violated. Mutation seeds run only in builds
+  with the `mutation` tag; other builds skip them.
 - Everything after `#` is a comment. Blank lines and comment-only lines are
   ignored.
 
-Runs use no mutations, so the corpus works in builds with and without the
-`mutation` tag.
+Lines without a mutation use no mutations, so they run in builds with and
+without the `mutation` tag.
+
+`mutations.txt` holds the example seed of every mutation from
+`docs/MUTATIONS.md`. `TestMutationCorpusHasTableExamples` checks that it
+matches `web/src/gen/mutations.json`, so update both together after
+`make mutation-table`.

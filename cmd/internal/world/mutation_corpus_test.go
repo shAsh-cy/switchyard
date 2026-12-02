@@ -1,0 +1,90 @@
+package world_test
+
+import (
+	"encoding/json"
+	"os"
+	"strconv"
+	"testing"
+
+	"github.com/shAsh-cy/switchyard/cmd/internal/world"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+)
+
+// mutationTable is the generated table read by the web UI.
+const mutationTable = "../../../web/src/gen/mutations.json"
+
+func mutationEntries(t *testing.T) []corpusEntry {
+	t.Helper()
+	var out []corpusEntry
+	for _, e := range readCorpus(t, seedsDir) {
+		if e.mutation != "" {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// TestMutationCorpus replays every mutation seed with its mutation and
+// requires the expected invariant to fire. Every mutation has a seed.
+func TestMutationCorpus(t *testing.T) {
+	if !mutation.Enabled {
+		t.Skip("needs -tags mutation")
+	}
+	covered := map[string]bool{}
+	for _, e := range mutationEntries(t) {
+		covered[e.mutation] = true
+		t.Run(e.where+"/"+e.mutation, func(t *testing.T) {
+			out, err := world.Run(e.options(t))
+			v := out.Result.Violation
+			if v == nil {
+				t.Fatalf("seed %d with %s: no violation (err %v), want %s", e.seed, e.mutation, err, e.expect)
+			}
+			if got := "I" + strconv.Itoa(int(v.Invariant)); got != e.expect {
+				t.Fatalf("seed %d with %s: %s fired, want %s: %s", e.seed, e.mutation, got, e.expect, v.Detail)
+			}
+		})
+	}
+	for _, id := range mutation.All() {
+		if !covered[id.Name()] {
+			t.Errorf("no corpus seed for %s", id.Name())
+		}
+	}
+}
+
+// TestMutationCorpusHasTableExamples requires every example seed of the
+// generated mutation table to be in the corpus with its mutation.
+func TestMutationCorpusHasTableExamples(t *testing.T) {
+	b, err := os.ReadFile(mutationTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Measured  bool `json:"measured"`
+		Mutations []struct {
+			ID          string         `json:"id"`
+			Fired       map[string]int `json:"fired"`
+			ExampleSeed *uint64        `json:"example_seed"`
+		} `json:"mutations"`
+	}
+	if err := json.Unmarshal(b, &table); err != nil {
+		t.Fatal(err)
+	}
+	if !table.Measured {
+		t.Skip("the table has not been measured")
+	}
+	entries := mutationEntries(t)
+	for _, row := range table.Mutations {
+		if row.ExampleSeed == nil {
+			continue
+		}
+		found := false
+		for _, e := range entries {
+			if e.seed == *row.ExampleSeed && e.mutation == row.ID && row.Fired[e.expect] > 0 {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: example seed %d is not in the corpus with an invariant the table saw fire", row.ID, *row.ExampleSeed)
+		}
+	}
+}
