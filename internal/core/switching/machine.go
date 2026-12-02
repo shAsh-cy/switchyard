@@ -82,8 +82,7 @@ func onResult(s core.SwitchState, m *core.Message) (core.SwitchState, bool) {
 	return s, false
 }
 
-// onReserve is the reserve-result column. Mutation M04 accepts a late
-// RESERVED in REVERSAL_PENDING here.
+// onReserve is the reserve-result column.
 func onReserve(s core.SwitchState, r core.Result) (core.SwitchState, bool) {
 	if s != core.SwitchInitiated {
 		return s, false

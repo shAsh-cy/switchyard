@@ -230,6 +230,8 @@ func answer(r core.Result, why core.Reason, amount core.Paise) outcome {
 type decider func(b *Bank, m *core.Message, rec *txnRec) outcome
 
 // request runs one switch request through the inbox and the state table.
+// Mutation M01 skips the inbox here and decides a duplicate from an empty
+// transaction record.
 func (b *Bank) request(m *core.Message, decide decider) error {
 	if m.From != core.NodeSwitch {
 		b.ignore(m)
@@ -260,7 +262,8 @@ func (b *Bank) replay(m *core.Message) bool {
 }
 
 // commitStep writes the posting, the new transaction state, and the inbox
-// record in one Update, then observes and replies.
+// record in one Update, then observes and replies. Mutation M06 sends the
+// reply before the Update here.
 func (b *Bank) commitStep(m *core.Message, old, next *txnRec, o *outcome) error {
 	b.batch.Reset()
 	if o.posting.Amount != 0 {

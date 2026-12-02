@@ -70,7 +70,7 @@ func (b *Bank) void(m *core.Message, rec *txnRec) outcome {
 	switch rec.debit {
 	case core.DebitNone:
 		// A void for an unseen transaction leaves a tombstone so that a late
-		// DebitReserve is refused.
+		// DebitReserve is refused. Mutation M03 skips the tombstone here.
 		rec.debit = core.DebitTombstone
 		return answer(core.ResultVoided, core.ReasonNone, 0)
 	case core.DebitReserved:
@@ -126,7 +126,7 @@ func (b *Bank) cancel(_ *core.Message, rec *txnRec) outcome {
 	switch rec.credit {
 	case core.CreditNone:
 		// A cancel for an unseen transaction leaves a tombstone so that a late
-		// Credit is refused.
+		// Credit is refused. Mutation M05 skips the tombstone here.
 		rec.credit = core.CreditCancelled
 		return answer(core.ResultCancelled, core.ReasonNone, 0)
 	case core.CreditApplied:

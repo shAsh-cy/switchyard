@@ -104,7 +104,7 @@ func (s *Switch) Recover() error {
 }
 
 // rearm arms the retry timer and the state's deadline after a restart.
-// Mutation M10 skips this.
+// Mutation M10 skips the call in Recover.
 func (s *Switch) rearm(id core.TxnID, t *txn) {
 	s.armRetry(id, t)
 	s.armDeadline(id, t.state)
@@ -212,7 +212,8 @@ func (s *Switch) bankExists(b core.NodeID) bool {
 	return b >= core.FirstBank && int(b-core.FirstBank) < s.env.Banks
 }
 
-// result handles a bank reply after fencing it.
+// result handles a bank reply after fencing it. Mutation M04 accepts a late
+// RESERVED in REVERSAL_PENDING here, between fencing and onResult.
 func (s *Switch) result(m *core.Message) error {
 	t := s.txns[m.Txn]
 	if t == nil || fenced(t, m) {
