@@ -22,6 +22,7 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
 	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/runtime"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
 
@@ -96,6 +97,7 @@ type env struct {
 	clock    *clock
 	protocol *protocol
 	ip       string
+	d        *runtimetest.Deployment
 }
 
 func newEnv(t *testing.T, cfg api.Config) *env {
@@ -106,7 +108,13 @@ func newEnv(t *testing.T, cfg api.Config) *env {
 // newEnvWith is newEnv on the given repository.
 func newEnvWith(t *testing.T, cfg api.Config, repo repotest.Repo) *env {
 	t.Helper()
-	d := runtimetest.Deploy(t, runtimetest.FakeRoles(), api.NewProjector(repo, nil, time.Second))
+	return newEnvOn(t, cfg, repo, runtimetest.FakeRoles())
+}
+
+// newEnvOn is newEnv on the given repository and actors.
+func newEnvOn(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles) *env {
+	t.Helper()
+	d := runtimetest.Deploy(t, roles, api.NewProjector(repo, nil, time.Second))
 	c := &clock{now: runtimetest.Start}
 	p := &protocol{Protocol: d}
 	if cfg.WebOrigin == "" {
@@ -120,7 +128,7 @@ func newEnvWith(t *testing.T, cfg api.Config, repo repotest.Repo) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, srv: srv, handler: srv.Handler(), repo: repo, clock: c, protocol: p, ip: "192.0.2.1"}
+	return &env{t: t, srv: srv, handler: srv.Handler(), repo: repo, clock: c, protocol: p, ip: "192.0.2.1", d: d}
 }
 
 type request struct {
