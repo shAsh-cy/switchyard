@@ -13,6 +13,7 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "gen:api": "openapi-typescript ../api/openapi.yaml -o src/gen/api.ts",
+    "gen:fixtures": "node scripts/gen-fixtures.ts",
     "size": "node scripts/size-budget.mjs"
   },
   "dependencies": {
