@@ -1,0 +1,135 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
+import type { FrameScheduler } from "../playback/controller.ts";
+import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
+import type { FetchFn, Payment } from "../api/sandbox.ts";
+import { HuntSession } from "./huntSession.ts";
+import { RecorderSession } from "./recorderSession.ts";
+import { SandboxSession } from "./sandboxSession.ts";
+
+const source = {
+  async load(story: StoryInfo) {
+    const b = await readFile(fileURLToPath(storyUrl(story)));
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  },
+};
+const noFrames: FrameScheduler = { request: () => 1, cancel: () => undefined };
+const engine = () => new FixtureSimEngine({ source });
+
+describe("RecorderSession", () => {
+  it("loads a story at a deep-linked playhead and payment", async () => {
+    const s = new RecorderSession(engine(), noFrames);
+    await s.load({ seed: 1n, profile: "calm", mutations: [] }, { at: 20, txn: 1n });
+    expect(s.status.get().kind).toBe("ready");
+    expect(s.cursor.get()).toMatchObject({ seq: 20, selectedTxn: 1n, playing: false });
+  });
+
+  it("reports a seed the engine cannot run as an error state", async () => {
+    const s = new RecorderSession(engine(), noFrames);
+    await s.load({ seed: 77n, profile: "calm", mutations: [] });
+    const st = s.status.get();
+    expect(st.kind).toBe("error");
+    if (st.kind === "error") expect(st.message).toMatch(/WebAssembly simulator/);
+  });
+
+  it("freezes on the violation with an explanation and steps back to its cause", async () => {
+    const s = new RecorderSession(engine(), noFrames);
+    await s.load({ seed: 3n, profile: "swarm", mutations: ["M05"] });
+    const run = s.run;
+    if (run === null) throw new Error("not loaded");
+    const v = run.index.violations[0] ?? 0;
+    run.controller.seek(v);
+    expect(s.cursor.get().frozenOn).toBe(v);
+    expect(s.focus.get()).toBe(v);
+    expect(s.chain.get()).toBe(true);
+    expect(s.explanation()?.text.headline).toBe("Credit applied after the debit was voided: 500.00 INR created (I3)");
+    s.stepToCause();
+    expect(s.cursor.get().seq).toBe(run.decoder.causeSeq(v));
+    expect(s.focus.get()).toBe(run.decoder.causeSeq(v));
+  });
+
+  it("computes state incrementally and after backward seeks", async () => {
+    const s = new RecorderSession(engine(), noFrames);
+    await s.load({ seed: 2n, profile: "partitions", mutations: [] });
+    const end = s.run?.decoder.length ?? 0;
+    const a = s.stateAt(10).seq;
+    const b = s.stateAt(30).seq;
+    const c = s.stateAt(5).seq;
+    expect([a, b, c]).toEqual([10, 30, 5]);
+    expect(s.stateAt(end).txns.get(1n)?.switchState).toBe(8);
+  });
+});
+
+describe("HuntSession", () => {
+  it("publishes progress and the found trace", async () => {
+    const h = new HuntSession(engine());
+    const kinds: string[] = [];
+    h.status.subscribe(() => kinds.push(h.status.get().kind));
+    const r = await h.start({ mutation: "M05", profile: "swarm" });
+    expect(r.kind).toBe("found");
+    expect(kinds[0]).toBe("running");
+  });
+
+  it("reports cancellation", async () => {
+    const h = new HuntSession(engine());
+    const p = h.start({ mutation: "M05", profile: "swarm" });
+    h.cancel();
+    expect((await p).kind).toBe("cancelled");
+  });
+});
+
+describe("SandboxSession", () => {
+  it("is unconfigured without an API URL", async () => {
+    const s = new SandboxSession({ baseUrl: undefined, fetch: () => Promise.reject(new Error("unused")) });
+    await s.connect();
+    expect(s.state.get().connection.kind).toBe("unconfigured");
+  });
+
+  it("shows a waking state while a cold server starts", async () => {
+    let release: () => void = () => undefined;
+    const fetchFn: FetchFn = () =>
+      new Promise((resolve) => {
+        release = () => {
+          resolve(new Response('{"status":"ok"}', { status: 200 }));
+        };
+      });
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, wakingAfterMs: 5 });
+    const done = s.connect();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(s.state.get().connection.kind).toBe("waking");
+    release();
+    await done;
+    expect(s.state.get().connection.kind).toBe("online");
+  });
+
+  it("creates a sandbox, pays, long-polls to terminal, and logs every call", async () => {
+    const pending: Payment = {
+      id: "txn_0000000000000001", status: "PENDING", payer: "acc_a", payee: "acc_b", amount: 100,
+      created_at: "2026-01-01T00:00:00Z", transitions: [{ state: "INITIATED", at: "2026-01-01T00:00:00Z" }],
+    };
+    const done: Payment = { ...pending, status: "COMPLETED", transitions: [...pending.transitions, { state: "COMPLETED", at: "2026-01-01T00:00:01Z" }] };
+    const account = { id: "acc_a", bank: "bank1", label: "Asha", available: 900, held: 0, entries: [] };
+    const bodies: unknown[] = [
+      { sandbox_id: "sb", api_key: "sk_sbx_1_2", expires_at: "2026-01-02T00:00:00Z", accounts: [{ id: "acc_a", bank: "bank1", label: "Asha", available: 1000 }] },
+      pending,
+      done,
+      account,
+    ];
+    const fetchFn: FetchFn = () => Promise.resolve(new Response(JSON.stringify(bodies.shift()), { status: 200 }));
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, newKey: () => "k1" });
+    await s.createSandbox();
+    await s.sendPayment({ payer: "acc_a", payee: "acc_b", amount: 100, scenario: "none" });
+    const st = s.state.get();
+    expect(st.payment?.status).toBe("COMPLETED");
+    expect(st.accounts[0]?.available).toBe(900);
+    expect(st.calls.map((c) => `${c.method} ${c.url}`)).toEqual([
+      "POST http://x/v1/sandboxes",
+      "POST http://x/v1/payments?wait=5s",
+      "GET http://x/v1/payments/txn_0000000000000001?wait=5s",
+      "GET http://x/v1/accounts/acc_a",
+    ]);
+    expect(st.busy).toBeNull();
+  });
+});

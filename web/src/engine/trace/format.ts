@@ -1,11 +1,12 @@
 // Layout of the binary trace, as specified in docs/TRACE_FORMAT.md (version 1).
-// tools/gents does not generate these yet, so they live here, next to the only
-// code that reads and writes the format.
+// Sizes, magic, and version are generated from internal/trace; the field
+// offsets below are the tables of TRACE_FORMAT.md, which gents does not export.
+import { TraceHeaderSize, TraceMagic, TraceRecordSize, TraceVersion } from "../../gen/constants.ts";
 
-export const TRACE_MAGIC = "SWTR";
-export const TRACE_VERSION = 1;
-export const HEADER_SIZE = 64;
-export const RECORD_SIZE = 64;
+export const TRACE_MAGIC = TraceMagic;
+export const TRACE_VERSION = TraceVersion;
+export const HEADER_SIZE = TraceHeaderSize;
+export const RECORD_SIZE = TraceRecordSize;
 
 export const HeaderOffset = {
   magic: 0,

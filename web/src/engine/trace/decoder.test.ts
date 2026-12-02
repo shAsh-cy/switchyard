@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -65,6 +66,40 @@ describe("BinaryTraceDecoder against testdata/trace/posting.bin", () => {
   it("rejects sequence numbers outside the trace", () => {
     expect(() => d.event(0)).toThrow(RangeError);
     expect(() => d.kind(2)).toThrow(RangeError);
+  });
+});
+
+describe("BinaryTraceDecoder against testdata/trace/all_kinds.bin", () => {
+  interface Golden {
+    header: { seed: string; mutations: string; profileDigest: string; nodes: number; banks: number };
+    sha256: string;
+    records: number;
+    events: Record<string, string | number>[];
+  }
+  const golden = JSON.parse(readFileSync(goldenDir + "all_kinds.json", "utf8")) as Golden;
+  const d = new BinaryTraceDecoder(load("all_kinds.bin"));
+
+  it("decodes the header", () => {
+    expect(d.header).toMatchObject({
+      seed: BigInt(golden.header.seed),
+      mutationBits: BigInt(golden.header.mutations),
+      profileDigest: BigInt(golden.header.profileDigest),
+      nodeCount: golden.header.nodes,
+      bankCount: golden.header.banks,
+    });
+    expect(d.length).toBe(golden.records);
+    expect(createHash("sha256").update(new Uint8Array(load("all_kinds.bin"))).digest("hex")).toBe(golden.sha256);
+  });
+
+  it("decodes every field of every record, including values above 2^53", () => {
+    const big = ["time", "cause", "txn", "msgId", "amount", "account", "account2"] as const;
+    const small = ["kind", "node", "peer", "msg", "stateFrom", "stateTo", "result", "flags"] as const;
+    golden.events.forEach((g, i) => {
+      const e = d.event(i + 1);
+      expect(e.seq).toBe(Number(g.seq));
+      for (const f of big) expect(e[f], `record ${i + 1} ${f}`).toBe(BigInt(g[f] ?? ""));
+      for (const f of small) expect(e[f], `record ${i + 1} ${f}`).toBe(g[f]);
+    });
   });
 });
 

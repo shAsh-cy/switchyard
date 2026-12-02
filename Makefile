@@ -136,8 +136,12 @@ web-install: ## install web dependencies from the lockfile
 web-check: ## web typecheck, lint, tests, build, size budgets
 	cd web && $(NPM) run typecheck && $(NPM) run lint && $(NPM) test && $(NPM) run build && $(NPM) run size
 
+# Chromium system libraries unpacked without root on machines that lack them
+# (see docs/STATUS.md); used only if the directory exists.
+PW_SYSLIBS := $(wildcard $(HOME)/.cache/ms-playwright/syslibs/root/usr/lib/x86_64-linux-gnu)
+
 e2e: wasm ## Playwright end-to-end tests
-	cd web && $(NPM) run e2e
+	cd web && LD_LIBRARY_PATH="$(PW_SYSLIBS):$${LD_LIBRARY_PATH:-}" $(NPM) run e2e
 
 # ---- security --------------------------------------------------------------
 

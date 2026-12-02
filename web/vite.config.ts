@@ -16,6 +16,11 @@ export default defineConfig({
   preview: {
     port: 4173,
     strictPort: true,
+    // The deployment's strict policy, so end-to-end tests catch anything it would block.
+    headers: {
+      "Content-Security-Policy":
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    },
   },
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
