@@ -55,9 +55,11 @@ func New() *Monitor {
 	i2 := &noDoubleApply{}
 	i3 := &atomicity{}
 	i4 := &noOverdraft{}
+	i5 := &stableOutcomes{}
+	i6 := &idempotency{}
 	return &Monitor{
-		checkers: []eventChecker{i1, i2, i3, i4},
-		auditors: []auditor{i1, i2, i3, i4},
+		checkers: []eventChecker{i1, i2, i3, i4, i5, i6},
+		auditors: []auditor{i1, i2, i3, i4, i5, i6},
 	}
 }
 
