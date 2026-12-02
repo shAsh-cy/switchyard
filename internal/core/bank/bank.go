@@ -36,6 +36,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/ledger"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/core/ordered"
 )
 
@@ -232,10 +233,21 @@ func (b *Bank) request(m *core.Message, decide decider) error {
 		b.ignore(m)
 		return nil
 	}
-	if b.replay(m) {
+	old := b.txns[m.Txn]
+	if b.env.Mut.Has(mutation.M01) {
+		// DebitReserve and Credit open their side of a transaction, so
+		// they are decided as new requests.
+		switch {
+		case m.Kind == core.MsgDebitReserve:
+			old.debit = core.DebitNone
+		case m.Kind == core.MsgCredit:
+			old.credit = core.CreditNone
+		case b.replay(m):
+			return nil
+		}
+	} else if b.replay(m) {
 		return nil
 	}
-	old := b.txns[m.Txn]
 	next := old
 	o := decide(b, m, &next)
 	if o.ignore {
@@ -277,12 +289,25 @@ func (b *Bank) commitStep(m *core.Message, old, next *txnRec, o *outcome) error 
 		b.stagePosting(&o.posting)
 	}
 	b.stageTransitions(m.Txn, old, next)
+	if b.env.Mut.Has(mutation.M06) {
+		// The reply is decided, so send it while the commit is written.
+		b.env.Net.Send(&b.reply)
+		return b.save(m, next)
+	}
+	if err := b.save(m, next); err != nil {
+		return err
+	}
+	b.env.Net.Send(&b.reply)
+	return nil
+}
+
+// save commits the staged batch and then applies it to the in-memory state.
+func (b *Bank) save(m *core.Message, next *txnRec) error {
 	if err := b.env.Store.Update(&b.batch); err != nil {
 		return fmt.Errorf("bank %s: commit txn %d: %w", b.env.Node, m.Txn, err)
 	}
 	b.txns[m.Txn] = *next
 	b.inbox[m.ID] = b.reply
-	b.env.Net.Send(&b.reply)
 	return nil
 }
 
