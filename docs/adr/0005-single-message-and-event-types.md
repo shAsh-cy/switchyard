@@ -3,7 +3,7 @@
 Status: accepted
 
 Decision: every protocol message is a `core.Message`, a fixed-layout value
-type with a 96-byte binary encoding. Every observation is a `core.Event`,
+type with a 104-byte binary encoding. Every observation is a `core.Event`,
 recorded as a fixed 64-byte trace record.
 
 Why: the simulator queues messages by value in a preallocated heap without

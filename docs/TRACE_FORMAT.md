@@ -91,7 +91,7 @@ requires both hashes to be identical across runs, natively and in WebAssembly.
 
 ## Message encoding
 
-`core.Message.AppendBinary` produces 96 bytes: a 64-byte body followed by a
+`core.Message.AppendBinary` produces 104 bytes: a 72-byte body followed by a
 32-byte tag. The tag is an HMAC-SHA-256 over the body for the link
 `From -> To`, or zero when authentication is off.
 
@@ -112,7 +112,8 @@ requires both hashes to be identical across runs, natively and in WebAssembly.
 | 40 | 8 | payee |
 | 48 | 8 | idempotency key |
 | 56 | 8 | fingerprint |
-| 64 | 32 | tag |
+| 64 | 8 | tenant |
+| 72 | 32 | tag |
 
 ## Worked example
 

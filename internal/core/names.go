@@ -24,12 +24,14 @@ var msgKindNames = nameTable{
 	MsgDebitVoid: "DebitVoid", MsgVoidReply: "VoidReply",
 	MsgCredit: "Credit", MsgCreditReply: "CreditReply",
 	MsgCreditCancel: "CreditCancel", MsgCancelReply: "CancelReply",
+	MsgOpenAccount: "OpenAccount", MsgOpenReply: "OpenReply",
 }
 
 var resultNames = nameTable{
 	ResultNone: "NONE", ResultReserved: "RESERVED", ResultDeclined: "DECLINED",
 	ResultCommitted: "COMMITTED", ResultVoided: "VOIDED", ResultCredited: "CREDITED",
 	ResultCancelled: "CANCELLED", ResultAlreadyCredited: "ALREADY_CREDITED",
+	ResultOpened: "OPENED",
 }
 
 var reasonNames = nameTable{

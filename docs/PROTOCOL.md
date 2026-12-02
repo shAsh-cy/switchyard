@@ -74,6 +74,8 @@ carries the `msg_id` of its request.
 | switch to remitter | `DebitVoid` | 5 | `VoidReply` | `VOIDED` |
 | switch to beneficiary | `CreditCancel` | 6 | `CancelReply` | `CANCELLED`, `ALREADY_CREDITED` |
 
+| client to bank | `OpenAccount` | | `OpenReply` | `OPENED` (sandbox only; posts the opening balance from funding) |
+
 Client messages use the client's request id as `msg_id`; they are not part of
 the inter-actor protocol and carry `Key` (idempotency key) and `Fingerprint`.
 
@@ -91,6 +93,7 @@ are zero.
 | `Amount` | `Paise` | `ClientPay`, `Pay`, `DebitReserve`, `Credit`, and their replies |
 | `Payer`, `Payee` | `AccountID` | `ClientPay`, `Pay`, `DebitReserve`, `Credit` |
 | `Key`, `Fingerprint` | `IdemKey`, `Fingerprint` | `ClientPay`, `ClientStatus`, `ClientReply` |
+| `Tenant` | `TenantID` | `ClientPay`, `Pay`, `DebitReserve`, `Credit`, `OpenAccount`; 0 in the simulator |
 | `Result` | `Result` | bank replies |
 | `Reason` | `Reason` | `DECLINED` and `REJECTED` replies; informational only |
 | `Status` | `PaymentStatus` | `StatusReply`, `ClientReply` |
@@ -178,6 +181,22 @@ instead of corrupting the ledger.
 | CREDIT_APPLIED | reply `CREDITED` | reply `ALREADY_CREDITED` |
 | CREDIT_DECLINED | reply `DECLINED` | reply `CANCELLED` |
 | CREDIT_CANCELLED | reply `DECLINED` (reason `TOMBSTONED`) | reply `CANCELLED` |
+
+### Tenants
+
+Every account records the tenant it was opened for (0 for genesis accounts).
+A `DebitReserve` whose `Tenant` differs from the payer's tenant, or a
+`Credit` whose `Tenant` differs from the payee's, is `DECLINED` with reason
+`UNKNOWN_ACCOUNT`. The API checks ownership first; the bank re-checks so that
+a bug in the API cannot move money across sandboxes.
+
+### Opening accounts
+
+`OpenAccount` from the client carries the new account id in `Payer`, the
+opening balance in `Amount`, and the tenant. If the account does not exist the
+bank posts the opening balance from its funding account and records the
+tenant. A repeat replies `OPENED` without posting. Opening balances are
+counted in the initial total for I1 and I7.
 
 ### Inbox
 

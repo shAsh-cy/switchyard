@@ -103,6 +103,7 @@ func TestMessageCodecRoundTrip(t *testing.T) {
 			Payee:       core.AccountID(rapid.Uint64().Draw(t, "payee")),
 			Key:         core.IdemKey(rapid.Uint64().Draw(t, "key")),
 			Fingerprint: core.Fingerprint(rapid.Uint64().Draw(t, "fp")),
+			Tenant:      core.TenantID(rapid.Uint64().Draw(t, "tenant")),
 			Kind:        core.MsgKind(rapid.Uint8().Draw(t, "kind")),
 			From:        core.NodeID(rapid.Uint8().Draw(t, "from")),
 			To:          core.NodeID(rapid.Uint8().Draw(t, "to")),

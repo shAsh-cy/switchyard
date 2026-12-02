@@ -130,3 +130,9 @@ type IdemKey uint64
 // Fingerprint is a digest of a canonical client request body. Two requests with
 // the same IdemKey must have the same Fingerprint, or the second is rejected.
 type Fingerprint uint64
+
+// TenantID scopes accounts and payments to one sandbox. Banks record the
+// tenant of every account and refuse a reserve or credit whose message tenant
+// differs from the account's (defence in depth behind the API's own check).
+// The simulator uses tenant 0 throughout.
+type TenantID uint64

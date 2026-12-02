@@ -88,11 +88,16 @@ linters:
             - slices
             - math/bits
             - hash/crc32
+            - crypto/sha256
+            - crypto/hmac
+            - math
             - github.com/shAsh-cy/switchyard/internal/core
             - github.com/shAsh-cy/switchyard/internal/sim
             - github.com/shAsh-cy/switchyard/internal/memstore
   exclusions:
     generated: strict
+    paths:
+      - web
     rules:
       - path: _test\.go
         linters: [funlen, dupl, gocognit, gosec, mnd]
@@ -101,3 +106,6 @@ linters:
 formatters:
   enable:
     - gofmt
+  exclusions:
+    paths:
+      - web

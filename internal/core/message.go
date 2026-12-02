@@ -33,6 +33,12 @@ const (
 	MsgCreditReply  MsgKind = 31 // CREDITED or DECLINED
 	MsgCreditCancel MsgKind = 32
 	MsgCancelReply  MsgKind = 33 // CANCELLED or ALREADY_CREDITED
+
+	// Client to bank: open a customer account with an opening balance posted
+	// from the funding account. Used by the sandbox; the simulator uses
+	// Genesis instead.
+	MsgOpenAccount MsgKind = 40
+	MsgOpenReply   MsgKind = 41 // OPENED
 )
 
 // IsReply reports whether k is a reply kind.
@@ -40,7 +46,7 @@ func (k MsgKind) IsReply() bool { return replyKinds[k] }
 
 var replyKinds = [256]bool{
 	MsgClientReply: true, MsgStatusReply: true, MsgReserveReply: true, MsgCommitReply: true,
-	MsgVoidReply: true, MsgCreditReply: true, MsgCancelReply: true,
+	MsgVoidReply: true, MsgCreditReply: true, MsgCancelReply: true, MsgOpenReply: true,
 }
 
 // Result is the outcome carried by a bank reply.
@@ -56,6 +62,7 @@ const (
 	ResultCredited        Result = 5
 	ResultCancelled       Result = 6
 	ResultAlreadyCredited Result = 7
+	ResultOpened          Result = 8
 )
 
 // Reason explains a DECLINED result or a rejected request. Informational only:
@@ -81,6 +88,7 @@ const TagSize = 32
 type Message struct {
 	ID          MsgID
 	Txn         TxnID
+	Tenant      TenantID
 	Amount      Paise
 	Payer       AccountID
 	Payee       AccountID
@@ -102,7 +110,7 @@ const (
 	// WireVersion is the first byte of every encoded message body.
 	WireVersion = 1
 	// BodySize is the size of the authenticated part of an encoded message.
-	BodySize = 64
+	BodySize = 72
 	// EncodedSize is BodySize plus the tag.
 	EncodedSize = BodySize + TagSize
 )
@@ -119,6 +127,7 @@ func (m *Message) AppendBody(dst []byte) []byte {
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(m.Payee))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(m.Key))
 	dst = binary.LittleEndian.AppendUint64(dst, uint64(m.Fingerprint))
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(m.Tenant))
 	return dst
 }
 
@@ -147,6 +156,7 @@ func DecodeMessage(b []byte, m *Message) error {
 	m.Payee = AccountID(le.Uint64(b[40:]))
 	m.Key = IdemKey(le.Uint64(b[48:]))
 	m.Fingerprint = Fingerprint(le.Uint64(b[56:]))
+	m.Tenant = TenantID(le.Uint64(b[64:]))
 	copy(m.Tag[:], b[BodySize:])
 	return nil
 }
