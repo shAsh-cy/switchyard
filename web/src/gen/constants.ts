@@ -384,3 +384,12 @@ export const timerNames: Readonly<Record<number, string>> = {
   4: "ClientDeadline",
   5: "StatusPoll",
 };
+
+// ---- package trace ----
+export const TraceHeaderSize = 64;
+export const TraceMagic = "SWTR";
+export const TraceRecordSize = 64;
+export const TraceVersion = 1;
+
+export const flagNames: Readonly<Record<number, string>> = {
+};
