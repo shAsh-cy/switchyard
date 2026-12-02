@@ -16,6 +16,28 @@ type Roles struct {
 	Bank   core.Factory
 }
 
+// StorageFactory returns the durable store of protocol node id. It is
+// called once per node when a run starts. The store must start empty, apply
+// a batch atomically and durably when Update returns nil, and must not
+// publish a batch's staged events: the simulator does that.
+type StorageFactory func(id core.NodeID) (core.Storage, error)
+
+// StorageFaultModel selects which storage faults a run may inject.
+type StorageFaultModel uint8
+
+// Storage fault models.
+const (
+	// StorageFaultsProfile injects the storage faults the profile draws:
+	// torn writes, crashes before the write, and crashes after it.
+	StorageFaultsProfile StorageFaultModel = 0
+	// StorageFaultsBeforeCommit turns every storage fault the profile draws
+	// into a crash before the write: nothing of the batch is durable and
+	// Update returns core.ErrCrashed. This is the only model a store from
+	// Config.Storage supports, because the simulator injects the fault
+	// before it calls the store.
+	StorageFaultsBeforeCommit StorageFaultModel = 1
+)
+
 // Mode selects what a run records.
 type Mode uint8
 
@@ -65,6 +87,13 @@ type Config struct {
 	Liveness core.Duration
 	// MaxEvents aborts a run that exceeds this many events (default 5,000,000).
 	MaxEvents uint64
+	// Storage, when set, supplies every protocol node's store in place of
+	// the simulator's write-ahead log. It requires StorageFaults to be
+	// StorageFaultsBeforeCommit. The simulator calls the store
+	// synchronously from its single thread.
+	Storage StorageFactory
+	// StorageFaults restricts storage faults (default StorageFaultsProfile).
+	StorageFaults StorageFaultModel
 
 	// protocolExplicit records that the caller set Protocol.
 	protocolExplicit bool
@@ -159,6 +188,10 @@ func (c *Config) resolve() error {
 		return fmt.Errorf("mode %d: %w", c.Mode, ErrConfig)
 	case c.FaultPhase < 0 || c.Liveness < 0:
 		return fmt.Errorf("negative phase duration: %w", ErrConfig)
+	case c.StorageFaults > StorageFaultsBeforeCommit:
+		return fmt.Errorf("storage fault model %d: %w", c.StorageFaults, ErrConfig)
+	case c.Storage != nil && c.StorageFaults != StorageFaultsBeforeCommit:
+		return fmt.Errorf("a plugged store needs StorageFaultsBeforeCommit: %w", ErrConfig)
 	}
 	return nil
 }

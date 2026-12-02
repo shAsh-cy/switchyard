@@ -13,6 +13,7 @@ type node struct {
 	factory core.Factory
 	actor   core.Actor // nil while down
 	store   *walStore
+	plugged *pluggedStore // nil unless Config.Storage supplies the store
 	clock   nodeClock
 	link    nodeNet
 	epoch   uint32 // incremented on every crash; stale timers carry an old epoch
@@ -45,7 +46,7 @@ func (s *engine) env(n *node) core.Env {
 		Clock:    &n.clock,
 		Rand:     &s.rng.Actors[n.id],
 		Net:      &n.link,
-		Store:    n.store,
+		Store:    n.storage(),
 		Observer: s,
 		IDs:      &s.ids,
 		Auth:     noAuth{},
@@ -106,6 +107,10 @@ func (s *engine) retimeTimers(id core.NodeID) {
 // crash of the node.
 func (s *engine) afterStep(n *node, err error) {
 	if err == nil && !n.store.dead {
+		return
+	}
+	if n.plugged != nil && n.plugged.err != nil {
+		s.fail(fmt.Errorf("sim: storage of %s: %w", n.id, n.plugged.err))
 		return
 	}
 	var flags uint8
@@ -178,6 +183,9 @@ func (s *engine) start(n *node) error {
 	if err := n.store.recover(); err != nil {
 		return fmt.Errorf("sim: recover storage of %s: %w", n.id, err)
 	}
+	if n.plugged != nil && n.plugged.err != nil {
+		return fmt.Errorf("sim: storage of %s: %w", n.id, n.plugged.err)
+	}
 	a, err := n.factory(s.env(n))
 	if err != nil {
 		return fmt.Errorf("sim: construct %s: %w", n.id, err)
@@ -212,4 +220,79 @@ func (s *engine) fail(err error) {
 		s.err = err
 	}
 	s.done = true
+}
+
+// storage returns the store the actors of n use.
+func (n *node) storage() core.Storage {
+	if n.plugged != nil {
+		return n.plugged
+	}
+	return n.store
+}
+
+// pluggedStore adapts a store from Config.Storage to the simulator. It
+// draws storage faults from the same stream as the WAL store, but supports
+// only crashes before the write: on a fault it calls nothing and reports
+// core.ErrCrashed. After a successful Update it publishes the batch's
+// staged events, as the WAL store does. The node's WAL store, which stays
+// empty, carries the crash state that the rest of the simulator reads.
+type pluggedStore struct {
+	inner  core.Storage
+	state  *walStore
+	faults walFaults
+	obs    core.Observer
+	err    error // a failure of inner, which ends the run
+}
+
+// plugStores replaces the store of every protocol node with one from
+// Config.Storage, if it is set. The client keeps its empty WAL store.
+func (s *engine) plugStores() error {
+	if s.cfg.Storage == nil {
+		return nil
+	}
+	for i := 1; i < s.nNodes; i++ {
+		n := &s.nodes[i]
+		inner, err := s.cfg.Storage(n.id)
+		if err != nil {
+			return fmt.Errorf("sim: storage of %s: %w", n.id, err)
+		}
+		if inner == nil {
+			return fmt.Errorf("sim: storage of %s: nil store: %w", n.id, ErrConfig)
+		}
+		n.store = newWALStore(nil, s.cfg.Mut, nil)
+		n.plugged = &pluggedStore{inner: inner, state: n.store, faults: &s.storage, obs: s}
+		s.stores[i] = n.plugged
+	}
+	return nil
+}
+
+// Update implements core.Storage.
+func (p *pluggedStore) Update(b *core.Batch) error {
+	if p.state.dead {
+		return core.ErrCrashed
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	if p.faults.draw(0).mode != crashNone {
+		p.state.dead, p.state.crash = true, crashBefore
+		return core.ErrCrashed
+	}
+	if err := p.inner.Update(b); err != nil {
+		p.err = err
+		p.state.dead = true
+		return core.ErrCrashed
+	}
+	b.Publish(p.obs)
+	return nil
+}
+
+// Load implements core.Storage.
+func (p *pluggedStore) Load(visit func(k core.Key, v []byte) error) error {
+	return p.inner.Load(visit)
+}
+
+// Journal implements core.Storage.
+func (p *pluggedStore) Journal(visit func(seq uint64, rec []byte) error) error {
+	return p.inner.Journal(visit)
 }
