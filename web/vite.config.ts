@@ -5,6 +5,8 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  // The simulator worker is a module worker (src/engine/wasm/browser.ts).
+  worker: { format: "es" },
   build: {
     manifest: true,
     target: "es2022",

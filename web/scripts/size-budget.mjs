@@ -1,6 +1,6 @@
 // Checks bundle budgets after `npm run build`:
 //   initial JavaScript (entry chunk plus its static imports) <= 180 KB gzip
-//   WebAssembly (public/sim.wasm or dist/**/*.wasm, if any)   <= 1.5 MB brotli
+//   WebAssembly (dist/**/*.wasm, as emitted by the build)      <= 1.5 MB brotli
 // Exits non-zero when a budget is exceeded or the build output is missing.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -48,8 +48,6 @@ console.log(`initial JavaScript: ${kb(jsGzip)} gzip (budget ${kb(JS_BUDGET)})`);
 if (jsGzip > JS_BUDGET) failed = true;
 
 const wasmFiles = [];
-const publicWasm = join(root, "public", "sim.wasm");
-if (existsSync(publicWasm)) wasmFiles.push(publicWasm);
 const walk = (dir) => {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -65,7 +63,7 @@ for (const file of wasmFiles) {
   console.log(`WebAssembly ${file.slice(root.length)}: ${kb(br)} brotli (budget ${kb(WASM_BUDGET)})`);
   if (br > WASM_BUDGET) failed = true;
 }
-if (wasmFiles.length === 0) console.log("WebAssembly: none built, budget not checked");
+if (wasmFiles.length === 0) console.log("WebAssembly: none in dist (run make wasm before the build), budget not checked");
 
 if (failed) {
   console.error("size: budget exceeded");

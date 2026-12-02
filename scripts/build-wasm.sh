@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Builds the simulator for the browser: web/public/sim.wasm from
+# Builds the simulator for the browser: web/src/wasm/sim.wasm from
 # ./cmd/switchyard-wasm (with the mutation tag, so the web app can enable
 # injected bugs), plus the matching wasm_exec.js from the Go distribution.
+# Both are git-ignored. The web app imports them through Vite, so the
+# production build gives them content-hashed names under dist/assets/.
 # Prints the raw and brotli-compressed sizes.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
 GO="${GO:-go}"
-out="web/public"
+out="web/src/wasm"
 
 if [[ ! -d cmd/switchyard-wasm ]]; then
   echo "build-wasm: ./cmd/switchyard-wasm does not exist yet" >&2
