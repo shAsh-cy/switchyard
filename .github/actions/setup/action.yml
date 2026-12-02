@@ -1,0 +1,31 @@
+name: setup
+description: Install pinned Go, Node.js, the pinned Go tools, and the web dependencies.
+inputs:
+  web:
+    description: Install web dependencies with npm ci.
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        # Keep in step with docs/STATUS.md.
+        go-version: "1.27.4"
+        cache-dependency-path: go.sum
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "26.14.0"
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+    - id: tools-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/switchyard/bin
+        # The versions are the ones pinned in the Makefile.
+        key: switchyard-tools-${{ runner.os }}-go1.27.4-${{ hashFiles('Makefile') }}
+    - if: steps.tools-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: make tools
+    - if: inputs.web == 'true'
+      shell: bash
+      run: make web-install
