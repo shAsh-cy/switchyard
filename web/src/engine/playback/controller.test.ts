@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STORIES } from "../../fixtures/catalog.ts";
-import { m05Story, cleanStory } from "../fixtures/stories.ts";
+import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { BASE_RATE, TracePlaybackController, type FrameScheduler, type PlaybackFrame } from "./controller.ts";
@@ -29,13 +28,8 @@ class ManualScheduler implements FrameScheduler {
   }
 }
 
-const params = (id: string) => {
-  const s = STORIES.find((x) => x.id === id);
-  if (s === undefined) throw new Error(id);
-  return s;
-};
-const cleanIndex = new TraceIndex(new BinaryTraceDecoder(cleanStory(params("clean"))));
-const m05Index = new TraceIndex(new BinaryTraceDecoder(m05Story(params("m05"))));
+const cleanIndex = new TraceIndex(new BinaryTraceDecoder(cleanStory(SYNTHETIC_PARAMS.clean)));
+const m05Index = new TraceIndex(new BinaryTraceDecoder(m05Story(SYNTHETIC_PARAMS.m05)));
 
 function setup(index = cleanIndex) {
   const sched = new ManualScheduler();

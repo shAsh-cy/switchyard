@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EventKind } from "../../gen/constants.ts";
-import { STORIES } from "../../fixtures/catalog.ts";
-import { cleanStory, m05Story } from "../fixtures/stories.ts";
+import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { eventFields } from "../model/eventFields.ts";
 import { measured, mutationTable } from "../model/mutationTable.ts";
@@ -9,11 +8,7 @@ import { density } from "../timeline/minimap.ts";
 import { CheckpointIndex } from "./checkpoints.ts";
 import { conservation, ledgerRows } from "./ledgerView.ts";
 
-const story = (id: string) => {
-  const s = STORIES.find((x) => x.id === id);
-  if (s === undefined) throw new Error(id);
-  return s;
-};
+const story = (id: keyof typeof SYNTHETIC_PARAMS) => SYNTHETIC_PARAMS[id];
 
 describe("ledger view", () => {
   const d = new BinaryTraceDecoder(cleanStory(story("clean")));

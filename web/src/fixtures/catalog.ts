@@ -1,15 +1,15 @@
-import type { MutationName, Profile } from "../engine/sim/params.ts";
+import { mutationTable } from "../engine/model/mutationTable.ts";
+import { isMutationName, isProfile, type MutationName, type Profile } from "../engine/sim/params.ts";
+import manifest from "./stories.json";
 
 /**
- * Curated stories served by FixtureSimEngine. The .bin files next to this
- * module are SYNTHETIC: web/scripts/gen-fixtures.ts scripts them event by
- * event to follow docs/PROTOCOL.md. They are not simulator output and will be
- * replaced by recorded traces once the simulator and its WebAssembly build
- * exist. Regenerate from web/ with
- * `node scripts/gen-fixtures.ts`.
+ * Curated stories: real traces recorded from the Go simulator by
+ * scripts/record-fixtures.sh, which also writes stories.json with each
+ * run's seed, focus transaction, event count, state hash, and trace SHA-256
+ * as the CLI reported them. Re-record with `npm run gen:fixtures` in web/.
  */
 export interface StoryInfo {
-  readonly id: "clean" | "timeout" | "m05";
+  readonly id: StoryId;
   readonly title: string;
   readonly summary: string;
   readonly seed: bigint;
@@ -18,50 +18,86 @@ export interface StoryInfo {
   /** The transaction the story is about. */
   readonly focusTxn: bigint;
   readonly file: string;
+  /** What the CLI reported for the recorded run. */
+  readonly recorded: RecordedRun;
 }
 
-export const STORIES: readonly StoryInfo[] = [
-  {
-    id: "clean",
-    title: "A clean payment",
-    summary: "Reserve, credit, commit. 500.00 INR moves from bank1 to bank2 and the PSP reports COMPLETED.",
-    seed: 1n,
-    profile: "calm",
-    mutations: [],
-    focusTxn: 1n,
-    file: "clean-payment.bin",
-  },
-  {
-    id: "timeout",
-    title: "A timeout that reverses",
-    summary:
-      "A partition swallows every Credit. The credit deadline fires, CreditCancel leaves a tombstone, the debit is voided, and the payment ends REVERSED.",
-    seed: 2n,
-    profile: "partitions",
-    mutations: [],
-    focusTxn: 1n,
-    file: "timeout-reversal.bin",
-  },
-  {
-    id: "m05",
-    title: "A caught bug: M05",
-    summary:
-      "With M05 the beneficiary bank cancels without a tombstone. A delayed Credit lands after the debit was voided, and the I3 checker stops the run.",
-    seed: 3n,
-    profile: "swarm",
-    mutations: ["M05"],
-    focusTxn: 1n,
-    file: "m05-late-credit.bin",
-  },
-];
+export type StoryId = "clean" | "timeout" | "bug";
+
+export interface RecordedRun {
+  readonly events: number;
+  readonly stateHash: string;
+  readonly traceSha256: string;
+  readonly violation: { readonly invariantId: number; readonly detail: string; readonly seq: number } | null;
+}
+
+interface ManifestEntry {
+  readonly id: string;
+  readonly file: string;
+  readonly seed: string;
+  readonly profile: string;
+  readonly mutations: readonly string[];
+  readonly focusTxn: string;
+  readonly events: number;
+  readonly stateHash: string;
+  readonly traceSha256: string;
+  readonly violation: { readonly invariantId: number; readonly detail: string; readonly seq: number } | null;
+}
+
+function isStoryId(v: string): v is StoryId {
+  return v === "clean" || v === "timeout" || v === "bug";
+}
+
+function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]): { title: string; summary: string } {
+  switch (id) {
+    case "clean":
+      return {
+        title: "A clean payment",
+        summary: `Reserve, credit, commit. Txn ${e.focusTxn} moves money between the two banks with no lost, duplicated, or reordered message, and the PSP reports COMPLETED.`,
+      };
+    case "timeout":
+      return {
+        title: "A timeout that reverses",
+        summary: `Every Credit for txn ${e.focusTxn} is lost. The switch's credit deadline fires, the credit is cancelled, the debit is voided, and the PSP reports REVERSED.`,
+      };
+    case "bug": {
+      const name = mutations.join(", ");
+      const row = mutationTable.mutations.find((m) => m.id === mutations[0]);
+      const what = row === undefined ? "" : `${row.title}. `;
+      return {
+        title: `A caught bug: ${name}`,
+        summary: `With ${name} injected: ${what}The invariant checker stops the run: ${e.violation?.detail ?? "no violation recorded"}.`,
+      };
+    }
+  }
+}
+
+function story(e: ManifestEntry): StoryInfo {
+  const mutations = e.mutations.filter(isMutationName);
+  if (!isStoryId(e.id) || !isProfile(e.profile) || mutations.length !== e.mutations.length) {
+    throw new Error(`stories.json: invalid entry ${e.id}`);
+  }
+  return {
+    id: e.id,
+    ...texts(e.id, e, mutations),
+    seed: BigInt(e.seed),
+    profile: e.profile,
+    mutations,
+    focusTxn: BigInt(e.focusTxn),
+    file: e.file,
+    recorded: { events: e.events, stateHash: e.stateHash, traceSha256: e.traceSha256, violation: e.violation },
+  };
+}
+
+export const STORIES: readonly StoryInfo[] = (manifest.stories as readonly ManifestEntry[]).map(story);
 
 export function storyUrl(story: StoryInfo): URL {
   switch (story.id) {
     case "clean":
-      return new URL("./clean-payment.bin", import.meta.url);
+      return new URL("./clean.bin", import.meta.url);
     case "timeout":
-      return new URL("./timeout-reversal.bin", import.meta.url);
-    case "m05":
-      return new URL("./m05-late-credit.bin", import.meta.url);
+      return new URL("./timeout.bin", import.meta.url);
+    case "bug":
+      return new URL("./bug.bin", import.meta.url);
   }
 }

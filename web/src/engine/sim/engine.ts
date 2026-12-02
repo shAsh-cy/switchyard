@@ -10,8 +10,6 @@ export interface ReplayRequest {
 export interface ReplayResult {
   readonly request: ReplayRequest;
   readonly trace: ArrayBuffer;
-  /** True when the trace is a scripted fixture rather than simulator output. */
-  readonly synthetic: boolean;
   /** Transaction to select first, when the source knows it. */
   readonly focusTxn: bigint | null;
 }
@@ -57,19 +55,31 @@ export class EngineError extends Error {
 }
 
 /**
- * Runs the simulator. Implementations: FixtureSimEngine (bundled traces) now,
- * a WebAssembly engine driven from Web Workers later. Views depend on this
- * interface only.
+ * Runs the simulator. Implementations: WasmSimEngine (the Go simulator in
+ * Web Workers), FixtureSimEngine (bundled recorded traces), and
+ * FallbackSimEngine, which serves the bundled traces while WebAssembly loads
+ * and keeps serving them if it fails. Views depend on this interface only.
  */
 export interface SimEngine {
+  /** Changes when status() changes. */
   readonly capabilities: EngineCapabilities;
+  /** The current status; the same object until it changes. */
   status(): EngineStatus;
+  /** Calls listener whenever status() or capabilities change. Returns an unsubscribe function. */
+  subscribe(listener: () => void): () => void;
   /** Curated stories available without running anything. */
   stories(): readonly StoryInfo[];
   /** Runs one seed in record mode and returns its trace. */
   replay(req: ReplayRequest, signal?: AbortSignal): Promise<ReplayResult>;
   /** Searches seeds until one violates an invariant. */
   hunt(req: HuntRequest, onProgress: (p: HuntProgress) => void, signal?: AbortSignal): Promise<HuntResult>;
+}
+
+/** Throws EngineError "aborted" once signal is aborted. */
+export function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) {
+    throw new EngineError("aborted", "cancelled");
+  }
 }
 
 export function sameRequest(a: ReplayRequest, b: ReplayRequest): boolean {

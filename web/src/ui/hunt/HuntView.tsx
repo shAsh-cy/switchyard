@@ -10,7 +10,7 @@ const titles = new Map(mutationsTable.mutations.map((m) => [m.id, m.title]));
 export function HuntView({ preset }: { readonly preset: MutationName | null }) {
   const svc = useServices();
   const status = useStore(svc.hunt.status);
-  const [mutation, setMutation] = useState<MutationName>(preset ?? "M05");
+  const [mutation, setMutation] = useState<MutationName>(preset ?? "M09");
   const [profile, setProfile] = useState<Profile>("swarm");
   const running = status.kind === "running";
   const caps = svc.engine.capabilities;
@@ -39,7 +39,7 @@ export function HuntView({ preset }: { readonly preset: MutationName | null }) {
             <Status tone="warn">Fixture engine</Status>{" "}
             <span className="text-dim">
               The WebAssembly simulator is not built yet, so a hunt only examines the {svc.engine.stories().length} bundled
-              synthetic seeds. Only M05 has a bundled violating seed.
+              recorded seeds that match the chosen profile.
             </span>
           </p>
         )}

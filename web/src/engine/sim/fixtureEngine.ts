@@ -4,6 +4,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import {
   EngineError,
   sameRequest,
+  throwIfAborted,
   type EngineCapabilities,
   type EngineStatus,
   type HuntProgress,
@@ -34,43 +35,49 @@ export class FetchFixtureSource implements FixtureSource {
 export interface FixtureEngineOptions {
   readonly source: FixtureSource;
   readonly stories?: readonly StoryInfo[];
-  /** Set when a WebAssembly engine was expected but failed to start. */
-  readonly wasmError?: string;
   readonly now?: () => number;
 }
 
 /**
- * Serves bundled, synthetic traces. Used for first paint, tests, and as the
- * fallback when WebAssembly is unavailable. It can replay only the seeds it
- * bundles, and a hunt only examines those seeds.
+ * Serves the bundled traces, which scripts/record-fixtures.sh recorded from
+ * the Go simulator. Used for first paint, tests, and as the fallback when
+ * WebAssembly is unavailable. It can replay only the seeds it bundles, and a
+ * hunt only examines those seeds.
  */
 export class FixtureSimEngine implements SimEngine {
   readonly capabilities: EngineCapabilities = { kind: "fixture", anySeed: false, maxWorkers: 1 };
   private readonly source: FixtureSource;
   private readonly catalog: readonly StoryInfo[];
-  private readonly wasmError: string | undefined;
   private readonly now: () => number;
   private readonly cache = new Map<string, Promise<ArrayBuffer>>();
+  private readonly current: EngineStatus;
 
   constructor(opts: FixtureEngineOptions) {
     this.source = opts.source;
     this.catalog = opts.stories ?? STORIES;
-    this.wasmError = opts.wasmError;
     this.now = opts.now ?? (() => performance.now());
+    this.current = {
+      state: "fixture-only",
+      detail: `Bundled recorded traces only (${this.catalog.length} seeds).`,
+    };
   }
 
   status(): EngineStatus {
-    if (this.wasmError !== undefined) {
-      return { state: "wasm-failed", error: this.wasmError };
-    }
-    return {
-      state: "fixture-only",
-      detail: `Bundled synthetic traces only (${this.catalog.length} seeds). The WebAssembly simulator is not built yet.`,
-    };
+    return this.current;
+  }
+
+  subscribe(): () => void {
+    // The status of a fixture engine never changes.
+    return () => undefined;
   }
 
   stories(): readonly StoryInfo[] {
     return this.catalog;
+  }
+
+  /** Reports whether req is one of the bundled runs. */
+  bundles(req: ReplayRequest): boolean {
+    return this.catalog.some((s) => sameRequest(s, req));
   }
 
   private load(story: StoryInfo): Promise<ArrayBuffer> {
@@ -88,7 +95,6 @@ export class FixtureSimEngine implements SimEngine {
       request: { seed: story.seed, profile: story.profile, mutations: story.mutations },
       // Callers may transfer or keep the buffer; hand out a copy so the cache stays intact.
       trace: trace.slice(0),
-      synthetic: true,
       focusTxn: story.focusTxn,
     };
   }
@@ -100,7 +106,7 @@ export class FixtureSimEngine implements SimEngine {
       const bundled = this.catalog.map((s) => describeStory(s)).join("; ");
       throw new EngineError(
         "unavailable",
-        `Seed ${req.seed} with profile ${req.profile} and ${req.mutations.length > 0 ? req.mutations.join(", ") : "no mutation"} needs the WebAssembly simulator, which is not built yet. Bundled: ${bundled}.`,
+        `Seed ${req.seed} with profile ${req.profile} and ${req.mutations.length > 0 ? req.mutations.join(", ") : "no mutation"} needs the WebAssembly simulator, which is not available. Bundled: ${bundled}.`,
       );
     }
     const trace = await this.load(story);
@@ -121,8 +127,9 @@ export class FixtureSimEngine implements SimEngine {
       };
     };
     const want = mutationBits([req.mutation]);
+    const candidates = this.catalog.filter((s) => s.profile === req.profile);
     onProgress(progress());
-    for (const story of this.catalog) {
+    for (const story of candidates) {
       throwIfAborted(signal);
       // Yield so progress paints and cancellation is observed between seeds.
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -139,7 +146,7 @@ export class FixtureSimEngine implements SimEngine {
     return {
       found: false,
       progress: progress(),
-      reason: `None of the ${explored} bundled seeds runs ${req.mutation}. Hunting other mutations needs the WebAssembly simulator, which is not built yet.`,
+      reason: `None of the ${explored} bundled seeds runs ${req.mutation} with profile ${req.profile}. Hunting it needs the WebAssembly simulator, which is not available.`,
     };
   }
 }
@@ -154,10 +161,4 @@ function lastViolation(d: BinaryTraceDecoder): number {
 function describeStory(s: StoryInfo): string {
   const muts = s.mutations.length > 0 ? ` ${s.mutations.join(",")}` : "";
   return `seed ${s.seed} ${s.profile}${muts}`;
-}
-
-function throwIfAborted(signal: AbortSignal | undefined): void {
-  if (signal?.aborted === true) {
-    throw new EngineError("aborted", "cancelled");
-  }
 }

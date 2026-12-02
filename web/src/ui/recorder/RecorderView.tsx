@@ -129,12 +129,6 @@ function ReadyRecorder({ run, onShareLink, copied }: { readonly run: LoadedRun; 
 
   return (
     <>
-      {run.synthetic && (
-        <p className="text-xs text-dim" data-testid="synthetic-note">
-          Synthetic fixture: scripted to follow the protocol, not recorded from the simulator. Seed {run.request.seed.toString()},
-          profile {run.request.profile}, {run.request.mutations.length > 0 ? `mutation ${run.request.mutations.join(", ")}` : "no mutation"}.
-        </p>
-      )}
       {explanation !== null && (
         <ViolationCard
           seq={explanation.seq}

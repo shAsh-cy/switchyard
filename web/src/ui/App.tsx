@@ -181,7 +181,7 @@ function EngineBanner() {
         {s.state === "wasm-failed" ? (
           <>
             <Status tone="bad">WASM failed to load</Status>{" "}
-            <span className="text-dim">{s.error}. Showing bundled synthetic traces instead; replaying other seeds and hunting are unavailable.</span>
+            <span className="text-dim">{s.error}. Showing the bundled recorded traces instead; replaying other seeds and hunting are unavailable.</span>
           </>
         ) : s.state === "fixture-only" ? (
           <>

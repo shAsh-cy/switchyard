@@ -1,0 +1,49 @@
+{
+  "comment": "Written by scripts/record-fixtures.sh from switchyard-sim run --json. Do not edit.",
+  "stories": [
+    {
+      "id": "clean",
+      "file": "clean.bin",
+      "seed": "1",
+      "profile": "calm",
+      "mutations": [],
+      "focusTxn": "6",
+      "events": 16129,
+      "stateHash": "0x0aa12b5a524ef0a0",
+      "traceSha256": "54fef41775e7e8483e1584584d233e8a28d7271745c253bf8f2c691f321cbc73",
+      "violation": null
+    },
+    {
+      "id": "timeout",
+      "file": "timeout.bin",
+      "seed": "2",
+      "profile": "timeouts",
+      "mutations": [],
+      "focusTxn": "390",
+      "events": 30400,
+      "stateHash": "0xb34a278bff371406",
+      "traceSha256": "cf95beead59ac895fb27d8b51f1011669364635834cb06efb8813384f6e78be2",
+      "violation": null
+    },
+    {
+      "id": "bug",
+      "file": "bug.bin",
+      "seed": "2",
+      "profile": "swarm",
+      "mutations": [
+        "M09"
+      ],
+      "focusTxn": "56",
+      "events": 7731,
+      "stateHash": "0x0e267f5ba38d1196",
+      "traceSha256": "a1b6ee3ef26c4d603309e9d77215860447279940f51b17c5d3fe343ec588bf92",
+      "violation": {
+        "invariant": "I4 no overdraft",
+        "invariantId": 4,
+        "detail": "DebitVoid for txn 56 leaves account bank1/holds at -3596.26 INR (I4)",
+        "txn": "56",
+        "seq": 7727
+      }
+    }
+  ]
+}

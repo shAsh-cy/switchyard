@@ -31,11 +31,7 @@ if (params.get("bench") === "timeline") {
   void import("./bench/timelineBench.ts").then((m) => { m.mount(root); });
 } else {
   const theme = new ThemeController(storage());
-  const engine = new FixtureSimEngine({
-    source: new FetchFixtureSource(),
-    // Lets the "WASM failed to load" state be inspected before a WASM build exists.
-    ...(params.get("simulate") === "wasm-failure" ? { wasmError: "Simulated failure requested by the URL (simulate=wasm-failure)" } : {}),
-  });
+  const engine = new FixtureSimEngine({ source: new FetchFixtureSource() });
   const nav = new AppNavigator(new BrowserUrlStore());
   const recorder = new RecorderSession(engine, animationFrameScheduler);
   const services: Services = {

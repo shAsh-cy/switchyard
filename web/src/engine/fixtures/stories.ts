@@ -19,7 +19,8 @@ import { StoryBuilder, fnv1a64 } from "./builder.ts";
 import { PaymentScript, type PaymentSpec } from "./payment.ts";
 
 // Every trace in this file is SYNTHETIC: scripted to follow docs/PROTOCOL.md,
-// not produced by the simulator. See src/fixtures/catalog.ts.
+// not produced by the simulator. Unit tests and the timeline benchmark use
+// them; the recorder bundles real recorded traces (src/fixtures/catalog.ts).
 
 const BANK1 = NodeID.FirstBank;
 const BANK2 = NodeID.FirstBank + 1;
@@ -35,6 +36,17 @@ export interface StoryParams {
   readonly profile: Profile;
   readonly mutations: readonly MutationName[];
 }
+
+/**
+ * Header parameters of the synthetic stories, used by unit tests. They do not
+ * describe real runs; the bundled stories are recorded by
+ * scripts/record-fixtures.sh.
+ */
+export const SYNTHETIC_PARAMS: Readonly<Record<"clean" | "timeout" | "m05", StoryParams>> = {
+  clean: { seed: 1n, profile: "calm", mutations: [] },
+  timeout: { seed: 2n, profile: "partitions", mutations: [] },
+  m05: { seed: 3n, profile: "swarm", mutations: ["M05"] },
+};
 
 function builderFor(p: StoryParams): StoryBuilder {
   return new StoryBuilder({

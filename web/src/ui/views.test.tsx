@@ -16,10 +16,9 @@ import { ThemeController } from "./theme.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function services(wasmError?: string): Services {
+function services(): Services {
   const engine = new FixtureSimEngine({
     source: { load: () => Promise.reject(new Error("no fixtures in this test")) },
-    ...(wasmError === undefined ? {} : { wasmError }),
   });
   return {
     engine,

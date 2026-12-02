@@ -1,41 +1,26 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EventKind, InvariantID, PSPState, SwitchState } from "../../gen/constants.ts";
-import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { summarizeLedger } from "../state/replay.ts";
 import { mutationBits } from "../sim/params.ts";
-import { benchmarkTrace, cleanStory, m05Story, timeoutStory } from "./stories.ts";
-
-function committed(story: StoryInfo): ArrayBuffer {
-  const b = readFileSync(fileURLToPath(storyUrl(story)));
-  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-}
+import { SYNTHETIC_PARAMS, benchmarkTrace, cleanStory, m05Story, timeoutStory } from "./stories.ts";
 
 const builders = { clean: cleanStory, timeout: timeoutStory, m05: m05Story };
+type SyntheticId = keyof typeof builders;
+const ids = Object.keys(builders) as SyntheticId[];
 
-function finalState(story: StoryInfo) {
-  const d = new BinaryTraceDecoder(committed(story));
+function finalState(id: SyntheticId) {
+  const d = new BinaryTraceDecoder(builders[id](SYNTHETIC_PARAMS[id]));
   return { d, state: new CheckpointIndex(d, 16).stateAt(d.length) };
 }
 
-function story(id: StoryInfo["id"]): StoryInfo {
-  const s = STORIES.find((x) => x.id === id);
-  if (s === undefined) throw new Error(id);
-  return s;
-}
-
-describe("synthetic fixtures", () => {
-  it.each(STORIES)("$file matches its generator byte for byte", (s) => {
-    expect(new Uint8Array(builders[s.id](s))).toEqual(new Uint8Array(committed(s)));
-  });
-
-  it.each(STORIES)("$file carries its seed and mutations in the header and ends with End", (s) => {
-    const d = new BinaryTraceDecoder(committed(s));
-    expect(d.header.seed).toBe(s.seed);
-    expect(d.header.mutationBits).toBe(mutationBits(s.mutations));
+describe("synthetic stories", () => {
+  it.each(ids)("%s carries its seed and mutations in the header and ends with End", (id) => {
+    const p = SYNTHETIC_PARAMS[id];
+    const d = new BinaryTraceDecoder(builders[id](p));
+    expect(d.header.seed).toBe(p.seed);
+    expect(d.header.mutationBits).toBe(mutationBits(p.mutations));
     expect(d.kind(d.length)).toBe(EventKind.EvEnd);
     for (let i = 1; i <= d.length; i++) {
       expect(d.causeSeq(i)).toBeLessThan(i);
@@ -44,7 +29,7 @@ describe("synthetic fixtures", () => {
   });
 
   it("clean payment completes at the switch and the PSP and conserves money", () => {
-    const { state } = finalState(story("clean"));
+    const { state } = finalState("clean");
     const t = state.txns.get(1n);
     expect(t?.switchState).toBe(SwitchState.SwitchCompleted);
     expect(t?.pspState).toBe(PSPState.PSPCompleted);
@@ -56,7 +41,7 @@ describe("synthetic fixtures", () => {
   });
 
   it("timeout story reverses through cancel and void with a tombstone", () => {
-    const { state } = finalState(story("timeout"));
+    const { state } = finalState("timeout");
     const t = state.txns.get(1n);
     expect(t?.switchState).toBe(SwitchState.SwitchReversed);
     expect(t?.pspState).toBe(PSPState.PSPReversed);
@@ -69,7 +54,7 @@ describe("synthetic fixtures", () => {
   });
 
   it("M05 story ends on an I3 violation after a credit that follows the void", () => {
-    const { d, state } = finalState(story("m05"));
+    const { d, state } = finalState("m05");
     expect(state.violations).toHaveLength(1);
     const v = state.violations[0];
     expect(v?.invariant).toBe(InvariantID.InvI3);

@@ -50,8 +50,8 @@ export function HowItWorks() {
       <section>
         <h2 className="font-semibold">What this page runs</h2>
         <p className="text-dim">
-          Until the simulator&apos;s WebAssembly build lands, the recorder serves three synthetic traces scripted to follow
-          the protocol. They are labelled as synthetic wherever they appear.
+          Until the simulator&apos;s WebAssembly build lands, the recorder serves three traces recorded from the Go
+          simulator and bundled with the page.
         </p>
       </section>
     </article>

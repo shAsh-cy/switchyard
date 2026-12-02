@@ -37,7 +37,8 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
           <h2 id="first-run-title" className="text-base font-semibold">Start here: three runs of the switch</h2>
           <p className="text-dim">
             Each story is a recorded run. Watch messages move between the PSP, the switch, and the two banks, then open
-            the inspector to see balances and states at any event. These are synthetic traces bundled with the page.
+            the inspector to see balances and states at any event. Each trace was recorded from the simulator and is
+            bundled with the page, so it plays before the simulator has loaded.
           </p>
         </div>
         <button type="button" className="btn shrink-0" onClick={onDismiss}>Dismiss</button>
