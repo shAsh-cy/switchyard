@@ -41,7 +41,7 @@ full: check pg-test pg-parity wasm-parity e2e mutation-table-reduced bench secur
 # ---- Go ------------------------------------------------------------------
 
 fmt-check:
-	@out=$$(gofmt -l cmd internal tools); \
+	@out=$$(git ls-files -co --exclude-standard -- '*.go' ':!:web/**' | xargs -r gofmt -l); \
 	if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 
 vet:
