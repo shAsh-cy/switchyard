@@ -77,6 +77,41 @@ func TestExportName(t *testing.T) {
 	}
 }
 
+// TestGroups checks that a group collects unexported constants by prefix in
+// declaration order, and that a prefix matching nothing is an error.
+func TestGroups(t *testing.T) {
+	const tracePkg = "github.com/shAsh-cy/switchyard/internal/trace"
+	got, err := generate([]source{{path: tracePkg, groupsOnly: true, groups: []group{
+		{prefix: "rec", name: "RecordOffset"},
+	}}})
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	for _, want := range []string{
+		"export const TraceRecordOffset = {\n  time: 0,\n  cause: 8,",
+		"  msgID: 24,\n",
+		"  flags: 63,\n} as const;\n",
+	} {
+		if !bytes.Contains(got, []byte(want)) {
+			t.Errorf("output lacks %q:\n%s", want, got)
+		}
+	}
+	if bytes.Contains(got, []byte("TraceVersion")) {
+		t.Error("groupsOnly emitted the exported constants")
+	}
+	if _, err := generate([]source{{path: tracePkg, groups: []group{{prefix: "nothing", name: "X"}}}}); err == nil {
+		t.Fatal("an empty group did not fail")
+	}
+}
+
+func TestLowerFirst(t *testing.T) {
+	for in, want := range map[string]string{"": "", "MsgID": "msgID", "x": "x"} {
+		if got := lowerFirst(in); got != want {
+			t.Errorf("lowerFirst(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 // firstDifference describes the first line at which got and want differ.
 func firstDifference(got, want []byte) string {
 	g := bytes.Split(got, []byte("\n"))

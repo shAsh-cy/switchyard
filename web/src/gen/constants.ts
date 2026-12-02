@@ -393,3 +393,45 @@ export const TraceVersion = 1;
 
 export const flagNames: Readonly<Record<number, string>> = {
 };
+
+export const TraceHeaderOffset = {
+  magic: 0,
+  version: 4,
+  recordSize: 6,
+  seed: 8,
+  mutations: 16,
+  profileDigest: 24,
+  nodes: 32,
+  banks: 33,
+  reserved: 34,
+} as const;
+
+export const TraceRecordOffset = {
+  time: 0,
+  cause: 8,
+  txn: 16,
+  msgID: 24,
+  amount: 32,
+  account: 40,
+  account2: 48,
+  kind: 56,
+  node: 57,
+  peer: 58,
+  msg: 59,
+  stateFrom: 60,
+  stateTo: 61,
+  result: 62,
+  flags: 63,
+} as const;
+
+// ---- package sim ----
+
+export const SimProfiles = [
+  "swarm",
+  "calm",
+  "lossy",
+  "partitions",
+  "crashy",
+  "clocks",
+  "timeouts",
+] as const;

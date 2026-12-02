@@ -29,6 +29,21 @@ type source struct {
 	// optional skips the package while it does not exist yet, so that the
 	// generator keeps working while another workstream creates it.
 	optional bool
+	// groupsOnly skips the exported constants and name tables and emits only
+	// the groups, for packages of which the web needs a few values.
+	groupsOnly bool
+	// groups collect constants by name prefix, exported or not, in
+	// declaration order.
+	groups []group
+}
+
+// group renders the constants whose names start with prefix as one
+// TypeScript value: an object keyed by the rest of the name, or a list of
+// the values.
+type group struct {
+	prefix string
+	name   string
+	list   bool
 }
 
 // sources are emitted in this order. Adding a package is one line here,
@@ -36,7 +51,13 @@ type source struct {
 var sources = []source{
 	{path: "github.com/shAsh-cy/switchyard/internal/core/mutation"},
 	{path: "github.com/shAsh-cy/switchyard/internal/core"},
-	{path: "github.com/shAsh-cy/switchyard/internal/trace", optional: true},
+	{path: "github.com/shAsh-cy/switchyard/internal/trace", optional: true, groups: []group{
+		{prefix: "hdr", name: "HeaderOffset"},
+		{prefix: "rec", name: "RecordOffset"},
+	}},
+	{path: "github.com/shAsh-cy/switchyard/internal/sim", optional: true, groupsOnly: true, groups: []group{
+		{prefix: "Profile", name: "Profiles", list: true},
+	}},
 }
 
 // outputPerm is the mode of a newly created output file.
@@ -79,32 +100,46 @@ func generate(srcs []source) ([]byte, error) {
 	}
 	var buf bytes.Buffer
 	buf.WriteString(header)
-	for _, p := range pkgs {
+	for _, l := range pkgs {
+		p := l.pkg
 		g := &generator{enums: map[string][]enumConst{}, tables: map[string][]enumConst{}, pkgPath: p.PkgPath}
-		g.collectConsts(p.Types.Scope())
-		g.collectTables(p)
+		if !l.src.groupsOnly {
+			g.collectConsts(p.Types.Scope())
+			g.collectTables(p)
+		}
 		g.write(&buf, p.Name)
+		for _, gr := range l.src.groups {
+			if err := writeGroup(&buf, p, gr); err != nil {
+				return nil, err
+			}
+		}
 	}
 	return buf.Bytes(), nil
 }
 
+// loaded is one package together with the source that named it.
+type loaded struct {
+	src source
+	pkg *packages.Package
+}
+
 // load returns the packages of srcs in the order of srcs, without the
 // optional ones that do not exist.
-func load(srcs []source) ([]*packages.Package, error) {
+func load(srcs []source) ([]loaded, error) {
 	mode := packages.NeedName | packages.NeedFiles | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo
 	paths := make([]string, len(srcs))
 	for i, s := range srcs {
 		paths[i] = s.path
 	}
-	loaded, err := packages.Load(&packages.Config{Mode: mode}, paths...)
+	pkgs, err := packages.Load(&packages.Config{Mode: mode}, paths...)
 	if err != nil {
 		return nil, fmt.Errorf("load: %w", err)
 	}
-	byPath := make(map[string]*packages.Package, len(loaded))
-	for _, p := range loaded {
+	byPath := make(map[string]*packages.Package, len(pkgs))
+	for _, p := range pkgs {
 		byPath[p.PkgPath] = p
 	}
-	out := make([]*packages.Package, 0, len(srcs))
+	out := make([]loaded, 0, len(srcs))
 	for _, s := range srcs {
 		p := byPath[s.path]
 		missing := p == nil || len(p.GoFiles) == 0
@@ -117,7 +152,7 @@ func load(srcs []source) ([]*packages.Package, error) {
 		if len(p.Errors) > 0 {
 			return nil, fmt.Errorf("package %s: %v", s.path, p.Errors[0])
 		}
-		out = append(out, p)
+		out = append(out, loaded{src: s, pkg: p})
 	}
 	return out, nil
 }
@@ -260,4 +295,68 @@ func compareNumeric(a, b string) int {
 		return 1
 	}
 	return 0
+}
+
+// writeGroup renders the constants of p whose names start with gr.prefix, in
+// declaration order. It fails when none match, so that a renamed constant
+// cannot silently empty the group.
+func writeGroup(buf *bytes.Buffer, p *packages.Package, gr group) error {
+	var consts []enumConst
+	for _, f := range p.Syntax {
+		consts = append(consts, groupConsts(p.TypesInfo, f, gr.prefix)...)
+	}
+	if len(consts) == 0 {
+		return fmt.Errorf("package %s: no constants with prefix %q", p.PkgPath, gr.prefix)
+	}
+	name := exportName(p.Name, gr.name)
+	if gr.list {
+		fmt.Fprintf(buf, "\nexport const %s = [\n", name)
+		for _, c := range consts {
+			fmt.Fprintf(buf, "  %s,\n", c.value)
+		}
+		buf.WriteString("] as const;\n")
+		return nil
+	}
+	fmt.Fprintf(buf, "\nexport const %s = {\n", name)
+	for _, c := range consts {
+		fmt.Fprintf(buf, "  %s: %s,\n", lowerFirst(strings.TrimPrefix(c.name, gr.prefix)), c.value)
+	}
+	buf.WriteString("} as const;\n")
+	return nil
+}
+
+// groupConsts returns the constants declared in f whose names start with
+// prefix and continue with an upper-case letter, in declaration order.
+func groupConsts(info *types.Info, f *ast.File, prefix string) []enumConst {
+	var out []enumConst
+	for _, decl := range f.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.CONST {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			for _, id := range spec.(*ast.ValueSpec).Names {
+				rest, ok := strings.CutPrefix(id.Name, prefix)
+				if !ok || rest == "" || rest[0] < 'A' || rest[0] > 'Z' {
+					continue
+				}
+				c, ok := info.Defs[id].(*types.Const)
+				if !ok {
+					continue
+				}
+				if ec, ok := renderConst(id.Name, c.Val()); ok {
+					out = append(out, ec)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// lowerFirst turns "MsgID" into "msgID".
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
 }
