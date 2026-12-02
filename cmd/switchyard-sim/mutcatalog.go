@@ -62,9 +62,10 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"the switch already acted on.",
 		expected: []string{"I8", "I9"},
 		notes: "Only a bank storage crash that loses the commit (a crash before the write or a torn " +
-			"write) shows the bug. A lost reserve leaves the later DebitCommit unanswered (I8); a " +
-			"lost credit, commit, or void leaves money that the ledgers cannot account for, which " +
-			"the conservation check I7 reports before I9 runs.",
+			"write) shows the bug. The switch has already acted on the lost result: for example a " +
+			"lost reserve leaves the later DebitCommit unanswered, and a lost credit, commit, or " +
+			"void leaves ledgers that contradict the switch's outcome. Which invariant fires " +
+			"first depends on the step that was lost.",
 	},
 	mutation.M07: {
 		title:       "Fingerprint ignored",
@@ -79,15 +80,19 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 		notes: "The bank's per-transaction state table refuses a second reserve, commit, void, or " +
 			"credit on its own, so the retried request is not applied twice and I2 cannot fire. " +
 			"The bank answers the retry with its new msg_id, which the switch fences, so a " +
-			"payment whose original request or answer was lost never moves on (I8).",
+			"payment whose original request or answer was lost never moves on (I8). Every such " +
+			"payment re-sends until the liveness bound and the bank records an inbox entry per " +
+			"re-send, so some runs are long. A run that reaches the simulator's event limit " +
+			"(sim.DefaultMaxEvents) before the liveness bound ends without a verdict and counts " +
+			"as not detecting.",
 	},
 	mutation.M09: {
 		title:       "Torn WAL record accepted",
 		description: "Recovery accepts a torn write-ahead-log record instead of discarding it.",
 		expected:    []string{"I1"},
-		notes: "The accepted prefix of a batch can hold a posting's balance update without the " +
-			"rest of the step, so the checkers' mirror of the ledger and the bank's own " +
-			"balances disagree.",
+		notes: "The accepted prefix of a torn batch holds only part of a step, for example a " +
+			"posting's balance updates without the transaction record that explains them. Which " +
+			"invariant fires first depends on which part survived.",
 	},
 	mutation.M10: {
 		title:       "Timers not re-armed",
@@ -102,5 +107,15 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 // detect the mutations.
 func writeChanges(w *textWriter) {
 	w.printf("## Workload and profile changes\n\n")
-	w.printf("None. The workload and the fault profiles are those used by every search.\n\n")
+	w.printf("None. The workload and the fault profiles are those used by every search; the\n")
+	w.printf("tight-timeouts family of the swarm profile already makes deadlines fire while\n")
+	w.printf("messages are in flight (M03, M04, M05), and the crash family's storage faults\n")
+	w.printf("crash inside commits often enough for M02, M06, and M10.\n\n")
+	w.printf("One change was tried and reverted. A full run missed M08 in one search because\n")
+	w.printf("a run reached the simulator's event limit before the liveness bound. A floor of\n")
+	w.printf("20 ms on the scaled retry and poll caps of the tight-timeouts family did not\n")
+	w.printf("bring that run under the limit: its events come from the number of stuck\n")
+	w.printf("payments, not from fast retries. Raising the event limit or making the\n")
+	w.printf("simulator's storage view cheaper to grow is outside this table's scope; see the\n")
+	w.printf("M08 section.\n\n")
 }
