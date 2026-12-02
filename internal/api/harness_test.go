@@ -78,7 +78,10 @@ func (c *clock) advance(d time.Duration) {
 type protocol struct {
 	api.Protocol
 	overloaded bool
+	notReady   bool
 }
+
+func (p *protocol) Ready() bool { return !p.notReady && p.Protocol.Ready() }
 
 func (p *protocol) Admit(m *core.Message) error {
 	if p.overloaded {

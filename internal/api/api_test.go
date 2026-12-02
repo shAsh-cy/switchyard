@@ -314,7 +314,10 @@ func TestOverloadedAnswers429(t *testing.T) {
 func TestHealth(t *testing.T) {
 	e := newEnv(t, api.Config{})
 	expect(t, e.do(request{method: http.MethodGet, path: "/healthz"}), http.StatusOK, "")
+	e.d.Drive(t, e.d.Ready) // the actors recover in the background
 	expect(t, e.do(request{method: http.MethodGet, path: "/readyz"}), http.StatusOK, "")
+	e.protocol.notReady = true
+	expect(t, e.do(request{method: http.MethodGet, path: "/readyz"}), http.StatusServiceUnavailable, "unavailable")
 	expect(t, e.do(request{method: http.MethodPost, path: "/healthz"}), http.StatusMethodNotAllowed, "bad_request")
 	expect(t, e.do(request{method: http.MethodGet, path: "/nope"}), http.StatusNotFound, "not_found")
 }
