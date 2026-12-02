@@ -2,33 +2,356 @@
 // with a transactional outbox, fencing, deadlines, and retries
 // (docs/PROTOCOL.md §4). The package is not named "switch" because that is a
 // Go keyword.
+//
+// Every transition writes the new state and the request it makes outstanding
+// (the outbox entry) in one Storage.Update, and only then sends. A retry
+// timer re-sends the outstanding request with exponential backoff and full
+// jitter; at most one retry timer is pending per transaction (ADR 0012).
+//
+// # Persisted encodings
+//
+// All integers are little-endian.
+//
+// Transaction record (key SpaceTxn, ID = TxnID), 40 bytes:
+//
+//	offset 0   uint8   record version, 1
+//	offset 1   uint8   state (core.SwitchState)
+//	offset 2   6 bytes zero
+//	offset 8   int64   amount in paise
+//	offset 16  uint64  payer account
+//	offset 24  uint64  payee account
+//	offset 32  uint64  tenant
+//
+// Outbox entry (key SpaceOutbox, ID = TxnID): the core.EncodedSize encoding
+// (core.Message.AppendBinary) of the outstanding request with a zero tag. It
+// is sealed when sent. Terminal transactions have no outbox entry.
 package switching
 
 import (
-	"errors"
+	"encoding/binary"
+	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/ordered"
 )
 
+// TxnRecordSize is the size of an encoded transaction record.
+const TxnRecordSize = 40
+
+const txnRecordVersion = 1
+
+// txn is the switch's state for one payment.
+type txn struct {
+	// req is the outstanding request, from the outbox. Kind is MsgNone when
+	// nothing is outstanding.
+	req    core.Message
+	amount core.Paise
+	payer  core.AccountID
+	payee  core.AccountID
+	tenant core.TenantID
+	state  core.SwitchState
+	// attempt counts re-sends of req, for the backoff. Not persisted.
+	attempt uint32
+	// retryPending is set while a retry timer is armed (ADR 0012). Not
+	// persisted.
+	retryPending bool
+}
+
 // Switch is the switch actor. It implements core.Actor and core.SwitchView.
-type Switch struct{ env core.Env }
+type Switch struct {
+	env     core.Env
+	txns    map[core.TxnID]*txn
+	backoff Backoff
+	// Scratch values reused by every step so that the hot path does not
+	// allocate.
+	batch core.Batch
+	buf   []byte
+	out   core.Message
+	ev    core.Event
+	next  txn
+}
 
 // New constructs a switch for env. Call Recover before use.
 func New(env core.Env) (*Switch, error) {
-	return &Switch{env: env}, errors.New("switching: not implemented")
+	return &Switch{
+		env:     env,
+		txns:    make(map[core.TxnID]*txn),
+		backoff: Backoff{Base: env.Config.RetryBase, Cap: env.Config.RetryCap},
+		buf:     make([]byte, 0, core.EncodedSize),
+	}, nil
 }
 
 // Factory adapts New to core.Factory.
 func Factory(env core.Env) (core.Actor, error) { return New(env) }
 
-// Recover implements core.Actor.
-func (s *Switch) Recover() error { return nil }
+// Recover implements core.Actor. It rebuilds every transaction from storage,
+// re-sends every outbox entry, and re-arms one retry timer per non-terminal
+// transaction plus the deadline of its state, for the full duration.
+func (s *Switch) Recover() error {
+	s.txns = make(map[core.TxnID]*txn)
+	if err := s.env.Store.Load(s.restore); err != nil {
+		return fmt.Errorf("switch: recover: %w", err)
+	}
+	for _, id := range ordered.Keys(s.txns) {
+		t := s.txns[id]
+		if t.state.Terminal() {
+			continue
+		}
+		s.send(&t.req)
+		s.rearm(id, t)
+	}
+	return nil
+}
+
+// rearm arms the retry timer and the state's deadline after a restart.
+// Mutation M10 skips this.
+func (s *Switch) rearm(id core.TxnID, t *txn) {
+	s.armRetry(id, t)
+	s.armDeadline(id, t.state)
+}
+
+func (s *Switch) restore(k core.Key, v []byte) error {
+	switch k.Space {
+	case core.SpaceTxn:
+		t, err := decodeTxn(v)
+		if err != nil {
+			return fmt.Errorf("txn %d: %w", k.ID, err)
+		}
+		s.txns[core.TxnID(k.ID)] = t
+		return nil
+	case core.SpaceOutbox:
+		t := s.txns[core.TxnID(k.ID)]
+		if t == nil {
+			return fmt.Errorf("outbox %d without a transaction: %w", k.ID, core.ErrCorrupt)
+		}
+		if err := core.DecodeMessage(v, &t.req); err != nil {
+			return fmt.Errorf("outbox %d: %w", k.ID, err)
+		}
+		return nil
+	case core.SpaceMeta, core.SpaceAccount, core.SpaceInbox, core.SpaceIdem:
+	}
+	return fmt.Errorf("unexpected key space %d: %w", k.Space, core.ErrCorrupt)
+}
 
 // Handle implements core.Actor.
-func (s *Switch) Handle(*core.Message) error { return nil }
+func (s *Switch) Handle(m *core.Message) error {
+	if s.env.Auth.Verify(m) != nil {
+		s.ignore(m)
+		return nil
+	}
+	switch m.Kind {
+	case core.MsgPay:
+		if m.From == core.NodePSP {
+			return s.pay(m)
+		}
+	case core.MsgStatus:
+		if m.From == core.NodePSP {
+			s.replyStatus(m)
+			return nil
+		}
+	case core.MsgReserveReply, core.MsgCreditReply, core.MsgCommitReply, core.MsgVoidReply, core.MsgCancelReply:
+		return s.result(m)
+	case core.MsgNone, core.MsgClientPay, core.MsgClientStatus, core.MsgClientReply, core.MsgStatusReply,
+		core.MsgDebitReserve, core.MsgDebitCommit, core.MsgDebitVoid, core.MsgCredit, core.MsgCreditCancel,
+		core.MsgOpenAccount, core.MsgOpenReply:
+	}
+	s.ignore(m)
+	return nil
+}
 
 // Fire implements core.Actor.
-func (s *Switch) Fire(core.Timer) error { return nil }
+func (s *Switch) Fire(tm core.Timer) error {
+	t := s.txns[tm.Txn]
+	if t == nil {
+		return nil
+	}
+	if tm.Kind == core.TimerRetry {
+		s.retry(tm.Txn, t)
+		return nil
+	}
+	if next, ok := onDeadline(t.state, tm.Kind); ok {
+		return s.move(tm.Txn, t, next)
+	}
+	return nil
+}
 
 // Txns implements core.SwitchView.
-func (s *Switch) Txns(func(core.TxnID, core.SwitchState)) {}
+func (s *Switch) Txns(visit func(core.TxnID, core.SwitchState)) {
+	for _, id := range ordered.Keys(s.txns) {
+		visit(id, s.txns[id].state)
+	}
+}
+
+// pay handles a Pay. A known transaction gets its current status; a new one
+// is validated and either started or failed without contacting any bank.
+func (s *Switch) pay(m *core.Message) error {
+	if s.txns[m.Txn] != nil {
+		s.replyStatus(m)
+		return nil
+	}
+	t := &txn{amount: m.Amount, payer: m.Payer, payee: m.Payee, tenant: m.Tenant}
+	next := core.SwitchFailed
+	if s.valid(m) {
+		next = core.SwitchInitiated
+	}
+	if err := s.move(m.Txn, t, next); err != nil {
+		return err
+	}
+	s.txns[m.Txn] = t
+	s.replyStatus(m)
+	return nil
+}
+
+func (s *Switch) valid(m *core.Message) bool {
+	return m.Amount >= 1 && m.Amount <= core.MaxPaymentAmount &&
+		s.bankExists(m.Payer.Bank()) && s.bankExists(m.Payee.Bank())
+}
+
+// bankExists reports whether b is in [FirstBank, BankNode(Banks-1)].
+func (s *Switch) bankExists(b core.NodeID) bool {
+	return b >= core.FirstBank && int(b-core.FirstBank) < s.env.Banks
+}
+
+// result handles a bank reply after fencing it.
+func (s *Switch) result(m *core.Message) error {
+	t := s.txns[m.Txn]
+	if t == nil || fenced(t, m) {
+		s.ignore(m)
+		return nil
+	}
+	next, ok := onResult(t.state, m)
+	if !ok {
+		s.ignore(m)
+		return nil
+	}
+	return s.move(m.Txn, t, next)
+}
+
+// move commits t's transition to next together with the request next keeps
+// outstanding, then observes, sends, and arms timers. t is changed only
+// after the commit succeeds.
+func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
+	s.next = *t
+	s.next.state = next
+	s.next.req = request(id, t, next)
+	if err := s.commit(id, &s.next); err != nil {
+		return fmt.Errorf("switch: txn %d to %s: %w", id, next, err)
+	}
+	from := t.state
+	*t = s.next
+	t.attempt = 0
+	s.ev = core.Event{Kind: core.EvTransition, Node: s.env.Node, Txn: id, StateFrom: from.Code(), StateTo: next.Code()}
+	s.env.Observer.Observe(&s.ev)
+	if next.Terminal() {
+		return nil
+	}
+	s.send(&t.req)
+	s.armDeadline(id, next)
+	if !t.retryPending {
+		s.armRetry(id, t)
+	}
+	return nil
+}
+
+// commit writes the transaction record and its outbox entry in one Update.
+// Mutation M02 splits this into two commits.
+func (s *Switch) commit(id core.TxnID, t *txn) error {
+	s.batch.Reset()
+	s.buf = appendTxn(s.buf[:0], t)
+	s.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(id)}, s.buf)
+	outbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}
+	if t.state.Terminal() {
+		s.batch.Delete(outbox)
+	} else {
+		s.buf = t.req.AppendBinary(s.buf[:0])
+		s.batch.Put(outbox, s.buf)
+	}
+	return s.env.Store.Update(&s.batch)
+}
+
+// retry handles the retry timer: it re-sends the outstanding request and
+// re-arms. Mutation M08 gives the re-sent request a fresh msg_id here.
+func (s *Switch) retry(id core.TxnID, t *txn) {
+	t.retryPending = false
+	if t.state.Terminal() || t.req.Kind == core.MsgNone {
+		return
+	}
+	s.send(&t.req)
+	t.attempt++
+	s.armRetry(id, t)
+}
+
+func (s *Switch) armRetry(id core.TxnID, t *txn) {
+	t.retryPending = true
+	s.env.Clock.Arm(s.backoff.Delay(t.attempt, s.env.Rand), core.Timer{Txn: id, Kind: core.TimerRetry})
+}
+
+func (s *Switch) armDeadline(id core.TxnID, st core.SwitchState) {
+	if kind, d := deadline(st, &s.env.Config); kind != core.TimerNone {
+		s.env.Clock.Arm(d, core.Timer{Txn: id, Kind: kind})
+	}
+}
+
+// send seals and sends a copy of req. A missing outbox entry (MsgNone) sends
+// nothing.
+func (s *Switch) send(req *core.Message) {
+	if req.Kind == core.MsgNone {
+		return
+	}
+	s.out = *req
+	s.env.Auth.Seal(&s.out)
+	s.env.Net.Send(&s.out)
+}
+
+// replyStatus answers a Pay or Status with the current status, UNKNOWN for a
+// transaction never seen.
+func (s *Switch) replyStatus(m *core.Message) {
+	status := core.StatusUnknown
+	if t := s.txns[m.Txn]; t != nil {
+		status = t.state.Status()
+	}
+	s.out = core.Message{ID: m.ID, Txn: m.Txn, Kind: core.MsgStatusReply, From: s.env.Node, To: m.From, Status: status}
+	s.env.Auth.Seal(&s.out)
+	s.env.Net.Send(&s.out)
+}
+
+func (s *Switch) ignore(m *core.Message) {
+	s.ev = core.Event{
+		Kind:   core.EvIgnored,
+		Node:   s.env.Node,
+		Peer:   m.From,
+		Txn:    m.Txn,
+		MsgID:  m.ID,
+		Msg:    m.Kind,
+		Result: m.Result,
+	}
+	s.env.Observer.Observe(&s.ev)
+}
+
+func appendTxn(dst []byte, t *txn) []byte {
+	dst = append(dst, txnRecordVersion, byte(t.state), 0, 0, 0, 0, 0, 0)
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(t.amount))
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(t.payer))
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(t.payee))
+	return binary.LittleEndian.AppendUint64(dst, uint64(t.tenant))
+}
+
+func decodeTxn(v []byte) (*txn, error) {
+	const padStart, padEnd = 2, 8
+	if len(v) != TxnRecordSize || v[0] != txnRecordVersion {
+		return nil, core.ErrCorrupt
+	}
+	for _, c := range v[padStart:padEnd] {
+		if c != 0 {
+			return nil, core.ErrCorrupt
+		}
+	}
+	le := binary.LittleEndian
+	return &txn{
+		state:  core.SwitchState(v[1]),
+		amount: core.Paise(le.Uint64(v[8:])),
+		payer:  core.AccountID(le.Uint64(v[16:])),
+		payee:  core.AccountID(le.Uint64(v[24:])),
+		tenant: core.TenantID(le.Uint64(v[32:])),
+	}, nil
+}
