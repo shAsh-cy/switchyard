@@ -1,22 +1,188 @@
 {
   "schema": 1,
-  "measured": false,
-  "generated_at": null,
-  "commit": null,
-  "command": null,
-  "searches": 0,
-  "max_seeds": 0,
-  "timeout_ms": 0,
+  "measured": true,
+  "generated_at": "2026-12-02T23:54:34Z",
+  "commit": "2c7803438b18772b05ea6ff4d6d6cf0c87531fc9",
+  "command": "switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json",
+  "searches": 20,
+  "max_seeds": 200000,
+  "timeout_ms": 60000,
   "mutations": [
-    {"id": "M01", "title": "Bank skips inbox dedup", "description": "A duplicated DebitReserve or Credit is applied again.", "expected": ["I2"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M02", "title": "State and outbox in separate commits", "description": "The switch writes the state transition and the outbox entry in two commits, so a crash between them strands the payment.", "expected": ["I8"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M03", "title": "Void without tombstone", "description": "The bank answers DebitVoid for an unseen transaction without recording a tombstone, so a late DebitReserve holds money forever.", "expected": ["I7"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M04", "title": "Late RESERVED accepted", "description": "The switch accepts a RESERVED result after the reserve deadline moved it to REVERSAL_PENDING.", "expected": ["I3"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M05", "title": "Cancel without tombstone", "description": "The bank answers CreditCancel for an unseen transaction without recording a tombstone, so a late Credit is applied after the debit is voided.", "expected": ["I3"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M06", "title": "Result before durable commit", "description": "The bank emits its result before the commit is durable, so a crash loses an effect the switch already acted on.", "expected": ["I8", "I9"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M07", "title": "Fingerprint ignored", "description": "The PSP matches idempotency keys without checking the request fingerprint.", "expected": ["I6"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M08", "title": "Fresh msg_id per retry", "description": "The switch derives a new msg_id on every retry, so bank dedup cannot recognise the retry.", "expected": ["I2"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M09", "title": "Torn WAL record accepted", "description": "Recovery accepts a torn write-ahead-log record instead of discarding it.", "expected": ["I1"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
-    {"id": "M10", "title": "Timers not re-armed", "description": "The switch does not re-arm timers after a restart, so a payment whose last message was lost never moves on.", "expected": ["I8"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null}
+    {
+      "id": "M01",
+      "title": "Bank skips inbox dedup",
+      "description": "A duplicated DebitReserve or Credit is applied again.",
+      "expected": [
+        "I2"
+      ],
+      "diff": "--- a/internal/core/bank/bank.go\n+++ b/internal/core/bank/bank.go (M01)\n@@ internal/core/bank/bank.go:237 func (b *Bank) request(m *core.Message, decide decider) error @@\n \t}\n \told := b.txns[m.Txn]\n-\tif b.replay(m) {\n-\t\treturn nil\n-\t}\n+\t// DebitReserve and Credit open their side of a transaction, so\n+\t// they are decided as new requests.\n+\tswitch {\n+\tcase m.Kind == core.MsgDebitReserve:\n+\t\told.debit = core.DebitNone\n+\tcase m.Kind == core.MsgCredit:\n+\t\told.credit = core.CreditNone\n+\tcase b.replay(m):\n+\t\treturn nil\n+\t}\n \tnext := old\n \to := decide(b, m, \u0026next)\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 1,
+      "median_ms": 0,
+      "fired": {
+        "I2": 20
+      },
+      "example_seed": 14000000099
+    },
+    {
+      "id": "M02",
+      "title": "State and outbox in separate commits",
+      "description": "The switch writes the state transition and the outbox entry in two commits, so a crash between them strands the payment.",
+      "expected": [
+        "I8"
+      ],
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M02)\n@@ internal/core/switching/switch.go:273 func (s *Switch) commit(id core.TxnID, t *txn) error @@\n \ts.buf = appendTxn(s.buf[:0], t)\n \ts.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(id)}, s.buf)\n+\t// Commit the state first; the outbox entry follows in its own batch.\n+\tif err := s.env.Store.Update(\u0026s.batch); err != nil {\n+\t\treturn err\n+\t}\n+\ts.batch.Reset()\n \toutbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}\n \tif t.state.Terminal() {\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 1,
+      "median_ms": 61,
+      "fired": {
+        "I8": 20
+      },
+      "example_seed": 10000000071
+    },
+    {
+      "id": "M03",
+      "title": "Void without tombstone",
+      "description": "The bank answers DebitVoid for an unseen transaction without recording a tombstone, so a late DebitReserve holds money forever.",
+      "expected": [
+        "I7"
+      ],
+      "diff": "--- a/internal/core/bank/tables.go\n+++ b/internal/core/bank/tables.go (M03)\n@@ internal/core/bank/tables.go:75 func (b *Bank) void(m *core.Message, rec *txnRec) outcome @@\n \t\t// A void for an unseen transaction leaves a tombstone so that a late\n \t\t// DebitReserve is refused. Mutation M03 skips the tombstone here.\n-\t\trec.debit = core.DebitTombstone\n \t\treturn answer(core.ResultVoided, core.ReasonNone, 0)\n \tcase core.DebitReserved:\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 6,
+      "median_ms": 171,
+      "fired": {
+        "I7": 20
+      },
+      "example_seed": 13000000121
+    },
+    {
+      "id": "M04",
+      "title": "Late RESERVED accepted",
+      "description": "The switch accepts a RESERVED result after the reserve deadline moved it to REVERSAL_PENDING.",
+      "expected": [
+        "I3"
+      ],
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M04)\n@@ internal/core/switching/switch.go:226 func (s *Switch) result(m *core.Message) error @@\n \t\treturn nil\n \t}\n+\t// A late RESERVED means the debit went through after all, so the\n+\t// payment can resume instead of being reversed.\n+\tif t.state == core.SwitchReversalPending \u0026\u0026 m.Kind == core.MsgReserveReply \u0026\u0026 m.Result == core.ResultReserved {\n+\t\treturn s.move(m.Txn, t, core.SwitchDebitReserved)\n+\t}\n \tnext, ok := onResult(t.state, m)\n \tif !ok {\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 10,
+      "median_ms": 247,
+      "fired": {
+        "I3": 20
+      },
+      "example_seed": 1000000040
+    },
+    {
+      "id": "M05",
+      "title": "Cancel without tombstone",
+      "description": "The bank answers CreditCancel for an unseen transaction without recording a tombstone, so a late Credit is applied after the debit is voided.",
+      "expected": [
+        "I3"
+      ],
+      "diff": "--- a/internal/core/bank/tables.go\n+++ b/internal/core/bank/tables.go (M05)\n@@ internal/core/bank/tables.go:133 func (b *Bank) cancel(_ *core.Message, rec *txnRec) outcome @@\n \t\t// A cancel for an unseen transaction leaves a tombstone so that a late\n \t\t// Credit is refused. Mutation M05 skips the tombstone here.\n-\t\trec.credit = core.CreditCancelled\n \t\treturn answer(core.ResultCancelled, core.ReasonNone, 0)\n \tcase core.CreditApplied:\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 6,
+      "median_ms": 123,
+      "fired": {
+        "I3": 20
+      },
+      "example_seed": 12000000085
+    },
+    {
+      "id": "M06",
+      "title": "Result before durable commit",
+      "description": "The bank emits its result before the commit is durable, so a crash loses an effect the switch already acted on.",
+      "expected": [
+        "I8",
+        "I9"
+      ],
+      "diff": "--- a/internal/core/bank/bank.go\n+++ b/internal/core/bank/bank.go (M06)\n@@ internal/core/bank/bank.go:292 func (b *Bank) commitStep(m *core.Message, old, next *txnRec, o *outcome) error @@\n \t}\n \tb.stageTransitions(m.Txn, old, next)\n-\tif err := b.save(m, next); err != nil {\n-\t\treturn err\n-\t}\n-\tb.env.Net.Send(\u0026b.reply)\n-\treturn nil\n+\t// The reply is decided, so send it while the commit is written.\n+\tb.env.Net.Send(\u0026b.reply)\n+\treturn b.save(m, next)\n }\n \n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 1,
+      "median_ms": 32,
+      "fired": {
+        "I3": 15,
+        "I7": 3,
+        "I8": 2
+      },
+      "example_seed": 15000000106
+    },
+    {
+      "id": "M07",
+      "title": "Fingerprint ignored",
+      "description": "The PSP matches idempotency keys without checking the request fingerprint.",
+      "expected": [
+        "I6"
+      ],
+      "diff": "--- a/internal/core/psp/psp.go\n+++ b/internal/core/psp/psp.go (M07)\n@@ internal/core/psp/psp.go:189 func (p *PSP) clientPay(m *core.Message) error @@\n \t\treturn p.submit(m)\n \t}\n-\tif r.fp != m.Fingerprint {\n-\t\tp.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusRejected, core.ReasonIdemMismatch)\n-\t\treturn nil\n-\t}\n \tp.replyClient(m.ID, m.Key, r.fp, r.txn, status(r.state), core.ReasonNone)\n \treturn nil\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 1,
+      "median_ms": 1,
+      "fired": {
+        "I6": 20
+      },
+      "example_seed": 2000000015
+    },
+    {
+      "id": "M08",
+      "title": "Fresh msg_id per retry",
+      "description": "The switch derives a new msg_id on every retry, so bank dedup cannot recognise the retry.",
+      "expected": [
+        "I2"
+      ],
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M08)\n@@ internal/core/switching/switch.go:297 func (s *Switch) retry(id core.TxnID, t *txn) @@\n \t\treturn\n \t}\n+\t// Each attempt is a new request, so it gets a new msg_id.\n+\tt.req.ID = core.MsgID(s.env.Rand.Uint64())\n \ts.send(\u0026t.req)\n \tt.attempt++\n",
+      "detected": 19,
+      "searches": 20,
+      "median_seeds": 1,
+      "median_ms": 135,
+      "fired": {
+        "I8": 19
+      },
+      "example_seed": 3000000022
+    },
+    {
+      "id": "M09",
+      "title": "Torn WAL record accepted",
+      "description": "Recovery accepts a torn write-ahead-log record instead of discarding it.",
+      "expected": [
+        "I1"
+      ],
+      "diff": "--- a/internal/sim/wal.go\n+++ b/internal/sim/wal.go (M09)\n@@ internal/sim/wal.go:309 func (s *walStore) recoverTail(pos int) error @@\n // as the end of the log.\n func (s *walStore) recoverTail(pos int) error {\n+\tif kept := s.wholeOps(pos); kept \u003e 0 {\n+\t\ts.log = s.log[:pos+walHeaderSize+kept]\n+\t\ts.seal(pos, kept)\n+\t\treturn s.apply(pos)\n+\t}\n \ts.log = s.log[:pos]\n \treturn nil\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 1,
+      "median_ms": 19,
+      "fired": {
+        "I1": 10,
+        "I3": 1,
+        "I4": 3,
+        "I5": 6
+      },
+      "example_seed": 4000000029
+    },
+    {
+      "id": "M10",
+      "title": "Timers not re-armed",
+      "description": "The switch does not re-arm timers after a restart, so a payment whose last message was lost never moves on.",
+      "expected": [
+        "I8"
+      ],
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M10)\n@@ internal/core/switching/switch.go:102 func (s *Switch) Recover() error @@\n \t\t}\n \t\ts.send(\u0026t.req)\n-\t\ts.rearm(id, t)\n \t}\n \treturn nil\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 7,
+      "median_ms": 203,
+      "fired": {
+        "I8": 20
+      },
+      "example_seed": 12000000101
+    }
   ]
 }
