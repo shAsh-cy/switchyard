@@ -1,0 +1,408 @@
+# Protocol
+
+This document is normative. The Go code in `internal/core` implements it, and
+the simulator checks it against the invariants in [INVARIANTS.md](INVARIANTS.md).
+All money is fake. This is not a real UPI implementation, is not NPCI-compliant,
+and is not affiliated with NPCI.
+
+## 1. Actors
+
+| Node | ID | Role |
+|---|---|---|
+| client | 0 | The workload in the simulator, the HTTP API in the server. Not a protocol actor. |
+| psp | 1 | Payer PSP. Accepts client payments with an idempotency key, drives them through the switch, reports status. |
+| switch | 2 | Owns the payment state machine. Talks to the remitter and the beneficiary bank. |
+| bank1..bankN | 3.. | Banks. Any bank can be remitter, beneficiary, or both for one payment. |
+
+The simulator runs 2 banks by default and the sandbox runs 3.
+
+Every actor is a single-threaded state machine with three entry points:
+`Recover`, `Handle(message)`, and `Fire(timer)` (`core.Actor`). The
+environment calls them strictly serially.
+
+## 2. Money and ledger
+
+Money is `core.Paise` (`int64` minor units, INR only) with checked
+arithmetic. A single payment is between 1 and `core.MaxPaymentAmount` paise.
+
+Each bank keeps a double-entry ledger. Every posting moves an amount from one
+account to another, so the sum of all balances in a bank never changes. The
+accounts are:
+
+| Account | Number | Meaning |
+|---|---|---|
+| funding | 1 | Source of opening balances. Its balance is minus the bank's initial total. |
+| holds | 2 | Payer money reserved for in-flight payments. |
+| settlement payable | 3 | Money this bank owes to beneficiary banks for committed debits. |
+| settlement receivable | 4 | Credits paid out to payees, owed by remitter banks. Goes negative as credits are applied. |
+| customer accounts | 16 and up | Payer and payee available balances. |
+
+`core.AccountID` packs the bank NodeID into its top 8 bits, so every account
+belongs to exactly one bank.
+
+Postings per step:
+
+| Step | Bank | From | To |
+|---|---|---|---|
+| opening | every bank, at genesis | funding | customer |
+| reserve | remitter | payer | holds |
+| commit | remitter | holds | settlement payable |
+| void | remitter | holds | payer |
+| credit | beneficiary | settlement receivable | payee |
+
+Settlement between banks is outside this protocol. At quiescence the sum of
+all payables equals minus the sum of all receivables (I7).
+
+Every posting is also appended to the bank's journal, an append-only record
+hash-chained with SHA-256 per bank (`switchyard-server audit` verifies it).
+
+## 3. Messages
+
+Every request is idempotent by `(sender, msg_id)`. `msg_id` is derived from
+`(txn_id, step)` by `core.MsgIDFor`, so a retry is the same message. A reply
+carries the `msg_id` of its request.
+
+| Direction | Request | Step | Reply kind | Results |
+|---|---|---|---|---|
+| client to PSP | `ClientPay` | | `ClientReply` | status, or `REJECTED` on key reuse with a different body |
+| client to PSP | `ClientStatus` | | `ClientReply` | status |
+| PSP to switch | `Pay` | 1 | `StatusReply` | current status: terminal, or `PENDING` |
+| PSP to switch | `Status` | 7 | `StatusReply` | current status, `UNKNOWN` if never seen |
+| switch to remitter | `DebitReserve` | 2 | `ReserveReply` | `RESERVED`, `DECLINED` |
+| switch to beneficiary | `Credit` | 3 | `CreditReply` | `CREDITED`, `DECLINED` |
+| switch to remitter | `DebitCommit` | 4 | `CommitReply` | `COMMITTED` |
+| switch to remitter | `DebitVoid` | 5 | `VoidReply` | `VOIDED` |
+| switch to beneficiary | `CreditCancel` | 6 | `CancelReply` | `CANCELLED`, `ALREADY_CREDITED` |
+
+Client messages use the client's request id as `msg_id`; they are not part of
+the inter-actor protocol and carry `Key` (idempotency key) and `Fingerprint`.
+
+### Message schema
+
+`core.Message` is one flat struct for every kind. Fields a kind does not use
+are zero.
+
+| Field | Type | Used by |
+|---|---|---|
+| `ID` | `MsgID` | all |
+| `Txn` | `TxnID` | all except `ClientPay`, `ClientStatus` |
+| `Kind` | `MsgKind` | all |
+| `From`, `To` | `NodeID` | all |
+| `Amount` | `Paise` | `ClientPay`, `Pay`, `DebitReserve`, `Credit`, and their replies |
+| `Payer`, `Payee` | `AccountID` | `ClientPay`, `Pay`, `DebitReserve`, `Credit` |
+| `Key`, `Fingerprint` | `IdemKey`, `Fingerprint` | `ClientPay`, `ClientStatus`, `ClientReply` |
+| `Result` | `Result` | bank replies |
+| `Reason` | `Reason` | `DECLINED` and `REJECTED` replies; informational only |
+| `Status` | `PaymentStatus` | `StatusReply`, `ClientReply` |
+| `Tag` | 32 bytes | HMAC-SHA-256 over the encoded body for the link `From -> To` |
+
+The binary encoding is fixed-size and specified in
+[TRACE_FORMAT.md](TRACE_FORMAT.md#message-encoding).
+
+## 4. Switch state machine
+
+```text
+INITIATED         --RESERVED-->                          DEBIT_RESERVED
+INITIATED         --DECLINED-->                          FAILED
+INITIATED         --reserve deadline-->                  REVERSAL_PENDING
+DEBIT_RESERVED    --CREDITED-->                          CREDIT_POSTED
+DEBIT_RESERVED    --DECLINED-->                          REVERSAL_PENDING
+DEBIT_RESERVED    --credit deadline-->                   CREDIT_UNCERTAIN
+CREDIT_UNCERTAIN  --ALREADY_CREDITED or late CREDITED--> CREDIT_POSTED
+CREDIT_UNCERTAIN  --CANCELLED or late DECLINED-->        REVERSAL_PENDING
+CREDIT_POSTED     --COMMITTED-->                         COMPLETED
+REVERSAL_PENDING  --VOIDED-->                            REVERSED
+```
+
+Terminal states: `COMPLETED`, `FAILED`, `REVERSED`.
+
+### State table
+
+Each row is a state; each column an input. A cell gives the next state and the
+outbound request written to the outbox in the same commit. A dash means the
+input is ignored (an `Ignored` event is observed and nothing is written).
+
+| State | `Pay` (new) | `RESERVED` | `DECLINED` (reserve) | `CREDITED` | `DECLINED` (credit) | `ALREADY_CREDITED` | `CANCELLED` | `COMMITTED` | `VOIDED` | reserve deadline | credit deadline |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| (none) | INITIATED, send `DebitReserve`, arm reserve deadline | - | - | - | - | - | - | - | - | - | - |
+| INITIATED | reply status | DEBIT_RESERVED, send `Credit`, arm credit deadline | FAILED | - | - | - | - | - | - | REVERSAL_PENDING, send `DebitVoid` | - |
+| DEBIT_RESERVED | reply status | - | - | CREDIT_POSTED, send `DebitCommit` | REVERSAL_PENDING, send `DebitVoid` | - | - | - | - | - | CREDIT_UNCERTAIN, send `CreditCancel` |
+| CREDIT_UNCERTAIN | reply status | - | - | CREDIT_POSTED, send `DebitCommit` | REVERSAL_PENDING, send `DebitVoid` | CREDIT_POSTED, send `DebitCommit` | REVERSAL_PENDING, send `DebitVoid` | - | - | - | - |
+| CREDIT_POSTED | reply status | - | - | - | - | - | - | COMPLETED | - | - | - |
+| REVERSAL_PENDING | reply status | - | - | - | - | - | - | - | REVERSED | - | - |
+| COMPLETED, FAILED, REVERSED | reply status | - | - | - | - | - | - | - | - | - | - |
+
+A `Pay` for a transaction the switch has never seen whose payer or payee bank
+does not exist, or whose amount is out of range, goes straight to `FAILED`
+without contacting any bank. `Status` never changes state; it replies with the
+current status (`UNKNOWN` if the transaction is unknown).
+
+### Fencing
+
+The switch accepts a result only in the state that is waiting for it. A
+result for a superseded step is ignored. The two exceptions are the late
+`CREDITED` and late `DECLINED` credit results in `CREDIT_UNCERTAIN`: once a
+beneficiary bank has answered a credit, that answer is a stable fact (the bank
+will never answer the same credit differently), so the switch may act on it.
+
+A result is matched to its step through its `msg_id`: a `ReserveReply` must
+carry `MsgIDFor(txn, StepReserve)`, and so on. A reply with any other `msg_id`
+is ignored.
+
+## 5. Bank state machines
+
+A bank keeps two independent per-transaction states: a debit side (as
+remitter) and a credit side (as beneficiary). For an intra-bank payment both
+sides exist in the same bank.
+
+### Debit side
+
+| State | `DebitReserve` | `DebitCommit` | `DebitVoid` |
+|---|---|---|---|
+| (none) | funds available: post reserve, RESERVED, reply `RESERVED`; otherwise DECLINED, reply `DECLINED` | ignore | DEBIT_TOMBSTONE, reply `VOIDED` |
+| DEBIT_RESERVED | reply `RESERVED` | post commit, DEBIT_COMMITTED, reply `COMMITTED` | post void, DEBIT_VOIDED, reply `VOIDED` |
+| DEBIT_DECLINED | reply `DECLINED` | ignore | reply `VOIDED` |
+| DEBIT_COMMITTED | reply `RESERVED` | reply `COMMITTED` | ignore |
+| DEBIT_VOIDED | reply `RESERVED` | ignore | reply `VOIDED` |
+| DEBIT_TOMBSTONE | reply `DECLINED` (reason `TOMBSTONED`) | ignore | reply `VOIDED` |
+
+"ignore" cells cannot be reached by a correct switch. The bank observes an
+`Ignored` event and does not reply, so a buggy switch stalls (caught by I8)
+instead of corrupting the ledger.
+
+### Credit side
+
+| State | `Credit` | `CreditCancel` |
+|---|---|---|
+| (none) | payee exists: post credit, CREDIT_APPLIED, reply `CREDITED`; otherwise CREDIT_DECLINED, reply `DECLINED` | CREDIT_CANCELLED (tombstone), reply `CANCELLED` |
+| CREDIT_APPLIED | reply `CREDITED` | reply `ALREADY_CREDITED` |
+| CREDIT_DECLINED | reply `DECLINED` | reply `CANCELLED` |
+| CREDIT_CANCELLED | reply `DECLINED` (reason `TOMBSTONED`) | reply `CANCELLED` |
+
+### Inbox
+
+Before consulting the state table, a bank looks up `(sender, msg_id)` in its
+inbox. If the request was already applied, the bank replays the recorded
+reply. Otherwise it applies the state table and records the reply in the
+inbox in the same commit as the state change and postings. The inbox and the
+state table each prevent double application on their own; the inbox also
+guarantees that a duplicate gets a byte-identical reply.
+
+## 6. PSP
+
+The PSP keeps one record per client idempotency key: the request fingerprint,
+the payment details, the `TxnID` it allocated, and the PSP state.
+
+| State | `ClientPay` same key, same fingerprint | `ClientPay` same key, other fingerprint | `StatusReply` PENDING | `StatusReply` terminal | `StatusReply` UNKNOWN | client deadline | retry / poll timer |
+|---|---|---|---|---|---|---|---|
+| (none) | allocate TxnID, PSP_SUBMITTED, send `Pay`, arm client deadline and retry | n/a | - | - | - | - | - |
+| PSP_SUBMITTED | reply `PENDING` | reply `REJECTED` | mark acknowledged, poll `Status` | PSP_COMPLETED/FAILED/REVERSED, reply terminal status | resend `Pay` | PSP_PENDING, reply `PENDING` | resend `Pay` if unacknowledged, else send `Status` |
+| PSP_PENDING | reply `PENDING` | reply `REJECTED` | keep polling | terminal state, reply terminal status | resend `Pay` | - | as above |
+| terminal | reply the terminal status | reply `REJECTED` | - | - | - | - | - |
+
+The PSP never reports a terminal status it has not received from the switch.
+A `REJECTED` reply creates no transaction.
+
+## 7. Rules that make it safe
+
+- **Tombstones.** `DebitVoid` for an unseen transaction records a tombstone,
+  so a late `DebitReserve` is refused. `CreditCancel` for an unseen
+  transaction records a tombstone, so a late `Credit` is refused. Once a
+  credit is applied, `CreditCancel` returns `ALREADY_CREDITED` and the switch
+  must commit the debit.
+- **Fencing.** See §4.
+- **Transactional outbox.** The switch writes each state transition and its
+  outbound request in one atomic `Storage.Update`. Each non-terminal
+  transaction has exactly one outstanding request. Unanswered requests are
+  re-sent with exponential backoff and full jitter: commit, void, and cancel
+  until answered; reserve and credit until their deadline moves the state on.
+- **Inbox dedup.** See §5.
+- **Effects after commit.** An actor step reads state, decides, commits state
+  plus outbox atomically, and only then sends messages. A crash before the
+  commit leaves no effect. A crash after the commit is repaired by `Recover`,
+  which re-sends every outbox entry.
+- **Timers are re-armed on restart** and are never trusted for safety. A
+  deadline only ever moves a transaction onto a path that tombstones protect.
+- **PSP idempotency.** See §6.
+
+## 8. Timeouts
+
+All timeouts are local-clock durations in `core.Config`. They affect liveness
+only.
+
+| Name | Default | Meaning |
+|---|---|---|
+| `ReserveDeadline` | 2 s | INITIATED to REVERSAL_PENDING if no reserve result |
+| `CreditDeadline` | 2 s | DEBIT_RESERVED to CREDIT_UNCERTAIN if no credit result |
+| `RetryBase` | 50 ms | first re-send interval for an unanswered switch request |
+| `RetryCap` | 1 s | maximum re-send interval |
+| `ClientDeadline` | 3 s | PSP reports PENDING to the client after this |
+| `PollBase` | 100 ms | first PSP re-send or `Status` poll interval |
+| `PollCap` | 2 s | maximum PSP poll interval |
+
+Retry interval for attempt `n` (from 0): a uniformly random duration in
+`[0, min(cap, base * 2^n)]` drawn from the actor's `Rand` (full jitter), with a
+floor of `base / 2` so that retries never spin.
+
+An actor keeps at most one pending retry timer per transaction. Timers are not
+cancellable; an actor ignores a timer that no longer applies.
+
+## 9. Sequence diagrams
+
+### Happy path
+
+```mermaid
+sequenceDiagram
+    participant C as client
+    participant P as PSP
+    participant S as switch
+    participant R as remitter
+    participant B as beneficiary
+    C->>P: ClientPay(key, fp)
+    P->>S: Pay
+    S-->>P: StatusReply(PENDING)
+    S->>R: DebitReserve
+    R-->>S: RESERVED
+    S->>B: Credit
+    B-->>S: CREDITED
+    S->>R: DebitCommit
+    R-->>S: COMMITTED
+    Note over S: COMPLETED
+    P->>S: Status
+    S-->>P: StatusReply(COMPLETED)
+    P-->>C: ClientReply(COMPLETED)
+```
+
+### Insufficient funds
+
+```mermaid
+sequenceDiagram
+    participant P as PSP
+    participant S as switch
+    participant R as remitter
+    P->>S: Pay
+    S->>R: DebitReserve
+    R-->>S: DECLINED (INSUFFICIENT_FUNDS)
+    Note over S: FAILED
+    P->>S: Status
+    S-->>P: StatusReply(FAILED)
+```
+
+### Beneficiary declines
+
+```mermaid
+sequenceDiagram
+    participant S as switch
+    participant R as remitter
+    participant B as beneficiary
+    S->>R: DebitReserve
+    R-->>S: RESERVED
+    S->>B: Credit
+    B-->>S: DECLINED (UNKNOWN_ACCOUNT)
+    Note over S: REVERSAL_PENDING
+    S->>R: DebitVoid
+    R-->>S: VOIDED
+    Note over S: REVERSED
+```
+
+### Reserve deadline, reserve lost or late
+
+```mermaid
+sequenceDiagram
+    participant S as switch
+    participant R as remitter
+    S-xR: DebitReserve (lost, retried, all lost)
+    Note over S: reserve deadline: REVERSAL_PENDING
+    S->>R: DebitVoid
+    Note over R: unseen: DEBIT_TOMBSTONE
+    R-->>S: VOIDED
+    Note over S: REVERSED
+    S->>R: DebitReserve (late retry copy)
+    R-->>S: DECLINED (TOMBSTONED), ignored by switch
+```
+
+### Credit deadline, credit never arrived
+
+```mermaid
+sequenceDiagram
+    participant S as switch
+    participant R as remitter
+    participant B as beneficiary
+    S->>R: DebitReserve
+    R-->>S: RESERVED
+    S-xB: Credit (lost)
+    Note over S: credit deadline: CREDIT_UNCERTAIN
+    S->>B: CreditCancel
+    Note over B: unseen: CREDIT_CANCELLED tombstone
+    B-->>S: CANCELLED
+    Note over S: REVERSAL_PENDING
+    S->>R: DebitVoid
+    R-->>S: VOIDED
+    Note over S: REVERSED
+```
+
+### Credit deadline, credit applied but its result lost
+
+```mermaid
+sequenceDiagram
+    participant S as switch
+    participant R as remitter
+    participant B as beneficiary
+    S->>B: Credit
+    Note over B: CREDIT_APPLIED
+    B--xS: CREDITED (lost)
+    Note over S: credit deadline: CREDIT_UNCERTAIN
+    S->>B: CreditCancel
+    B-->>S: ALREADY_CREDITED
+    Note over S: CREDIT_POSTED
+    S->>R: DebitCommit
+    R-->>S: COMMITTED
+    Note over S: COMPLETED
+```
+
+### PSP deadline, then status polling
+
+```mermaid
+sequenceDiagram
+    participant C as client
+    participant P as PSP
+    participant S as switch
+    C->>P: ClientPay
+    P->>S: Pay
+    S-->>P: StatusReply(PENDING)
+    Note over P: client deadline
+    P-->>C: ClientReply(PENDING)
+    loop backoff
+        P->>S: Status
+        S-->>P: StatusReply(PENDING)
+    end
+    P->>S: Status
+    S-->>P: StatusReply(REVERSED)
+    P-->>C: ClientReply(REVERSED)
+```
+
+### Switch crash after commit, before send
+
+```mermaid
+sequenceDiagram
+    participant S as switch
+    participant R as remitter
+    Note over S: commit INITIATED + outbox(DebitReserve)
+    Note over S: crash before send
+    Note over S: restart: Recover re-sends outbox, re-arms deadline
+    S->>R: DebitReserve
+    R-->>S: RESERVED
+```
+
+### Idempotency key reuse
+
+```mermaid
+sequenceDiagram
+    participant C as client
+    participant P as PSP
+    C->>P: ClientPay(key K, fingerprint F1)
+    C->>P: ClientPay(key K, fingerprint F1)
+    P-->>C: ClientReply(original status)
+    C->>P: ClientPay(key K, fingerprint F2)
+    P-->>C: ClientReply(REJECTED, IDEMPOTENCY_MISMATCH)
+```
