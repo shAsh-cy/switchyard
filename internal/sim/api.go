@@ -42,6 +42,8 @@ type Config struct {
 	// Roles constructs the actors.
 	Roles Roles
 	// Protocol holds the protocol timeouts (default core.DefaultConfig()).
+	// When left zero, a profile with tight timeouts scales the defaults;
+	// explicit timeouts are used as given.
 	Protocol core.Config
 	// Mut selects injected bugs.
 	Mut mutation.Set
@@ -63,6 +65,9 @@ type Config struct {
 	Liveness core.Duration
 	// MaxEvents aborts a run that exceeds this many events (default 5,000,000).
 	MaxEvents uint64
+
+	// protocolExplicit records that the caller set Protocol.
+	protocolExplicit bool
 }
 
 // Result summarises a run.
@@ -139,7 +144,8 @@ func (c *Config) resolve() error {
 	setDefault(&c.Liveness, DefaultLiveness)
 	setDefault(&c.MaxEvents, DefaultMaxEvents)
 	setDefault(&c.Mode, ModeCheck)
-	if c.Protocol == (core.Config{}) {
+	c.protocolExplicit = c.Protocol != (core.Config{})
+	if !c.protocolExplicit {
 		c.Protocol = core.DefaultConfig()
 	}
 	switch {

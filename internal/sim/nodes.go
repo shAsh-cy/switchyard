@@ -50,7 +50,7 @@ func (s *engine) env(n *node) core.Env {
 		IDs:      &s.ids,
 		Auth:     noAuth{},
 		Mut:      s.cfg.Mut,
-		Config:   s.cfg.Protocol,
+		Config:   s.protocol,
 		Genesis:  s.genesis,
 		Banks:    s.cfg.Banks,
 	}

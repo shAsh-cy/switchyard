@@ -13,6 +13,7 @@ const initialQueueCap = 4096
 type engine struct {
 	cfg      *Config
 	prof     Profile
+	protocol core.Config // timeouts given to actors, after profile scaling
 	rng      *Streams
 	q        queue
 	cur      item       // the item being dispatched
@@ -128,6 +129,10 @@ func newEngine(cfg *Config) (*engine, error) {
 		return nil, err
 	}
 	s.prof = prof
+	s.protocol = cfg.Protocol
+	if !cfg.protocolExplicit {
+		s.protocol = prof.Timeouts(cfg.Protocol)
+	}
 	s.result.ProfileDigest = prof.Digest()
 	s.result.ProfileSummary = prof.Summary()
 	if cfg.Mode == ModeRecord {
