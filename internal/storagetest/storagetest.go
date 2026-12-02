@@ -48,6 +48,7 @@ var cases = []struct {
 	{"JournalVisitorError", testJournalVisitorError},
 	{"JournalAcrossReopen", testJournalAcrossReopen},
 	{"BatchBufferReuse", testBatchBufferReuse},
+	{"MatchesReference", testMatchesReference},
 }
 
 type kv struct {
