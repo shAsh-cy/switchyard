@@ -37,8 +37,15 @@ type node struct {
 func newNode(rt *Runtime, spec NodeSpec) *node {
 	n := &node{rt: rt, spec: spec, box: newMailbox(rt.cfg.MailboxSize)}
 	n.store.real = spec.Store
+	n.store.staged = n.observer()
 	n.inputs = make([]input, 0, rt.cfg.MaxDrain)
 	return n
+}
+
+// observer returns the drain's buffered observer, which stamps each event
+// with the wall time and the current cause.
+func (n *node) observer() core.Observer {
+	return &bufferedObserver{time: n.rt.deps.Time, fx: &n.fx, cause: &n.cause}
 }
 
 func (n *node) env() core.Env {
@@ -48,7 +55,7 @@ func (n *node) env() core.Env {
 		Rand:     n.rt.deps.Rand,
 		Net:      &bufferedNet{fx: &n.fx},
 		Store:    &n.store,
-		Observer: &bufferedObserver{time: n.rt.deps.Time, fx: &n.fx, cause: &n.cause},
+		Observer: n.observer(),
 		IDs:      n.rt.deps.IDs,
 		Auth:     n.rt.deps.Auth,
 		Config:   n.rt.cfg.Protocol,

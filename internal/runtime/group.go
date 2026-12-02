@@ -40,11 +40,18 @@ func (n *bufferedNet) Send(m *core.Message) { n.fx.sends = append(n.fx.sends, *m
 type groupStore struct {
 	real   core.Storage
 	merged core.Batch
+	// staged receives the events each batch staged with Batch.Emit. It is
+	// the drain's buffered observer, so the events are released after the
+	// merged commit and dropped with the drain if the commit fails
+	// (ADR 0013).
+	staged core.Observer
 }
 
-// Update merges b into the pending batch. It never fails: failure is
+// Update merges b into the pending batch and moves its staged events into
+// the drain's buffered effects, in step order. It never fails: failure is
 // reported by flush, for the whole drain.
 func (g *groupStore) Update(b *core.Batch) error {
+	b.Publish(g.staged)
 	for i := 0; i < b.Len(); i++ {
 		op := b.Op(i)
 		switch op.Kind {

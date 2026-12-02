@@ -18,8 +18,8 @@ const testTimeout = 5 * time.Second
 
 var testRoot = []byte("0123456789abcdef0123456789abcdef")
 
-// echo is a test actor. For every message it writes one key, observes one
-// event, and replies to the client. A positive Amount arms a timer of that
+// echo is a test actor. For every message it writes one key with a staged
+// transition event, observes one Ignored event directly, and replies to the client. A positive Amount arms a timer of that
 // many nanoseconds; when it fires the actor replies again with
 // StatusCompleted. A message of kind MsgStatus makes Handle fail.
 type echo struct {
@@ -36,10 +36,12 @@ func (e *echo) Handle(m *core.Message) error {
 	}
 	var b core.Batch
 	b.Put(core.Key{Space: core.SpaceMeta, ID: uint64(m.ID)}, []byte{1})
+	// Staged with the batch: observed only if the batch becomes durable.
+	b.Emit(&core.Event{Kind: core.EvTransition, Node: e.env.Node, Txn: m.Txn})
 	if err := e.env.Store.Update(&b); err != nil {
 		return err
 	}
-	e.env.Observer.Observe(&core.Event{Kind: core.EvTransition, Node: e.env.Node, Txn: m.Txn})
+	e.env.Observer.Observe(&core.Event{Kind: core.EvIgnored, Node: e.env.Node, Txn: m.Txn})
 	if m.Amount > 0 {
 		e.env.Clock.Arm(core.Duration(m.Amount), core.Timer{Txn: m.Txn, Kind: core.TimerRetry})
 	}

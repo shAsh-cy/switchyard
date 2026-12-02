@@ -11,8 +11,9 @@
 // fired timers) and hands them to the actor one at a time, exactly as the
 // simulator does. During this drain the actor's Storage is a buffer: every
 // Storage.Update the actor makes is appended to one merged batch and returns
-// nil at once. Every message the actor sends, every timer it arms, and every
-// event it observes is buffered too. When the drain ends, the merged batch
+// nil at once. Every message the actor sends, every timer it arms, every
+// event it observes, and every event it staged in a batch with Batch.Emit
+// (ADR 0013) is buffered too, in step order. When the drain ends, the merged batch
 // is written with a single Update on the real Storage (one PostgreSQL
 // transaction). Only after that Update succeeds are the buffered effects
 // released, in this order: observations, messages, timers.
