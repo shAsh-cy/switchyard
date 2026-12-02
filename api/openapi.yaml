@@ -1,0 +1,312 @@
+openapi: 3.1.0
+info:
+  title: Switchyard sandbox API
+  version: 0.1.0
+  description: |
+    Sandbox API for the Switchyard payment switch. All money is fake. This
+    project is not NPCI-compliant and not affiliated with NPCI.
+
+    Amounts are integers in paise (1 INR = 100 paise). Errors use
+    application/problem+json with a stable `code`.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:8080
+security:
+  - bearer: []
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness probe
+      security: []
+      responses:
+        '200':
+          description: The process is running.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness probe (database reachable, actors recovered)
+      security: []
+      responses:
+        '200':
+          description: Ready to serve.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '503':
+          $ref: '#/components/responses/Problem'
+  /v1/sandboxes:
+    post:
+      operationId: createSandbox
+      summary: Create an ephemeral sandbox tenant
+      description: |
+        Returns an API key that is shown once, and seeded accounts across the
+        three banks. The sandbox expires 24 hours after creation. Rate limited
+        per IP.
+      security: []
+      responses:
+        '201':
+          description: Sandbox created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SandboxCreated' }
+        '429': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/payments:
+    post:
+      operationId: createPayment
+      summary: Create a payment
+      description: |
+        Waits up to `wait` seconds (default 5, maximum 10) for a terminal
+        status. A replay with the same Idempotency-Key and body returns the
+        stored response with `Idempotent-Replayed: true`. The same key with a
+        different body returns 422. The same key while the first request is
+        in flight returns 409 with Retry-After.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/Wait'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentRequest' }
+      responses:
+        '200':
+          description: Payment settled or still pending after the wait window.
+          headers:
+            Idempotent-Replayed:
+              description: Present with value "true" when this is a stored response.
+              schema: { type: string, enum: ['true'] }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/payments/{id}:
+    get:
+      operationId: getPayment
+      summary: Get a payment, long-polling until terminal or the wait limit
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/PaymentID' }
+        - $ref: '#/components/parameters/Wait'
+      responses:
+        '200':
+          description: The payment.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+  /v1/accounts/{id}:
+    get:
+      operationId: getAccount
+      summary: Get an account's balances and recent ledger entries
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/AccountRef' }
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from a previous response's next_cursor.
+          schema: { type: string, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: The account.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Account' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: Sandbox API key, format `sk_sbx_<key id>_<secret>`.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_.:-]+$' }
+    Wait:
+      name: wait
+      in: query
+      required: false
+      description: Seconds to wait for a terminal status, for example "5s" or "5".
+      schema: { type: string, pattern: '^([0-9]|10)s?$' }
+  responses:
+    Problem:
+      description: An error.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Conflict:
+      description: The same idempotency key is in flight.
+      headers:
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+  schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, unavailable] }
+    PaymentID:
+      type: string
+      description: Transaction id, "txn_" followed by 16 lowercase hex digits.
+      pattern: '^txn_[0-9a-f]{16}$'
+    AccountRef:
+      type: string
+      description: Account id, "acc_" followed by 16 lowercase hex digits.
+      pattern: '^acc_[0-9a-f]{16}$'
+    Paise:
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 10000000000
+      description: Amount in paise.
+    Status:
+      type: string
+      enum: [PENDING, COMPLETED, FAILED, REVERSED]
+    SwitchState:
+      type: string
+      enum: [INITIATED, DEBIT_RESERVED, CREDIT_POSTED, CREDIT_UNCERTAIN, REVERSAL_PENDING, COMPLETED, FAILED, REVERSED]
+    Scenario:
+      type: string
+      description: |
+        Scenario payees trigger protocol paths on purpose. `none` is a normal
+        payment. `beneficiary_declines` ends REVERSED. `credit_timeout` delays
+        the credit result past the deadline and ends REVERSED through cancel.
+        `credit_result_lost` applies the credit but drops its result and ends
+        COMPLETED through ALREADY_CREDITED. Insufficient funds is triggered by
+        an amount above the payer's balance and ends FAILED.
+      enum: [none, beneficiary_declines, credit_timeout, credit_result_lost]
+    SandboxCreated:
+      type: object
+      additionalProperties: false
+      required: [sandbox_id, api_key, expires_at, accounts]
+      properties:
+        sandbox_id: { type: string, pattern: '^sbx_[0-9a-f]{16}$' }
+        api_key: { type: string, description: Shown once. Store it now. }
+        expires_at: { type: string, format: date-time }
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/AccountSummary' }
+    AccountSummary:
+      type: object
+      additionalProperties: false
+      required: [id, bank, label, available]
+      properties:
+        id: { $ref: '#/components/schemas/AccountRef' }
+        bank: { type: string, enum: [bank1, bank2, bank3] }
+        label: { type: string, maxLength: 64 }
+        available: { type: integer, format: int64 }
+    PaymentRequest:
+      type: object
+      additionalProperties: false
+      required: [payer, payee, amount]
+      properties:
+        payer: { $ref: '#/components/schemas/AccountRef' }
+        payee: { $ref: '#/components/schemas/AccountRef' }
+        amount: { $ref: '#/components/schemas/Paise' }
+        scenario: { $ref: '#/components/schemas/Scenario' }
+    Transition:
+      type: object
+      additionalProperties: false
+      required: [state, at]
+      properties:
+        state: { $ref: '#/components/schemas/SwitchState' }
+        at: { type: string, format: date-time }
+        cause: { type: string, maxLength: 64, description: The message or timer that caused the transition. }
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [id, status, payer, payee, amount, created_at, transitions]
+      properties:
+        id: { $ref: '#/components/schemas/PaymentID' }
+        status: { $ref: '#/components/schemas/Status' }
+        payer: { $ref: '#/components/schemas/AccountRef' }
+        payee: { $ref: '#/components/schemas/AccountRef' }
+        amount: { $ref: '#/components/schemas/Paise' }
+        scenario: { $ref: '#/components/schemas/Scenario' }
+        created_at: { type: string, format: date-time }
+        transitions:
+          type: array
+          items: { $ref: '#/components/schemas/Transition' }
+    LedgerEntry:
+      type: object
+      additionalProperties: false
+      required: [seq, payment_id, step, amount, balance_after, at]
+      properties:
+        seq: { type: integer, format: int64 }
+        payment_id: { $ref: '#/components/schemas/PaymentID' }
+        step: { type: string, enum: [reserve, commit, void, credit, opening] }
+        amount: { type: integer, format: int64, description: Signed change to this account. }
+        balance_after: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+    Account:
+      type: object
+      additionalProperties: false
+      required: [id, bank, label, available, held, entries]
+      properties:
+        id: { $ref: '#/components/schemas/AccountRef' }
+        bank: { type: string, enum: [bank1, bank2, bank3] }
+        label: { type: string, maxLength: 64 }
+        available: { type: integer, format: int64 }
+        held: { type: integer, format: int64, description: Funds reserved by this account's in-flight payments. }
+        entries:
+          type: array
+          items: { $ref: '#/components/schemas/LedgerEntry' }
+        next_cursor: { type: string }
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code:
+          type: string
+          enum:
+            - bad_request
+            - unauthorized
+            - forbidden
+            - not_found
+            - idempotency_key_in_use
+            - idempotency_key_mismatch
+            - payload_too_large
+            - validation_failed
+            - rate_limited
+            - sandbox_limit
+            - overloaded
+            - unavailable
+            - internal

@@ -1,0 +1,21 @@
+# Build output
+/bin/
+/web/dist/
+/web/public/*.wasm
+/web/public/wasm_exec.js
+*.wasm
+*.test
+*.prof
+/coverage*
+
+# Dependencies
+node_modules/
+
+# Local test output
+/web/test-results/
+/web/playwright-report/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example

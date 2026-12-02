@@ -1,0 +1,142 @@
+# Invariants
+
+The simulator checks these invariants. I1 to I6 are checked after every event
+by O(1) incremental checkers that consume observed events (`core.Event`), and
+re-verified by full-scan auditors that read the live actors' views
+(`core.BankView`, `core.SwitchView`, `core.PSPView`) every N events and at the
+end of the run. The auditors exist to validate the incremental checkers: if
+they disagree, that is itself reported as a violation of the invariant
+concerned.
+
+I7 to I9 are checked at quiescence: after the heal phase, once every payment
+is terminal or the liveness bound has elapsed.
+
+`internal/invariant` implements them. Each invariant has a unit test that
+feeds a hand-built event sequence that violates it.
+
+## Inputs the checkers rely on
+
+| Event | Gives |
+|---|---|
+| `EvPosting` | bank, txn, from account, to account, amount, step (`Msg` = the request kind that caused it) |
+| `EvTransition` | node, txn, from state, to state |
+| `EvSend` / `EvDeliver` of `ClientPay` | idempotency key, fingerprint |
+| `EvSend` of `ClientReply` | key, txn, status reported to the client |
+
+## I1 Double entry
+
+Every posting balances, each bank's trial balance is zero, and customer money
+plus holds plus settlement payables minus settlement receivables equals the
+initial total.
+
+Incremental check: maintain a mirror balance per account from `EvPosting`.
+Every posting moves one amount between two accounts of the same bank, so a
+posting whose two accounts are in different banks, or whose amount is not
+positive, is a violation. The trial balance (sum of all balances including
+funding) of each bank stays zero.
+
+Audit: sum `BankView.Balances` per bank; it must be zero, and the mirror must
+equal the view for every account.
+
+Why the protocol satisfies it: the ledger only exposes a two-sided posting
+operation, and every posting and its balance updates are written in one
+atomic `Storage.Update`. A crash cannot persist half a posting, and recovery
+discards a torn final write-ahead-log record.
+
+## I2 No double apply
+
+Reserve, commit, void, and credit each take effect at most once per
+transaction.
+
+Incremental check: count `EvPosting` per (txn, step). A second posting for the
+same (txn, step) is a violation.
+
+Why: the bank's inbox replays recorded replies for duplicate `msg_id`s, and the
+per-transaction state table refuses a second reserve, commit, void, or credit
+even for a request it has not seen before.
+
+## I3 Atomicity
+
+No transaction is ever both credited and voided, and a debit is committed
+only if its credit was applied.
+
+Incremental check: per txn, track credit applied, void applied, and commit
+applied. Violation when a txn has both a credit and a void posting, or when a
+commit posting precedes its credit posting.
+
+Why: the switch sends `DebitCommit` only from `CREDIT_POSTED`, which it enters
+only on a `CREDITED` or `ALREADY_CREDITED` result. It sends `DebitVoid` only
+from `REVERSAL_PENDING`, which it enters only when the credit is known not to
+have happened (`DECLINED` or `CANCELLED`) or was never sent (reserve
+deadline). Tombstones make "known not to have happened" permanent: once a
+bank answers `CANCELLED`, a late `Credit` is refused.
+
+## I4 No overdraft
+
+No customer available balance and no holds balance goes negative.
+
+Incremental check: after every posting, the mirror balance of a customer or
+holds account is non-negative.
+
+Why: the bank reserves only when the available balance covers the amount, and
+commit and void move exactly the reserved amount out of holds, once.
+
+## I5 Stable outcomes
+
+A terminal status never changes, and a terminal status reported by the PSP
+always matches the switch.
+
+Incremental check: an `EvTransition` out of a terminal state is a violation. A
+`ClientReply` with a terminal status for a txn that the switch has not reached,
+or that differs from the switch's terminal state, is a violation.
+
+Why: the switch state table has no outgoing transition from a terminal state,
+and the PSP only reports terminal statuses copied from a `StatusReply`.
+
+## I6 Idempotency
+
+One idempotency key maps to one transaction and one result. Reuse with a
+different fingerprint is always rejected.
+
+Incremental check: remember the first fingerprint and txn seen per key. A
+`ClientReply` for that key with a different txn, a different terminal status
+than an earlier terminal reply, or a non-`REJECTED` status in answer to a
+request with a different fingerprint is a violation.
+
+Why: the PSP persists the key, fingerprint, and allocated txn in one commit
+before sending `Pay`, and compares fingerprints before answering.
+
+## I7 Conservation (quiescence)
+
+Total customer money equals the initial total, all holds are zero, and total
+settlement payables equal total settlement receivables.
+
+Why: at quiescence every transaction is terminal (I8). A `COMPLETED` payment
+moved its amount from the payer through holds to payable, and from receivable
+to the payee. A `REVERSED` payment returned the hold to the payer. A `FAILED`
+payment never held anything.
+
+## I8 Terminality (quiescence)
+
+Every transaction is terminal at the switch, and the PSP agrees.
+
+Why: every non-terminal switch state has exactly one outstanding request in
+the outbox, re-sent with backoff until it is answered or a deadline moves the
+state on. Once faults stop, every request is eventually delivered and
+answered. Deadlines and retries are re-armed on restart. The PSP polls
+`Status` until it holds a terminal status.
+
+The liveness bound is a run parameter (`--liveness`, default 120 s of virtual
+time after healing). Exceeding it is a violation of I8.
+
+## I9 Outcome agreement (quiescence)
+
+`COMPLETED` means the debit was committed and the credit applied exactly once.
+`FAILED` and `REVERSED` mean no net movement.
+
+Audit: for every txn, compare the switch's terminal state with the banks'
+debit and credit states and the postings counted by I2.
+
+Why: follows from I2, I3, and the state tables. `COMPLETED` is entered only
+from `CREDIT_POSTED` on `COMMITTED`. `REVERSED` only on `VOIDED`, and a void
+is only sent when no credit was or will be applied.
