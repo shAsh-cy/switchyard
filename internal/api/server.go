@@ -1,0 +1,146 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/runtime"
+)
+
+// Protocol submits client requests to the actors.
+type Protocol interface {
+	// Admit returns runtime.ErrOverloaded when the receiver is saturated.
+	Admit(m *core.Message) error
+	// Ready reports whether every actor has recovered.
+	Ready() bool
+}
+
+// Correlator tells a request what the protocol did with it.
+type Correlator interface {
+	WatchKey(key core.IdemKey) (<-chan runtime.KeyEvent, func())
+	WatchReply(id core.MsgID) (<-chan core.Message, func())
+}
+
+// Trails wakes long polls when a payment's audit trail changes.
+type Trails interface {
+	Await(ctx context.Context, txn core.TxnID) runtime.Trail
+}
+
+// ScenarioRegistry registers scenario payees with the transport hook.
+type ScenarioRegistry interface {
+	Expect(key core.IdemKey, sc runtime.Scenario) error
+	Forget(key core.IdemKey)
+}
+
+// Deps are the collaborators of the API, injected from cmd/.
+type Deps struct {
+	Protocol    Protocol
+	Correlator  Correlator
+	Trails      Trails
+	Scenarios   ScenarioRegistry
+	Sandboxes   SandboxRepo
+	Keys        KeyRepo
+	Accounts    AccountRepo
+	Payments    PaymentRepo
+	Idempotency IdempotencyRepo
+	Health      Pinger
+	// Pepper keys every stored API key digest. At least MinPepperSize bytes.
+	Pepper []byte
+	// Random is the source of key secrets and identifiers (crypto/rand).
+	Random io.Reader
+	// Now is the wall clock.
+	Now func() time.Time
+	Log *slog.Logger
+}
+
+// ErrDeps reports missing or invalid dependencies.
+var ErrDeps = errors.New("api: invalid dependencies")
+
+// Server implements the sandbox HTTP API.
+type Server struct {
+	cfg     Config
+	deps    Deps
+	secrets secrets
+	create  *limiter
+	perIP   *limiter
+	perKey  *limiter
+}
+
+// New validates cfg and deps and returns a Server.
+func New(cfg Config, deps Deps) (*Server, error) {
+	cfg, err := cfg.withDefaults()
+	if err != nil {
+		return nil, err
+	}
+	if deps.Protocol == nil || deps.Correlator == nil || deps.Trails == nil || deps.Scenarios == nil ||
+		deps.Sandboxes == nil || deps.Keys == nil || deps.Accounts == nil || deps.Payments == nil ||
+		deps.Idempotency == nil || deps.Health == nil || deps.Random == nil || deps.Now == nil {
+		return nil, fmt.Errorf("%w: a collaborator is missing", ErrDeps)
+	}
+	if len(deps.Pepper) < MinPepperSize {
+		return nil, fmt.Errorf("%w: pepper shorter than %d bytes", ErrDeps, MinPepperSize)
+	}
+	if deps.Log == nil {
+		deps.Log = slog.New(slog.DiscardHandler)
+	}
+	return &Server{
+		cfg: cfg, deps: deps, secrets: secrets{pepper: deps.Pepper},
+		create: newLimiter(cfg.CreateRate, cfg.LimiterKeys, deps.Now),
+		perIP:  newLimiter(cfg.IPRate, cfg.LimiterKeys, deps.Now),
+		perKey: newLimiter(cfg.KeyRate, cfg.LimiterKeys, deps.Now),
+	}, nil
+}
+
+// handlerFunc is a handler that reports failure as an error: a *Problem is
+// written as is, anything else as a logged 500.
+type handlerFunc func(w http.ResponseWriter, r *http.Request) error
+
+func (s *Server) adapt(h handlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := h(w, r)
+		if err == nil {
+			return
+		}
+		var p *Problem
+		if !errors.As(err, &p) {
+			s.deps.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+			p = problem(http.StatusInternalServerError, CodeInternal, "internal error")
+		}
+		writeProblem(w, p)
+	})
+}
+
+// Handler returns the API's HTTP handler with every middleware applied.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /healthz", s.adapt(s.healthz))
+	mux.Handle("GET /readyz", s.adapt(s.readyz))
+	mux.Handle("POST /v1/sandboxes", s.adapt(s.createSandbox))
+	mux.Handle("POST /v1/payments", s.adapt(s.createPayment))
+	mux.Handle("GET /v1/payments/{id}", s.adapt(s.getPayment))
+	mux.Handle("GET /v1/accounts/{id}", s.adapt(s.getAccount))
+	for _, p := range []string{"/healthz", "/readyz", "/v1/sandboxes", "/v1/payments", "/v1/payments/{id}", "/v1/accounts/{id}"} {
+		mux.Handle(p, s.adapt(methodNotAllowed))
+	}
+	mux.Handle("/", s.adapt(notFound))
+	return s.securityHeaders(s.cors(s.limitIP(mux)))
+}
+
+func methodNotAllowed(http.ResponseWriter, *http.Request) error {
+	return problem(http.StatusMethodNotAllowed, CodeBadRequest, "method not allowed")
+}
+
+func notFound(http.ResponseWriter, *http.Request) error {
+	return problem(http.StatusNotFound, CodeNotFound, "no such resource")
+}
+
+// storeCtx bounds one repository call.
+func (s *Server) storeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, s.cfg.StoreTimeout)
+}

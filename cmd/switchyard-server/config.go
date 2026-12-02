@@ -1,0 +1,93 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/shAsh-cy/switchyard/internal/api"
+	"github.com/shAsh-cy/switchyard/internal/runtime"
+)
+
+// Environment variables (see .env.example).
+const (
+	envDatabaseURL = "SWITCHYARD_DATABASE_URL"
+	envPepper      = "SWITCHYARD_KEY_PEPPER"
+	envLinkKey     = "SWITCHYARD_LINK_KEY"
+	envAddr        = "SWITCHYARD_ADDR"
+	envWebOrigin   = "SWITCHYARD_WEB_ORIGIN"
+	defaultAddr    = ":8080"
+	// devSecretSize is the size of the secrets generated in dev mode.
+	devSecretSize = 32
+)
+
+// secretMode says what to do when a secret is not set.
+type secretMode uint8
+
+const (
+	// requireSecrets refuses to start without them (production).
+	requireSecrets secretMode = iota
+	// generateSecrets generates missing ones for this process (-dev).
+	generateSecrets
+)
+
+// errMissingSecret reports a required secret that is not set.
+var errMissingSecret = errors.New("required secret not set")
+
+// config is the server configuration. It comes only from the environment.
+// Its secrets are never logged.
+type config struct {
+	Addr        string
+	DatabaseURL string
+	WebOrigin   string
+	Pepper      []byte
+	LinkKey     []byte
+	// Dev reports that the -dev flag was given, so missing secrets were
+	// generated for this process.
+	Dev bool
+}
+
+// loadConfig reads the configuration through getenv. With requireSecrets it
+// refuses to start unless both secrets are set; with generateSecrets it
+// generates any that are missing, valid for this process only.
+func loadConfig(getenv func(string) string, mode secretMode) (config, error) {
+	c := config{
+		Addr:        getenv(envAddr),
+		DatabaseURL: getenv(envDatabaseURL),
+		WebOrigin:   getenv(envWebOrigin),
+	}
+	if c.Addr == "" {
+		c.Addr = defaultAddr
+	}
+	var err error
+	if c.Pepper, err = secret(getenv, envPepper, api.MinPepperSize, mode); err != nil {
+		return c, err
+	}
+	if c.LinkKey, err = secret(getenv, envLinkKey, runtime.MinRootKeySize, mode); err != nil {
+		return c, err
+	}
+	c.Dev = mode == generateSecrets
+	return c, nil
+}
+
+func secret(getenv func(string) string, name string, minSize int, mode secretMode) ([]byte, error) {
+	v := strings.TrimSpace(getenv(name))
+	if v == "" {
+		if mode != generateSecrets {
+			return nil, fmt.Errorf("%s: %w (give -dev to generate one for local use)", name, errMissingSecret)
+		}
+		b := make([]byte, devSecretSize)
+		_, _ = rand.Read(b) // never fails (Go 1.24+)
+		return b, nil
+	}
+	b, err := hex.DecodeString(v)
+	if err != nil {
+		return nil, fmt.Errorf("%s: must be hex encoded", name)
+	}
+	if len(b) < minSize {
+		return nil, fmt.Errorf("%s: must be at least %d bytes", name, minSize)
+	}
+	return b, nil
+}

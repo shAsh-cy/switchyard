@@ -1,0 +1,343 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/runtime"
+)
+
+// Idempotency-Key limits (api/openapi.yaml IdempotencyKey).
+const maxIdemKeyLen = 64
+
+type paymentRequestJSON struct {
+	Payer    *string `json:"payer"`
+	Payee    *string `json:"payee"`
+	Amount   *int64  `json:"amount"`
+	Scenario *string `json:"scenario"`
+}
+
+// paymentRequest is a validated payment request.
+type paymentRequest struct {
+	payer, payee core.AccountID
+	amount       core.Paise
+	scenario     runtime.Scenario
+}
+
+// fingerprint is the SHA-256 of the canonical form of the request. The
+// canonical form names every field, the default scenario included, so two
+// bodies that mean the same payment have the same fingerprint.
+func (p paymentRequest) fingerprint() [32]byte {
+	canon := fmt.Sprintf("payer=%s\npayee=%s\namount=%d\nscenario=%s\n",
+		FormatAccount(p.payer), FormatAccount(p.payee), int64(p.amount), p.scenario)
+	return sha256.Sum256([]byte(canon))
+}
+
+type transitionJSON struct {
+	State string `json:"state"`
+	At    string `json:"at"`
+	Cause string `json:"cause,omitempty"`
+}
+
+type paymentJSON struct {
+	ID          string           `json:"id"`
+	Status      string           `json:"status"`
+	Payer       string           `json:"payer"`
+	Payee       string           `json:"payee"`
+	Amount      int64            `json:"amount"`
+	Scenario    string           `json:"scenario"`
+	CreatedAt   string           `json:"created_at"`
+	Transitions []transitionJSON `json:"transitions"`
+}
+
+func paymentBody(p Payment) ([]byte, error) {
+	out := paymentJSON{ID: FormatPayment(p.ID), Status: statusName(p.Status), Payer: FormatAccount(p.Payer),
+		Payee: FormatAccount(p.Payee), Amount: int64(p.Amount), Scenario: p.Scenario.String(),
+		CreatedAt: formatTime(p.CreatedAt), Transitions: make([]transitionJSON, 0, len(p.Transitions))}
+	for _, t := range p.Transitions {
+		out.Transitions = append(out.Transitions, transitionJSON{State: t.State.String(), At: formatTime(t.At), Cause: t.Cause})
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("api: encode payment: %w", err)
+	}
+	return b, nil
+}
+
+// statusName maps a status to the API's Status enum. Anything not terminal
+// is PENDING.
+func statusName(st core.PaymentStatus) string {
+	if st.Terminal() {
+		return st.String()
+	}
+	return core.StatusPending.String()
+}
+
+func invalid(detail string) *Problem {
+	return problem(http.StatusUnprocessableEntity, CodeValidationFailed, detail)
+}
+
+func (j paymentRequestJSON) validate() (paymentRequest, error) {
+	if j.Payer == nil || j.Payee == nil || j.Amount == nil {
+		return paymentRequest{}, invalid("payer, payee, and amount are required")
+	}
+	var req paymentRequest
+	var ok bool
+	if req.payer, ok = ParseAccount(*j.Payer); !ok {
+		return req, invalid("payer must be acc_ followed by 16 lowercase hex digits")
+	}
+	if req.payee, ok = ParseAccount(*j.Payee); !ok {
+		return req, invalid("payee must be acc_ followed by 16 lowercase hex digits")
+	}
+	if req.payer == req.payee {
+		return req, invalid("payer and payee must differ")
+	}
+	if *j.Amount < 1 || core.Paise(*j.Amount) > core.MaxPaymentAmount {
+		return req, invalid(fmt.Sprintf("amount must be 1 to %d paise", int64(core.MaxPaymentAmount)))
+	}
+	req.amount = core.Paise(*j.Amount)
+	if j.Scenario != nil {
+		if req.scenario, ok = runtime.ParseScenario(*j.Scenario); !ok {
+			return req, invalid("unknown scenario")
+		}
+	}
+	return req, nil
+}
+
+func validIdemKey(k string) bool {
+	if k == "" || len(k) > maxIdemKeyLen {
+		return false
+	}
+	for _, c := range k {
+		ok := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '_' || c == '.' || c == ':' || c == '-'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// createPayment handles POST /v1/payments.
+func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
+	c, err := s.authenticate(r)
+	if err != nil {
+		return err
+	}
+	idemKey := r.Header.Get("Idempotency-Key")
+	if !validIdemKey(idemKey) {
+		return problem(http.StatusBadRequest, CodeBadRequest,
+			"Idempotency-Key header is required: 1 to 64 characters from A-Z a-z 0-9 _ . : -")
+	}
+	wait, err := s.parseWait(r, s.cfg.DefaultWait)
+	if err != nil {
+		return err
+	}
+	var body paymentRequestJSON
+	if err := s.decodeJSON(w, r, &body); err != nil {
+		return err
+	}
+	req, err := body.validate()
+	if err != nil {
+		return err
+	}
+	if err := s.authorize(r.Context(), c, req.payer, req.payee); err != nil {
+		return err
+	}
+	rec := IdemRecord{KeyID: c.key.ID, Key: idemKey, Hash: s.secrets.idemHash(c.key.ID, idemKey),
+		Fingerprint: req.fingerprint(), LockedUntil: s.deps.Now().Add(s.cfg.WriteTimeout())}
+	return s.idempotent(w, r, rec, func() (StoredResponse, error) {
+		return s.executePayment(r.Context(), c, rec, req, wait)
+	})
+}
+
+// authorize checks that both accounts belong to the caller's sandbox. The
+// banks check again through the message's tenant.
+func (s *Server) authorize(ctx context.Context, c caller, accts ...core.AccountID) error {
+	ctx, cancel := s.storeCtx(ctx)
+	defer cancel()
+	for _, id := range accts {
+		a, err := s.deps.Accounts.Account(ctx, id)
+		if errors.Is(err, ErrNotFound) || (err == nil && a.Sandbox != c.sandbox.ID) {
+			return problem(http.StatusForbidden, CodeForbidden, FormatAccount(id)+" is not an account of this sandbox")
+		}
+		if err != nil {
+			return fmt.Errorf("api: account: %w", err)
+		}
+	}
+	return nil
+}
+
+// idempotent runs exec at most once per idempotency record and stores its
+// response; repeats get the stored response.
+func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord, exec func() (StoredResponse, error)) error {
+	ctx, cancel := s.storeCtx(r.Context())
+	got, outcome, err := s.deps.Idempotency.Begin(ctx, rec, s.deps.Now())
+	cancel()
+	if err != nil {
+		return fmt.Errorf("api: idempotency: %w", err)
+	}
+	switch outcome {
+	case BeginReplay:
+		w.Header().Set("Idempotent-Replayed", "true")
+		writeJSON(w, got.Response.Status, got.Response.Body)
+		return nil
+	case BeginMismatch:
+		return problem(http.StatusUnprocessableEntity, CodeIdemMismatch, "this Idempotency-Key was used with a different request body")
+	case BeginInFlight:
+		return retryLater(http.StatusConflict, CodeIdemInUse, "a request with this Idempotency-Key is in progress",
+			got.LockedUntil.Sub(s.deps.Now()))
+	case BeginCollision:
+		return problem(http.StatusConflict, CodeIdemInUse, "this Idempotency-Key cannot be used; choose another")
+	case BeginAcquired:
+	}
+	resp, err := exec()
+	if err != nil {
+		s.release(rec)
+		return err
+	}
+	ctx, cancel = s.storeCtx(context.WithoutCancel(r.Context()))
+	defer cancel()
+	if err := s.deps.Idempotency.Complete(ctx, rec.KeyID, rec.Key, resp); err != nil {
+		return fmt.Errorf("api: store response: %w", err)
+	}
+	writeJSON(w, resp.Status, resp.Body)
+	return nil
+}
+
+func (s *Server) release(rec IdemRecord) {
+	ctx, cancel := s.storeCtx(context.Background())
+	defer cancel()
+	if err := s.deps.Idempotency.Release(ctx, rec.KeyID, rec.Key); err != nil {
+		s.deps.Log.Warn("release idempotency record", "err", err)
+	}
+}
+
+// executePayment submits the payment to the PSP, records it, and waits up
+// to wait for a terminal status.
+func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, req paymentRequest, wait time.Duration) (StoredResponse, error) {
+	if err := s.checkPaymentCap(ctx, c.sandbox.ID); err != nil {
+		return StoredResponse{}, err
+	}
+	txn, err := s.submit(ctx, c, rec, req)
+	if err != nil {
+		return StoredResponse{}, err
+	}
+	p := Payment{ID: txn, Sandbox: c.sandbox.ID, Payer: req.payer, Payee: req.payee, Amount: req.amount,
+		Scenario: req.scenario, CreatedAt: s.deps.Now()}
+	sctx, cancel := s.storeCtx(ctx)
+	err = s.deps.Payments.CreatePayment(sctx, p)
+	cancel()
+	if err != nil {
+		return StoredResponse{}, fmt.Errorf("api: create payment: %w", err)
+	}
+	body, err := s.awaitPayment(ctx, c, txn, wait)
+	if err != nil {
+		return StoredResponse{}, err
+	}
+	return StoredResponse{Status: http.StatusOK, Body: body}, nil
+}
+
+func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID) error {
+	ctx, cancel := s.storeCtx(ctx)
+	defer cancel()
+	n, err := s.deps.Payments.CountPayments(ctx, sandbox)
+	if err != nil {
+		return fmt.Errorf("api: count payments: %w", err)
+	}
+	if n >= s.cfg.PaymentsPerSandbox {
+		return problem(http.StatusTooManyRequests, CodeSandboxLimit,
+			"this sandbox has reached its limit of "+strconv.Itoa(s.cfg.PaymentsPerSandbox)+" payments")
+	}
+	return nil
+}
+
+// submit sends ClientPay to the PSP and returns the TxnID it allocated,
+// learned from its Pay to the switch or from its reply.
+func (s *Server) submit(ctx context.Context, c caller, rec IdemRecord, req paymentRequest) (core.TxnID, error) {
+	if err := s.deps.Scenarios.Expect(rec.Hash, req.scenario); err != nil {
+		return 0, retryLater(http.StatusTooManyRequests, CodeOverloaded, "too many scenario payments in flight", time.Second)
+	}
+	defer s.deps.Scenarios.Forget(rec.Hash)
+	events, stop := s.deps.Correlator.WatchKey(rec.Hash)
+	defer stop()
+	m := core.Message{ID: core.MsgID(rec.Hash), Kind: core.MsgClientPay, To: core.NodePSP, Key: rec.Hash,
+		Fingerprint: core.Fingerprint(binary.BigEndian.Uint64(rec.Fingerprint[:8])), Payer: req.payer,
+		Payee: req.payee, Amount: req.amount, Tenant: c.sandbox.ID}
+	if err := s.admit(&m); err != nil {
+		return 0, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.SubmitTimeout)
+	defer cancel()
+	select {
+	case ev := <-events:
+		if ev.Replied && ev.Status == core.StatusRejected {
+			return 0, problem(http.StatusUnprocessableEntity, CodeIdemMismatch, "this Idempotency-Key was used with a different request body")
+		}
+		return ev.Txn, nil
+	case <-ctx.Done():
+		return 0, retryLater(http.StatusServiceUnavailable, CodeUnavailable, "the PSP did not accept the payment in time; retry with the same Idempotency-Key", time.Second)
+	}
+}
+
+// awaitPayment returns the payment's JSON once it is terminal, or after
+// wait. It wakes on audit trail changes, not on a timer. A payment of
+// another sandbox is reported as not found.
+func (s *Server) awaitPayment(ctx context.Context, c caller, txn core.TxnID, wait time.Duration) ([]byte, error) {
+	p, err := s.loadPayment(ctx, c, txn)
+	if err != nil {
+		return nil, err
+	}
+	if wait > 0 && !p.Status.Terminal() {
+		wctx, cancel := context.WithTimeout(ctx, wait)
+		s.deps.Trails.Await(wctx, txn)
+		cancel()
+		if p, err = s.loadPayment(ctx, c, txn); err != nil {
+			return nil, err
+		}
+	}
+	return paymentBody(p)
+}
+
+func (s *Server) loadPayment(ctx context.Context, c caller, txn core.TxnID) (Payment, error) {
+	ctx, cancel := s.storeCtx(context.WithoutCancel(ctx))
+	defer cancel()
+	p, err := s.deps.Payments.Payment(ctx, txn)
+	if errors.Is(err, ErrNotFound) || (err == nil && p.Sandbox != c.sandbox.ID) {
+		return Payment{}, problem(http.StatusNotFound, CodeNotFound, "no such payment")
+	}
+	if err != nil {
+		return Payment{}, fmt.Errorf("api: payment: %w", err)
+	}
+	return p, nil
+}
+
+// getPayment handles GET /v1/payments/{id}.
+func (s *Server) getPayment(w http.ResponseWriter, r *http.Request) error {
+	c, err := s.authenticate(r)
+	if err != nil {
+		return err
+	}
+	txn, ok := ParsePayment(r.PathValue("id"))
+	if !ok {
+		return problem(http.StatusBadRequest, CodeValidationFailed, "payment id must be txn_ followed by 16 lowercase hex digits")
+	}
+	wait, err := s.parseWait(r, 0)
+	if err != nil {
+		return err
+	}
+	body, err := s.awaitPayment(r.Context(), c, txn, wait)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, body)
+	return nil
+}
