@@ -1,0 +1,103 @@
+# Lint configuration. Limits come from CONTRIBUTING.md; change one only with a
+# written reason in that file.
+version: "2"
+run:
+  timeout: 5m
+  build-tags: []
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - errcheck
+    - revive
+    - gosec
+    - dupl
+    - gocognit
+    - funlen
+    - exhaustive
+    - depguard
+    - mnd
+    - unused
+    - ineffassign
+  settings:
+    funlen:
+      lines: 60
+      statements: -1
+      ignore-comments: true
+    gocognit:
+      min-complexity: 15
+    dupl:
+      threshold: 120
+    exhaustive:
+      default-signifies-exhaustive: false
+      check: [switch]
+    mnd:
+      ignored-numbers: ["0", "1", "2", "8", "10", "16", "32", "64", "100", "1000"]
+      ignored-files: ['_test\.go$']
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: max-control-nesting
+          arguments: [3]
+        - name: flag-parameter
+        - name: unexported-return
+        - name: errorf
+        - name: error-return
+        - name: error-naming
+        - name: var-naming
+        - name: indent-error-flow
+        - name: unreachable-code
+        - name: unused-parameter
+        - name: redefines-builtin-id
+    gosec:
+      excludes:
+        - G115 # integer conversions are deliberate in the binary codecs; ranges are checked by tests
+    depguard:
+      rules:
+        core-layering:
+          list-mode: lax
+          files: ["**/internal/core/**"]
+          deny:
+            - pkg: github.com/shAsh-cy/switchyard/internal/sim
+              desc: core must not depend on the simulator
+            - pkg: github.com/shAsh-cy/switchyard/internal/invariant
+              desc: core must not depend on checkers
+            - pkg: github.com/shAsh-cy/switchyard/internal/trace
+              desc: core must not depend on the trace recorder
+            - pkg: github.com/shAsh-cy/switchyard/internal/pgstore
+              desc: core must not depend on storage backends
+            - pkg: github.com/shAsh-cy/switchyard/internal/runtime
+              desc: core must not depend on the runtime
+            - pkg: github.com/shAsh-cy/switchyard/internal/api
+              desc: core must not depend on the API
+        deterministic-allowlist:
+          list-mode: strict
+          files:
+            - "**/internal/core/**"
+            - "**/internal/sim/**"
+            - "!$test"
+          allow:
+            - errors
+            - fmt
+            - strconv
+            - strings
+            - encoding/binary
+            - cmp
+            - slices
+            - math/bits
+            - hash/crc32
+            - github.com/shAsh-cy/switchyard/internal/core
+            - github.com/shAsh-cy/switchyard/internal/sim
+            - github.com/shAsh-cy/switchyard/internal/memstore
+  exclusions:
+    generated: strict
+    rules:
+      - path: _test\.go
+        linters: [funlen, dupl, gocognit, gosec, mnd]
+      - path: internal/storagetest/
+        linters: [mnd, funlen]
+formatters:
+  enable:
+    - gofmt
