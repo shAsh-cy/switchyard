@@ -28,6 +28,10 @@ var sourcePackages = []string{
 	"github.com/shAsh-cy/switchyard/internal/core/mutation",
 }
 
+// generatedFileMode is the permission of the generated file: readable by
+// everyone, like any other source file.
+const generatedFileMode = 0o644
+
 // enumConst is one exported constant of a named integer type.
 type enumConst struct {
 	name  string
@@ -49,7 +53,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile(*out, src, 0o600); err != nil {
+	if err := os.WriteFile(*out, src, generatedFileMode); err != nil {
 		log.Fatal(err)
 	}
 }
