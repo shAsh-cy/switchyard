@@ -1,0 +1,29 @@
+# Sandbox server image. Build from the repository root:
+#   docker build -f deploy/Dockerfile -t switchyard-server .
+#
+# Base images are pinned by multi-platform index digest. Digests were looked
+# up on 2026-12-02 with the registry API, for example:
+#   curl -sI -H "Accept: application/vnd.oci.image.index.v1+json" \
+#     https://gcr.io/v2/distroless/static-debian13/manifests/nonroot
+# Dependabot (docker ecosystem, /deploy) proposes updates.
+
+FROM golang:1.27.4-trixie@sha256:0265811751813d84b20ece57dc7af6c2f9832595c5e8dc3d138f05aca9f9bf28 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY api ./api
+COPY cmd ./cmd
+COPY internal ./internal
+# Static binary: no cgo, no paths from the build machine, no build ID.
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags='-s -w -buildid=' \
+      -o /out/switchyard-server ./cmd/switchyard-server
+
+# distroless static, nonroot variant: no shell, no package manager, runs as
+# UID 65532. The process writes nothing to disk, so the root filesystem can
+# be mounted read-only (docker run --read-only).
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
+COPY --from=build /out/switchyard-server /switchyard-server
+USER 65532:65532
+ENV SWITCHYARD_ADDR=:8080
+EXPOSE 8080
+ENTRYPOINT ["/switchyard-server"]

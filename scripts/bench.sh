@@ -51,6 +51,7 @@ cpu_model() {
 os_name() {
   local pretty=""
   if [[ -r /etc/os-release ]]; then
+    # shellcheck source=/dev/null
     pretty="$(. /etc/os-release && echo "${PRETTY_NAME:-}")"
   fi
   echo "${pretty:+${pretty}, }$(uname -srm)"

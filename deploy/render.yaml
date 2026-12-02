@@ -1,0 +1,37 @@
+# Render Blueprint for the sandbox server on the free plan. When creating the
+# Blueprint, set the Blueprint path to deploy/render.yaml. See docs/DEPLOY.md.
+#
+# The database is Neon (not Render PostgreSQL): paste its connection string
+# into SWITCHYARD_DATABASE_URL when Render prompts for it.
+services:
+  - type: web
+    name: switchyard-server
+    runtime: docker
+    plan: free
+    # Same region as the Neon project (aws-ap-southeast-1) keeps queries local.
+    region: singapore
+    dockerContext: .
+    dockerfilePath: ./deploy/Dockerfile
+    healthCheckPath: /healthz
+    # Deploy a commit on main only after its CI checks pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      # Render routes traffic to the port the service listens on; 10000 is
+      # Render's default.
+      - key: PORT
+        value: "10000"
+      - key: SWITCHYARD_ADDR
+        value: ":10000"
+      # The values below are prompted for once, at Blueprint creation, and
+      # never stored in the repository.
+      - key: SWITCHYARD_DATABASE_URL
+        sync: false
+      # 32 random bytes, hex encoded: openssl rand -hex 32
+      - key: SWITCHYARD_KEY_PEPPER
+        sync: false
+      # 32 random bytes, hex encoded: openssl rand -hex 32
+      - key: SWITCHYARD_LINK_KEY
+        sync: false
+      # The Cloudflare Pages origin, for example https://switchyard.pages.dev
+      - key: SWITCHYARD_WEB_ORIGIN
+        sync: false

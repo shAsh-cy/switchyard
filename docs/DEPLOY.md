@@ -1,0 +1,174 @@
+# Deploying the sandbox
+
+The public sandbox has three parts, each on a free tier:
+
+| Part | Host | Source |
+|---|---|---|
+| Web app (static files and `sim.wasm`) | Cloudflare Pages | `web/dist` |
+| Sandbox API (`switchyard-server`) | Render free web service | `deploy/Dockerfile`, `deploy/render.yaml` |
+| PostgreSQL | Neon free plan | `SWITCHYARD_DATABASE_URL` |
+
+All money in the sandbox is fake. Free tiers suit a demonstration, not
+production use; Render says so explicitly for its free instances.
+
+Vendor limits and prices below were read from the vendor pages listed under
+[Sources](#sources) on 2026-12-02. They change; check those pages again
+before relying on a number.
+
+## 1. Database: Neon
+
+1. Create a Neon account and a project. Pick the AWS Asia Pacific
+   (Singapore) region, `aws-ap-southeast-1`, so the database sits in the same
+   region as the Render service (`region: singapore` in `deploy/render.yaml`).
+   PostgreSQL 16 matches the version the tests run against.
+2. In the project dashboard, open **Connect** and copy the connection string
+   for the default branch. Use the direct (not pooled) string: the server
+   keeps its own connection pool. It has the form
+   `postgresql://<user>:<password>@<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require`.
+3. Keep the string out of the repository. It goes into Render in step 2.4.
+
+Free plan limits that apply:
+
+| Limit | Free plan |
+|---|---|
+| Storage | 1 GB per project, 20 GB across all projects |
+| Compute | 100 CU-hours per project per month; autoscales up to 2 CU (8 GB RAM) |
+| Scale to zero | after 5 minutes without activity; cannot be turned off |
+| Egress | 5 GB per project per month |
+| Branches | 10 per project |
+| Point-in-time history | 6 hours (1 GB limit) |
+
+After a scale-to-zero, the first connection waits for the compute to start,
+so the first request after an idle period is slower.
+
+First paid step: the Launch plan, pay as you go with no monthly minimum:
+$0.106 per CU-hour, $0.35 per GB-month of storage, 500 GB egress per project
+included. Neon's own example of an intermittently used database (140
+CU-hours and 1 GB) comes to about $15 per month.
+
+## 2. API server: Render
+
+1. Generate the two keys locally, once, and keep them in a password manager:
+
+   ```sh
+   openssl rand -hex 32   # SWITCHYARD_KEY_PEPPER
+   openssl rand -hex 32   # SWITCHYARD_LINK_KEY
+   ```
+
+   Changing the pepper later invalidates every issued API key.
+2. In the Render dashboard choose **New > Blueprint**, connect the GitHub
+   repository, and set the Blueprint path to `deploy/render.yaml` (the
+   default is `render.yaml` at the root).
+3. Render reads the service definition: Docker runtime, free plan,
+   Singapore, health check `/healthz`, deploys only after the commit's CI
+   checks pass (`autoDeployTrigger: checksPass`).
+4. Render prompts once for the variables marked `sync: false`:
+   - `SWITCHYARD_DATABASE_URL`: the Neon string from step 1.2;
+   - `SWITCHYARD_KEY_PEPPER`, `SWITCHYARD_LINK_KEY`: the values from step 2.1;
+   - `SWITCHYARD_WEB_ORIGIN`: the Pages origin from step 3, for example
+     `https://switchyard.pages.dev`. If the Pages project does not exist yet,
+     enter its expected `https://<project>.pages.dev` origin and correct it
+     later under the service's **Environment** settings.
+5. Apply. When the deploy is live, check
+   `curl https://<service>.onrender.com/healthz` and `/readyz`.
+
+The image (`deploy/Dockerfile`) is a static binary on a distroless nonroot
+base: no shell, UID 65532, nothing written to disk. To build and run it
+locally:
+
+```sh
+docker build -f deploy/Dockerfile -t switchyard-server .
+docker run --rm --read-only -p 8080:8080 --env-file .env switchyard-server
+```
+
+Free web service limits that apply:
+
+| Limit | Free plan |
+|---|---|
+| Size | 0.1 CPU, 512 MB RAM, one instance, no scaling |
+| Sleep | spins down after 15 minutes without inbound traffic |
+| Cold start | about one minute to spin back up; the browser sees a loading page meanwhile |
+| Instance hours | 750 per workspace per calendar month; when used up, free services are suspended until the next month |
+| Bandwidth and build minutes | count against the workspace's monthly included amounts; without a payment method, going over suspends the service (bandwidth) or disables builds (build minutes) for the rest of the month |
+| Disk | local changes are lost on redeploy, restart, or spin-down; no persistent disk |
+| Other | no shell access, no one-off jobs; Render may restart the service at any time |
+
+Because of the cold start, the web app should show a waiting state rather
+than an error while the API wakes up.
+
+First paid step: the smallest paid instance (Render lists it as
+`0.5c-512mb`, less than 1 CPU, 512 MB RAM) at $7 per month, on the Hobby workspace plan, which
+is $0 per month plus compute. It does not spin down.
+
+## 3. Web app: Cloudflare Pages
+
+The site is uploaded as built files (Direct Upload). The Pages build image
+would need Go to build `sim.wasm`, so the build runs locally or in CI.
+Cloudflare does not allow a Direct Upload project to switch to Git
+integration later.
+
+1. Build the WebAssembly simulator and the web app:
+
+   ```sh
+   make wasm
+   cd web && npm ci && npm run build && cd ..
+   ```
+
+2. Write the security headers into the build output, with the API origin
+   from step 2 allowed in `connect-src`:
+
+   ```sh
+   SWITCHYARD_API_ORIGIN=https://<service>.onrender.com ./scripts/prepare-pages.sh
+   ```
+
+   This fills `deploy/cloudflare/_headers` into `web/dist/_headers`:
+   Content-Security-Policy (`default-src 'self'`, `script-src 'self'
+   'wasm-unsafe-eval'`, no inline script, `connect-src 'self'` plus the API
+   origin, `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options`,
+   `Referrer-Policy`, `Permissions-Policy`, immutable caching for the
+   content-hashed files in `/assets/`, and revalidation for `index.html`,
+   `sim.wasm`, and `wasm_exec.js`.
+3. Create the project once and deploy. Wrangler was at 4.170.0 when this was
+   written; pin the version you use:
+
+   ```sh
+   npx wrangler@4.170.0 login
+   npx wrangler@4.170.0 pages project create   # prompts for the name and production branch
+   npx wrangler@4.170.0 pages deploy web/dist
+   ```
+
+   Dashboard drag-and-drop also works, up to 1,000 files of at most 25 MiB.
+4. Open the site, check the response headers in the browser's network panel,
+   and confirm the console shows no CSP violations.
+5. If the Pages origin differs from what Render has in
+   `SWITCHYARD_WEB_ORIGIN`, update it there; the server's CORS policy allows
+   only that origin.
+
+Free plan limits that apply:
+
+| Limit | Free plan |
+|---|---|
+| Builds | 500 per month, one at a time, 20 minute timeout (Git builds only; Direct Upload does not build) |
+| Files | 20,000 per site, at most 25 MiB each (`sim.wasm` must stay below this) |
+| Static requests | free and unlimited |
+| `_headers` | at most 100 rules, 2,000 characters per line |
+| Custom domains | 100 per project |
+
+Static sites do not sleep and have no cold start.
+
+First paid step: Workers Paid, a minimum of $5 per month per account. It
+raises the limits of Pages Functions, which this site does not use. The
+pages listed below do not say whether it changes the Pages build quota.
+
+## Sources
+
+Checked on 2026-12-02:
+
+- Render free instances: <https://render.com/docs/free>
+- Render pricing: <https://render.com/pricing>
+- Render Blueprint specification: <https://render.com/docs/blueprint-spec>
+- Neon pricing and plan limits: <https://neon.com/pricing>
+- Cloudflare Pages limits: <https://developers.cloudflare.com/pages/platform/limits/>
+- Cloudflare Pages headers: <https://developers.cloudflare.com/pages/configuration/headers/>
+- Cloudflare Pages Direct Upload: <https://developers.cloudflare.com/pages/get-started/direct-upload/>
+- Cloudflare Workers pricing: <https://developers.cloudflare.com/workers/platform/pricing/>

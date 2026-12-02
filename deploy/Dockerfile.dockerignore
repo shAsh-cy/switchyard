@@ -1,0 +1,16 @@
+# Used by BuildKit for `docker build -f deploy/Dockerfile .`. The image only
+# copies go.mod, go.sum, api/, cmd/, and internal/; this keeps the rest out
+# of the build context.
+.git
+.github
+.claude
+web
+docs
+testdata
+tools
+scripts
+bin
+**/*.test
+**/*.wasm
+.env
+.env.*
