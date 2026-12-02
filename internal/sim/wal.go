@@ -1,0 +1,320 @@
+package sim
+
+import (
+	"encoding/binary"
+	"fmt"
+	"hash/crc32"
+	"slices"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+)
+
+// WAL record layout. Every Update batch is one record:
+//
+//	header   4 bytes payload length, 4 bytes CRC-32C of the payload
+//	payload  operations, each: kind (1), space (1), id (8), value length (4), value
+//
+// All integers are little-endian.
+const (
+	walHeaderSize = 8
+	walOpHeader   = 14
+	walCRCOffset  = 4
+	walSpaceOff   = 1
+	walIDOff      = 2
+	walLenOff     = 10
+)
+
+var walTable = crc32.MakeTable(crc32.Castagnoli)
+
+// crashMode is how a storage fault interrupts an Update.
+type crashMode uint8
+
+// Storage crash modes.
+const (
+	crashNone crashMode = iota
+	// crashBefore: the node dies before the write; nothing is durable.
+	crashBefore
+	// crashTorn: a strict prefix of the record reaches the log.
+	crashTorn
+	// crashAfter: the record is durable but the node dies before Update
+	// returns.
+	crashAfter
+)
+
+// walFault is one storage fault decision.
+type walFault struct {
+	mode crashMode
+	keep int // bytes of the record that reach the log for crashTorn
+}
+
+// walFaults decides whether an Update crashes. recordLen is the size of the
+// encoded record.
+type walFaults interface {
+	draw(recordLen int) walFault
+}
+
+// walEntry locates the current value of a key inside the log.
+type walEntry struct {
+	key core.Key
+	off int
+	n   int
+}
+
+// span locates a journal record inside the log.
+type span struct {
+	off int
+	n   int
+}
+
+// walStore is the simulator's core.Storage: an in-memory byte log of
+// checksummed records, one per Update, with a materialised view that points
+// into the log. Values are never copied out of the log, so a steady-state
+// Update allocates only when the log or the view outgrows its capacity.
+type walStore struct {
+	log     []byte
+	view    []walEntry // sorted by key
+	journal []span
+	faults  walFaults // nil: no faults
+	mut     mutation.Set
+	dead    bool      // crashed; Update fails until recover
+	crash   crashMode // last crash, consumed by takeCrash
+}
+
+// newWALStore returns an empty store. faults may be nil.
+func newWALStore(faults walFaults, mut mutation.Set) *walStore {
+	return &walStore{faults: faults, mut: mut}
+}
+
+// Update implements core.Storage.
+func (s *walStore) Update(b *core.Batch) error {
+	if s.dead {
+		return core.ErrCrashed
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	start := len(s.log)
+	s.encode(b)
+	f := walFault{}
+	if s.faults != nil {
+		f = s.faults.draw(len(s.log) - start)
+	}
+	switch f.mode {
+	case crashNone:
+		return s.apply(start)
+	case crashBefore:
+		s.log = s.log[:start]
+	case crashTorn:
+		s.log = s.log[:start+f.keep]
+	case crashAfter:
+		if err := s.apply(start); err != nil {
+			return err
+		}
+	}
+	s.dead = true
+	s.crash = f.mode
+	return core.ErrCrashed
+}
+
+// encode appends the record for b to the log.
+func (s *walStore) encode(b *core.Batch) {
+	start := len(s.log)
+	s.log = binary.LittleEndian.AppendUint64(s.log, 0) // header, sealed below
+	for i := range b.Len() {
+		op := b.Op(i)
+		s.log = append(s.log, byte(op.Kind), byte(op.Key.Space))
+		s.log = binary.LittleEndian.AppendUint64(s.log, op.Key.ID)
+		s.log = binary.LittleEndian.AppendUint32(s.log, uint32(len(op.Value)))
+		s.log = append(s.log, op.Value...)
+	}
+	s.seal(start, len(s.log)-start-walHeaderSize)
+}
+
+// seal writes the header of the record at start with an n-byte payload.
+func (s *walStore) seal(start, n int) {
+	payload := s.log[start+walHeaderSize : start+walHeaderSize+n]
+	binary.LittleEndian.PutUint32(s.log[start:], uint32(n))
+	binary.LittleEndian.PutUint32(s.log[start+walCRCOffset:], crc32.Checksum(payload, walTable))
+}
+
+// apply applies the complete, verified record at start to the view.
+func (s *walStore) apply(start int) error {
+	n := int(binary.LittleEndian.Uint32(s.log[start:]))
+	return s.applyOps(start+walHeaderSize, start+walHeaderSize+n)
+}
+
+// applyOps applies the operations in log[from:to], which must hold only
+// whole operations.
+func (s *walStore) applyOps(from, to int) error {
+	for pos := from; pos < to; {
+		next, ok := s.parseOp(pos, to)
+		if !ok {
+			return fmt.Errorf("wal: operation at %d: %w", pos, core.ErrCorrupt)
+		}
+		if err := s.applyOp(pos, next); err != nil {
+			return err
+		}
+		pos = next
+	}
+	return nil
+}
+
+// parseOp returns the end of the operation at pos if it fits before limit.
+func (s *walStore) parseOp(pos, limit int) (int, bool) {
+	if limit-pos < walOpHeader {
+		return 0, false
+	}
+	n := int(binary.LittleEndian.Uint32(s.log[pos+walLenOff:]))
+	end := pos + walOpHeader + n
+	if n > limit-pos-walOpHeader {
+		return 0, false
+	}
+	return end, true
+}
+
+// applyOp applies the operation in log[pos:end].
+func (s *walStore) applyOp(pos, end int) error {
+	kind := core.OpKind(s.log[pos])
+	key := core.Key{
+		Space: core.Space(s.log[pos+walSpaceOff]),
+		ID:    binary.LittleEndian.Uint64(s.log[pos+walIDOff:]),
+	}
+	val := pos + walOpHeader
+	switch kind {
+	case core.OpPut:
+		s.put(key, val, end-val)
+	case core.OpDelete:
+		s.del(key)
+	case core.OpAppend:
+		s.journal = append(s.journal, span{off: val, n: end - val})
+	default:
+		return fmt.Errorf("wal: operation kind %d: %w", kind, core.ErrCorrupt)
+	}
+	return nil
+}
+
+func compareKey(e walEntry, k core.Key) int {
+	switch {
+	case e.key.Less(k):
+		return -1
+	case k.Less(e.key):
+		return 1
+	}
+	return 0
+}
+
+func (s *walStore) put(k core.Key, off, n int) {
+	i, found := slices.BinarySearchFunc(s.view, k, compareKey)
+	if found {
+		s.view[i].off, s.view[i].n = off, n
+		return
+	}
+	s.view = slices.Insert(s.view, i, walEntry{key: k, off: off, n: n})
+}
+
+func (s *walStore) del(k core.Key) {
+	if i, found := slices.BinarySearchFunc(s.view, k, compareKey); found {
+		s.view = slices.Delete(s.view, i, i+1)
+	}
+}
+
+// Load implements core.Storage. Values alias the log and are capped, so a
+// caller's append cannot overwrite the log.
+func (s *walStore) Load(visit func(k core.Key, v []byte) error) error {
+	for _, e := range s.view {
+		if err := visit(e.key, s.log[e.off:e.off+e.n:e.off+e.n]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Journal implements core.Storage.
+func (s *walStore) Journal(visit func(seq uint64, rec []byte) error) error {
+	for i, j := range s.journal {
+		if err := visit(uint64(i)+1, s.log[j.off:j.off+j.n:j.off+j.n]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// takeCrash returns and clears the mode of the last storage crash.
+func (s *walStore) takeCrash() crashMode {
+	m := s.crash
+	s.crash = crashNone
+	return m
+}
+
+// recover rebuilds the view from the log, as a restarted process would. A
+// torn or corrupt final record is discarded and the log truncated before it.
+// Under mutation M09 a torn final record is instead accepted: every whole
+// operation in its surviving prefix is kept and applied.
+func (s *walStore) recover() error {
+	s.view = s.view[:0]
+	s.journal = s.journal[:0]
+	s.dead = false
+	s.crash = crashNone
+	pos := 0
+	for pos < len(s.log) {
+		n, ok := s.verified(pos)
+		if !ok {
+			return s.recoverTail(pos)
+		}
+		if err := s.apply(pos); err != nil {
+			return err
+		}
+		pos += walHeaderSize + n
+	}
+	return nil
+}
+
+// verified returns the payload length of the record at pos if the record
+// is complete and its checksum matches.
+func (s *walStore) verified(pos int) (int, bool) {
+	rest := len(s.log) - pos
+	if rest < walHeaderSize {
+		return 0, false
+	}
+	n := int(binary.LittleEndian.Uint32(s.log[pos:]))
+	if n > rest-walHeaderSize {
+		return 0, false
+	}
+	payload := s.log[pos+walHeaderSize : pos+walHeaderSize+n]
+	if crc32.Checksum(payload, walTable) != binary.LittleEndian.Uint32(s.log[pos+walCRCOffset:]) {
+		return 0, false
+	}
+	return n, true
+}
+
+// recoverTail handles an unverifiable record at pos, which recovery treats
+// as the end of the log.
+func (s *walStore) recoverTail(pos int) error {
+	if s.mut.Has(mutation.M09) {
+		if kept := s.wholeOps(pos); kept > 0 {
+			s.log = s.log[:pos+walHeaderSize+kept]
+			s.seal(pos, kept)
+			return s.apply(pos)
+		}
+	}
+	s.log = s.log[:pos]
+	return nil
+}
+
+// wholeOps returns the length of the longest run of whole operations in the
+// payload of the record at pos, as far as the log holds it.
+func (s *walStore) wholeOps(pos int) int {
+	from := pos + walHeaderSize
+	if from > len(s.log) {
+		return 0
+	}
+	end := from
+	for {
+		next, ok := s.parseOp(end, len(s.log))
+		if !ok {
+			return end - from
+		}
+		end = next
+	}
+}
