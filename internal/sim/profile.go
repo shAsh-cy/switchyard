@@ -54,6 +54,12 @@ type Profile struct {
 	DriftMaxPPM int64
 	JumpEvery   core.Duration
 	JumpMax     core.Duration
+	// TimeoutScalePPM scales every protocol timeout (deadlines, retry and
+	// poll intervals, the client deadline) to this fraction of its default,
+	// in parts per million, so that deadlines fire while messages are still
+	// in flight. Zero keeps the configured timeouts. Timeouts affect liveness
+	// only, so tightening them is a fault like any other.
+	TimeoutScalePPM PPM
 }
 
 // Profile names accepted by Config.Profile.
@@ -64,6 +70,7 @@ const (
 	ProfilePartitions = "partitions"
 	ProfileCrashy     = "crashy"
 	ProfileClocks     = "clocks"
+	ProfileTimeouts   = "timeouts"
 )
 
 // Fault intensity bounds. Swarm profiles draw within them; named profiles
@@ -102,6 +109,12 @@ const (
 	jumpEveryHi      = 6 * core.Second
 	jumpMaxLo        = 10 * core.Millisecond
 	jumpMaxHi        = 5 * core.Second
+	// Tight timeouts scale the 2 s default deadlines down to between 5 ms
+	// and 300 ms, comparable to network latency, partitions, and downtime.
+	timeoutScaleLo = PPM(2_500)
+	timeoutScaleHi = PPM(150_000)
+	// minScaledTimeout keeps scaled retry intervals from spinning.
+	minScaledTimeout = 1 * core.Millisecond
 	// familyOnPPM is the chance that a swarm profile enables a family.
 	familyOnPPM = PPM(500_000)
 )
@@ -126,6 +139,11 @@ func NewProfile(name string, r *Rand) (Profile, error) {
 		p.drawCrashy(r)
 	case ProfileClocks:
 		p.drawClocks(r)
+	case ProfileTimeouts:
+		// Tight timeouts only matter while messages are delayed or lost.
+		p.drawLossy(r)
+		p.drawPartitions(r)
+		p.drawTimeouts(r)
 	default:
 		return Profile{}, fmt.Errorf("%q: %w", name, ErrProfile)
 	}
@@ -150,6 +168,7 @@ func (p *Profile) drawSwarm(r *Rand) {
 	parts := r.Chance(familyOnPPM)
 	crashy := r.Chance(familyOnPPM)
 	clocks := r.Chance(familyOnPPM)
+	timeouts := r.Chance(familyOnPPM)
 	if lossy {
 		p.drawLossy(r)
 	}
@@ -161,6 +180,33 @@ func (p *Profile) drawSwarm(r *Rand) {
 	}
 	if clocks {
 		p.drawClocks(r)
+	}
+	if timeouts {
+		p.drawTimeouts(r)
+	}
+}
+
+func (p *Profile) drawTimeouts(r *Rand) {
+	p.TimeoutScalePPM = r.PPMRange(timeoutScaleLo, timeoutScaleHi)
+}
+
+// Timeouts returns c with every timeout scaled by TimeoutScalePPM, or c
+// unchanged when the family is off.
+func (p *Profile) Timeouts(c core.Config) core.Config {
+	if p.TimeoutScalePPM == 0 {
+		return c
+	}
+	scale := func(d core.Duration) core.Duration {
+		return max(d*core.Duration(p.TimeoutScalePPM)/core.Duration(Million), minScaledTimeout)
+	}
+	return core.Config{
+		ReserveDeadline: scale(c.ReserveDeadline),
+		CreditDeadline:  scale(c.CreditDeadline),
+		RetryBase:       scale(c.RetryBase),
+		RetryCap:        scale(c.RetryCap),
+		ClientDeadline:  scale(c.ClientDeadline),
+		PollBase:        scale(c.PollBase),
+		PollCap:         scale(c.PollCap),
 	}
 }
 
@@ -196,7 +242,7 @@ func (p *Profile) drawClocks(r *Rand) {
 }
 
 // profileVersion is the first byte of an encoded profile.
-const profileVersion = 1
+const profileVersion = 2
 
 // fields lists the profile values in encoding order.
 func (p *Profile) fields() []int64 {
@@ -208,6 +254,7 @@ func (p *Profile) fields() []int64 {
 		int64(p.CrashEvery), int64(p.DowntimeMin), int64(p.DowntimeMax),
 		int64(p.StoragePPM), int64(p.TornPPM), int64(p.BeforePPM),
 		int64(p.OffsetMax), p.DriftMaxPPM, int64(p.JumpEvery), int64(p.JumpMax),
+		int64(p.TimeoutScalePPM),
 	}
 }
 
@@ -258,6 +305,9 @@ func (p *Profile) Summary() string {
 	if p.OffsetMax > 0 || p.DriftMaxPPM > 0 || p.JumpEvery > 0 {
 		parts = append(parts, "clocks offset up to "+dur(p.OffsetMax)+" drift "+
 			strconv.FormatInt(p.DriftMaxPPM, 10)+"ppm jumps every "+dur(p.JumpEvery)+" up to "+dur(p.JumpMax))
+	}
+	if p.TimeoutScalePPM > 0 {
+		parts = append(parts, "timeouts at "+pct(p.TimeoutScalePPM)+" of default")
 	}
 	return strings.Join(parts, "; ")
 }

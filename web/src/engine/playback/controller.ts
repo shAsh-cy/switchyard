@@ -1,0 +1,182 @@
+import type { TraceIndex } from "../state/traceIndex.ts";
+
+export interface FrameScheduler {
+  request(cb: (nowMs: number) => void): number;
+  cancel(handle: number): void;
+}
+
+export const animationFrameScheduler: FrameScheduler = {
+  request: (cb) => requestAnimationFrame(cb),
+  cancel: (h) => {
+    cancelAnimationFrame(h);
+  },
+};
+
+export interface PlaybackFrame {
+  /** Last applied event; 0 means before the first event. */
+  readonly seq: number;
+  /** Fractional playhead, seq <= position < seq + 1, for in-flight motion. */
+  readonly position: number;
+  readonly length: number;
+  readonly playing: boolean;
+  readonly speed: number;
+  readonly selectedTxn: bigint | null;
+  /** The violation playback stopped on, while the playhead stays on it. */
+  readonly frozenOn: number | null;
+}
+
+export interface PlaybackController {
+  readonly frame: PlaybackFrame;
+  subscribe(listener: (f: PlaybackFrame) => void): () => void;
+  play(): void;
+  pause(): void;
+  toggle(): void;
+  step(delta: number): void;
+  seek(seq: number): void;
+  setSpeed(speed: number): void;
+  selectTxn(txn: bigint | null): void;
+  /** Moves to the next or previous event of the selected payment. */
+  stepPayment(dir: 1 | -1): void;
+  dispose(): void;
+}
+
+export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 64] as const;
+/** Events per second at speed 1. */
+export const BASE_RATE = 6;
+
+/**
+ * Drives a playhead over a trace. Playback advances in events, not virtual
+ * time, so long idle stretches (deadlines) do not stall it. Playing stops on
+ * the first violation it reaches.
+ */
+export class TracePlaybackController implements PlaybackController {
+  private state: PlaybackFrame;
+  private readonly index: TraceIndex;
+  private readonly scheduler: FrameScheduler;
+  private readonly listeners = new Set<(f: PlaybackFrame) => void>();
+  private handle: number | null = null;
+  private lastTick: number | null = null;
+
+  constructor(index: TraceIndex, scheduler: FrameScheduler, initial?: { seq?: number; txn?: bigint | null; speed?: number }) {
+    this.index = index;
+    this.scheduler = scheduler;
+    const length = index.decoder.length;
+    const seq = clamp(initial?.seq ?? 0, 0, length);
+    this.state = {
+      seq,
+      position: seq,
+      length,
+      playing: false,
+      speed: initial?.speed ?? 1,
+      selectedTxn: initial?.txn ?? null,
+      frozenOn: this.violationAt(seq),
+    };
+  }
+
+  get frame(): PlaybackFrame {
+    return this.state;
+  }
+
+  subscribe(listener: (f: PlaybackFrame) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(next: Partial<PlaybackFrame>): void {
+    this.state = { ...this.state, ...next };
+    for (const l of this.listeners) l(this.state);
+  }
+
+  private violationAt(seq: number): number | null {
+    return this.index.violations.includes(seq) ? seq : null;
+  }
+
+  private moveTo(seq: number, extra: Partial<PlaybackFrame> = {}): void {
+    const s = clamp(Math.round(seq), 0, this.state.length);
+    this.emit({ seq: s, position: s, frozenOn: this.violationAt(s), ...extra });
+  }
+
+  play(): void {
+    if (this.state.playing) return;
+    const restart = this.state.seq >= this.state.length ? { seq: 0, position: 0, frozenOn: null } : {};
+    this.emit({ ...restart, playing: true, frozenOn: null });
+    this.lastTick = null;
+    this.handle = this.scheduler.request(this.tick);
+  }
+
+  pause(): void {
+    if (!this.state.playing) return;
+    this.cancel();
+    this.moveTo(this.state.seq, { playing: false });
+  }
+
+  toggle(): void {
+    if (this.state.playing) this.pause();
+    else this.play();
+  }
+
+  private cancel(): void {
+    if (this.handle !== null) {
+      this.scheduler.cancel(this.handle);
+      this.handle = null;
+    }
+  }
+
+  private readonly tick = (now: number): void => {
+    this.handle = null;
+    if (!this.state.playing) return;
+    const dt = this.lastTick === null ? 0 : Math.min(now - this.lastTick, 250);
+    this.lastTick = now;
+    const position = Math.min(this.state.position + (dt / 1000) * BASE_RATE * this.state.speed, this.state.length);
+    const seq = Math.floor(position);
+    const violation = this.index.violationIn(this.state.seq, seq);
+    if (violation !== null) {
+      this.emit({ seq: violation, position: violation, playing: false, frozenOn: violation });
+      return;
+    }
+    if (seq >= this.state.length) {
+      this.emit({ seq: this.state.length, position: this.state.length, playing: false });
+      return;
+    }
+    this.emit({ seq, position });
+    this.handle = this.scheduler.request(this.tick);
+  };
+
+  step(delta: number): void {
+    this.cancel();
+    this.moveTo(this.state.seq + delta, { playing: false });
+  }
+
+  seek(seq: number): void {
+    this.cancel();
+    this.moveTo(seq, { playing: false });
+  }
+
+  setSpeed(speed: number): void {
+    if (!(speed > 0)) return;
+    this.emit({ speed });
+  }
+
+  selectTxn(txn: bigint | null): void {
+    this.emit({ selectedTxn: txn });
+  }
+
+  stepPayment(dir: 1 | -1): void {
+    const txn = this.state.selectedTxn;
+    if (txn === null) {
+      this.step(dir);
+      return;
+    }
+    const next = this.index.neighbour(txn, this.state.seq, dir);
+    if (next !== null) this.seek(next);
+  }
+
+  dispose(): void {
+    this.cancel();
+    this.listeners.clear();
+  }
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
