@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "measured": false,
+  "generated_at": null,
+  "commit": null,
+  "command": null,
+  "searches": 0,
+  "max_seeds": 0,
+  "timeout_ms": 0,
+  "mutations": [
+    {"id": "M01", "title": "Bank skips inbox dedup", "description": "A duplicated DebitReserve or Credit is applied again.", "expected": ["I2"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M02", "title": "State and outbox in separate commits", "description": "The switch writes the state transition and the outbox entry in two commits, so a crash between them strands the payment.", "expected": ["I8"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M03", "title": "Void without tombstone", "description": "The bank answers DebitVoid for an unseen transaction without recording a tombstone, so a late DebitReserve holds money forever.", "expected": ["I7"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M04", "title": "Late RESERVED accepted", "description": "The switch accepts a RESERVED result after the reserve deadline moved it to REVERSAL_PENDING.", "expected": ["I3"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M05", "title": "Cancel without tombstone", "description": "The bank answers CreditCancel for an unseen transaction without recording a tombstone, so a late Credit is applied after the debit is voided.", "expected": ["I3"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M06", "title": "Result before durable commit", "description": "The bank emits its result before the commit is durable, so a crash loses an effect the switch already acted on.", "expected": ["I8", "I9"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M07", "title": "Fingerprint ignored", "description": "The PSP matches idempotency keys without checking the request fingerprint.", "expected": ["I6"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M08", "title": "Fresh msg_id per retry", "description": "The switch derives a new msg_id on every retry, so bank dedup cannot recognise the retry.", "expected": ["I2"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M09", "title": "Torn WAL record accepted", "description": "Recovery accepts a torn write-ahead-log record instead of discarding it.", "expected": ["I1"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null},
+    {"id": "M10", "title": "Timers not re-armed", "description": "The switch does not re-arm timers after a restart, so a payment whose last message was lost never moves on.", "expected": ["I8"], "diff": "", "detected": 0, "searches": 0, "median_seeds": null, "median_ms": null, "fired": {}, "example_seed": null}
+  ]
+}
