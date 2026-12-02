@@ -60,6 +60,8 @@ func New() *Monitor {
 	return &Monitor{
 		checkers: []eventChecker{i1, i2, i3, i4, i5, i6},
 		auditors: []auditor{i1, i2, i3, i4, i5, i6},
+		// I8 runs first: I7 and I9 assume every payment is terminal.
+		finals: []quiescenceChecker{&terminality{}, &conservation{}, &outcomeAgreement{}},
 	}
 }
 
