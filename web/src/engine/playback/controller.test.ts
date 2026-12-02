@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest";
+import { STORIES } from "../../fixtures/catalog.ts";
+import { m05Story, cleanStory } from "../fixtures/stories.ts";
+import { TraceIndex } from "../state/traceIndex.ts";
+import { BinaryTraceDecoder } from "../trace/decoder.ts";
+import { BASE_RATE, TracePlaybackController, type FrameScheduler, type PlaybackFrame } from "./controller.ts";
+
+class ManualScheduler implements FrameScheduler {
+  private next = 1;
+  private readonly pending = new Map<number, (now: number) => void>();
+  now = 0;
+  request(cb: (now: number) => void): number {
+    const h = this.next++;
+    this.pending.set(h, cb);
+    return h;
+  }
+  cancel(h: number): void {
+    this.pending.delete(h);
+  }
+  get queued(): number {
+    return this.pending.size;
+  }
+  /** Advances time by ms and runs the callbacks that were due. */
+  advance(ms: number): void {
+    this.now += ms;
+    const due = [...this.pending.values()];
+    this.pending.clear();
+    for (const cb of due) cb(this.now);
+  }
+}
+
+const params = (id: string) => {
+  const s = STORIES.find((x) => x.id === id);
+  if (s === undefined) throw new Error(id);
+  return s;
+};
+const cleanIndex = new TraceIndex(new BinaryTraceDecoder(cleanStory(params("clean"))));
+const m05Index = new TraceIndex(new BinaryTraceDecoder(m05Story(params("m05"))));
+
+function setup(index = cleanIndex) {
+  const sched = new ManualScheduler();
+  const c = new TracePlaybackController(index, sched);
+  const frames: PlaybackFrame[] = [];
+  c.subscribe((f) => frames.push(f));
+  return { sched, c, frames };
+}
+
+describe("TracePlaybackController", () => {
+  it("starts paused before the first event", () => {
+    const { c } = setup();
+    expect(c.frame).toMatchObject({ seq: 0, playing: false, length: cleanIndex.decoder.length, speed: 1 });
+  });
+
+  it("plays at BASE_RATE events per second times speed and emits frames", () => {
+    const { c, sched, frames } = setup();
+    c.setSpeed(2);
+    c.play();
+    sched.advance(16); // first tick only records the time
+    for (let i = 0; i < 4; i++) sched.advance(250); // ticks longer than 250 ms are capped
+    expect(c.frame.seq).toBe(2 * BASE_RATE);
+    expect(c.frame.playing).toBe(true);
+    expect(frames.length).toBeGreaterThan(2);
+  });
+
+  it("exposes a fractional position between events", () => {
+    const { c, sched } = setup();
+    c.play();
+    sched.advance(0);
+    sched.advance(250);
+    expect(c.frame.position).toBeCloseTo(BASE_RATE / 4);
+    expect(c.frame.seq).toBe(Math.floor(BASE_RATE / 4));
+  });
+
+  it("pauses, steps, and seeks with clamping", () => {
+    const { c, sched } = setup();
+    c.play();
+    c.pause();
+    expect(sched.queued).toBe(0);
+    c.step(1);
+    c.step(1);
+    expect(c.frame.seq).toBe(2);
+    c.step(-5);
+    expect(c.frame.seq).toBe(0);
+    c.seek(10_000);
+    expect(c.frame.seq).toBe(cleanIndex.decoder.length);
+    expect(c.frame.playing).toBe(false);
+  });
+
+  it("stops at the end and restarts from the beginning on play", () => {
+    const { c, sched } = setup();
+    c.setSpeed(64);
+    c.play();
+    for (let i = 0; i < 40; i++) sched.advance(250);
+    expect(c.frame).toMatchObject({ seq: cleanIndex.decoder.length, playing: false });
+    c.play();
+    expect(c.frame.seq).toBe(0);
+  });
+
+  it("freezes on the first violation it reaches", () => {
+    const { c, sched } = setup(m05Index);
+    const v = m05Index.violations[0] ?? 0;
+    expect(v).toBeGreaterThan(0);
+    c.setSpeed(64);
+    c.play();
+    for (let i = 0; i < 40; i++) sched.advance(250);
+    expect(c.frame).toMatchObject({ seq: v, playing: false, frozenOn: v });
+    c.step(-1);
+    expect(c.frame.frozenOn).toBeNull();
+    c.seek(v);
+    expect(c.frame.frozenOn).toBe(v);
+  });
+
+  it("steps through the selected payment's events only", () => {
+    const { c } = setup(m05Index);
+    const events = m05Index.eventsOf(1n);
+    c.selectTxn(1n);
+    c.stepPayment(1);
+    expect(c.frame.seq).toBe(events[0]);
+    c.stepPayment(1);
+    expect(c.frame.seq).toBe(events[1]);
+    c.stepPayment(-1);
+    expect(c.frame.seq).toBe(events[0]);
+    c.seek(m05Index.decoder.length);
+    c.stepPayment(-1);
+    expect(c.frame.seq).toBe(events[events.length - 1]);
+  });
+
+  it("falls back to single steps without a selected payment", () => {
+    const { c } = setup();
+    c.stepPayment(1);
+    expect(c.frame.seq).toBe(1);
+  });
+
+  it("restores an initial frame for deep links", () => {
+    const c = new TracePlaybackController(m05Index, new ManualScheduler(), { seq: 40, txn: 1n, speed: 4 });
+    expect(c.frame).toMatchObject({ seq: 40, selectedTxn: 1n, speed: 4 });
+  });
+
+  it("unsubscribes and disposes", () => {
+    const { c, sched } = setup();
+    const seen: number[] = [];
+    const off = c.subscribe((f) => seen.push(f.seq));
+    c.step(1);
+    off();
+    c.step(1);
+    expect(seen).toEqual([1]);
+    c.play();
+    c.dispose();
+    expect(sched.queued).toBe(0);
+  });
+});
+
+describe("TraceIndex", () => {
+  it("walks the causal chain of the M05 violation back to the client request", () => {
+    const v = m05Index.violations[0] ?? 0;
+    const chain = m05Index.causalChain(v);
+    expect(chain[0]).toBe(v);
+    expect(m05Index.decoder.causeSeq(chain[chain.length - 1] ?? 0)).toBe(0);
+    const names = chain.map((s) => m05Index.decoder.kind(s));
+    expect(names).toContain(11); // a Deliver
+    expect(chain.length).toBeGreaterThan(8);
+  });
+
+  it("lists payments in order of first appearance", () => {
+    expect(m05Index.payments().map((p) => p.txn)).toEqual([2n, 1n]);
+    expect(m05Index.payments().find((p) => p.txn === 1n)?.violated).toBe(true);
+  });
+});
