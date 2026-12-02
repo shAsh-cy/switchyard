@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -41,7 +43,19 @@ type Projector struct {
 	next    runtime.Sink
 	mu      sync.Mutex
 	payers  map[core.TxnID]core.AccountID
+
+	// enq orders sends into queue with queued, the number sent so far.
+	enq    sync.Mutex
+	queued uint64
+	// prog guards applied, the number of observations applied and
+	// forwarded, and progress, closed and replaced after each one.
+	prog     sync.Mutex
+	applied  uint64
+	progress chan struct{}
 }
+
+// ErrProjectorStopped reports that the Projector's writer has stopped.
+var ErrProjectorStopped = errors.New("api: read model projector stopped")
 
 // NewProjector returns a Projector writing to model, bounding each write
 // by timeout. It applies nothing until Run is started.
@@ -51,9 +65,10 @@ func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration) *Pro
 	}
 	return &Projector{
 		model: model, log: log, timeout: timeout,
-		queue:   make(chan runtime.Observation, DefaultProjectorBacklog),
-		stopped: make(chan struct{}),
-		payers:  map[core.TxnID]core.AccountID{},
+		queue:    make(chan runtime.Observation, DefaultProjectorBacklog),
+		stopped:  make(chan struct{}),
+		payers:   map[core.TxnID]core.AccountID{},
+		progress: make(chan struct{}),
 	}
 }
 
@@ -63,9 +78,38 @@ func (p *Projector) Forward(next runtime.Sink) { p.next = next }
 // Record implements runtime.Sink. It queues o, waiting while the backlog is
 // full, and drops o once Run has returned.
 func (p *Projector) Record(o *runtime.Observation) {
+	p.enq.Lock()
+	defer p.enq.Unlock()
 	select {
 	case p.queue <- *o:
+		p.queued++
 	case <-p.stopped:
+	}
+}
+
+// Sync waits until every observation recorded before the call has been
+// applied to the read model and forwarded, so a client that learned of an
+// event from the protocol can read it back. It returns ctx's error if ctx
+// ends first and ErrProjectorStopped if Run has returned. While the backlog
+// is full it first waits, like Record, for the writer to free a slot.
+func (p *Projector) Sync(ctx context.Context) error {
+	p.enq.Lock()
+	target := p.queued
+	p.enq.Unlock()
+	for {
+		p.prog.Lock()
+		done, progress := p.applied >= target, p.progress
+		p.prog.Unlock()
+		if done {
+			return nil
+		}
+		select {
+		case <-progress:
+		case <-p.stopped:
+			return ErrProjectorStopped
+		case <-ctx.Done():
+			return fmt.Errorf("api: read model sync: %w", ctx.Err())
+		}
 	}
 }
 
@@ -79,10 +123,20 @@ func (p *Projector) Run(ctx context.Context) {
 			if p.next != nil {
 				p.next.Record(&o)
 			}
+			p.advance()
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+
+// advance counts one more observation applied and wakes Sync callers.
+func (p *Projector) advance() {
+	p.prog.Lock()
+	defer p.prog.Unlock()
+	p.applied++
+	close(p.progress)
+	p.progress = make(chan struct{})
 }
 
 func (p *Projector) apply(o *runtime.Observation) {

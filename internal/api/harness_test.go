@@ -135,7 +135,7 @@ func newEnvStores(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtim
 	}
 	srv, err := api.New(cfg, api.Deps{
 		Protocol: p, Correlator: d.Client, Trails: d.Tracker, Scenarios: d.Scenarios,
-		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo,
+		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo, Projection: proj,
 		Pepper: testPepper, Random: rand.Reader, Now: c.Now,
 	})
 	if err != nil {

@@ -58,6 +58,11 @@ func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) error {
 	if err := s.openAccounts(r.Context(), accts); err != nil {
 		return err
 	}
+	// Every opening posting was observed before its bank's reply was
+	// sent; wait until the read model has applied them.
+	if err := s.syncReadModel(r.Context()); err != nil {
+		return err
+	}
 	ctx, cancel := s.storeCtx(r.Context())
 	defer cancel()
 	if err := s.deps.Sandboxes.CreateSandbox(ctx, sb, key, accts); err != nil {
