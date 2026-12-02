@@ -41,6 +41,10 @@ export interface ShowOptions {
   readonly at?: number | null;
   readonly txn?: bigint | null;
   readonly autoplay?: boolean;
+  /** Opens frozen on the first violation instead of at `at`. */
+  readonly atFirstViolation?: boolean;
+  /** Opens on the last event. */
+  readonly atEnd?: boolean;
 }
 
 export const DEFAULT_ZOOM = 18;
@@ -104,8 +108,12 @@ export class RecorderSession {
     }
     this.detach();
     const index = new TraceIndex(decoder);
+    const firstViolation = index.violations[0];
+    let seq = opts.at ?? 0;
+    if (opts.atFirstViolation === true && firstViolation !== undefined) seq = firstViolation;
+    else if (opts.atEnd === true) seq = decoder.length;
     const controller = new TracePlaybackController(index, this.scheduler, {
-      seq: opts.at ?? 0,
+      seq,
       txn: opts.txn ?? result.focusTxn,
       speed: this.cursor.get().speed,
     });
@@ -128,7 +136,7 @@ export class RecorderSession {
     });
     this.onFrame(controller.frame);
     this.status.set({ kind: "ready", run });
-    if (opts.autoplay === true && (opts.at ?? null) === null) controller.play();
+    if (opts.autoplay === true && seq === 0) controller.play();
   }
 
   private detach(): void {
