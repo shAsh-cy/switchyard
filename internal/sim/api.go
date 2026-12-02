@@ -2,6 +2,7 @@ package sim
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
@@ -85,10 +86,80 @@ type Result struct {
 // ErrConfig reports an invalid Config.
 var ErrConfig = errors.New("sim: invalid config")
 
-// Run executes one simulation to completion or to the first violation.
+// ErrMaxEvents reports a run stopped by Config.MaxEvents. The Result is
+// still filled in and the trace ends with an End event.
+var ErrMaxEvents = errors.New("sim: event limit reached")
+
+// ErrNodeDown reports a run whose final audit could not bring every node up,
+// because an actor kept failing in Recover.
+var ErrNodeDown = errors.New("sim: node down at the final audit")
+
+// Defaults for zero Config fields.
+const (
+	DefaultBanks           = 2
+	DefaultAccountsPerBank = 4
+	DefaultAuditEvery      = 10_000
+	DefaultFaultPhase      = 20 * core.Second
+	DefaultLiveness        = 120 * core.Second
+	DefaultMaxEvents       = 5_000_000
+	// MaxAccountsPerBank bounds AccountsPerBank.
+	MaxAccountsPerBank = 1 << 16
+)
+
+// Run executes one simulation to completion or to the first violation. It
+// shares no state with other calls, so callers may run seeds in parallel.
 func Run(cfg *Config) (Result, error) {
 	if cfg == nil || cfg.Monitor == nil {
 		return Result{}, ErrConfig
 	}
-	return Result{}, errors.New("sim: not implemented")
+	c := *cfg
+	if err := c.resolve(); err != nil {
+		return Result{}, err
+	}
+	s, err := newEngine(&c)
+	if err != nil {
+		return Result{}, err
+	}
+	s.begin()
+	s.afterDispatch()
+	s.loop()
+	s.result.Events = s.seq
+	s.result.End = s.nowG
+	s.result.Payments = len(s.wl.reqs)
+	s.result.Violation = s.violation
+	return s.result, s.err
+}
+
+// resolve applies defaults and validates c.
+func (c *Config) resolve() error {
+	setDefault(&c.Banks, DefaultBanks)
+	setDefault(&c.AccountsPerBank, DefaultAccountsPerBank)
+	setDefault(&c.AuditEvery, DefaultAuditEvery)
+	setDefault(&c.FaultPhase, DefaultFaultPhase)
+	setDefault(&c.Liveness, DefaultLiveness)
+	setDefault(&c.MaxEvents, DefaultMaxEvents)
+	setDefault(&c.Mode, ModeCheck)
+	if c.Protocol == (core.Config{}) {
+		c.Protocol = core.DefaultConfig()
+	}
+	switch {
+	case c.Banks < 1 || c.Banks > core.MaxNodes-int(core.FirstBank):
+		return fmt.Errorf("banks %d: %w", c.Banks, ErrConfig)
+	case c.AccountsPerBank < 1 || c.AccountsPerBank > MaxAccountsPerBank:
+		return fmt.Errorf("accounts per bank %d: %w", c.AccountsPerBank, ErrConfig)
+	case c.Roles.PSP == nil || c.Roles.Switch == nil || c.Roles.Bank == nil:
+		return fmt.Errorf("missing role factory: %w", ErrConfig)
+	case c.Mode != ModeCheck && c.Mode != ModeRecord:
+		return fmt.Errorf("mode %d: %w", c.Mode, ErrConfig)
+	case c.FaultPhase < 0 || c.Liveness < 0:
+		return fmt.Errorf("negative phase duration: %w", ErrConfig)
+	}
+	return nil
+}
+
+func setDefault[T comparable](v *T, def T) {
+	var zero T
+	if *v == zero {
+		*v = def
+	}
 }
