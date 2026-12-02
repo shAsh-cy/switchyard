@@ -521,7 +521,7 @@ func TestIgnoresWrongSenderAndKinds(t *testing.T) {
 	}
 }
 
-func TestUpdateFailureEmitsNothing(t *testing.T) {
+func TestUpdateFailureSendsNothing(t *testing.T) {
 	for _, mode := range []coretest.CrashMode{coretest.CrashBeforeApply, coretest.CrashAfterApply} {
 		f := newFixture(t)
 		f.rig.Reset()
@@ -530,8 +530,14 @@ func TestUpdateFailureEmitsNothing(t *testing.T) {
 		if err := f.b.Handle(&m); !errors.Is(err, core.ErrCrashed) {
 			t.Fatalf("err = %v", err)
 		}
-		if len(f.rig.Net.Take()) != 0 || len(f.rig.Obs.Take()) != 0 {
-			t.Fatal("failed commit emitted effects")
+		// Events are observed exactly when the batch is durable; messages
+		// are never sent after a failed Update.
+		wantEvents := 0
+		if mode == coretest.CrashAfterApply {
+			wantEvents = 2 // the reserve posting and the debit transition
+		}
+		if n, ev := len(f.rig.Net.Take()), len(f.rig.Obs.Take()); n != 0 || ev != wantEvents {
+			t.Fatalf("failed commit sent %d messages and %d events, want 0 and %d", n, ev, wantEvents)
 		}
 		f.restart()
 		f.send(m)

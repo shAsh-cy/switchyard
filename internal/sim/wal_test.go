@@ -11,14 +11,14 @@ import (
 
 type walBackend struct{ mut mutation.Set }
 
-func (b walBackend) Fresh(*testing.T) core.Storage { return newWALStore(nil, b.mut) }
+func (b walBackend) Fresh(*testing.T) core.Storage { return newWALStore(nil, b.mut, nil) }
 
 // Reopen copies the durable log into a new store and recovers from it, as a
 // restarted process would.
 func (b walBackend) Reopen(t *testing.T, s core.Storage) core.Storage {
 	t.Helper()
 	old := s.(*walStore)
-	r := newWALStore(nil, b.mut)
+	r := newWALStore(nil, b.mut, nil)
 	r.log = append([]byte(nil), old.log...)
 	if err := r.recover(); err != nil {
 		t.Fatalf("recover: %v", err)
@@ -67,7 +67,7 @@ func snap(t *testing.T, s core.Storage) snapshot {
 func writeTwo(t *testing.T, f walFault, mut mutation.Set) (*walStore, error) {
 	t.Helper()
 	faults := &scriptedFaults{next: []walFault{{}, f}}
-	s := newWALStore(faults, mut)
+	s := newWALStore(faults, mut, nil)
 	var b core.Batch
 	b.Put(key(1), []byte("one"))
 	if err := s.Update(&b); err != nil {
@@ -119,7 +119,7 @@ func TestWALCrashModes(t *testing.T) {
 }
 
 func TestWALDeadUntilRecover(t *testing.T) {
-	s := newWALStore(&scriptedFaults{next: []walFault{{mode: crashBefore}}}, mutation.Set{})
+	s := newWALStore(&scriptedFaults{next: []walFault{{mode: crashBefore}}}, mutation.Set{}, nil)
 	var b core.Batch
 	b.Put(key(1), []byte("x"))
 	if err := s.Update(&b); !errors.Is(err, core.ErrCrashed) {
@@ -170,7 +170,7 @@ func TestWALCorruptChecksumDiscarded(t *testing.T) {
 }
 
 func TestWALDeleteAndOverwrite(t *testing.T) {
-	s := newWALStore(nil, mutation.Set{})
+	s := newWALStore(nil, mutation.Set{}, nil)
 	var b core.Batch
 	for i := uint64(10); i > 0; i-- {
 		b.Put(key(i), []byte{byte(i)})
@@ -198,7 +198,7 @@ func TestWALDeleteAndOverwrite(t *testing.T) {
 }
 
 func TestWALLoadValuesCapped(t *testing.T) {
-	s := newWALStore(nil, mutation.Set{})
+	s := newWALStore(nil, mutation.Set{}, nil)
 	var b core.Batch
 	b.Put(key(1), []byte("a"))
 	b.Put(key(2), []byte("b"))

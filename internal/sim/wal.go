@@ -75,15 +75,18 @@ type walStore struct {
 	log     []byte
 	view    []walEntry // sorted by key
 	journal []span
-	faults  walFaults // nil: no faults
+	faults  walFaults     // nil: no faults
+	obs     core.Observer // receives a batch's staged events once it is durable
 	mut     mutation.Set
 	dead    bool      // crashed; Update fails until recover
 	crash   crashMode // last crash, consumed by takeCrash
 }
 
 // newWALStore returns an empty store. faults may be nil.
-func newWALStore(faults walFaults, mut mutation.Set) *walStore {
-	return &walStore{faults: faults, mut: mut}
+// obs receives the staged events of every batch that becomes durable,
+// including a batch that is durable although Update returns ErrCrashed.
+func newWALStore(faults walFaults, mut mutation.Set, obs core.Observer) *walStore {
+	return &walStore{faults: faults, mut: mut, obs: obs}
 }
 
 // Update implements core.Storage.
@@ -102,7 +105,11 @@ func (s *walStore) Update(b *core.Batch) error {
 	}
 	switch f.mode {
 	case crashNone:
-		return s.apply(start)
+		if err := s.apply(start); err != nil {
+			return err
+		}
+		s.publish(b)
+		return nil
 	case crashBefore:
 		s.log = s.log[:start]
 	case crashTorn:
@@ -111,10 +118,18 @@ func (s *walStore) Update(b *core.Batch) error {
 		if err := s.apply(start); err != nil {
 			return err
 		}
+		s.publish(b)
 	}
 	s.dead = true
 	s.crash = f.mode
 	return core.ErrCrashed
+}
+
+// publish delivers b's staged events, if the store has an observer.
+func (s *walStore) publish(b *core.Batch) {
+	if s.obs != nil {
+		b.Publish(s.obs)
+	}
 }
 
 // encode appends the record for b to the log.

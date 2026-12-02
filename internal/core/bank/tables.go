@@ -194,12 +194,10 @@ func (b *Bank) open(m *core.Message) error {
 		if err := b.ledger.Post(p, &b.batch); err != nil {
 			return fmt.Errorf("bank %s: open: %w", b.env.Node, err)
 		}
+		b.stagePosting(&p)
 	}
 	if err := b.env.Store.Update(&b.batch); err != nil {
 		return fmt.Errorf("bank %s: open commit: %w", b.env.Node, err)
-	}
-	if p.Amount > 0 {
-		b.observePosting(&p)
 	}
 	b.sendOpenReply(m, core.ResultOpened, core.ReasonNone)
 	return nil

@@ -427,7 +427,7 @@ func TestRecoverRearms(t *testing.T) {
 	}
 }
 
-func TestUpdateFailureEmitsNothing(t *testing.T) {
+func TestUpdateFailureSendsNothing(t *testing.T) {
 	for _, mode := range []coretest.CrashMode{coretest.CrashBeforeApply, coretest.CrashAfterApply} {
 		f := newFixture(t)
 		f.drive(core.SwitchInitiated)
@@ -436,8 +436,14 @@ func TestUpdateFailureEmitsNothing(t *testing.T) {
 		if err := f.s.Handle(&m); !errors.Is(err, core.ErrCrashed) {
 			t.Fatalf("err = %v", err)
 		}
-		if len(f.rig.Net.Take()) != 0 || len(f.rig.Obs.Take()) != 0 || len(f.rig.Clock.Take()) != 0 {
-			t.Fatal("failed commit emitted effects")
+		// The transition event is observed exactly when the batch is
+		// durable; messages and timers never follow a failed Update.
+		wantEvents := 0
+		if mode == coretest.CrashAfterApply {
+			wantEvents = 1
+		}
+		if n, ev, tm := len(f.rig.Net.Take()), len(f.rig.Obs.Take()), len(f.rig.Clock.Take()); n != 0 || ev != wantEvents || tm != 0 {
+			t.Fatalf("failed commit: %d messages, %d events, %d timers; want 0, %d, 0", n, ev, tm, wantEvents)
 		}
 		f.restart()
 		want := core.SwitchInitiated

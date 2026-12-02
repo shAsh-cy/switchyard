@@ -119,6 +119,7 @@ func NewWorld(roles Roles, banks int, genesis core.Genesis) (*World, error) {
 			continue
 		}
 		n.store = NewStore(memstore.New())
+		n.store.Obs = &w.Obs
 		if err := w.Restart(core.NodeID(id)); err != nil {
 			return nil, err
 		}

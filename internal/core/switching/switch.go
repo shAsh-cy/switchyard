@@ -235,14 +235,12 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 	s.next = *t
 	s.next.state = next
 	s.next.req = request(id, t, next)
+	s.ev = core.Event{Kind: core.EvTransition, Node: s.env.Node, Txn: id, StateFrom: t.state.Code(), StateTo: next.Code()}
 	if err := s.commit(id, &s.next); err != nil {
 		return fmt.Errorf("switch: txn %d to %s: %w", id, next, err)
 	}
-	from := t.state
 	*t = s.next
 	t.attempt = 0
-	s.ev = core.Event{Kind: core.EvTransition, Node: s.env.Node, Txn: id, StateFrom: from.Code(), StateTo: next.Code()}
-	s.env.Observer.Observe(&s.ev)
 	if next.Terminal() {
 		return nil
 	}
@@ -254,10 +252,12 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 	return nil
 }
 
-// commit writes the transaction record and its outbox entry in one Update.
-// Mutation M02 splits this into two commits.
+// commit writes the transaction record, its outbox entry, and the staged
+// transition event s.ev in one Update. Mutation M02 splits this into two
+// commits.
 func (s *Switch) commit(id core.TxnID, t *txn) error {
 	s.batch.Reset()
+	s.batch.Emit(&s.ev)
 	s.buf = appendTxn(s.buf[:0], t)
 	s.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(id)}, s.buf)
 	outbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}

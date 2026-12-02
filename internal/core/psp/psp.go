@@ -262,12 +262,12 @@ func (p *PSP) move(r *request, next core.PSPState) error {
 	p.batch.Reset()
 	p.buf = appendRecord(p.buf[:0], r, next)
 	p.batch.Put(core.Key{Space: core.SpaceIdem, ID: uint64(r.key)}, p.buf)
+	p.ev = core.Event{Kind: core.EvTransition, Node: p.env.Node, Txn: r.txn, StateFrom: from.Code(), StateTo: next.Code()}
+	p.batch.Emit(&p.ev)
 	if err := p.env.Store.Update(&p.batch); err != nil {
 		return fmt.Errorf("psp: txn %d to %s: %w", r.txn, next, err)
 	}
 	r.state = next
-	p.ev = core.Event{Kind: core.EvTransition, Node: p.env.Node, Txn: r.txn, StateFrom: from.Code(), StateTo: next.Code()}
-	p.env.Observer.Observe(&p.ev)
 	if next != core.PSPSubmitted {
 		p.replyClient(r.clientID, r.key, r.fp, r.txn, status(next), core.ReasonNone)
 	}

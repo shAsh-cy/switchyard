@@ -61,8 +61,9 @@ type Op struct {
 // atomically by Storage.Update. A Batch is reusable after Reset and does not
 // allocate once its buffers have grown to the working-set size.
 type Batch struct {
-	ops []batchOp
-	buf []byte
+	ops    []batchOp
+	buf    []byte
+	events []Event
 }
 
 // batchOp stores its value as an offset into buf, so growing buf never
@@ -78,7 +79,26 @@ type batchOp struct {
 func (b *Batch) Reset() {
 	b.ops = b.ops[:0]
 	b.buf = b.buf[:0]
+	b.events = b.events[:0]
 }
+
+// Emit stages a copy of e to be observed if and only if this batch becomes
+// durable. Actors report postings and transitions this way rather than by
+// calling their Observer after Update, because a commit can become durable
+// even though Update returns ErrCrashed (the node crashed after the write).
+// Staged events are not written to storage.
+func (b *Batch) Emit(e *Event) { b.events = append(b.events, *e) }
+
+// Publish delivers the staged events to o in order. Environments call it
+// exactly once for every batch that became durable.
+func (b *Batch) Publish(o Observer) {
+	for i := range b.events {
+		o.Observe(&b.events[i])
+	}
+}
+
+// NumEvents returns the number of staged events.
+func (b *Batch) NumEvents() int { return len(b.events) }
 
 // Put sets key k to a copy of v.
 func (b *Batch) Put(k Key, v []byte) { b.add(OpPut, k, v) }
@@ -117,8 +137,32 @@ func (b *Batch) add(kind OpKind, k Key, v []byte) {
 //     outcome is durable.
 //   - Load visits every live key in ascending (Space, ID) order.
 //   - Journal visits every appended record in append order, numbered from 1.
+//
+// Events staged with Batch.Emit must reach the actor's Observer if and only
+// if the batch became durable. A store that knows the outcome of a crashed
+// commit (the simulator's) publishes them itself; any other store is wrapped
+// with Publishing, which publishes when Update returns nil.
 type Storage interface {
 	Update(b *Batch) error
 	Load(visit func(k Key, v []byte) error) error
 	Journal(visit func(seq uint64, rec []byte) error) error
+}
+
+// Publishing wraps s so that every batch's staged events are published to o
+// when Update returns nil. It is used by environments whose stores cannot
+// report that a failed commit became durable anyway.
+func Publishing(s Storage, o Observer) Storage { return publishing{Storage: s, obs: o} }
+
+type publishing struct {
+	Storage
+	obs Observer
+}
+
+// Update commits b and publishes its events on success.
+func (p publishing) Update(b *Batch) error {
+	if err := p.Storage.Update(b); err != nil {
+		return err
+	}
+	b.Publish(p.obs)
+	return nil
 }

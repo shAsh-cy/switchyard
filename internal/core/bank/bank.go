@@ -67,11 +67,10 @@ type Bank struct {
 	inbox  map[core.MsgID]core.Message
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
-	batch   core.Batch
-	buf     []byte
-	reply   core.Message
-	ev      core.Event
-	genesis []ledger.Posting
+	batch core.Batch
+	buf   []byte
+	reply core.Message
+	ev    core.Event
 }
 
 // New constructs a bank for env. Call Recover before use.
@@ -134,7 +133,6 @@ func (b *Bank) restore(k core.Key, v []byte) error {
 // balances from the funding account.
 func (b *Bank) postGenesis() error {
 	b.batch.Reset()
-	b.genesis = b.genesis[:0]
 	funding := core.NewAccountID(b.env.Node, core.AcctFunding)
 	for _, spec := range b.env.Genesis.Accounts {
 		if spec.ID.Bank() != b.env.Node {
@@ -150,16 +148,13 @@ func (b *Bank) postGenesis() error {
 		if err := b.ledger.Post(p, &b.batch); err != nil {
 			return fmt.Errorf("bank %s: genesis: %w", b.env.Node, err)
 		}
-		b.genesis = append(b.genesis, p)
+		b.stagePosting(&p)
 	}
 	if b.batch.Len() == 0 {
 		return nil
 	}
 	if err := b.env.Store.Update(&b.batch); err != nil {
 		return fmt.Errorf("bank %s: genesis commit: %w", b.env.Node, err)
-	}
-	for i := range b.genesis {
-		b.observePosting(&b.genesis[i])
 	}
 	return nil
 }
@@ -278,15 +273,15 @@ func (b *Bank) commitStep(m *core.Message, old, next *txnRec, o *outcome) error 
 	b.makeReply(m, o)
 	b.buf = b.reply.AppendBinary(b.buf[:0])
 	b.batch.Put(core.Key{Space: core.SpaceInbox, ID: uint64(m.ID)}, b.buf)
+	if o.posting.Amount != 0 {
+		b.stagePosting(&o.posting)
+	}
+	b.stageTransitions(m.Txn, old, next)
 	if err := b.env.Store.Update(&b.batch); err != nil {
 		return fmt.Errorf("bank %s: commit txn %d: %w", b.env.Node, m.Txn, err)
 	}
 	b.txns[m.Txn] = *next
 	b.inbox[m.ID] = b.reply
-	if o.posting.Amount != 0 {
-		b.observePosting(&o.posting)
-	}
-	b.observeTransitions(m.Txn, old, next)
 	b.env.Net.Send(&b.reply)
 	return nil
 }
@@ -327,7 +322,9 @@ func (b *Bank) makeReply(m *core.Message, o *outcome) {
 	b.env.Auth.Seal(&b.reply)
 }
 
-func (b *Bank) observePosting(p *ledger.Posting) {
+// stagePosting stages the posting's event in the current batch, so it is
+// observed exactly when the batch becomes durable.
+func (b *Bank) stagePosting(p *ledger.Posting) {
 	b.ev = core.Event{
 		Kind:     core.EvPosting,
 		Node:     b.env.Node,
@@ -337,21 +334,21 @@ func (b *Bank) observePosting(p *ledger.Posting) {
 		Account:  p.From,
 		Account2: p.To,
 	}
-	b.env.Observer.Observe(&b.ev)
+	b.batch.Emit(&b.ev)
 }
 
-func (b *Bank) observeTransitions(txn core.TxnID, old, next *txnRec) {
+func (b *Bank) stageTransitions(txn core.TxnID, old, next *txnRec) {
 	if old.debit != next.debit {
-		b.observeTransition(txn, old.debit.Code(), next.debit.Code())
+		b.stageTransition(txn, old.debit.Code(), next.debit.Code())
 	}
 	if old.credit != next.credit {
-		b.observeTransition(txn, old.credit.Code(), next.credit.Code())
+		b.stageTransition(txn, old.credit.Code(), next.credit.Code())
 	}
 }
 
-func (b *Bank) observeTransition(txn core.TxnID, from, to core.StateCode) {
+func (b *Bank) stageTransition(txn core.TxnID, from, to core.StateCode) {
 	b.ev = core.Event{Kind: core.EvTransition, Node: b.env.Node, Txn: txn, StateFrom: from, StateTo: to}
-	b.env.Observer.Observe(&b.ev)
+	b.batch.Emit(&b.ev)
 }
 
 func (b *Bank) ignore(m *core.Message) {
