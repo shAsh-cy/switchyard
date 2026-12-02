@@ -1,0 +1,73 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
+import { EngineError, type HuntProgress } from "./engine.ts";
+import { FixtureSimEngine, type FixtureSource } from "./fixtureEngine.ts";
+
+class FileSource implements FixtureSource {
+  loads = 0;
+  async load(story: StoryInfo): Promise<ArrayBuffer> {
+    this.loads++;
+    const b = await readFile(fileURLToPath(storyUrl(story)));
+    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+  }
+}
+
+function engine(source = new FileSource()) {
+  let t = 0;
+  return new FixtureSimEngine({ source, now: () => (t += 10) });
+}
+
+describe("FixtureSimEngine", () => {
+  it("replays a bundled seed and caches the bytes", async () => {
+    const source = new FileSource();
+    const e = engine(source);
+    const a = await e.replay({ seed: 1n, profile: "calm", mutations: [] });
+    const b = await e.replay({ seed: 1n, profile: "calm", mutations: [] });
+    expect(a.synthetic).toBe(true);
+    expect(a.focusTxn).toBe(1n);
+    expect(new Uint8Array(a.trace)).toEqual(new Uint8Array(b.trace));
+    expect(a.trace).not.toBe(b.trace);
+    expect(source.loads).toBe(1);
+  });
+
+  it("refuses a seed it does not bundle with a clear reason", async () => {
+    await expect(engine().replay({ seed: 42n, profile: "lossy", mutations: [] })).rejects.toThrow(
+      /Seed 42 with profile lossy and no mutation needs the WebAssembly simulator/,
+    );
+  });
+
+  it("reports fixture-only status, or the WASM failure when given one", () => {
+    expect(engine().status().state).toBe("fixture-only");
+    const failed = new FixtureSimEngine({ source: new FileSource(), wasmError: "CompileError: bad magic" });
+    expect(failed.status()).toEqual({ state: "wasm-failed", error: "CompileError: bad magic" });
+  });
+
+  it("hunts M05 to the bundled violating seed and reports progress", async () => {
+    const seen: HuntProgress[] = [];
+    const r = await engine().hunt({ mutation: "M05", profile: "swarm" }, (p) => seen.push(p));
+    expect(r.found).toBe(true);
+    if (!r.found) return;
+    expect(r.replay.request).toEqual({ seed: 3n, profile: "swarm", mutations: ["M05"] });
+    expect(r.progress.seedsExplored).toBe(3);
+    expect(r.progress.workers).toBe(1);
+    expect(r.progress.seedsPerSecond).toBeGreaterThan(0);
+    expect(seen.map((p) => p.seedsExplored)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("reports that other mutations need the simulator", async () => {
+    const r = await engine().hunt({ mutation: "M01", profile: "swarm" }, () => undefined);
+    expect(r.found).toBe(false);
+    if (r.found) return;
+    expect(r.reason).toMatch(/None of the 3 bundled seeds runs M01/);
+  });
+
+  it("stops a hunt when cancelled", async () => {
+    const ctrl = new AbortController();
+    const p = engine().hunt({ mutation: "M05", profile: "swarm" }, (pr) => {
+      if (pr.seedsExplored === 1) ctrl.abort();
+    }, ctrl.signal);
+    await expect(p).rejects.toBeInstanceOf(EngineError);
+  });
+});
