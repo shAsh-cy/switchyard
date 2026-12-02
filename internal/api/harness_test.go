@@ -20,6 +20,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
+	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
@@ -91,7 +92,7 @@ type env struct {
 	t        *testing.T
 	srv      *api.Server
 	handler  http.Handler
-	repo     *memrepo.Repo
+	repo     repotest.Repo
 	clock    *clock
 	protocol *protocol
 	ip       string
@@ -99,7 +100,12 @@ type env struct {
 
 func newEnv(t *testing.T, cfg api.Config) *env {
 	t.Helper()
-	repo := memrepo.New()
+	return newEnvWith(t, cfg, memrepo.New())
+}
+
+// newEnvWith is newEnv on the given repository.
+func newEnvWith(t *testing.T, cfg api.Config, repo repotest.Repo) *env {
+	t.Helper()
 	d := runtimetest.Deploy(t, runtimetest.FakeRoles(), api.NewProjector(repo, nil, time.Second))
 	c := &clock{now: runtimetest.Start}
 	p := &protocol{Protocol: d}

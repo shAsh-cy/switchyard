@@ -17,7 +17,10 @@ var errOverloaded = runtime.ErrOverloaded
 var keyPattern = regexp.MustCompile(`^sk_sbx_[0-9a-f]{16}_[0-9a-f]{64}$`)
 
 func TestCreateSandboxSeedsAccounts(t *testing.T) {
-	e := newEnv(t, api.Config{})
+	checkCreateSandboxSeedsAccounts(t, newEnv(t, api.Config{}))
+}
+
+func checkCreateSandboxSeedsAccounts(t *testing.T, e *env) {
 	sb := e.sandbox()
 	if !keyPattern.MatchString(sb.APIKey) {
 		t.Fatalf("api key %q has the wrong format", sb.APIKey)
@@ -38,8 +41,9 @@ func TestCreateSandboxSeedsAccounts(t *testing.T) {
 	}
 }
 
-func TestPaymentOutcomes(t *testing.T) {
-	e := newEnv(t, api.Config{})
+func TestPaymentOutcomes(t *testing.T) { checkPaymentOutcomes(t, newEnv(t, api.Config{})) }
+
+func checkPaymentOutcomes(t *testing.T, e *env) {
 	sb := e.sandbox()
 	payer, payee := sb.Accounts[0].ID, sb.Accounts[2].ID
 	cases := []struct {
@@ -79,8 +83,9 @@ func TestPaymentOutcomes(t *testing.T) {
 	}
 }
 
-func TestGetPayment(t *testing.T) {
-	e := newEnv(t, api.Config{})
+func TestGetPayment(t *testing.T) { checkGetPayment(t, newEnv(t, api.Config{})) }
+
+func checkGetPayment(t *testing.T, e *env) {
 	sb := e.sandbox()
 	p := decode[payment](t, e.pay(sb.APIKey, "g1", payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 5, "none")))
 	rec := e.do(request{method: http.MethodGet, path: "/v1/payments/" + p.ID + "?wait=5s", header: bearer(sb.APIKey)})
@@ -97,8 +102,9 @@ func TestGetPayment(t *testing.T) {
 	expect(t, rec, http.StatusBadRequest, "validation_failed")
 }
 
-func TestIdempotency(t *testing.T) {
-	e := newEnv(t, api.Config{})
+func TestIdempotency(t *testing.T) { checkIdempotency(t, newEnv(t, api.Config{})) }
+
+func checkIdempotency(t *testing.T, e *env) {
 	sb := e.sandbox()
 	body := payBody(sb.Accounts[0].ID, sb.Accounts[3].ID, 250, "none")
 	first := e.pay(sb.APIKey, "same-key", body)
@@ -126,7 +132,10 @@ func TestIdempotency(t *testing.T) {
 }
 
 func TestIdempotencyKeyInFlight(t *testing.T) {
-	e := newEnv(t, api.Config{})
+	checkIdempotencyKeyInFlight(t, newEnv(t, api.Config{}))
+}
+
+func checkIdempotencyKeyInFlight(t *testing.T, e *env) {
 	sb := e.sandbox()
 	keyID := strings.Split(strings.TrimPrefix(sb.APIKey, "sk_sbx_"), "_")[0]
 	body := payBody(sb.Accounts[0].ID, sb.Accounts[3].ID, 250, "none")
@@ -181,7 +190,10 @@ func TestAuthentication(t *testing.T) {
 }
 
 func TestAccountsOfAnotherSandboxAreForbidden(t *testing.T) {
-	e := newEnv(t, api.Config{})
+	checkAccountsOfAnotherSandboxAreForbidden(t, newEnv(t, api.Config{}))
+}
+
+func checkAccountsOfAnotherSandboxAreForbidden(t *testing.T, e *env) {
 	a, b := e.sandbox(), e.sandbox()
 	rec := e.pay(a.APIKey, "x1", payBody(a.Accounts[0].ID, b.Accounts[0].ID, 1, "none"))
 	expect(t, rec, http.StatusForbidden, "forbidden")
@@ -223,8 +235,9 @@ func TestPaymentValidation(t *testing.T) {
 	expect(t, rec, http.StatusBadRequest, "bad_request")
 }
 
-func TestAccountPagination(t *testing.T) {
-	e := newEnv(t, api.Config{})
+func TestAccountPagination(t *testing.T) { checkAccountPagination(t, newEnv(t, api.Config{})) }
+
+func checkAccountPagination(t *testing.T, e *env) {
 	sb := e.sandbox()
 	for i := range 3 {
 		expect(t, e.pay(sb.APIKey, "p"+string(rune('0'+i)), payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 10, "none")), http.StatusOK, "")
@@ -326,7 +339,10 @@ func TestHeadersAndCORS(t *testing.T) {
 }
 
 func TestCleanupDeletesExpiredSandboxes(t *testing.T) {
-	e := newEnv(t, api.Config{})
+	checkCleanupDeletesExpiredSandboxes(t, newEnv(t, api.Config{}))
+}
+
+func checkCleanupDeletesExpiredSandboxes(t *testing.T, e *env) {
 	sb := e.sandbox()
 	if n, err := e.srv.Cleanup(t.Context()); err != nil || n != 0 {
 		t.Fatalf("cleanup before expiry = %d, %v", n, err)
