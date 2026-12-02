@@ -1,0 +1,10 @@
+# gitleaks configuration, read by `make security` (gitleaks git .).
+#
+# The default rule set applies unchanged. No allowlist is needed: on
+# 2026-12-02 the full history scanned clean. If a test fixture ever needs one,
+# allowlist that file path only, with the reason, never a rule or a regex
+# that would also hide real secrets elsewhere.
+title = "switchyard"
+
+[extend]
+useDefault = true
