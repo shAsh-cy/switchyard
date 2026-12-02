@@ -36,6 +36,18 @@ var cases = []struct {
 	{"JournalOrder", testJournalOrder},
 	{"DurableAcrossReopen", testDurableAcrossReopen},
 	{"BatchValuesCopied", testBatchValuesCopied},
+	{"EmptyBatch", testEmptyBatch},
+	{"DeleteMissing", testDeleteMissing},
+	{"Overwrite", testOverwrite},
+	{"OpOrderWithinBatch", testOpOrderWithinBatch},
+	{"EmptyValues", testEmptyValues},
+	{"LargeValues", testLargeValues},
+	{"ManyKeysAllSpaces", testManyKeysAllSpaces},
+	{"OrderingFullIDRange", testOrderingFullIDRange},
+	{"LoadVisitorError", testLoadVisitorError},
+	{"JournalVisitorError", testJournalVisitorError},
+	{"JournalAcrossReopen", testJournalAcrossReopen},
+	{"BatchBufferReuse", testBatchBufferReuse},
 }
 
 type kv struct {
@@ -104,18 +116,35 @@ func testPutDeleteOrder(t *testing.T, b Backend) {
 	batch.Put(core.Key{Space: core.SpaceAccount, ID: 2}, []byte("a2'"))
 	update(t, s, &batch)
 
-	got := load(t, s)
-	want := []kv{
+	assertKV(t, load(t, s), []kv{
 		{core.Key{Space: core.SpaceAccount, ID: 2}, []byte("a2'")},
 		{core.Key{Space: core.SpaceAccount, ID: 300}, []byte("a300")},
 		{core.Key{Space: core.SpaceTxn, ID: 1}, []byte("t1")},
-	}
+	})
+}
+
+// assertKV fails unless got equals want key for key and byte for byte.
+func assertKV(t *testing.T, got, want []kv) {
+	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("got %d keys, want %d", len(got), len(want))
 	}
 	for i := range want {
 		if got[i].k != want[i].k || !bytes.Equal(got[i].v, want[i].v) {
 			t.Fatalf("key %d = %+v %q, want %+v %q", i, got[i].k, got[i].v, want[i].k, want[i].v)
+		}
+	}
+}
+
+// assertJournal fails unless got equals want record for record.
+func assertJournal(t *testing.T, got, want [][]byte) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got %d records, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if !bytes.Equal(got[i], want[i]) {
+			t.Fatalf("record %d = %q, want %q", i+1, got[i], want[i])
 		}
 	}
 }
