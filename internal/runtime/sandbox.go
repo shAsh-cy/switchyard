@@ -36,19 +36,23 @@ type Sandbox struct {
 }
 
 // NewSandbox builds the deployment. deps.Sink, if set, receives every
-// observation after the tracker; deps.Interceptors run after the client and
-// scenario interceptors. deps.Client is replaced by the sandbox's Client.
+// observation before the tracker; deps.Interceptors run after the scenario
+// and client interceptors. deps.Client is replaced by the sandbox's Client.
 func NewSandbox(cfg Config, deps Deps, roles Roles, stores StoreFor, limits SandboxLimits) (*Sandbox, error) {
 	if roles.PSP == nil || roles.Switch == nil || roles.Bank == nil || stores == nil {
 		return nil, fmt.Errorf("%w: sandbox needs every role and a store source", ErrConfig)
 	}
 	sb := &Sandbox{Client: NewClient(), Scenarios: NewScenarios(limits.Scenarios), Tracker: NewTracker(limits.Trails)}
+	// The tracker runs last, so a waiter it wakes sees what deps.Sink (the
+	// API's read model) recorded for the same event.
 	sinks := Sinks{sb.Tracker}
 	if deps.Sink != nil {
-		sinks = append(sinks, deps.Sink)
+		sinks = Sinks{deps.Sink, sb.Tracker}
 	}
 	deps.Sink = sinks
-	deps.Interceptors = append([]Interceptor{sb.Client, sb.Scenarios}, deps.Interceptors...)
+	// Scenarios runs before Client, so a scenario is bound to its TxnID
+	// before any waiter learns that TxnID.
+	deps.Interceptors = append([]Interceptor{sb.Scenarios, sb.Client}, deps.Interceptors...)
 	deps.Client = sb.Client
 	specs, err := sandboxSpecs(cfg.Banks, roles, stores)
 	if err != nil {

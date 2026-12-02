@@ -74,7 +74,7 @@ type Deployment struct {
 }
 
 // Deploy starts a sandbox with roles. sink, if not nil, receives every
-// observation after the tracker. The deployment stops when the test ends.
+// observation before the tracker. The deployment stops when the test ends.
 func Deploy(t testing.TB, roles runtime.Roles, sink runtime.Sink) *Deployment {
 	t.Helper()
 	clock := NewManualTime(Start)
