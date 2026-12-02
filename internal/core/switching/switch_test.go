@@ -476,7 +476,7 @@ func TestAuthFailureIgnored(t *testing.T) {
 }
 
 func TestBackoff(t *testing.T) {
-	b := switching.Backoff{Base: 50, Cap: 1000}
+	b := core.Backoff{Base: 50, Cap: 1000}
 	hi := &coretest.Rand{V: ^uint64(0)}
 	zero := &coretest.Rand{}
 	for n, want := range map[uint32]core.Duration{0: 50, 1: 100, 2: 200, 3: 400, 4: 800, 5: 1000, 63: 1000, 200: 1000} {
@@ -493,7 +493,7 @@ func TestBackoff(t *testing.T) {
 		capD := core.Duration(rapid.Int64Range(int64(base), 1<<50).Draw(t, "cap"))
 		n := rapid.Uint32().Draw(t, "n")
 		r := &coretest.Rand{V: rapid.Uint64().Draw(t, "r")}
-		d := switching.Backoff{Base: base, Cap: capD}.Delay(n, r)
+		d := core.Backoff{Base: base, Cap: capD}.Delay(n, r)
 		ceiling := capD
 		if n < 62 && base<<n <= capD && base<<n > 0 {
 			ceiling = base << n

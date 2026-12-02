@@ -61,7 +61,7 @@ type txn struct {
 type Switch struct {
 	env     core.Env
 	txns    map[core.TxnID]*txn
-	backoff Backoff
+	backoff core.Backoff
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
 	batch core.Batch
@@ -76,7 +76,7 @@ func New(env core.Env) (*Switch, error) {
 	return &Switch{
 		env:     env,
 		txns:    make(map[core.TxnID]*txn),
-		backoff: Backoff{Base: env.Config.RetryBase, Cap: env.Config.RetryCap},
+		backoff: core.Backoff{Base: env.Config.RetryBase, Cap: env.Config.RetryCap},
 		buf:     make([]byte, 0, core.EncodedSize),
 	}, nil
 }

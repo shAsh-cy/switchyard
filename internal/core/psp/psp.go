@@ -31,7 +31,6 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/ordered"
-	"github.com/shAsh-cy/switchyard/internal/core/switching"
 )
 
 // RecordSize is the size of an encoded idempotency record.
@@ -64,7 +63,7 @@ type PSP struct {
 	env     core.Env
 	byKey   map[core.IdemKey]*request
 	byTxn   map[core.TxnID]*request
-	backoff switching.Backoff
+	backoff core.Backoff
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
 	batch core.Batch
@@ -79,7 +78,7 @@ func New(env core.Env) (*PSP, error) {
 		env:     env,
 		byKey:   make(map[core.IdemKey]*request),
 		byTxn:   make(map[core.TxnID]*request),
-		backoff: switching.Backoff{Base: env.Config.PollBase, Cap: env.Config.PollCap},
+		backoff: core.Backoff{Base: env.Config.PollBase, Cap: env.Config.PollCap},
 		buf:     make([]byte, 0, RecordSize),
 	}, nil
 }
