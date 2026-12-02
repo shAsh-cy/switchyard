@@ -423,3 +423,28 @@ func TestTerminalOnlyFromSwitch(t *testing.T) {
 		}
 	})
 }
+
+func TestPollDoesNotAllocate(t *testing.T) {
+	f := newFixture(t)
+	f.drive(core.PSPSubmitted)
+	f.rig.Env.Net = discard{}
+	f.rig.Env.Observer = discard{}
+	f.rig.Env.Clock = discard{}
+	f.restart()
+	pending := inPending.msg
+	_ = f.p.Handle(&pending)
+	poll := core.Timer{Txn: txn, Kind: core.TimerStatusPoll}
+	if allocs := testing.AllocsPerRun(100, func() { _ = f.p.Fire(poll) }); allocs != 0 {
+		t.Fatalf("poll allocates %.1f times", allocs)
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _ = f.p.Handle(&pending) }); allocs != 0 {
+		t.Fatalf("PENDING reply allocates %.1f times", allocs)
+	}
+}
+
+type discard struct{}
+
+func (discard) Send(*core.Message)            {}
+func (discard) Observe(*core.Event)           {}
+func (discard) Now() core.Time                { return 0 }
+func (discard) Arm(core.Duration, core.Timer) {}
