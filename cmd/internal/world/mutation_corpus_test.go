@@ -13,11 +13,11 @@ import (
 // mutationTable is the generated table read by the web UI.
 const mutationTable = "../../../web/src/gen/mutations.json"
 
-func mutationEntries(t *testing.T) []corpusEntry {
+func mutationEntries(t *testing.T) []world.CorpusEntry {
 	t.Helper()
-	var out []corpusEntry
+	var out []world.CorpusEntry
 	for _, e := range readCorpus(t, seedsDir) {
-		if e.mutation != "" {
+		if e.Mutation != "" {
 			out = append(out, e)
 		}
 	}
@@ -32,15 +32,15 @@ func TestMutationCorpus(t *testing.T) {
 	}
 	covered := map[string]bool{}
 	for _, e := range mutationEntries(t) {
-		covered[e.mutation] = true
-		t.Run(e.where+"/"+e.mutation, func(t *testing.T) {
-			out, err := world.Run(e.options(t))
+		covered[e.Mutation] = true
+		t.Run(e.Where+"/"+e.Mutation, func(t *testing.T) {
+			out, err := world.Run(options(t, e))
 			v := out.Result.Violation
 			if v == nil {
-				t.Fatalf("seed %d with %s: no violation (err %v), want %s", e.seed, e.mutation, err, e.expect)
+				t.Fatalf("seed %d with %s: no violation (err %v), want %s", e.Seed, e.Mutation, err, e.Expect)
 			}
-			if got := "I" + strconv.Itoa(int(v.Invariant)); got != e.expect {
-				t.Fatalf("seed %d with %s: %s fired, want %s: %s", e.seed, e.mutation, got, e.expect, v.Detail)
+			if got := "I" + strconv.Itoa(int(v.Invariant)); got != e.Expect {
+				t.Fatalf("seed %d with %s: %s fired, want %s: %s", e.Seed, e.Mutation, got, e.Expect, v.Detail)
 			}
 		})
 	}
@@ -79,7 +79,7 @@ func TestMutationCorpusHasTableExamples(t *testing.T) {
 		}
 		found := false
 		for _, e := range entries {
-			if e.seed == *row.ExampleSeed && e.mutation == row.ID && row.Fired[e.expect] > 0 {
+			if e.Seed == *row.ExampleSeed && e.Mutation == row.ID && row.Fired[e.Expect] > 0 {
 				found = true
 			}
 		}
