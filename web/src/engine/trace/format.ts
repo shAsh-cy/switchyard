@@ -1,41 +1,49 @@
 // Layout of the binary trace, as specified in docs/TRACE_FORMAT.md (version 1).
-// Sizes, magic, and version are generated from internal/trace; the field
-// offsets below are the tables of TRACE_FORMAT.md, which gents does not export.
-import { TraceHeaderSize, TraceMagic, TraceRecordSize, TraceVersion } from "../../gen/constants.ts";
+// Sizes, magic, version, and field offsets are generated from internal/trace.
+import {
+  TraceHeaderOffset,
+  TraceHeaderSize,
+  TraceMagic,
+  TraceRecordOffset,
+  TraceRecordSize,
+  TraceVersion,
+} from "../../gen/constants.ts";
 
 export const TRACE_MAGIC = TraceMagic;
 export const TRACE_VERSION = TraceVersion;
 export const HEADER_SIZE = TraceHeaderSize;
 export const RECORD_SIZE = TraceRecordSize;
 
+/** Header field offsets under the names of TraceHeader. */
 export const HeaderOffset = {
-  magic: 0,
-  version: 4,
-  recordSize: 6,
-  seed: 8,
-  mutationBits: 16,
-  profileDigest: 24,
-  nodeCount: 32,
-  bankCount: 33,
-  reserved: 34,
+  magic: TraceHeaderOffset.magic,
+  version: TraceHeaderOffset.version,
+  recordSize: TraceHeaderOffset.recordSize,
+  seed: TraceHeaderOffset.seed,
+  mutationBits: TraceHeaderOffset.mutations,
+  profileDigest: TraceHeaderOffset.profileDigest,
+  nodeCount: TraceHeaderOffset.nodes,
+  bankCount: TraceHeaderOffset.banks,
+  reserved: TraceHeaderOffset.reserved,
 } as const;
 
+/** Record field offsets under the names of TraceEvent. */
 export const RecordOffset = {
-  time: 0,
-  cause: 8,
-  txn: 16,
-  msgId: 24,
-  amount: 32,
-  account: 40,
-  account2: 48,
-  kind: 56,
-  node: 57,
-  peer: 58,
-  msg: 59,
-  stateFrom: 60,
-  stateTo: 61,
-  result: 62,
-  flags: 63,
+  time: TraceRecordOffset.time,
+  cause: TraceRecordOffset.cause,
+  txn: TraceRecordOffset.txn,
+  msgId: TraceRecordOffset.msgID,
+  amount: TraceRecordOffset.amount,
+  account: TraceRecordOffset.account,
+  account2: TraceRecordOffset.account2,
+  kind: TraceRecordOffset.kind,
+  node: TraceRecordOffset.node,
+  peer: TraceRecordOffset.peer,
+  msg: TraceRecordOffset.msg,
+  stateFrom: TraceRecordOffset.stateFrom,
+  stateTo: TraceRecordOffset.stateTo,
+  result: TraceRecordOffset.result,
+  flags: TraceRecordOffset.flags,
 } as const;
 
 export interface TraceHeader {
