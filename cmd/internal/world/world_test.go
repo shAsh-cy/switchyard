@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/shAsh-cy/switchyard/cmd/internal/world"
+	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/sim"
 	"github.com/shAsh-cy/switchyard/internal/trace"
@@ -23,6 +24,21 @@ type corpusEntry struct {
 	seed    uint64
 	profile string
 	where   string
+	// mutation and expect are set for a mutation seed: the run enables the
+	// mutation and must report the expected invariant.
+	mutation string
+	expect   string
+}
+
+// options returns the run options of e. A mutation entry needs a binary
+// built with the mutation tag.
+func (e *corpusEntry) options(t *testing.T) world.Options {
+	t.Helper()
+	set, err := world.ParseMutations(e.mutation)
+	if err != nil {
+		t.Fatalf("%s: %v", e.where, err)
+	}
+	return world.Options{Seed: e.seed, Profile: e.profile, Mutations: set}
 }
 
 // readCorpus parses every *.txt file in dir (format: testdata/seeds/README.md).
@@ -53,23 +69,52 @@ func parseCorpus(t *testing.T, name string) []corpusEntry {
 		if len(fields) == 0 {
 			continue
 		}
-		if len(fields) > 2 {
-			t.Fatalf("%s:%d: want <seed> [profile], got %q", name, line, sc.Text())
+		e, ok := parseEntry(fields)
+		if !ok {
+			t.Fatalf("%s:%d: want <seed> [profile] [Mxx:Iy], got %q", name, line, sc.Text())
 		}
-		seed, err := strconv.ParseUint(fields[0], 10, 64)
-		if err != nil {
-			t.Fatalf("%s:%d: %v", name, line, err)
-		}
-		e := corpusEntry{seed: seed, where: filepath.Base(name) + ":" + strconv.Itoa(line)}
-		if len(fields) == 2 {
-			e.profile = fields[1]
-		}
+		e.where = filepath.Base(name) + ":" + strconv.Itoa(line)
 		out = append(out, e)
 	}
 	if err := sc.Err(); err != nil {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// parseEntry parses the fields of one corpus line.
+func parseEntry(fields []string) (corpusEntry, bool) {
+	const maxFields = 3
+	if len(fields) > maxFields {
+		return corpusEntry{}, false
+	}
+	seed, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil {
+		return corpusEntry{}, false
+	}
+	e := corpusEntry{seed: seed}
+	for _, f := range fields[1:] {
+		m, inv, isMutation := strings.Cut(f, ":")
+		switch {
+		case isMutation && e.mutation == "" && validMutation(m) && validInvariant(inv):
+			e.mutation, e.expect = m, inv
+		case !isMutation && e.profile == "" && e.mutation == "":
+			e.profile = f
+		default:
+			return corpusEntry{}, false
+		}
+	}
+	return e, true
+}
+
+func validMutation(s string) bool {
+	_, err := mutation.ParseID(s)
+	return err == nil
+}
+
+func validInvariant(s string) bool {
+	n, err := strconv.Atoi(strings.TrimPrefix(s, "I"))
+	return strings.HasPrefix(s, "I") && err == nil && n >= int(core.InvI1) && n <= int(core.InvI9)
 }
 
 // fixedSeeds are run in addition to the corpus.
@@ -84,7 +129,11 @@ func TestDeterminismCorpus(t *testing.T) {
 	}
 	for _, e := range entries {
 		t.Run(e.where+"/"+strconv.FormatUint(e.seed, 10), func(t *testing.T) {
-			opts := world.Options{Seed: e.seed, Profile: e.profile, Mode: sim.ModeRecord}
+			if e.mutation != "" && !mutation.Enabled {
+				t.Skip("mutation seed; needs -tags mutation")
+			}
+			opts := e.options(t)
+			opts.Mode = sim.ModeRecord
 			first, err := world.Run(opts)
 			if err != nil {
 				t.Fatalf("first run: %v", err)
@@ -110,12 +159,17 @@ func TestDeterminismCorpus(t *testing.T) {
 
 func TestReadCorpusFormat(t *testing.T) {
 	dir := t.TempDir()
-	body := "# comment\n\n5\n6 calm # six\n  18446744073709551615 crashy\n"
+	body := "# comment\n\n5\n6 calm # six\n  18446744073709551615 crashy\n7 M04:I3\n8 lossy M10:I8 # m\n"
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got := readCorpus(t, dir)
-	want := []corpusEntry{{5, "", "a.txt:3"}, {6, "calm", "a.txt:4"}, {1<<64 - 1, "crashy", "a.txt:5"}}
+	want := []corpusEntry{
+		{seed: 5, where: "a.txt:3"}, {seed: 6, profile: "calm", where: "a.txt:4"},
+		{seed: 1<<64 - 1, profile: "crashy", where: "a.txt:5"},
+		{seed: 7, where: "a.txt:6", mutation: "M04", expect: "I3"},
+		{seed: 8, profile: "lossy", where: "a.txt:7", mutation: "M10", expect: "I8"},
+	}
 	if len(got) != len(want) {
 		t.Fatalf("entries = %+v", got)
 	}

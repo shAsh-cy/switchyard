@@ -18,8 +18,8 @@ every gate.
 | Phase | State |
 |---|---|
 | 0 Contracts | done |
-| 1 Parallel build (A to G) | in progress: A, B, C, D, E, G merged; F finishing (rebase onto real actors, pgstore wiring) |
-| 2 Integration (H, I, J) | in progress: H (mutations) and I (WASM and web) running; J waits for F |
+| 1 Parallel build (A to G) | done: all seven merged; gate `make check` passed on main (2 min 39 s, smoke 10,551 seeds, no violation) |
+| 2 Integration (H, I, J) | in progress: H (mutations), I (WASM and web), J (storage parity, API e2e, benchmarks) running |
 | 3 Hardening | not started |
 
 ## Done
@@ -31,6 +31,9 @@ every gate.
 - Phase 1 merged: A core protocol (ledger, bank, switch, PSP, coretest
   harness), B simulator, D PostgreSQL storage, G tooling (detlint rules,
   gents check, CI, deploy, DEPLOY.md).
+- F sandbox server merged: runtime with group commit and per-link HMAC,
+  API on memory and PostgreSQL repositories, scenario payees, audit command,
+  read-your-writes fix (Projector.Sync).
 - C invariants, trace, CLI and E web UI (on the fixture engine) merged.
 - Simulator: tight-timeouts fault family added (swarm, and a `timeouts`
   profile), because no seed previously reached CREDIT_UNCERTAIN, tombstones,
@@ -47,7 +50,14 @@ fails when generated TypeScript is stale.
 
 - `compose.yaml` and `deploy/Dockerfile` have not been exercised: Docker is
   not installed on the build machine.
-- `make pg-test` needs `internal/runtime` (workstream F) before it passes.
+- The sandbox read model is asynchronous: observations still queued when the
+  process stops, or from a commit whose outcome is unknown, are lost from the
+  read model (documented on internal/runtime Projector). The journal remains
+  the record of truth and `switchyard-server audit` verifies it.
+- So far no simulator run has found a violation in unmutated code. The one
+  protocol flaw found during the build (ADR 0013) was found by a randomised
+  unit test in internal/core, not by the simulator, so docs/FOUND_BUGS.md has
+  no entries yet.
 
 ## detlint exceptions
 

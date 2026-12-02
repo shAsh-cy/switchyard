@@ -6,6 +6,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/ledger"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 )
 
 // The functions in this file are the columns of the debit-side and
@@ -71,7 +72,9 @@ func (b *Bank) void(m *core.Message, rec *txnRec) outcome {
 	case core.DebitNone:
 		// A void for an unseen transaction leaves a tombstone so that a late
 		// DebitReserve is refused. Mutation M03 skips the tombstone here.
-		rec.debit = core.DebitTombstone
+		if !b.env.Mut.Has(mutation.M03) {
+			rec.debit = core.DebitTombstone
+		}
 		return answer(core.ResultVoided, core.ReasonNone, 0)
 	case core.DebitReserved:
 		rec.debit = core.DebitVoided
@@ -127,7 +130,9 @@ func (b *Bank) cancel(_ *core.Message, rec *txnRec) outcome {
 	case core.CreditNone:
 		// A cancel for an unseen transaction leaves a tombstone so that a late
 		// Credit is refused. Mutation M05 skips the tombstone here.
-		rec.credit = core.CreditCancelled
+		if !b.env.Mut.Has(mutation.M05) {
+			rec.credit = core.CreditCancelled
+		}
 		return answer(core.ResultCancelled, core.ReasonNone, 0)
 	case core.CreditApplied:
 		return answer(core.ResultAlreadyCredited, core.ReasonNone, 0)

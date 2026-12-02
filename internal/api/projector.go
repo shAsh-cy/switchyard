@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -10,33 +12,134 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
+// DefaultProjectorBacklog is the number of observations a Projector
+// queues before Record waits for the writer.
+const DefaultProjectorBacklog = 4096
+
 // Projector is the runtime Sink that keeps the API's read model: account
 // balances and ledger entries from postings, switch transitions, and the
-// PSP's terminal statuses. The runtime calls it after each commit and before
-// releasing the messages committed with it, so the read model is never
-// behind what a client can learn from the protocol.
+// PSP's terminal statuses.
+//
+// Record only queues the observation, so a slow read-model store does not
+// stall the actors' loops. One writer goroutine, Run, applies the queue in
+// order and then forwards each observation to the next Sink (the tracker),
+// so a waiter the tracker wakes reads a read model that includes the
+// event. An actor waits in Record only while the backlog is full, that is
+// when the store has fallen DefaultProjectorBacklog observations behind;
+// each write is bounded by the Projector's timeout.
 //
 // If a write fails the event is logged and skipped; the read model is a
-// projection and the banks' ledgers remain authoritative.
+// projection and the banks' ledgers remain authoritative. Observations still
+// queued when the process stops are lost, as are the events of a commit
+// whose outcome was unknown (ADR 0013): for those payments the read model
+// can miss balance changes, transitions, or the final status. The ledger
+// journal, which switchyard-server audit verifies, is the record of truth.
 type Projector struct {
 	model   ReadModel
 	log     *slog.Logger
 	timeout time.Duration
+	queue   chan runtime.Observation
+	stopped chan struct{}
+	next    runtime.Sink
 	mu      sync.Mutex
 	payers  map[core.TxnID]core.AccountID
+
+	// enq orders sends into queue with queued, the number sent so far.
+	enq    sync.Mutex
+	queued uint64
+	// prog guards applied, the number of observations applied and
+	// forwarded, and progress, closed and replaced after each one.
+	prog     sync.Mutex
+	applied  uint64
+	progress chan struct{}
 }
 
+// ErrProjectorStopped reports that the Projector's writer has stopped.
+var ErrProjectorStopped = errors.New("api: read model projector stopped")
+
 // NewProjector returns a Projector writing to model, bounding each write
-// by timeout.
+// by timeout. It applies nothing until Run is started.
 func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration) *Projector {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Projector{model: model, log: log, timeout: timeout, payers: map[core.TxnID]core.AccountID{}}
+	return &Projector{
+		model: model, log: log, timeout: timeout,
+		queue:    make(chan runtime.Observation, DefaultProjectorBacklog),
+		stopped:  make(chan struct{}),
+		payers:   map[core.TxnID]core.AccountID{},
+		progress: make(chan struct{}),
+	}
 }
 
-// Record implements runtime.Sink.
+// Forward implements runtime.Forwarder.
+func (p *Projector) Forward(next runtime.Sink) { p.next = next }
+
+// Record implements runtime.Sink. It queues o, waiting while the backlog is
+// full, and drops o once Run has returned.
 func (p *Projector) Record(o *runtime.Observation) {
+	p.enq.Lock()
+	defer p.enq.Unlock()
+	select {
+	case p.queue <- *o:
+		p.queued++
+	case <-p.stopped:
+	}
+}
+
+// Sync waits until every observation recorded before the call has been
+// applied to the read model and forwarded, so a client that learned of an
+// event from the protocol can read it back. It returns ctx's error if ctx
+// ends first and ErrProjectorStopped if Run has returned. While the backlog
+// is full it first waits, like Record, for the writer to free a slot.
+func (p *Projector) Sync(ctx context.Context) error {
+	p.enq.Lock()
+	target := p.queued
+	p.enq.Unlock()
+	for {
+		p.prog.Lock()
+		done, progress := p.applied >= target, p.progress
+		p.prog.Unlock()
+		if done {
+			return nil
+		}
+		select {
+		case <-progress:
+		case <-p.stopped:
+			return ErrProjectorStopped
+		case <-ctx.Done():
+			return fmt.Errorf("api: read model sync: %w", ctx.Err())
+		}
+	}
+}
+
+// Run applies queued observations in order until ctx ends. Start it once.
+func (p *Projector) Run(ctx context.Context) {
+	defer close(p.stopped)
+	for {
+		select {
+		case o := <-p.queue:
+			p.apply(&o)
+			if p.next != nil {
+				p.next.Record(&o)
+			}
+			p.advance()
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// advance counts one more observation applied and wakes Sync callers.
+func (p *Projector) advance() {
+	p.prog.Lock()
+	defer p.prog.Unlock()
+	p.applied++
+	close(p.progress)
+	p.progress = make(chan struct{})
+}
+
+func (p *Projector) apply(o *runtime.Observation) {
 	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
 	defer cancel()
 	e := &o.Event

@@ -117,7 +117,17 @@ func newEnvWith(t *testing.T, cfg api.Config, repo repotest.Repo) *env {
 // newEnvOn is newEnv on the given repository and actors.
 func newEnvOn(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles) *env {
 	t.Helper()
-	d := runtimetest.Deploy(t, roles, api.NewProjector(repo, nil, time.Second))
+	return newEnvStores(t, cfg, repo, roles, runtimetest.MemStores())
+}
+
+// newEnvStores is newEnvOn with the given actor storage.
+func newEnvStores(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles, stores runtime.StoreFor) *env {
+	t.Helper()
+	proj := api.NewProjector(repo, nil, time.Second)
+	d := runtimetest.DeployOn(t, roles, proj, stores)
+	ctx, cancel := context.WithCancel(context.Background())
+	go proj.Run(ctx)
+	t.Cleanup(cancel)
 	c := &clock{now: runtimetest.Start}
 	p := &protocol{Protocol: d}
 	if cfg.WebOrigin == "" {
@@ -125,7 +135,7 @@ func newEnvOn(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Ro
 	}
 	srv, err := api.New(cfg, api.Deps{
 		Protocol: p, Correlator: d.Client, Trails: d.Tracker, Scenarios: d.Scenarios,
-		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo,
+		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo, Projection: proj,
 		Pepper: testPepper, Random: rand.Reader, Now: c.Now,
 	})
 	if err != nil {

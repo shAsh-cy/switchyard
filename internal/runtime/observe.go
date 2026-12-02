@@ -58,11 +58,21 @@ type Observation struct {
 	Cause Cause
 }
 
-// Sink receives observations. Record is called from actor goroutines, after
+// Sink receives observations. Record is called from actor goroutines (or,
+// downstream of a Forwarder, from the forwarder's goroutine), after
 // the commit of the step that produced the event, so implementations must be
 // safe for concurrent use and must not retain o.
 type Sink interface {
 	Record(o *Observation)
+}
+
+// Forwarder is a Sink that finishes its work on an observation later, for
+// example on its own goroutine, and then records it to the Sink given to
+// Forward, in the order observed. Forward is called once, before the first
+// observation.
+type Forwarder interface {
+	Sink
+	Forward(next Sink)
 }
 
 // Sinks forwards each observation to several sinks in order.

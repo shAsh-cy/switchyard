@@ -32,6 +32,7 @@ import (
 	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/core/ordered"
 )
 
@@ -98,7 +99,9 @@ func (s *Switch) Recover() error {
 			continue
 		}
 		s.send(&t.req)
-		s.rearm(id, t)
+		if !s.env.Mut.Has(mutation.M10) {
+			s.rearm(id, t)
+		}
 	}
 	return nil
 }
@@ -220,6 +223,13 @@ func (s *Switch) result(m *core.Message) error {
 		s.ignore(m)
 		return nil
 	}
+	if s.env.Mut.Has(mutation.M04) {
+		// A late RESERVED means the debit went through after all, so the
+		// payment can resume instead of being reversed.
+		if t.state == core.SwitchReversalPending && m.Kind == core.MsgReserveReply && m.Result == core.ResultReserved {
+			return s.move(m.Txn, t, core.SwitchDebitReserved)
+		}
+	}
 	next, ok := onResult(t.state, m)
 	if !ok {
 		s.ignore(m)
@@ -260,6 +270,13 @@ func (s *Switch) commit(id core.TxnID, t *txn) error {
 	s.batch.Emit(&s.ev)
 	s.buf = appendTxn(s.buf[:0], t)
 	s.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(id)}, s.buf)
+	if s.env.Mut.Has(mutation.M02) {
+		// Commit the state first; the outbox entry follows in its own batch.
+		if err := s.env.Store.Update(&s.batch); err != nil {
+			return err
+		}
+		s.batch.Reset()
+	}
 	outbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}
 	if t.state.Terminal() {
 		s.batch.Delete(outbox)
@@ -276,6 +293,10 @@ func (s *Switch) retry(id core.TxnID, t *txn) {
 	t.retryPending = false
 	if t.state.Terminal() || t.req.Kind == core.MsgNone {
 		return
+	}
+	if s.env.Mut.Has(mutation.M08) {
+		// Each attempt is a new request, so it gets a new msg_id.
+		t.req.ID = core.MsgID(s.env.Rand.Uint64())
 	}
 	s.send(&t.req)
 	t.attempt++

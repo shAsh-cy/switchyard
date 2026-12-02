@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/ledger"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
@@ -78,12 +79,27 @@ func TestSandboxPathsWithFakeActors(t *testing.T) {
 }
 
 // TestSandboxPathsWithRealActors runs every scenario payee on the
-// internal/core actors. It is skipped while they are stubs.
+// internal/core actors.
 func TestSandboxPathsWithRealActors(t *testing.T) {
-	d := runtimetest.Deploy(t, runtimetest.RealRoles(t), nil)
+	runRealPaths(t, runtimetest.MemStores())
+}
+
+// runRealPaths runs every path on the internal/core actors on stores, then
+// verifies each bank's journal.
+func runRealPaths(t *testing.T, stores runtime.StoreFor) {
+	d := runtimetest.DeployOn(t, runtimetest.RealRoles(), nil, stores)
 	d.OpenAccount(t, alice, opening, tenant)
 	d.OpenAccount(t, bob, opening, tenant)
 	for i, c := range paths {
 		t.Run(c.name, func(t *testing.T) { runPath(t, d, core.IdemKey(i+1), c) })
+	}
+	for i := range runtimetest.Banks {
+		s, err := stores(core.BankNode(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ledger.VerifyJournal(s); err != nil {
+			t.Fatalf("bank %d: %v", i, err)
+		}
 	}
 }

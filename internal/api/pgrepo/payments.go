@@ -63,6 +63,27 @@ func (r *Repo) transitions(ctx context.Context, id core.TxnID) ([]runtime.Transi
 	return out, nil
 }
 
+// PendingScenarios implements api.PaymentRepo.
+func (r *Repo) PendingScenarios(ctx context.Context, limit int) (map[core.TxnID]runtime.Scenario, error) {
+	rows, err := r.pool.Query(ctx, `SELECT p.id, p.scenario FROM api_payments p
+		WHERE p.scenario <> $1 AND NOT EXISTS (SELECT 1 FROM api_outcomes o WHERE o.txn_id = p.id)
+		ORDER BY p.created_at, p.id LIMIT $2`, int16(runtime.ScenarioNone), limit)
+	if err != nil {
+		return nil, fmt.Errorf("pgrepo: pending scenarios: %w", err)
+	}
+	out := map[core.TxnID]runtime.Scenario{}
+	var id int64
+	var scenario int16
+	_, err = pgx.ForEachRow(rows, []any{&id, &scenario}, func() error {
+		out[core.TxnID(id)] = runtime.Scenario(scenario)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pgrepo: pending scenarios: %w", err)
+	}
+	return out, nil
+}
+
 // CountPayments implements api.PaymentRepo.
 func (r *Repo) CountPayments(ctx context.Context, sandbox core.TenantID) (int, error) {
 	var n int

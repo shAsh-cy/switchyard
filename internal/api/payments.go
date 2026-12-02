@@ -239,6 +239,16 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 	if err != nil {
 		return StoredResponse{}, fmt.Errorf("api: create payment: %w", err)
 	}
+	// What the PSP has told us was observed before it was sent; make it
+	// readable before answering. The payment exists either way, so a slow
+	// read model only makes the answer less current.
+	if s.deps.Projection != nil {
+		sctx, cancel := s.storeCtx(ctx)
+		if err := s.deps.Projection.Sync(sctx); err != nil {
+			s.deps.Log.Warn("read model is behind", "txn", uint64(txn), "err", err)
+		}
+		cancel()
+	}
 	body, err := s.awaitPayment(ctx, c, txn, wait)
 	if err != nil {
 		return StoredResponse{}, err

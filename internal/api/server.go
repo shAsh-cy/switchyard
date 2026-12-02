@@ -50,6 +50,11 @@ type Deps struct {
 	Payments    PaymentRepo
 	Idempotency IdempotencyRepo
 	Health      Pinger
+	// Projection, if set, is waited on before a response reports what the
+	// protocol did, because it applies observations to the read model
+	// asynchronously. Leave it nil when the read model is written
+	// synchronously.
+	Projection Projection
 	// Pepper keys every stored API key digest. At least MinPepperSize bytes.
 	Pepper []byte
 	// Random is the source of key secrets and identifiers (crypto/rand).
@@ -57,6 +62,14 @@ type Deps struct {
 	// Now is the wall clock.
 	Now func() time.Time
 	Log *slog.Logger
+}
+
+// Projection is an asynchronous writer of the read model, such as
+// Projector.
+type Projection interface {
+	// Sync waits until everything observed before the call is in the read
+	// model.
+	Sync(ctx context.Context) error
 }
 
 // ErrDeps reports missing or invalid dependencies.
@@ -143,4 +156,20 @@ func notFound(http.ResponseWriter, *http.Request) error {
 // storeCtx bounds one repository call.
 func (s *Server) storeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, s.cfg.StoreTimeout)
+}
+
+// syncReadModel waits, at most StoreTimeout, until the read model holds
+// everything observed so far: what the protocol has told this request
+// becomes visible to the client's next read.
+func (s *Server) syncReadModel(ctx context.Context) error {
+	if s.deps.Projection == nil {
+		return nil
+	}
+	ctx, cancel := s.storeCtx(ctx)
+	defer cancel()
+	if err := s.deps.Projection.Sync(ctx); err != nil {
+		s.deps.Log.Warn("read model is behind", "err", err)
+		return retryLater(http.StatusServiceUnavailable, CodeUnavailable, "the read model is behind; retry shortly", time.Second)
+	}
+	return nil
 }

@@ -30,6 +30,7 @@ import (
 	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/core/ordered"
 )
 
@@ -185,9 +186,11 @@ func (p *PSP) clientPay(m *core.Message) error {
 	if r == nil {
 		return p.submit(m)
 	}
-	if r.fp != m.Fingerprint {
-		p.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusRejected, core.ReasonIdemMismatch)
-		return nil
+	if !p.env.Mut.Has(mutation.M07) {
+		if r.fp != m.Fingerprint {
+			p.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusRejected, core.ReasonIdemMismatch)
+			return nil
+		}
 	}
 	p.replyClient(m.ID, m.Key, r.fp, r.txn, status(r.state), core.ReasonNone)
 	return nil

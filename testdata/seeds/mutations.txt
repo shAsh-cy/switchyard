@@ -1,0 +1,12 @@
+# Mutation seeds: the example seed of each mutation in docs/MUTATIONS.md,
+# found by make mutation-table. Format: see README.md in this directory.
+14000000099 swarm M01:I2   # bank skips inbox dedup
+10000000071 swarm M02:I8   # state and outbox in separate commits
+13000000121 swarm M03:I7   # void without tombstone
+1000000040  swarm M04:I3   # late RESERVED accepted
+12000000085 swarm M05:I3   # cancel without tombstone
+15000000106 swarm M06:I3   # result before durable commit
+2000000015  swarm M07:I6   # fingerprint ignored
+3000000022  swarm M08:I8   # fresh msg_id per retry
+4000000029  swarm M09:I3   # torn WAL record accepted
+12000000101 swarm M10:I8   # timers not re-armed
