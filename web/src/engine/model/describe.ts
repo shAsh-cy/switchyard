@@ -1,0 +1,133 @@
+import {
+  EventKind,
+  FlagAsymmetric,
+  FlagDelayed,
+  FlagDuplicate,
+  FlagMidStep,
+  FlagReordered,
+  FlagTorn,
+  MsgKind,
+  eventKindNames,
+  invariantNames,
+  msgKindNames,
+  phaseNames,
+  reasonNames,
+  resultNames,
+  stateNames,
+  statusNames,
+  timerNames,
+} from "../../gen/constants.ts";
+import type { TraceDecoder } from "../trace/decoder.ts";
+import { accountLabel, nodeName, postingStep } from "./ids.ts";
+import { formatPaise } from "./units.ts";
+
+export function msgName(kind: number): string {
+  return msgKindNames[kind] ?? `msg ${kind}`;
+}
+
+export function stateName(code: number): string {
+  return stateNames[code] ?? `state ${code}`;
+}
+
+export function invariantName(id: number): string {
+  return invariantNames[id] ?? `invariant ${id}`;
+}
+
+/** Short invariant label, "I3". */
+export function invariantLabel(id: number): string {
+  return `I${id}`;
+}
+
+export function kindName(kind: number): string {
+  return eventKindNames[kind] ?? `kind ${kind}`;
+}
+
+export function flagNames(flags: number): string[] {
+  const out: string[] = [];
+  const table: [number, string][] = [
+    [FlagDuplicate, "duplicate"],
+    [FlagDelayed, "delayed"],
+    [FlagReordered, "reordered"],
+    [FlagTorn, "torn"],
+    [FlagMidStep, "mid-step"],
+    [FlagAsymmetric, "asymmetric"],
+  ];
+  for (const [bit, name] of table) {
+    if ((flags & bit) !== 0) out.push(name);
+  }
+  return out;
+}
+
+const replyKinds = new Set<number>([
+  MsgKind.MsgReserveReply,
+  MsgKind.MsgCommitReply,
+  MsgKind.MsgVoidReply,
+  MsgKind.MsgCreditReply,
+  MsgKind.MsgCancelReply,
+  MsgKind.MsgOpenReply,
+]);
+const statusKinds = new Set<number>([MsgKind.MsgStatusReply, MsgKind.MsgClientReply]);
+
+/** The result or status a message carries, for labels: "RESERVED", "PENDING". */
+export function messageOutcome(d: TraceDecoder, seq: number): string | null {
+  const msg = d.msg(seq);
+  if (replyKinds.has(msg)) {
+    const r = resultNames[d.result(seq)] ?? null;
+    const reason = d.stateFrom(seq);
+    return reason !== 0 && r !== null ? `${r} (${reasonNames[reason] ?? reason})` : r;
+  }
+  if (statusKinds.has(msg)) {
+    return statusNames[d.stateTo(seq)] ?? null;
+  }
+  return null;
+}
+
+function messageLabel(d: TraceDecoder, seq: number): string {
+  const outcome = d.kind(seq) === EventKind.EvSend ? messageOutcome(d, seq) : null;
+  const name = msgName(d.msg(seq));
+  return outcome === null ? name : `${name} ${outcome}`;
+}
+
+/** One line in plain language for an event, for the event table and inspector. */
+export function describeEvent(d: TraceDecoder, seq: number): string {
+  const node = nodeName(d.node(seq));
+  const peer = nodeName(d.peer(seq));
+  const flags = flagNames(d.flags(seq));
+  const suffix = flags.length > 0 ? ` (${flags.join(", ")})` : "";
+  switch (d.kind(seq)) {
+    case EventKind.EvTransition:
+      return `${node} txn ${d.txn(seq)}: ${stateName(d.stateFrom(seq))} to ${stateName(d.stateTo(seq))}`;
+    case EventKind.EvPosting: {
+      const step = postingStep(d.msg(seq));
+      return `${node} posts ${step} ${formatPaise(d.amount(seq))} INR from ${accountLabel(d.account(seq))} to ${accountLabel(d.account2(seq))}`;
+    }
+    case EventKind.EvIgnored:
+      return `${node} ignores ${msgName(d.msg(seq))} ${resultNames[d.result(seq)] ?? ""} from ${peer}`.replace("  ", " ");
+    case EventKind.EvSend:
+      return `${node} sends ${messageLabel(d, seq)} to ${peer}`;
+    case EventKind.EvDeliver:
+      return `${node} receives ${msgName(d.msg(seq))} from ${peer}${suffix}`;
+    case EventKind.EvDrop:
+      return `network drops ${msgName(d.msg(seq))} from ${peer} to ${node}`;
+    case EventKind.EvTimer:
+      return `${node} timer fires: ${timerNames[d.result(seq)] ?? d.result(seq)}${d.txn(seq) !== 0n ? ` for txn ${d.txn(seq)}` : ""}`;
+    case EventKind.EvCrash:
+      return `${node} crashes${suffix}`;
+    case EventKind.EvRestart:
+      return `${node} restarts and recovers`;
+    case EventKind.EvPartition:
+      return `partition between ${node} and ${peer}${suffix}`;
+    case EventKind.EvHeal:
+      return `partition between ${node} and ${peer} heals`;
+    case EventKind.EvClockJump:
+      return `${node} clock jumps ${d.amount(seq)} ns`;
+    case EventKind.EvPhase:
+      return `phase: ${phaseNames[d.result(seq)] ?? d.result(seq)}`;
+    case EventKind.EvViolation:
+      return `violation of ${invariantName(d.result(seq))} at ${node}, txn ${d.txn(seq)}`;
+    case EventKind.EvEnd:
+      return `end of run, state hash ${d.account(seq).toString(16).padStart(16, "0")}`;
+    default:
+      return kindName(d.kind(seq));
+  }
+}
