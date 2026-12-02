@@ -1,0 +1,170 @@
+// Package world assembles one simulation run: the real protocol actors, the
+// simulator, the invariant monitor, the state hash, and, in record mode, the
+// trace recorder. The CLI, the WebAssembly build, and tests share it
+// (ADR 0008), so that every entry point runs exactly the same world.
+package world
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/bank"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+	"github.com/shAsh-cy/switchyard/internal/core/psp"
+	"github.com/shAsh-cy/switchyard/internal/core/switching"
+	"github.com/shAsh-cy/switchyard/internal/invariant"
+	"github.com/shAsh-cy/switchyard/internal/sim"
+	"github.com/shAsh-cy/switchyard/internal/trace"
+)
+
+// Defaults applied by Run when an Option is zero.
+const (
+	// DefaultBanks is the number of banks in a simulated deployment.
+	DefaultBanks = 2
+	// DefaultProfile names the fault profile derived from the seed.
+	DefaultProfile = "swarm"
+)
+
+// recordHint pre-sizes the trace buffer, in events, so that typical runs do
+// not regrow it.
+const recordHint = 1 << 16
+
+// ErrOptions reports invalid Options.
+var ErrOptions = errors.New("world: invalid options")
+
+// Options selects one run. Zero values select the documented defaults.
+type Options struct {
+	// Seed is the single source of nondeterminism.
+	Seed uint64
+	// Profile names the fault profile (DefaultProfile when empty).
+	Profile string
+	// Mutations selects injected bugs. Empty in builds without the mutation tag.
+	Mutations mutation.Set
+	// Mode is sim.ModeCheck (default) or sim.ModeRecord.
+	Mode sim.Mode
+	// Banks is the number of banks (DefaultBanks when zero).
+	Banks int
+	// Liveness overrides the simulator's liveness bound when nonzero.
+	Liveness core.Duration
+	// FaultPhase overrides the simulator's fault phase duration when nonzero.
+	FaultPhase core.Duration
+}
+
+// Outcome is the result of one run.
+type Outcome struct {
+	// Result is the simulator's summary, including the first violation.
+	Result sim.Result
+	// Trace is the complete trace file in record mode, nil in check mode.
+	Trace []byte
+}
+
+// Roles returns the real protocol actors.
+func Roles() sim.Roles {
+	return sim.Roles{PSP: psp.Factory, Switch: switching.Factory, Bank: bank.Factory}
+}
+
+// withDefaults returns o with zero fields replaced by defaults.
+func (o Options) withDefaults() (Options, error) {
+	if o.Profile == "" {
+		o.Profile = DefaultProfile
+	}
+	if o.Banks == 0 {
+		o.Banks = DefaultBanks
+	}
+	if o.Mode == 0 {
+		o.Mode = sim.ModeCheck
+	}
+	if o.Banks < 1 || o.Banks > core.MaxNodes-int(core.FirstBank) {
+		return o, fmt.Errorf("%d banks: %w", o.Banks, ErrOptions)
+	}
+	if o.Mode != sim.ModeCheck && o.Mode != sim.ModeRecord {
+		return o, fmt.Errorf("mode %d: %w", o.Mode, ErrOptions)
+	}
+	return o, nil
+}
+
+// Header returns the trace header for o, with the profile digest that the
+// simulator reported. Zero Banks counts as DefaultBanks.
+func (o Options) Header(profileDigest uint64) trace.Header {
+	if o.Banks == 0 {
+		o.Banks = DefaultBanks
+	}
+	return trace.Header{
+		Seed:          o.Seed,
+		Mutations:     o.Mutations.Bits(),
+		ProfileDigest: profileDigest,
+		Nodes:         uint8(int(core.FirstBank) + o.Banks),
+		Banks:         uint8(o.Banks),
+	}
+}
+
+// Run executes one simulation. In record mode the Outcome carries the trace.
+func Run(opts Options) (Outcome, error) {
+	o, err := opts.withDefaults()
+	if err != nil {
+		return Outcome{}, err
+	}
+	cfg := sim.Config{
+		Seed:       o.Seed,
+		Profile:    o.Profile,
+		Banks:      o.Banks,
+		Roles:      Roles(),
+		Mut:        o.Mutations,
+		Mode:       o.Mode,
+		Monitor:    invariant.New(),
+		StateHash:  trace.StateHash,
+		FaultPhase: o.FaultPhase,
+		Liveness:   o.Liveness,
+	}
+	var rec *trace.Recorder
+	if o.Mode == sim.ModeRecord {
+		rec = trace.NewRecorder(o.Header(0), recordHint)
+		cfg.Recorder = rec
+	}
+	res, err := sim.Run(&cfg)
+	if err != nil {
+		return Outcome{Result: res}, fmt.Errorf("world: seed %d: %w", o.Seed, err)
+	}
+	out := Outcome{Result: res}
+	if rec != nil {
+		if err := rec.Err(); err != nil {
+			return out, fmt.Errorf("world: seed %d: %w", o.Seed, err)
+		}
+		rec.SetHeader(o.Header(res.ProfileDigest))
+		out.Trace = rec.Bytes()
+	}
+	return out, nil
+}
+
+// ParseMutations parses a comma-separated list such as "M01,M04". An empty
+// list selects no mutations. Naming any mutation in a binary built without
+// the mutation tag returns mutation.ErrDisabled.
+func ParseMutations(list string) (mutation.Set, error) {
+	var ids []mutation.ID
+	for _, name := range strings.Split(list, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		id, err := mutation.ParseID(name)
+		if err != nil {
+			return mutation.Set{}, fmt.Errorf("mutation %q: %w", name, err)
+		}
+		ids = append(ids, id)
+	}
+	return mutation.New(ids...)
+}
+
+// MutationNames formats s as a comma-separated list such as "M01,M04", or
+// the empty string when no mutation is enabled.
+func MutationNames(s mutation.Set) string {
+	var names []string
+	for _, id := range mutation.All() {
+		if s.Bits()&(1<<id) != 0 {
+			names = append(names, id.Name())
+		}
+	}
+	return strings.Join(names, ",")
+}
