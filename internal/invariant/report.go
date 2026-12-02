@@ -45,21 +45,3 @@ func count(n int, noun string) string {
 	}
 	return s
 }
-
-// accountName formats an account as "bank1/16" or "bank1/holds".
-func accountName(a core.AccountID) string {
-	var suffix string
-	switch a.Kind() {
-	case core.KindFunding:
-		suffix = "funding"
-	case core.KindHolds:
-		suffix = "holds"
-	case core.KindPayable:
-		suffix = "payable"
-	case core.KindReceivable:
-		suffix = "receivable"
-	case core.KindCustomer, core.KindReserved:
-		suffix = strconv.FormatUint(a.Number(), 10)
-	}
-	return a.Bank().String() + "/" + suffix
-}

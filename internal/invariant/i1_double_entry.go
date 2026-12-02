@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/trace"
 )
 
 // doubleEntry checks I1: every posting moves a positive amount between two
@@ -19,11 +20,11 @@ func (doubleEntry) observe(e *core.Event, f *facts, r *reporter) {
 	switch {
 	case amount <= 0:
 		r.report(atEvent(core.InvI1, e, 0), fmt.Sprintf(
-			"Posting of %s INR from %s to %s is not a positive amount", amount, accountName(from), accountName(to)))
+			"Posting of %s INR from %s to %s is not a positive amount", amount, trace.AccountName(from), trace.AccountName(to)))
 	case from.Bank() != to.Bank():
 		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
 			"Posting moves %s INR from %s to %s, across two banks: the trial balances no longer sum to zero",
-			amount, accountName(from), accountName(to)))
+			amount, trace.AccountName(from), trace.AccountName(to)))
 	case from.Bank() != e.Node:
 		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
 			"Bank %s posted %s INR between accounts of %s", e.Node, amount, from.Bank()))
@@ -32,7 +33,7 @@ func (doubleEntry) observe(e *core.Event, f *facts, r *reporter) {
 		_, errTo := f.balance(to).Add(amount)
 		if errFrom != nil || errTo != nil {
 			r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
-				"Posting of %s INR from %s to %s overflows an account balance", amount, accountName(from), accountName(to)))
+				"Posting of %s INR from %s to %s overflows an account balance", amount, trace.AccountName(from), trace.AccountName(to)))
 		}
 	}
 }
@@ -74,7 +75,7 @@ func auditBankLedger(node core.NodeID, b core.BankView, f *facts, r *reporter) {
 		mirror := f.balance(scan.mismatch)
 		r.report(atAudit(core.InvI1, f, node, 0, scan.viewBal-mirror), fmt.Sprintf(
 			"Account %s holds %s INR at %s but its observed postings sum to %s INR",
-			accountName(scan.mismatch), scan.viewBal, node, mirror))
+			trace.AccountName(scan.mismatch), scan.viewBal, node, mirror))
 	case scan.nonzero != f.banks[node].nonzero:
 		r.report(atAudit(core.InvI1, f, node, 0, 0), fmt.Sprintf(
 			"Bank %s reports %d accounts with a nonzero balance but its observed postings give %d",
