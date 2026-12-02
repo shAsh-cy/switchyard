@@ -1,36 +1,391 @@
 // Package bank implements the bank actor: a double-entry ledger with an
 // inbox, a debit-side and a credit-side state machine per transaction, and
 // tombstones (docs/PROTOCOL.md §5).
+//
+// Every step reads in-memory state, decides, stages the state change, the
+// ledger posting, and the inbox record into one core.Batch, commits it with a
+// single Storage.Update, and only then observes events and sends the reply.
+//
+// # Persisted encodings
+//
+// The ledger owns SpaceAccount and the SpaceMeta key ledger.HeadID (see
+// package ledger). The bank adds, all integers little-endian:
+//
+// Transaction record (key SpaceTxn, ID = TxnID), 40 bytes:
+//
+//	offset 0   uint8   record version, 1
+//	offset 1   uint8   debit state (core.DebitState)
+//	offset 2   uint8   credit state (core.CreditState)
+//	offset 3   uint8   reason recorded with a DEBIT_DECLINED state
+//	offset 4   uint8   reason recorded with a CREDIT_DECLINED state
+//	offset 5   3 bytes zero
+//	offset 8   int64   debit amount (the reserved amount)
+//	offset 16  int64   credit amount
+//	offset 24  uint64  payer account
+//	offset 32  uint64  payee account
+//
+// Inbox record (key SpaceInbox, ID = request MsgID): the core.EncodedSize
+// encoding of the sealed reply (core.Message.AppendBinary). Its To field is
+// the sender of the request.
 package bank
 
 import (
+	"encoding/binary"
 	"errors"
+	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/ledger"
+	"github.com/shAsh-cy/switchyard/internal/core/ordered"
 )
 
+// TxnRecordSize is the size of an encoded transaction record.
+const TxnRecordSize = 40
+
+const txnRecordVersion = 1
+
+// ErrNotBank reports an environment whose node is not a bank node.
+var ErrNotBank = errors.New("bank: node is not a bank")
+
+// txnRec is a bank's per-transaction state, both sides.
+type txnRec struct {
+	debitAmount  core.Paise
+	creditAmount core.Paise
+	payer        core.AccountID
+	payee        core.AccountID
+	debit        core.DebitState
+	credit       core.CreditState
+	debitReason  core.Reason
+	creditReason core.Reason
+}
+
 // Bank is the bank actor. It implements core.Actor and core.BankView.
-type Bank struct{ env core.Env }
+type Bank struct {
+	env    core.Env
+	ledger *ledger.Ledger
+	txns   map[core.TxnID]txnRec
+	inbox  map[core.MsgID]core.Message
+	// Scratch values reused by every step so that the hot path does not
+	// allocate.
+	batch   core.Batch
+	buf     []byte
+	reply   core.Message
+	ev      core.Event
+	genesis []ledger.Posting
+}
 
 // New constructs a bank for env. Call Recover before use.
 func New(env core.Env) (*Bank, error) {
-	return &Bank{env: env}, errors.New("bank: not implemented")
+	if !env.Node.IsBank() {
+		return nil, fmt.Errorf("bank: node %d: %w", env.Node, ErrNotBank)
+	}
+	return &Bank{env: env, buf: make([]byte, 0, core.EncodedSize)}, nil
 }
 
 // Factory adapts New to core.Factory.
 func Factory(env core.Env) (core.Actor, error) { return New(env) }
 
-// Recover implements core.Actor.
-func (b *Bank) Recover() error { return nil }
+// Recover implements core.Actor. It rebuilds the ledger, the transaction
+// table, and the inbox from storage. On empty storage it posts the opening
+// balances of the bank's genesis accounts in one commit.
+func (b *Bank) Recover() error {
+	b.ledger = ledger.New(b.env.Node)
+	b.txns = make(map[core.TxnID]txnRec)
+	b.inbox = make(map[core.MsgID]core.Message)
+	keys := 0
+	err := b.env.Store.Load(func(k core.Key, v []byte) error {
+		keys++
+		return b.restore(k, v)
+	})
+	if err != nil {
+		return fmt.Errorf("bank %s: recover: %w", b.env.Node, err)
+	}
+	if keys == 0 {
+		return b.postGenesis()
+	}
+	return nil
+}
+
+func (b *Bank) restore(k core.Key, v []byte) error {
+	if ok, err := b.ledger.Restore(k, v); ok {
+		return err
+	}
+	switch k.Space {
+	case core.SpaceTxn:
+		rec, err := decodeTxn(v)
+		if err != nil {
+			return fmt.Errorf("txn %d: %w", k.ID, err)
+		}
+		b.txns[core.TxnID(k.ID)] = rec
+		return nil
+	case core.SpaceInbox:
+		var m core.Message
+		if err := core.DecodeMessage(v, &m); err != nil {
+			return fmt.Errorf("inbox %d: %w", k.ID, err)
+		}
+		b.inbox[core.MsgID(k.ID)] = m
+		return nil
+	case core.SpaceMeta, core.SpaceAccount, core.SpaceOutbox, core.SpaceIdem:
+	}
+	return fmt.Errorf("unexpected key space %d: %w", k.Space, core.ErrCorrupt)
+}
+
+// postGenesis opens the bank's own genesis accounts and posts their opening
+// balances from the funding account.
+func (b *Bank) postGenesis() error {
+	b.batch.Reset()
+	b.genesis = b.genesis[:0]
+	funding := core.NewAccountID(b.env.Node, core.AcctFunding)
+	for _, spec := range b.env.Genesis.Accounts {
+		if spec.ID.Bank() != b.env.Node {
+			continue
+		}
+		if err := b.ledger.Open(spec.ID, 0, &b.batch); err != nil {
+			return fmt.Errorf("bank %s: genesis: %w", b.env.Node, err)
+		}
+		if spec.Opening == 0 {
+			continue
+		}
+		p := ledger.Posting{From: funding, To: spec.ID, Amount: spec.Opening, Kind: core.MsgNone}
+		if err := b.ledger.Post(p, &b.batch); err != nil {
+			return fmt.Errorf("bank %s: genesis: %w", b.env.Node, err)
+		}
+		b.genesis = append(b.genesis, p)
+	}
+	if b.batch.Len() == 0 {
+		return nil
+	}
+	if err := b.env.Store.Update(&b.batch); err != nil {
+		return fmt.Errorf("bank %s: genesis commit: %w", b.env.Node, err)
+	}
+	for i := range b.genesis {
+		b.observePosting(&b.genesis[i])
+	}
+	return nil
+}
 
 // Handle implements core.Actor.
-func (b *Bank) Handle(*core.Message) error { return nil }
+func (b *Bank) Handle(m *core.Message) error {
+	if b.env.Auth.Verify(m) != nil {
+		b.ignore(m)
+		return nil
+	}
+	switch m.Kind {
+	case core.MsgDebitReserve:
+		return b.request(m, (*Bank).reserve)
+	case core.MsgDebitCommit:
+		return b.request(m, (*Bank).commit)
+	case core.MsgDebitVoid:
+		return b.request(m, (*Bank).void)
+	case core.MsgCredit:
+		return b.request(m, (*Bank).credit)
+	case core.MsgCreditCancel:
+		return b.request(m, (*Bank).cancel)
+	case core.MsgOpenAccount:
+		return b.open(m)
+	case core.MsgNone, core.MsgClientPay, core.MsgClientStatus, core.MsgClientReply,
+		core.MsgPay, core.MsgStatus, core.MsgStatusReply,
+		core.MsgReserveReply, core.MsgCommitReply, core.MsgVoidReply,
+		core.MsgCreditReply, core.MsgCancelReply, core.MsgOpenReply:
+	}
+	b.ignore(m)
+	return nil
+}
 
-// Fire implements core.Actor.
+// Fire implements core.Actor. Banks arm no timers, so every timer is stale.
 func (b *Bank) Fire(core.Timer) error { return nil }
 
 // Balances implements core.BankView.
-func (b *Bank) Balances(func(core.AccountID, core.Paise)) {}
+func (b *Bank) Balances(visit func(core.AccountID, core.Paise)) { b.ledger.Balances(visit) }
 
-// Txns implements core.BankView.
-func (b *Bank) Txns(func(core.TxnID, core.DebitState, core.CreditState, core.Paise)) {}
+// Txns implements core.BankView. The amount is the reserved amount when the
+// bank has a debit side for the transaction, else the credit amount.
+func (b *Bank) Txns(visit func(core.TxnID, core.DebitState, core.CreditState, core.Paise)) {
+	for _, id := range ordered.Keys(b.txns) {
+		r := b.txns[id]
+		amount := r.creditAmount
+		if r.debit != core.DebitNone {
+			amount = r.debitAmount
+		}
+		visit(id, r.debit, r.credit, amount)
+	}
+}
+
+// outcome is the decision of one state-table cell.
+type outcome struct {
+	posting ledger.Posting // Amount 0 means no posting
+	amount  core.Paise     // reply amount
+	result  core.Result
+	reason  core.Reason
+	ignore  bool
+}
+
+var ignored = outcome{ignore: true}
+
+func answer(r core.Result, why core.Reason, amount core.Paise) outcome {
+	return outcome{result: r, reason: why, amount: amount}
+}
+
+// decider applies one request kind's column of the state table to rec.
+type decider func(b *Bank, m *core.Message, rec *txnRec) outcome
+
+// request runs one switch request through the inbox and the state table.
+func (b *Bank) request(m *core.Message, decide decider) error {
+	if m.From != core.NodeSwitch {
+		b.ignore(m)
+		return nil
+	}
+	if b.replay(m) {
+		return nil
+	}
+	old := b.txns[m.Txn]
+	next := old
+	o := decide(b, m, &next)
+	if o.ignore {
+		b.ignore(m)
+		return nil
+	}
+	return b.commitStep(m, &old, &next, &o)
+}
+
+// replay re-sends the recorded reply of a request that was already applied.
+func (b *Bank) replay(m *core.Message) bool {
+	r, ok := b.inbox[m.ID]
+	if !ok || r.To != m.From {
+		return false
+	}
+	b.reply = r
+	b.env.Net.Send(&b.reply)
+	return true
+}
+
+// commitStep writes the posting, the new transaction state, and the inbox
+// record in one Update, then observes and replies.
+func (b *Bank) commitStep(m *core.Message, old, next *txnRec, o *outcome) error {
+	b.batch.Reset()
+	if o.posting.Amount != 0 {
+		if err := b.ledger.Post(o.posting, &b.batch); err != nil {
+			return fmt.Errorf("bank %s: txn %d: %w", b.env.Node, m.Txn, err)
+		}
+	}
+	if *next != *old {
+		b.buf = appendTxn(b.buf[:0], next)
+		b.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(m.Txn)}, b.buf)
+	}
+	b.makeReply(m, o)
+	b.buf = b.reply.AppendBinary(b.buf[:0])
+	b.batch.Put(core.Key{Space: core.SpaceInbox, ID: uint64(m.ID)}, b.buf)
+	if err := b.env.Store.Update(&b.batch); err != nil {
+		return fmt.Errorf("bank %s: commit txn %d: %w", b.env.Node, m.Txn, err)
+	}
+	b.txns[m.Txn] = *next
+	b.inbox[m.ID] = b.reply
+	if o.posting.Amount != 0 {
+		b.observePosting(&o.posting)
+	}
+	b.observeTransitions(m.Txn, old, next)
+	b.env.Net.Send(&b.reply)
+	return nil
+}
+
+func replyKind(k core.MsgKind) core.MsgKind {
+	switch k {
+	case core.MsgDebitReserve:
+		return core.MsgReserveReply
+	case core.MsgDebitCommit:
+		return core.MsgCommitReply
+	case core.MsgDebitVoid:
+		return core.MsgVoidReply
+	case core.MsgCredit:
+		return core.MsgCreditReply
+	case core.MsgCreditCancel:
+		return core.MsgCancelReply
+	case core.MsgOpenAccount:
+		return core.MsgOpenReply
+	case core.MsgNone, core.MsgClientPay, core.MsgClientStatus, core.MsgClientReply,
+		core.MsgPay, core.MsgStatus, core.MsgStatusReply,
+		core.MsgReserveReply, core.MsgCommitReply, core.MsgVoidReply,
+		core.MsgCreditReply, core.MsgCancelReply, core.MsgOpenReply:
+	}
+	return core.MsgNone
+}
+
+func (b *Bank) makeReply(m *core.Message, o *outcome) {
+	b.reply = core.Message{
+		ID:     m.ID,
+		Txn:    m.Txn,
+		Kind:   replyKind(m.Kind),
+		From:   b.env.Node,
+		To:     m.From,
+		Amount: o.amount,
+		Result: o.result,
+		Reason: o.reason,
+	}
+	b.env.Auth.Seal(&b.reply)
+}
+
+func (b *Bank) observePosting(p *ledger.Posting) {
+	b.ev = core.Event{
+		Kind:     core.EvPosting,
+		Node:     b.env.Node,
+		Txn:      p.Txn,
+		Msg:      p.Kind,
+		Amount:   p.Amount,
+		Account:  p.From,
+		Account2: p.To,
+	}
+	b.env.Observer.Observe(&b.ev)
+}
+
+func (b *Bank) observeTransitions(txn core.TxnID, old, next *txnRec) {
+	if old.debit != next.debit {
+		b.observeTransition(txn, old.debit.Code(), next.debit.Code())
+	}
+	if old.credit != next.credit {
+		b.observeTransition(txn, old.credit.Code(), next.credit.Code())
+	}
+}
+
+func (b *Bank) observeTransition(txn core.TxnID, from, to core.StateCode) {
+	b.ev = core.Event{Kind: core.EvTransition, Node: b.env.Node, Txn: txn, StateFrom: from, StateTo: to}
+	b.env.Observer.Observe(&b.ev)
+}
+
+func (b *Bank) ignore(m *core.Message) {
+	b.ev = core.Event{
+		Kind:   core.EvIgnored,
+		Node:   b.env.Node,
+		Peer:   m.From,
+		Txn:    m.Txn,
+		MsgID:  m.ID,
+		Msg:    m.Kind,
+		Result: m.Result,
+	}
+	b.env.Observer.Observe(&b.ev)
+}
+
+func appendTxn(dst []byte, r *txnRec) []byte {
+	dst = append(dst, txnRecordVersion, byte(r.debit), byte(r.credit),
+		byte(r.debitReason), byte(r.creditReason), 0, 0, 0)
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(r.debitAmount))
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(r.creditAmount))
+	dst = binary.LittleEndian.AppendUint64(dst, uint64(r.payer))
+	return binary.LittleEndian.AppendUint64(dst, uint64(r.payee))
+}
+
+func decodeTxn(v []byte) (txnRec, error) {
+	if len(v) != TxnRecordSize || v[0] != txnRecordVersion || v[5] != 0 || v[6] != 0 || v[7] != 0 {
+		return txnRec{}, core.ErrCorrupt
+	}
+	le := binary.LittleEndian
+	return txnRec{
+		debit:        core.DebitState(v[1]),
+		credit:       core.CreditState(v[2]),
+		debitReason:  core.Reason(v[3]),
+		creditReason: core.Reason(v[4]),
+		debitAmount:  core.Paise(le.Uint64(v[8:])),
+		creditAmount: core.Paise(le.Uint64(v[16:])),
+		payer:        core.AccountID(le.Uint64(v[24:])),
+		payee:        core.AccountID(le.Uint64(v[32:])),
+	}, nil
+}
