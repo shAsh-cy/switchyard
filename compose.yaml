@@ -1,0 +1,29 @@
+# Local PostgreSQL for development and tests (scripts/with-postgres.sh uses
+# this service when Docker is available). Not a production deployment.
+#
+# The password comes from SWITCHYARD_POSTGRES_PASSWORD. The default,
+# "switchyard", is for a local throwaway database only: the port is bound to
+# 127.0.0.1 and must never be exposed or reused elsewhere.
+name: switchyard
+
+services:
+  postgres:
+    # Same minor version as the local binaries in docs/STATUS.md.
+    image: postgres:16.15
+    environment:
+      POSTGRES_DB: switchyard
+      POSTGRES_USER: switchyard
+      POSTGRES_PASSWORD: ${SWITCHYARD_POSTGRES_PASSWORD:-switchyard}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U switchyard -d switchyard"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  pgdata:

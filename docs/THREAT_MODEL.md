@@ -1,0 +1,77 @@
+# Threat model
+
+Scope: the public sandbox (static web app, `switchyard-server`, its
+PostgreSQL database) and the repository's supply chain. All money is fake, so
+the assets below are about integrity of the demonstration, availability of a
+free-tier service, and not becoming a tool for attacking others.
+
+## Assets
+
+| Asset | Why it matters |
+|---|---|
+| Ledger integrity | The project's claim is that money is never created or destroyed. A sandbox ledger that can be corrupted through the API would contradict it. |
+| Tenant isolation | One visitor must not read or move another visitor's sandbox accounts. |
+| API keys and the key pepper | A leaked pepper lets an attacker test guessed keys offline; a leaked key gives access to one sandbox. |
+| Link keys | Root key for the HMAC on messages between actors. |
+| Availability | The free-tier server has little CPU, memory, and database capacity. |
+| Repository and build | A compromised dependency or action could ship malicious code to anyone who runs the project. |
+| Visitors' browsers | The web app runs WebAssembly and renders user-influenced data. |
+
+## Trust boundaries
+
+1. Internet to the static site (Cloudflare Pages). Static files only.
+2. Internet to the API (`switchyard-server` on Render). Untrusted input.
+3. API handlers to the in-process actors. The API is trusted code but must
+   not be able to bypass protocol rules; banks re-check tenant ownership.
+4. Actors to each other over the in-process transport. Authenticated per
+   link with HMAC-SHA-256, so a bug that injects a forged message is
+   detected even though the transport is in-process.
+5. Server to PostgreSQL (Neon). TLS; credentials from the environment.
+6. Developer machine and CI to the dependency registries (Go proxy, npm,
+   GitHub Actions).
+
+## Attacker capabilities
+
+- Anonymous internet clients: send arbitrary HTTP requests at volume, from
+  many IPs, with malformed bodies, oversized bodies, and slow connections.
+- A visitor with a valid sandbox key: tries to reach other tenants' accounts
+  or payments, replays requests, reuses idempotency keys with different
+  bodies, races concurrent requests with the same key.
+- A party who obtains a read-only database dump.
+- A compromised upstream package or action version.
+
+Out of scope: a compromised hosting provider, a malicious maintainer, and
+physical attacks.
+
+## Threats and mitigations
+
+| Threat | Mitigation |
+|---|---|
+| Key theft from the database | Keys are 256-bit random secrets stored as key id plus HMAC-SHA-256 under a pepper held only in the environment (ADR 0010). Constant-time comparison. Keys are shown once. |
+| Brute-forcing keys | 256-bit secrets; per-IP rate limits on authentication failures. |
+| Cross-tenant access | Every row is scoped by sandbox id. The API authorises that both accounts belong to the caller's sandbox, and the bank refuses a reserve or credit whose tenant differs from the account's. |
+| Double spend through retries | Idempotency keys are scoped to the API key, stored with a SHA-256 fingerprint of the canonical body; same key and body replays, different body is 422, in-flight is 409. The protocol itself is idempotent end to end (I2, I6). |
+| Forged or tampered actor messages | Per-link HMAC-SHA-256 via the `Authenticator` interface; failures are dropped and observed. No timestamp window, because replays are harmless (every handler is idempotent) and a window would make liveness depend on clocks. |
+| Ledger tampering after the fact | The journal is append-only and hash-chained per bank. A trigger rejects UPDATE and DELETE on journal tables and the application role is granted INSERT and SELECT only. `switchyard-server audit` verifies the chain. |
+| SQL injection | Parameterised SQL only; no string-built queries. |
+| Malformed or hostile input | Strict JSON decoding that rejects unknown fields, body size caps, bounded amounts and string lengths, validated identifier formats. |
+| Resource exhaustion | Token-bucket rate limits per IP and per key; caps on sandboxes per IP and on accounts and payments per sandbox; sandbox expiry with a cleanup task; statement timeouts; server read, write, and idle timeouts; bounded actor mailboxes that answer 429 instead of queueing. |
+| SSRF | The server makes no outbound requests to user-supplied URLs. Webhooks are deliberately not implemented. |
+| XSS and script injection in the web app | React escapes rendered values; no inline scripts; a strict Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`), no third-party origins. |
+| Clickjacking | `frame-ancestors 'none'`. |
+| Cross-origin abuse of the API | CORS limited to the configured web origin. API keys are bearer tokens, not cookies, so CSRF does not apply. |
+| Secrets in the repository | Secrets come only from environment variables; `.env.example` holds no real values; gitleaks runs in CI. Logs are structured and never contain keys or the pepper. |
+| Supply chain | Lockfiles; exact version pins; GitHub Actions pinned by commit SHA with least-privilege permissions; govulncheck and npm audit in CI; Dependabot. |
+| Container escape impact | Static binary on a distroless base, non-root user, read-only root filesystem, no shell. |
+
+## Residual risks
+
+- A determined attacker with many IPs can exhaust the free-tier service.
+  Rate limits bound the cost per IP, not in total. Accepted for a demo.
+- Free-tier cold starts let an attacker keep the service awake. Accepted.
+- The in-process HMAC protects against bugs, not against an attacker who
+  can execute code inside the server process.
+- The sandbox exposes timing of payment processing, which is not sensitive.
+- Truncating the idempotency key digest to 64 bits for the PSP admits
+  collisions in principle; the API keeps the full key and rejects a
+  truncation collision.
