@@ -15,6 +15,8 @@ GOVULN_VERSION   := v1.10.0
 GITLEAKS_VERSION := v8.30.1
 
 HAVE_DOCKER := $(shell command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && echo yes)
+HAVE_LOCALPG := $(shell test -x $(HOME)/.cache/switchyard/pg/usr/lib/postgresql/16/bin/postgres && echo yes)
+HAVE_PG := $(if $(or $(HAVE_DOCKER),$(HAVE_LOCALPG),$(SWITCHYARD_TEST_DATABASE_URL)),yes,)
 DET_PKGS    := ./internal/core/... ./internal/sim/...
 SMOKE_SECS  ?= 60
 SEED        ?= 1
@@ -85,20 +87,20 @@ gen: ## regenerate TypeScript constants and API types
 	$(GO) run ./tools/gents -out web/src/gen/constants.ts
 	cd web && $(NPM) run gen:api
 
-# ---- PostgreSQL (needs Docker) -------------------------------------------
+# ---- PostgreSQL (Docker, local binaries, or SWITCHYARD_TEST_DATABASE_URL) --
 
 pg-test:
-ifeq ($(HAVE_DOCKER),yes)
+ifeq ($(HAVE_PG),yes)
 	./scripts/with-postgres.sh $(GO) test -count=1 -tags pg ./internal/pgstore/... ./internal/runtime/... ./internal/api/...
 else
-	@echo "SKIP pg-test: Docker is not available (recorded in docs/STATUS.md)"
+	@echo "SKIP pg-test: no PostgreSQL (run scripts/install-local-postgres.sh or install Docker)"
 endif
 
 pg-parity:
-ifeq ($(HAVE_DOCKER),yes)
+ifeq ($(HAVE_PG),yes)
 	./scripts/with-postgres.sh $(GO) test -count=1 -tags 'pg mutation' -run 'Parity' ./internal/pgstore/...
 else
-	@echo "SKIP pg-parity: Docker is not available (recorded in docs/STATUS.md)"
+	@echo "SKIP pg-parity: no PostgreSQL (run scripts/install-local-postgres.sh or install Docker)"
 endif
 
 # ---- WASM and web ----------------------------------------------------------

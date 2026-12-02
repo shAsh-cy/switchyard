@@ -9,7 +9,7 @@ every gate.
 |---|---|
 | Go | 1.27.4 (`~/.local/go`) |
 | Node / npm | 26.14.0 / 11.21.3 (nvm) |
-| Docker | not available: PostgreSQL conformance, parity, and API end-to-end tests against PostgreSQL are skipped by `make pg-test` and `make pg-parity` |
+| Docker | not available. PostgreSQL 16.15 runs instead from user-local binaries in `~/.cache/switchyard/pg` (`scripts/install-local-postgres.sh`, no root); `scripts/with-postgres.sh` starts a throwaway cluster per test run |
 | Playwright system libraries | partially present; Chromium may not launch. To be verified when the e2e suite lands |
 | Pinned Go tools | `~/.cache/switchyard/bin` (`make tools`) |
 
