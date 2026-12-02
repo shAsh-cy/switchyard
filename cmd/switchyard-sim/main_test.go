@@ -31,6 +31,7 @@ func TestHelpAndUsageErrors(t *testing.T) {
 		{[]string{"help"}, exitOK, "mutation-table"},
 		{[]string{"nope"}, exitUsage, `unknown command "nope"`},
 		{[]string{"run", "--help"}, exitOK, "-record FILE"},
+		{[]string{"run", "--help"}, exitOK, "same as --record"},
 		{[]string{"run", "--bogus"}, exitUsage, "flag provided but not defined"},
 		{[]string{"run", "extra"}, exitUsage, "unexpected arguments"},
 		{[]string{"run", "--mutations", "M99"}, exitUsage, "unknown mutation"},

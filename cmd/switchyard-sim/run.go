@@ -64,6 +64,7 @@ func cmdRun(args []string, e *env) int {
 	sf.registerSeed(fs)
 	sf.register(fs)
 	record := fs.String("record", "", "also record the run and write the trace to `FILE`")
+	fs.StringVar(record, "trace", "", "same as --record")
 	var format outputFormat
 	registerJSON(fs, &format)
 	if code, ok := parse(fs, args, e); !ok {

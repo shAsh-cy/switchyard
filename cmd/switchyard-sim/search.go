@@ -35,6 +35,8 @@ func (s *searchSummary) print(w *textWriter) {
 		return
 	}
 	s.Violation.print(w)
+	// scripts/soak.sh reads the failing seed from this line.
+	w.printf("seed=%d\n", s.Violation.Seed)
 }
 
 // parallelFlags are the flags shared by search and bench.
