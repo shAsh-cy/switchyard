@@ -41,7 +41,7 @@ func TestHelpAndUsageErrors(t *testing.T) {
 		{[]string{"bench", "--help"}, exitOK, "-duration duration"},
 		{[]string{"replay", "--trace", allKindsTrace, "--seed", "4"}, exitUsage, "cannot be combined"},
 		{[]string{"replay", "--txn", "x"}, exitUsage, "invalid value"},
-		{[]string{"mutation-table", "--searches", "5", "--json", "/dev/null"}, exitFailure, "not implemented in this build"},
+		{[]string{"mutation-table", "--help"}, exitOK, "1 + i*1000000007"},
 	}
 	for _, c := range cases {
 		code, stdout, stderr := runCLI(c.args...)
