@@ -256,7 +256,8 @@ func writeSection(w *textWriter, r *mutationRow) {
 	w.printf("Expected catcher: %s. Detected in %d of %d searches; invariants fired: %s.\n\n",
 		strings.Join(r.info.expected, ", "), r.detected, len(r.records), firedList(r.fired))
 	if r.aborted > 0 {
-		w.printf("%d seeds ended with a simulator error instead of a result and counted as not detecting.\n\n", r.aborted)
+		w.printf("Seeds that ended with a simulator error, such as the event limit, instead of a\n"+
+			"result, and counted as not detecting: %d.\n\n", r.aborted)
 	}
 	if r.info.notes != "" {
 		w.printf("%s\n\n", r.info.notes)
