@@ -144,7 +144,7 @@ func newEngine(cfg *Config) (*engine, error) {
 		n := &s.nodes[i]
 		n.id = core.NodeID(i)
 		n.factory = s.factory(n.id)
-		n.store = newWALStore(&s.storage, cfg.Mut)
+		n.store = newWALStore(&s.storage, cfg.Mut, s)
 		n.link = nodeNet{s: s, node: n.id}
 		s.stores[i] = n.store
 	}

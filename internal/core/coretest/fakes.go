@@ -118,6 +118,9 @@ const (
 // Store wraps a core.Storage and can fail one Update with core.ErrCrashed.
 type Store struct {
 	core.Storage
+	// Obs receives the staged events of every batch that becomes durable,
+	// including one applied under CrashAfterApply. Nil discards them.
+	Obs  core.Observer
 	next CrashMode
 	// Updates counts successful and failed calls to Update.
 	Updates int
@@ -136,16 +139,27 @@ func (s *Store) Update(b *core.Batch) error {
 	s.next = CrashNone
 	switch mode {
 	case CrashNone:
-		return s.Storage.Update(b)
+		if err := s.Storage.Update(b); err != nil {
+			return err
+		}
+		s.publish(b)
+		return nil
 	case CrashBeforeApply:
 		return core.ErrCrashed
 	case CrashAfterApply:
 		if err := s.Storage.Update(b); err != nil {
 			return err
 		}
+		s.publish(b)
 		return core.ErrCrashed
 	}
 	return core.ErrCrashed
+}
+
+func (s *Store) publish(b *core.Batch) {
+	if s.Obs != nil {
+		b.Publish(s.Obs)
+	}
 }
 
 // Rig is one actor's environment built from fakes, for unit tests that drive
@@ -171,6 +185,7 @@ func NewRig(node core.NodeID, banks int) *Rig {
 		IDs:   &IDs{},
 		Rand:  &Rand{},
 	}
+	r.Store.Obs = r.Obs
 	r.Env = core.Env{
 		Node:     node,
 		Clock:    r.Clock,
