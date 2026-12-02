@@ -1,0 +1,280 @@
+package sim
+
+import (
+	"encoding/binary"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+)
+
+// Profile is the fault profile of one run. Each fault family is off when its
+// rate or interval is zero. A Profile is derived once per run, before the
+// first event, and never changes; the heal phase switches faults off in the
+// simulator instead.
+type Profile struct {
+	// Network: every link draws a base latency in [LatencyMin, LatencyMax]
+	// and adds a uniform jitter in [0, Jitter] per message.
+	LatencyMin core.Duration
+	LatencyMax core.Duration
+	Jitter     core.Duration
+	// SpikePPM delays a message by up to SpikeMax beyond its base latency.
+	SpikePPM PPM
+	SpikeMax core.Duration
+	// LossPPM drops a message.
+	LossPPM PPM
+	// DupPPM delivers a second copy with its own delay.
+	DupPPM PPM
+	// ReorderPPM holds a message back by up to ReorderMax so that later
+	// messages on the same link overtake it.
+	ReorderPPM PPM
+	ReorderMax core.Duration
+	// PartitionEvery is the mean interval between partitions; each lasts up
+	// to PartitionMax. AsymmetricPPM makes a partition one-directional.
+	PartitionEvery core.Duration
+	PartitionMax   core.Duration
+	AsymmetricPPM  PPM
+	// CrashEvery is the mean interval between node crashes at event
+	// boundaries. A crashed node restarts after a downtime in
+	// [DowntimeMin, DowntimeMax].
+	CrashEvery  core.Duration
+	DowntimeMin core.Duration
+	DowntimeMax core.Duration
+	// StoragePPM crashes a node inside Storage.Update. TornPPM and
+	// BeforePPM split those crashes into torn writes and crashes before the
+	// write; the rest crash after the write is durable.
+	StoragePPM PPM
+	TornPPM    PPM
+	BeforePPM  PPM
+	// Clocks: each node starts with an offset in [0, OffsetMax] and a drift
+	// in [-DriftMaxPPM, DriftMaxPPM]. Clocks jump by up to JumpMax in either
+	// direction, on average every JumpEvery.
+	OffsetMax   core.Duration
+	DriftMaxPPM int64
+	JumpEvery   core.Duration
+	JumpMax     core.Duration
+}
+
+// Profile names accepted by Config.Profile.
+const (
+	ProfileSwarm      = "swarm"
+	ProfileCalm       = "calm"
+	ProfileLossy      = "lossy"
+	ProfilePartitions = "partitions"
+	ProfileCrashy     = "crashy"
+	ProfileClocks     = "clocks"
+)
+
+// Fault intensity bounds. Swarm profiles draw within them; named profiles
+// use fixed values inside them.
+const (
+	latencyFloor     = 100 * core.Microsecond
+	latencyCeilLo    = 1 * core.Millisecond
+	latencyCeilHi    = 10 * core.Millisecond
+	jitterCeil       = 2 * core.Millisecond
+	spikeLo, spikeHi = PPM(5_000), PPM(50_000)
+	spikeMaxLo       = 100 * core.Millisecond
+	spikeMaxHi       = 2 * core.Second
+	lossLo, lossHi   = PPM(5_000), PPM(200_000)
+	dupLo, dupHi     = PPM(5_000), PPM(100_000)
+	reordLo, reordHi = PPM(5_000), PPM(100_000)
+	reorderMaxLo     = 5 * core.Millisecond
+	reorderMaxHi     = 50 * core.Millisecond
+	partEveryLo      = 1 * core.Second
+	partEveryHi      = 6 * core.Second
+	partMaxLo        = 200 * core.Millisecond
+	partMaxHi        = 4 * core.Second
+	asymmetricPPM    = PPM(500_000)
+	crashEveryLo     = 500 * core.Millisecond
+	crashEveryHi     = 5 * core.Second
+	downtimeMin      = 10 * core.Millisecond
+	downtimeMaxLo    = 100 * core.Millisecond
+	downtimeMaxHi    = 3 * core.Second
+	storageLo        = PPM(1_000)
+	storageHi        = PPM(30_000)
+	tornPPM          = PPM(333_333)
+	beforePPM        = PPM(333_333)
+	offsetMaxLo      = 1 * core.Millisecond
+	offsetMaxHi      = 10 * core.Second
+	driftLo, driftHi = int64(50), int64(5_000)
+	jumpEveryLo      = 1 * core.Second
+	jumpEveryHi      = 6 * core.Second
+	jumpMaxLo        = 10 * core.Millisecond
+	jumpMaxHi        = 5 * core.Second
+	// familyOnPPM is the chance that a swarm profile enables a family.
+	familyOnPPM = PPM(500_000)
+)
+
+// ErrProfile reports an unknown profile name.
+var ErrProfile = fmt.Errorf("unknown profile: %w", ErrConfig)
+
+// NewProfile returns the profile called name. The swarm profile, and the
+// intensities of the others, are drawn from r (the swarm stream).
+func NewProfile(name string, r *Rand) (Profile, error) {
+	p := Profile{}
+	p.drawNetwork(r)
+	switch name {
+	case "", ProfileSwarm:
+		p.drawSwarm(r)
+	case ProfileCalm:
+	case ProfileLossy:
+		p.drawLossy(r)
+	case ProfilePartitions:
+		p.drawPartitions(r)
+	case ProfileCrashy:
+		p.drawCrashy(r)
+	case ProfileClocks:
+		p.drawClocks(r)
+	default:
+		return Profile{}, fmt.Errorf("%q: %w", name, ErrProfile)
+	}
+	return p, nil
+}
+
+func drawDuration(r *Rand, lo, hi core.Duration) core.Duration {
+	return core.Duration(r.Range(int64(lo), int64(hi)))
+}
+
+func (p *Profile) drawNetwork(r *Rand) {
+	p.LatencyMin = latencyFloor
+	p.LatencyMax = drawDuration(r, latencyCeilLo, latencyCeilHi)
+	p.Jitter = drawDuration(r, 0, jitterCeil)
+}
+
+// drawSwarm turns each family on with probability one half. It draws the
+// family switches first so that a family's switch does not depend on how
+// many draws another family's intensities took.
+func (p *Profile) drawSwarm(r *Rand) {
+	lossy := r.Chance(familyOnPPM)
+	parts := r.Chance(familyOnPPM)
+	crashy := r.Chance(familyOnPPM)
+	clocks := r.Chance(familyOnPPM)
+	if lossy {
+		p.drawLossy(r)
+	}
+	if parts {
+		p.drawPartitions(r)
+	}
+	if crashy {
+		p.drawCrashy(r)
+	}
+	if clocks {
+		p.drawClocks(r)
+	}
+}
+
+func (p *Profile) drawLossy(r *Rand) {
+	p.SpikePPM = r.PPMRange(spikeLo, spikeHi)
+	p.SpikeMax = drawDuration(r, spikeMaxLo, spikeMaxHi)
+	p.LossPPM = r.PPMRange(lossLo, lossHi)
+	p.DupPPM = r.PPMRange(dupLo, dupHi)
+	p.ReorderPPM = r.PPMRange(reordLo, reordHi)
+	p.ReorderMax = drawDuration(r, reorderMaxLo, reorderMaxHi)
+}
+
+func (p *Profile) drawPartitions(r *Rand) {
+	p.PartitionEvery = drawDuration(r, partEveryLo, partEveryHi)
+	p.PartitionMax = drawDuration(r, partMaxLo, partMaxHi)
+	p.AsymmetricPPM = asymmetricPPM
+}
+
+func (p *Profile) drawCrashy(r *Rand) {
+	p.CrashEvery = drawDuration(r, crashEveryLo, crashEveryHi)
+	p.DowntimeMin = downtimeMin
+	p.DowntimeMax = drawDuration(r, downtimeMaxLo, downtimeMaxHi)
+	p.StoragePPM = r.PPMRange(storageLo, storageHi)
+	p.TornPPM = tornPPM
+	p.BeforePPM = beforePPM
+}
+
+func (p *Profile) drawClocks(r *Rand) {
+	p.OffsetMax = drawDuration(r, offsetMaxLo, offsetMaxHi)
+	p.DriftMaxPPM = r.Range(driftLo, driftHi)
+	p.JumpEvery = drawDuration(r, jumpEveryLo, jumpEveryHi)
+	p.JumpMax = drawDuration(r, jumpMaxLo, jumpMaxHi)
+}
+
+// profileVersion is the first byte of an encoded profile.
+const profileVersion = 1
+
+// fields lists the profile values in encoding order.
+func (p *Profile) fields() []int64 {
+	return []int64{
+		int64(p.LatencyMin), int64(p.LatencyMax), int64(p.Jitter),
+		int64(p.SpikePPM), int64(p.SpikeMax), int64(p.LossPPM), int64(p.DupPPM),
+		int64(p.ReorderPPM), int64(p.ReorderMax),
+		int64(p.PartitionEvery), int64(p.PartitionMax), int64(p.AsymmetricPPM),
+		int64(p.CrashEvery), int64(p.DowntimeMin), int64(p.DowntimeMax),
+		int64(p.StoragePPM), int64(p.TornPPM), int64(p.BeforePPM),
+		int64(p.OffsetMax), p.DriftMaxPPM, int64(p.JumpEvery), int64(p.JumpMax),
+	}
+}
+
+// AppendBinary appends the encoding of p: a version byte, then every field
+// as a little-endian int64 in declaration order.
+func (p *Profile) AppendBinary(dst []byte) []byte {
+	dst = append(dst, profileVersion)
+	for _, v := range p.fields() {
+		dst = binary.LittleEndian.AppendUint64(dst, uint64(v))
+	}
+	return dst
+}
+
+// FNV-1a 64 parameters.
+const (
+	fnvOffset = 0xcbf29ce484222325
+	fnvPrime  = 0x100000001b3
+)
+
+// FNV1a64 returns the FNV-1a 64 hash of b.
+func FNV1a64(b []byte) uint64 {
+	h := uint64(fnvOffset)
+	for _, c := range b {
+		h ^= uint64(c)
+		h *= fnvPrime
+	}
+	return h
+}
+
+// Digest returns the FNV-1a 64 hash of the encoded profile, as recorded in
+// the trace header.
+func (p *Profile) Digest() uint64 { return FNV1a64(p.AppendBinary(nil)) }
+
+// Summary describes p in one line, naming each fault family that is on.
+func (p *Profile) Summary() string {
+	parts := []string{"latency " + dur(p.LatencyMin) + "-" + dur(p.LatencyMax) + " jitter " + dur(p.Jitter)}
+	if p.LossPPM > 0 || p.DupPPM > 0 || p.ReorderPPM > 0 || p.SpikePPM > 0 {
+		parts = append(parts, "loss "+pct(p.LossPPM)+" dup "+pct(p.DupPPM)+
+			" reorder "+pct(p.ReorderPPM)+" spikes "+pct(p.SpikePPM)+" up to "+dur(p.SpikeMax))
+	}
+	if p.PartitionEvery > 0 {
+		parts = append(parts, "partitions every "+dur(p.PartitionEvery)+" up to "+dur(p.PartitionMax))
+	}
+	if p.CrashEvery > 0 || p.StoragePPM > 0 {
+		parts = append(parts, "crashes every "+dur(p.CrashEvery)+" down up to "+dur(p.DowntimeMax)+
+			" storage "+pct(p.StoragePPM))
+	}
+	if p.OffsetMax > 0 || p.DriftMaxPPM > 0 || p.JumpEvery > 0 {
+		parts = append(parts, "clocks offset up to "+dur(p.OffsetMax)+" drift "+
+			strconv.FormatInt(p.DriftMaxPPM, 10)+"ppm jumps every "+dur(p.JumpEvery)+" up to "+dur(p.JumpMax))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// dur formats d in whole milliseconds, or microseconds below one.
+func dur(d core.Duration) string {
+	if d < core.Millisecond && d != 0 {
+		return strconv.FormatInt(int64(d/core.Microsecond), 10) + "us"
+	}
+	return strconv.FormatInt(int64(d/core.Millisecond), 10) + "ms"
+}
+
+// pct formats p as a percentage with two decimals.
+func pct(p PPM) string {
+	const ppmPerBasisPoint = 100
+	bp := int64(p) / ppmPerBasisPoint
+	const bpPerPercent = 100
+	frac := strconv.FormatInt(bp%bpPerPercent+bpPerPercent, 10)[1:]
+	return strconv.FormatInt(bp/bpPerPercent, 10) + "." + frac + "%"
+}
