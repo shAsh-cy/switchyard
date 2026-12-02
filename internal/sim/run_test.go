@@ -78,3 +78,41 @@ func TestRunConfigErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestNamedProfilesInjectTheirFaults(t *testing.T) {
+	tests := []struct {
+		profile string
+		kind    core.EventKind
+		flag    uint8
+	}{
+		{ProfileLossy, core.EvDrop, 0},
+		{ProfileLossy, core.EvDeliver, core.FlagDuplicate},
+		{ProfileLossy, core.EvDeliver, core.FlagDelayed},
+		{ProfilePartitions, core.EvPartition, 0},
+		{ProfilePartitions, core.EvHeal, 0},
+		{ProfileCrashy, core.EvCrash, 0},
+		{ProfileCrashy, core.EvCrash, core.FlagMidStep},
+		{ProfileCrashy, core.EvRestart, 0},
+		{ProfileClocks, core.EvClockJump, 0},
+	}
+	for _, tc := range tests {
+		m := newFakeMonitor()
+		c := baseConfig(5, tc.profile, m)
+		c.FaultPhase = DefaultFaultPhase
+		if _, err := Run(c); err != nil {
+			t.Fatalf("%s: %v", tc.profile, err)
+		}
+		if countKind(m, tc.kind, tc.flag) == 0 {
+			t.Fatalf("%s: no %v events with flags %#x", tc.profile, tc.kind, tc.flag)
+		}
+	}
+	m := newFakeMonitor()
+	if _, err := Run(baseConfig(5, ProfileCalm, m)); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []core.EventKind{core.EvDrop, core.EvPartition, core.EvCrash, core.EvClockJump} {
+		if countKind(m, k, 0) != 0 {
+			t.Fatalf("calm profile produced %v events", k)
+		}
+	}
+}
