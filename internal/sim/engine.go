@@ -128,6 +128,11 @@ func newEngine(cfg *Config) (*engine, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.StorageFaults == StorageFaultsBeforeCommit {
+		// Every storage fault becomes a crash before the write. The
+		// digest below covers the change, so a trace records it.
+		prof.TornPPM, prof.BeforePPM = 0, Million
+	}
 	s.prof = prof
 	s.protocol = cfg.Protocol
 	if !cfg.protocolExplicit {
@@ -152,6 +157,9 @@ func newEngine(cfg *Config) (*engine, error) {
 		n.store = newWALStore(&s.storage, cfg.Mut, s)
 		n.link = nodeNet{s: s, node: n.id}
 		s.stores[i] = n.store
+	}
+	if err := s.plugStores(); err != nil {
+		return nil, err
 	}
 	s.initClocks()
 	s.initLinks()

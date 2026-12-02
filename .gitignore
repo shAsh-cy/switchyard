@@ -1,8 +1,6 @@
 # Build output
 /bin/
 /web/dist/
-/web/public/*.wasm
-/web/public/wasm_exec.js
 *.wasm
 *.test
 *.prof

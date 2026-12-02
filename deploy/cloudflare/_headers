@@ -19,10 +19,6 @@
   Cache-Control: public, max-age=31536000, immutable
 
 # Not content-hashed: revalidate on every load.
-/sim.wasm
-  Cache-Control: no-cache
-/wasm_exec.js
-  Cache-Control: no-cache
 /
   Cache-Control: no-cache
 /index.html

@@ -19,7 +19,7 @@ every gate.
 |---|---|
 | 0 Contracts | done |
 | 1 Parallel build (A to G) | done: all seven merged; gate `make check` passed on main (2 min 39 s, smoke 10,551 seeds, no violation) |
-| 2 Integration (H, I, J) | in progress: H merged; I (WASM and web) and J (storage parity, API e2e, benchmarks) running |
+| 2 Integration (H, I, J) | in progress: H and I merged; J (storage parity, API e2e, benchmarks) running |
 | 3 Hardening | not started |
 
 ## Done
@@ -45,6 +45,11 @@ every gate.
   mutation-table command, docs/MUTATIONS.md and web/src/gen/mutations.json
   from a real full run (20 searches, 200,000 seeds or 60 s each). Every
   mutation detected in 20 of 20 searches except M08 (19 of 20).
+
+- I WASM and web integration merged: cmd/switchyard-wasm (glue over
+  world.Hunt and world replay), a worker pool of up to 4 sharing one compiled
+  module, a fallback engine on bundled traces, and real recorded fixtures from
+  scripts/record-fixtures.sh.
 
 ## Make targets
 
@@ -90,3 +95,9 @@ docs/BENCHMARKS.md, which `make bench` will generate.
 | Unmutated search, timeouts profile | 9,051 seeds in 40 s on 6 workers, no violation | `switchyard-sim search --duration 40s --start 1 --profile timeouts` |
 | Web initial JavaScript | 101.7 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
 | Timeline frame cost, 106,459 events | about 3 ms mean, 5 ms p95 | `make e2e` (`?bench=timeline`) |
+| WASM module size | 3,485,499 B raw, 733,507 B brotli (budget 1.5 MB brotli) | `make wasm` then `cd web && npm run size` |
+| Web initial JavaScript after WASM integration | 106.3 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
+| Time to first playing frame (bundled trace) | 541 ms | `make e2e` |
+| Time to WASM ready | 644 ms | `make e2e` |
+| Browser hunt throughput, M09, calm profile | 93.9 seeds/s on 4 workers | `make e2e` |
+| Native and WASM parity | 26 cases identical (state hash, trace SHA-256, violating seed) | `make wasm-parity` |

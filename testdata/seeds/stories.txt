@@ -1,0 +1,4 @@
+# Seeds of the recorder's bundled stories (scripts/record-fixtures.sh) and
+# the profile the main corpus does not cover. Format: see README.md.
+2 timeouts       # tight timeouts: credit deadlines fire and payments reverse
+42 lossy         # replayed by the end-to-end test in WebAssembly
