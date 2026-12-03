@@ -6,7 +6,7 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["dist/**", "node_modules/**", "test-results/**", "playwright-report/**", "src/gen/**"],
+    ignores: ["dist/**", "node_modules/**", "test-results/**", "playwright-report/**", "src/gen/**", "src/wasm/**"],
   },
   {
     files: ["**/*.{ts,tsx}"],

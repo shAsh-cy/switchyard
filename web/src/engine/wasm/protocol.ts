@@ -1,0 +1,66 @@
+// Messages between the main thread and a simulator worker, and the API that
+// cmd/switchyard-wasm defines on the worker's global object. Seeds and
+// transaction ids are decimal strings, because JavaScript numbers cannot hold
+// every 64-bit value. Traces cross as transferred ArrayBuffers.
+
+/** What switchyard.version() returns. */
+export interface VersionInfo {
+  readonly traceVersion: number;
+  readonly mutations: boolean;
+  readonly go: string;
+}
+
+/** Arguments of one hunt slice: seeds start, start+step, ... for maxMillis. */
+export interface SliceRequest {
+  readonly start: string;
+  readonly step: string;
+  readonly maxMillis: number;
+  readonly profile: string;
+  /** Comma-separated mutation names, for example "M09". */
+  readonly mutations: string;
+}
+
+export interface SliceReply {
+  readonly seedsTried: number;
+  readonly events: number;
+  readonly nextSeed: string;
+  readonly found: boolean;
+  /** Set when found. */
+  readonly seed?: string;
+  readonly invariant?: number;
+  readonly txn?: string;
+}
+
+export interface ReplayReply {
+  readonly trace: ArrayBuffer;
+  readonly stateHash: string;
+  readonly events: number;
+}
+
+export type WorkerRequest =
+  | { readonly kind: "init"; readonly id: number; readonly module: WebAssembly.Module }
+  | {
+      readonly kind: "replay";
+      readonly id: number;
+      readonly seed: string;
+      readonly profile: string;
+      readonly mutations: string;
+    }
+  | { readonly kind: "slice"; readonly id: number; readonly slice: SliceRequest };
+
+export type WorkerResponse =
+  | { readonly id: number; readonly ok: true; readonly kind: "init"; readonly version: VersionInfo }
+  | { readonly id: number; readonly ok: true; readonly kind: "replay"; readonly reply: ReplayReply }
+  | { readonly id: number; readonly ok: true; readonly kind: "slice"; readonly reply: SliceReply }
+  | { readonly id: number; readonly ok: false; readonly error: string };
+
+interface GoError {
+  readonly error: string;
+}
+
+/** The global `switchyard` object defined by cmd/switchyard-wasm. */
+export interface GoSimApi {
+  replay(seed: string, profile: string, mutations: string): GoError | { readonly trace: Uint8Array; readonly stateHash: string; readonly events: number };
+  hunt(start: string, step: string, maxMillis: number, profile: string, mutations: string): GoError | SliceReply;
+  version(): VersionInfo;
+}

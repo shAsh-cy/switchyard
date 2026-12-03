@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STORIES } from "../../fixtures/catalog.ts";
-import { benchmarkTrace, m05Story } from "../fixtures/stories.ts";
+import { SYNTHETIC_PARAMS, benchmarkTrace, m05Story } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { FlightStatus, TimelineModel } from "./model.ts";
@@ -34,8 +33,7 @@ const palette: TimelinePalette = {
   font: "monospace",
 };
 
-const m05 = STORIES.find((s) => s.id === "m05");
-if (m05 === undefined) throw new Error("m05 story missing");
+const m05 = SYNTHETIC_PARAMS.m05;
 
 describe("TimelineModel", () => {
   const model = new TimelineModel(new BinaryTraceDecoder(m05Story(m05)));

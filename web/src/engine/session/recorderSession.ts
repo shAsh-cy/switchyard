@@ -13,7 +13,6 @@ export interface LoadedRun {
   /** Increments on every load, so views can reset per run. */
   readonly id: number;
   readonly request: ReplayRequest;
-  readonly synthetic: boolean;
   readonly decoder: BinaryTraceDecoder;
   readonly index: TraceIndex;
   readonly checkpoints: CheckpointIndex;
@@ -120,7 +119,6 @@ export class RecorderSession {
     const run: LoadedRun = {
       id: ++this.runs,
       request: result.request,
-      synthetic: result.synthetic,
       decoder,
       index,
       checkpoints: new CheckpointIndex(decoder),

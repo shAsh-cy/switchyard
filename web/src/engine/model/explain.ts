@@ -1,8 +1,8 @@
 import { CreditState, EventKind, InvariantID, MsgKind, Result } from "../../gen/constants.ts";
 import { summarizeLedger, type ReplayState, type ViolationRecord } from "../state/replay.ts";
 import type { TraceIndex } from "../state/traceIndex.ts";
-import { invariantLabel, invariantName } from "./describe.ts";
-import { nodeName } from "./ids.ts";
+import { invariantLabel, invariantName, msgName } from "./describe.ts";
+import { accountLabel, nodeName } from "./ids.ts";
 import { formatPaise } from "./units.ts";
 
 export interface ViolationExplanation {
@@ -36,6 +36,11 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
   const rule = rules[v.invariant] ?? invariantName(v.invariant);
   const t = state.txns.get(v.txn);
   const where = `${nodeName(v.node)}, txn ${v.txn}`;
+  const generic: ViolationExplanation = {
+    headline: `${invariantName(v.invariant)} violated at ${where}${v.amount !== 0n ? `: ${amount}` : ""} (${tag})`,
+    detail: `The checker for ${invariantName(v.invariant)} stopped the run at event ${v.seq}.`,
+    rule,
+  };
   switch (v.invariant) {
     case InvariantID.InvI3: {
       if (t !== undefined && t.postings.void > 0 && t.postings.credit > t.postings.void) {
@@ -66,6 +71,17 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
         rule,
       };
     }
+    case InvariantID.InvI4: {
+      const d = index.decoder;
+      const cause = d.causeSeq(v.seq);
+      if (cause < 1 || d.kind(cause) !== EventKind.EvPosting) return generic;
+      const step = msgName(d.msg(cause));
+      return {
+        headline: `${step} drove a balance negative: ${amount} at ${where} (${tag})`,
+        detail: `At event ${cause} ${nodeName(v.node)} posted ${step} for ${amount}, moving money from ${accountLabel(d.account(cause))} to ${accountLabel(d.account2(cause))}, and left ${accountLabel(d.account(cause))} below zero.`,
+        rule,
+      };
+    }
     case InvariantID.InvI7: {
       const l = summarizeLedger(state);
       return {
@@ -81,11 +97,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
         rule,
       };
     default:
-      return {
-        headline: `${invariantName(v.invariant)} violated at ${where}${v.amount !== 0n ? `: ${amount}` : ""} (${tag})`,
-        detail: `The checker for ${invariantName(v.invariant)} stopped the run at event ${v.seq}.`,
-        rule,
-      };
+      return generic;
   }
 }
 

@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
+import { STORIES, storyUrl, type StoryId, type StoryInfo } from "../../fixtures/catalog.ts";
+import { SwitchState } from "../../gen/constants.ts";
 import type { FrameScheduler } from "../playback/controller.ts";
 import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
 import type { FetchFn, Payment } from "../api/sandbox.ts";
@@ -11,10 +12,16 @@ import { SandboxSession } from "./sandboxSession.ts";
 
 const source = {
   async load(story: StoryInfo) {
-    const b = await readFile(fileURLToPath(storyUrl(story)));
-    return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+    return new Uint8Array(await readFile(fileURLToPath(storyUrl(story)))).buffer;
   },
 };
+function story(id: StoryId): StoryInfo {
+  const s = STORIES.find((x) => x.id === id);
+  if (s === undefined) throw new Error(id);
+  return s;
+}
+const bug = story("bug");
+const bugMutation = bug.mutations[0] ?? "M09";
 const noFrames: FrameScheduler = { request: () => 1, cancel: () => undefined };
 const engine = () => new FixtureSimEngine({ source });
 
@@ -36,7 +43,7 @@ describe("RecorderSession", () => {
 
   it("freezes on the violation with an explanation and steps back to its cause", async () => {
     const s = new RecorderSession(engine(), noFrames);
-    await s.load({ seed: 3n, profile: "swarm", mutations: ["M05"] });
+    await s.load(bug);
     const run = s.run;
     if (run === null) throw new Error("not loaded");
     const v = run.index.violations[0] ?? 0;
@@ -44,7 +51,7 @@ describe("RecorderSession", () => {
     expect(s.cursor.get().frozenOn).toBe(v);
     expect(s.focus.get()).toBe(v);
     expect(s.chain.get()).toBe(true);
-    expect(s.explanation()?.text.headline).toBe("Credit applied after the debit was voided: 500.00 INR created (I3)");
+    expect(s.explanation()?.text.headline).toMatch(/drove a balance negative/);
     s.stepToCause();
     expect(s.cursor.get().seq).toBe(run.decoder.causeSeq(v));
     expect(s.focus.get()).toBe(run.decoder.causeSeq(v));
@@ -52,13 +59,14 @@ describe("RecorderSession", () => {
 
   it("computes state incrementally and after backward seeks", async () => {
     const s = new RecorderSession(engine(), noFrames);
-    await s.load({ seed: 2n, profile: "partitions", mutations: [] });
+    const timeout = story("timeout");
+    await s.load(timeout);
     const end = s.run?.decoder.length ?? 0;
     const a = s.stateAt(10).seq;
     const b = s.stateAt(30).seq;
     const c = s.stateAt(5).seq;
     expect([a, b, c]).toEqual([10, 30, 5]);
-    expect(s.stateAt(end).txns.get(1n)?.switchState).toBe(8);
+    expect(s.stateAt(end).txns.get(timeout.focusTxn)?.switchState).toBe(SwitchState.SwitchReversed);
   });
 });
 
@@ -67,14 +75,14 @@ describe("HuntSession", () => {
     const h = new HuntSession(engine());
     const kinds: string[] = [];
     h.status.subscribe(() => kinds.push(h.status.get().kind));
-    const r = await h.start({ mutation: "M05", profile: "swarm" });
+    const r = await h.start({ mutation: bugMutation, profile: bug.profile });
     expect(r.kind).toBe("found");
     expect(kinds[0]).toBe("running");
   });
 
   it("reports cancellation", async () => {
     const h = new HuntSession(engine());
-    const p = h.start({ mutation: "M05", profile: "swarm" });
+    const p = h.start({ mutation: bugMutation, profile: bug.profile });
     h.cancel();
     expect((await p).kind).toBe("cancelled");
   });
