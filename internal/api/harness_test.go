@@ -1,11 +1,9 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,12 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/getkin/kin-openapi/openapi3filter"
-	"github.com/getkin/kin-openapi/routers"
-	"github.com/getkin/kin-openapi/routers/legacy"
-
 	"github.com/shAsh-cy/switchyard/internal/api"
+	"github.com/shAsh-cy/switchyard/internal/api/apitest"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
 	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
@@ -35,25 +29,19 @@ const (
 var testPepper = []byte("pepper for tests only, not a secret!")
 
 var (
-	specOnce   sync.Once
-	specRouter routers.Router
-	specErr    error
+	specOnce sync.Once
+	spec     *apitest.Contract
+	specErr  error
 )
 
-// contractRouter loads api/openapi.yaml once for every test.
-func contractRouter(t *testing.T) routers.Router {
+// contract loads api/openapi.yaml once for every test.
+func contract(t *testing.T) *apitest.Contract {
 	t.Helper()
-	specOnce.Do(func() {
-		var doc *openapi3.T
-		doc, specErr = openapi3.NewLoader().LoadFromFile(specPath)
-		if specErr == nil {
-			specRouter, specErr = legacy.NewRouter(doc)
-		}
-	})
+	specOnce.Do(func() { spec, specErr = apitest.LoadContract(specPath) })
 	if specErr != nil {
 		t.Fatalf("load spec: %v", specErr)
 	}
-	return specRouter
+	return spec
 }
 
 // clock is the API's wall clock in tests.
@@ -168,20 +156,8 @@ func (e *env) do(r request) *httptest.ResponseRecorder {
 
 func (e *env) validate(req *http.Request, rec *httptest.ResponseRecorder) {
 	e.t.Helper()
-	route, params, err := contractRouter(e.t).FindRoute(req)
-	if err != nil {
-		return // not an operation of the spec: nothing to validate against
-	}
-	in := &openapi3filter.ResponseValidationInput{
-		RequestValidationInput: &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route,
-			Options: &openapi3filter.Options{AuthenticationFunc: openapi3filter.NoopAuthenticationFunc}},
-		Status:  rec.Code,
-		Header:  rec.Header(),
-		Body:    io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
-		Options: &openapi3filter.Options{IncludeResponseStatus: true, MultiError: true},
-	}
-	if err := openapi3filter.ValidateResponse(context.Background(), in); err != nil {
-		e.t.Fatalf("%s %s -> %d violates the contract: %v\nbody: %s", req.Method, req.URL.Path, rec.Code, err, rec.Body)
+	if err := contract(e.t).Check(req, rec); err != nil {
+		e.t.Fatalf("%v\nbody: %s", err, rec.Body)
 	}
 }
 

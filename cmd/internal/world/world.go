@@ -50,6 +50,12 @@ type Options struct {
 	Liveness core.Duration
 	// FaultPhase overrides the simulator's fault phase duration when nonzero.
 	FaultPhase core.Duration
+	// Storage, when set, supplies every protocol node's store in place of
+	// the simulator's write-ahead log (sim.Config.Storage). It requires
+	// StorageFaults = sim.StorageFaultsBeforeCommit.
+	Storage sim.StorageFactory
+	// StorageFaults restricts storage faults (sim.Config.StorageFaults).
+	StorageFaults sim.StorageFaultModel
 }
 
 // Outcome is the result of one run.
@@ -117,6 +123,9 @@ func Run(opts Options) (Outcome, error) {
 		StateHash:  trace.StateHash,
 		FaultPhase: o.FaultPhase,
 		Liveness:   o.Liveness,
+
+		Storage:       o.Storage,
+		StorageFaults: o.StorageFaults,
 	}
 	var rec *trace.Recorder
 	if o.Mode == sim.ModeRecord {

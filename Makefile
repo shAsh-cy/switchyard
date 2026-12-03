@@ -105,15 +105,15 @@ gen-check: ## fail if a generated TypeScript file is stale
 
 pg-test: ## PostgreSQL conformance and integration tests
 ifeq ($(HAVE_PG),yes)
-	./scripts/with-postgres.sh $(GO) test -count=1 -tags pg ./internal/pgstore/... ./internal/runtime/... ./internal/api/...
+	./scripts/with-postgres.sh $(GO) test -count=1 -tags pg ./internal/pgstore/... ./internal/runtime/... ./internal/api/... ./cmd/switchyard-server/...
 else
 	@echo "SKIP pg-test: no PostgreSQL (run scripts/install-local-postgres.sh or install Docker)"
 	@if [ -n "$(REQUIRE_PG)" ]; then echo "pg-test: REQUIRE_PG is set"; exit 1; fi
 endif
 
-pg-parity: ## PostgreSQL and in-memory storage give identical runs
+pg-parity: ## the seed corpus gives identical traces on the WAL store and pgstore
 ifeq ($(HAVE_PG),yes)
-	./scripts/with-postgres.sh $(GO) test -count=1 -tags 'pg mutation' -run 'Parity' ./internal/pgstore/...
+	./scripts/with-postgres.sh $(GO) test -count=1 -timeout 30m -tags 'pg mutation' -run 'Parity' ./cmd/internal/world/...
 else
 	@echo "SKIP pg-parity: no PostgreSQL (run scripts/install-local-postgres.sh or install Docker)"
 	@if [ -n "$(REQUIRE_PG)" ]; then echo "pg-parity: REQUIRE_PG is set"; exit 1; fi
