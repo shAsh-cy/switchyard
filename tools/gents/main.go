@@ -336,21 +336,26 @@ func groupConsts(info *types.Info, f *ast.File, prefix string) []enumConst {
 		}
 		for _, spec := range gd.Specs {
 			for _, id := range spec.(*ast.ValueSpec).Names {
-				rest, ok := strings.CutPrefix(id.Name, prefix)
-				if !ok || rest == "" || rest[0] < 'A' || rest[0] > 'Z' {
-					continue
-				}
-				c, ok := info.Defs[id].(*types.Const)
-				if !ok {
-					continue
-				}
-				if ec, ok := renderConst(id.Name, c.Val()); ok {
+				if ec, ok := groupConst(info, id, prefix); ok {
 					out = append(out, ec)
 				}
 			}
 		}
 	}
 	return out
+}
+
+// groupConst renders the constant id if its name has the group prefix.
+func groupConst(info *types.Info, id *ast.Ident, prefix string) (enumConst, bool) {
+	rest, ok := strings.CutPrefix(id.Name, prefix)
+	if !ok || rest == "" || rest[0] < 'A' || rest[0] > 'Z' {
+		return enumConst{}, false
+	}
+	c, ok := info.Defs[id].(*types.Const)
+	if !ok {
+		return enumConst{}, false
+	}
+	return renderConst(id.Name, c.Val())
 }
 
 // lowerFirst turns "MsgID" into "msgID".
