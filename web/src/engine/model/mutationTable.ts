@@ -11,7 +11,8 @@ export interface MutationRow {
   readonly searches: number;
   readonly median_seeds: number | null;
   readonly median_ms: number | null;
-  readonly fired: Readonly<Record<string, number>>;
+  /** Times each invariant fired; invariants that never fired are absent. */
+  readonly fired: Readonly<Partial<Record<string, number>>>;
   readonly example_seed: number | string | null;
 }
 
