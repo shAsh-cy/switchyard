@@ -1,0 +1,166 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPercentileNearestRank(t *testing.T) {
+	var v []time.Duration
+	for i := 1; i <= 100; i++ {
+		v = append(v, time.Duration(i))
+	}
+	for _, c := range []struct {
+		perMille int
+		want     time.Duration
+	}{{500, 50}, {950, 95}, {990, 99}, {1000, 100}, {0, 1}} {
+		if got := percentile(v, c.perMille); got != c.want {
+			t.Errorf("percentile(%d) = %d, want %d", c.perMille, got, c.want)
+		}
+	}
+	if percentile(nil, p99) != 0 || percentile(v[:1], p99) != 1 {
+		t.Fatal("percentile of short inputs")
+	}
+}
+
+func TestLoopbackIP(t *testing.T) {
+	if got := loopbackIP(blockLoad, 0).String(); got != "127.1.0.1" {
+		t.Fatalf("first address = %s", got)
+	}
+	if got := loopbackIP(blockStormReuse, hostsPerOctet+1).String(); got != "127.3.1.2" {
+		t.Fatalf("address = %s", got)
+	}
+}
+
+func TestStormCountsDebitsByAmount(t *testing.T) {
+	var r stormResult
+	r.count(map[int64]int{stormAmountBase: 1, stormAmountBase + 1: 3, stormAmountBase + 9: 2}, 3)
+	if r.debited != 4 || r.duplicateDebits != 2 || r.missing != 1 {
+		t.Fatalf("result = %+v", r)
+	}
+}
+
+func TestRequestKeys(t *testing.T) {
+	reuse := &stormClient{policy: reuseKeys}
+	fresh := &stormClient{policy: freshKeys}
+	if reuse.requestKey("storm-3-0", 1) != "storm-3" || reuse.requestKey("storm-3-7", 0) != "storm-3" {
+		t.Fatal("reused keys differ between attempts or copies")
+	}
+	if fresh.requestKey("storm-3-0", 0) == fresh.requestKey("storm-3-0", 1) {
+		t.Fatal("fresh keys repeat within an attempt")
+	}
+}
+
+func TestDatabaseURLRewrite(t *testing.T) {
+	host, err := databaseHost("postgres://u@127.0.0.1/db?sslmode=disable")
+	if err != nil || host != "127.0.0.1:5432" {
+		t.Fatalf("host = %q, %v", host, err)
+	}
+	if _, err := databaseHost("postgres:///db?host=/tmp"); err == nil {
+		t.Fatal("socket URL accepted")
+	}
+	u, err := withHost("postgres://u@127.0.0.1:5432/db?sslmode=disable", "127.0.0.1:9")
+	if err != nil || u != "postgres://u@127.0.0.1:9/db?sslmode=disable" {
+		t.Fatalf("rewritten = %q, %v", u, err)
+	}
+}
+
+func TestParseFlags(t *testing.T) {
+	getenv := func(string) string { return "postgres://h/db" }
+	o, err := parseFlags([]string{"-server", "bin", "-concurrency", "2, 3"}, getenv, io.Discard)
+	if err != nil || len(o.concurrency) != 2 || o.concurrency[1] != 3 || o.databaseURL != "postgres://h/db" {
+		t.Fatalf("options = %+v, %v", o, err)
+	}
+	for _, args := range [][]string{{}, {"-server", "b", "-concurrency", "0"}, {"-server", "b", "-identities", "0"}} {
+		if _, err := parseFlags(args, getenv, io.Discard); err == nil {
+			t.Errorf("%v accepted", args)
+		}
+	}
+	if code := run([]string{"-server", "b", "-concurrency", "x"}, getenv, io.Discard, io.Discard); code != exitUsage {
+		t.Fatalf("exit = %d", code)
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	if got := describe(200, []byte(`{"id":"txn_1","status":"COMPLETED"}`), nil); got != "COMPLETED" {
+		t.Fatal(got)
+	}
+	if got := describe(429, []byte(`{"code":"rate_limited"}`), nil); got != "HTTP 429 rate_limited" {
+		t.Fatal(got)
+	}
+	if got := describe(0, nil, context.DeadlineExceeded); got != "client timeout" {
+		t.Fatal(got)
+	}
+	if got := describe(0, nil, errors.New("reset")); got != "transport error" {
+		t.Fatal(got)
+	}
+}
+
+// TestProxyCountsRoundTrips relays requests to a server that answers each
+// line with itself: one round trip per request, however many writes the
+// request takes. The connections are in-memory pipes.
+func TestProxyCountsRoundTrips(t *testing.T) {
+	serverEnd, dbEnd := net.Pipe()
+	go echoLines(dbEnd)
+	p := &roundTripProxy{dial: func() (net.Conn, error) { return serverEnd, nil }}
+	c, proxyEnd := net.Pipe()
+	done := make(chan struct{})
+	go func() {
+		p.forward(proxyEnd)
+		close(done)
+	}()
+	buf := make([]byte, 64)
+	for i := range 3 {
+		for _, part := range []string{"ping", "\n"} {
+			if _, err := c.Write([]byte(part)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := io.ReadFull(c, buf[:5]); err != nil || string(buf[:5]) != "ping\n" {
+			t.Fatalf("reply %d: %q %v", i, buf[:5], err)
+		}
+	}
+	_ = c.Close()
+	<-done
+	if got := p.count(); got != 3 {
+		t.Fatalf("round trips = %d, want 3", got)
+	}
+}
+
+// echoLines answers every line from c with itself until c is closed.
+func echoLines(c net.Conn) {
+	defer func() { _ = c.Close() }()
+	var line bytes.Buffer
+	b := make([]byte, 1)
+	for {
+		if _, err := c.Read(b); err != nil {
+			return
+		}
+		line.WriteByte(b[0])
+		if b[0] == '\n' {
+			_, _ = c.Write(line.Bytes())
+			line.Reset()
+		}
+	}
+}
+
+func TestReportMentionsTarget(t *testing.T) {
+	r := report{opts: options{duration: time.Second, identities: 1, stormClients: 1, stormPayments: 1, stormAttempts: 1},
+		loads:  []loadResult{{concurrency: targetConcurrency, elapsed: time.Second, latencies: []time.Duration{time.Millisecond}}},
+		storms: []stormResult{{policy: reuseKeys, logical: 1, debited: 1}}}
+	var b bytes.Buffer
+	if err := r.write(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Measured: 1.0 ms (met)", "| one key per payment | 1 |", "Round trips per payment"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("report lacks %q:\n%s", want, b.String())
+		}
+	}
+}
