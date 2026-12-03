@@ -17,7 +17,9 @@
 #   BUG_PROFILE  fault profile of the caught-bug story (default swarm)
 #   MAX_SEED     last seed tried for each story (default 200)
 #
-# Example, once M05 is implemented: MUTATION=M05 scripts/record-fixtures.sh
+# Example: MUTATION=M05 scripts/record-fixtures.sh. M09 is the default
+# because its first violating seed is short: with M05 the first violating
+# swarm seed is 16, a 95,914-event trace of about 6 MB.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
