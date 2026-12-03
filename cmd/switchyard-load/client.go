@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -122,11 +123,26 @@ func newIdentities(ctx context.Context, base string, block byte, n int) ([]*iden
 // returns the status and body.
 func (id *identity) do(ctx context.Context, method, path string, body []byte, h map[string]string,
 	timeout time.Duration) (int, []byte, error) {
+	r, err := id.send(ctx, method, path, body, h, timeout)
+	return r.status, r.body, err
+}
+
+// response is what the client reads of a response.
+type response struct {
+	status int
+	body   []byte
+	// retryAfter is the Retry-After header, or 0.
+	retryAfter time.Duration
+}
+
+// send is do, returning the Retry-After header as well.
+func (id *identity) send(ctx context.Context, method, path string, body []byte, h map[string]string,
+	timeout time.Duration) (response, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, id.base+path, bytes.NewReader(body))
 	if err != nil {
-		return 0, nil, err
+		return response{}, err
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -139,11 +155,15 @@ func (id *identity) do(ctx context.Context, method, path string, body []byte, h 
 	}
 	resp, err := id.http.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return response{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	out, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	return resp.StatusCode, out, err
+	r := response{status: resp.StatusCode}
+	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+		r.retryAfter = time.Duration(secs) * time.Second
+	}
+	r.body, err = io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	return r, err
 }
 
 // payment is the part of a payment response the client reads.

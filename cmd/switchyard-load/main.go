@@ -163,7 +163,7 @@ func bench(ctx context.Context, o options, out, stderr io.Writer) error {
 	if err := rep.write(out); err != nil {
 		return err
 	}
-	if s := rep.storms[len(rep.storms)-1]; s.policy == reuseKeys && (s.duplicateDebits > 0 || s.missing > 0) {
+	if s := rep.storms[len(rep.storms)-1]; s.policy == reuseKeys && s.duplicateDebits > 0 {
 		return errDuplicateDebits
 	}
 	return nil

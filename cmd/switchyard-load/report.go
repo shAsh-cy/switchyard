@@ -91,16 +91,17 @@ func (r *report) writeStorms(b *bytes.Buffer) {
 	fmt.Fprintf(b, "%d clients, one sandbox each, each make %d payments of distinct amounts. Each payment gets "+
 		"%d attempts with a client timeout drawn from %s to %s, often shorter than the payment takes; one request "+
 		"in %d is sent twice at once. After the short attempts the client retries with a %s timeout until it "+
-		"gets the payment's outcome. Once the server has settled, the payers' ledgers show how often each "+
+		"gets the payment's outcome, honouring Retry-After, for up to %d more requests. Once the server has settled, the payers' ledgers show how often each "+
 		"payment was debited (reserved and not voided). Seed %d.\n\n",
 		o.stormClients, o.stormPayments, o.stormAttempts, stormTimeoutMin, stormTimeoutMax, stormDupOneIn,
-		requestTimeout, o.seed)
+		requestTimeout, stormSettleTries, o.seed)
 	b.WriteString("| Idempotency keys | Payments | Requests | Sent twice | Timeouts | 409 | 429 | Other errors | " +
-		"Debits | Duplicate debits | Never debited |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
+		"Gave up | Debits | Duplicate debits | Never debited |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, s := range r.storms {
-		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", s.policy, s.logical, s.sent,
-			s.duplicateSends, s.timeouts, s.conflicts, s.limited, s.otherErrors, s.debited, s.duplicateDebits, s.missing)
+		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n", s.policy, s.logical, s.sent,
+			s.duplicateSends, s.timeouts, s.conflicts, s.limited, s.otherErrors, s.gaveUp, s.debited,
+			s.duplicateDebits, s.missing)
 	}
 	b.WriteString("\nWithout reused keys every retry is a new payment, so duplicate debits are expected. " +
 		"With one key per payment the server must debit each payment exactly once.\n\n")

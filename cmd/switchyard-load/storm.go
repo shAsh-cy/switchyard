@@ -41,6 +41,9 @@ const (
 	stormDupOneIn    = 4
 	stormSettleTries = 20
 	stormSettlePause = 200 * time.Millisecond
+	// maxRetryAfter caps a wait the server asks for. The API's longest is
+	// its write timeout, about 21 s.
+	maxRetryAfter = 30 * time.Second
 	// stormAmountBase is the amount of a client's first payment, in paise.
 	// Payment i of a client is stormAmountBase+i, so the payer's ledger
 	// tells which payment each debit belongs to.
@@ -146,32 +149,37 @@ func (c *stormClient) run(ctx context.Context) stormTally {
 	return c.t
 }
 
-// payment retries payment i until a request returns its outcome.
+// payment retries payment i until a request returns its outcome. The
+// short attempts ignore Retry-After; the later ones honour it.
 func (c *stormClient) payment(ctx context.Context, i int, body []byte) {
+	var after time.Duration
 	for k := range c.cfg.attempts + stormSettleTries {
 		timeout := requestTimeout
 		if k < c.cfg.attempts {
 			timeout = stormTimeoutMin + time.Duration(c.rng.Int64N(int64(stormTimeoutMax-stormTimeoutMin)))
-		} else if k > c.cfg.attempts {
-			time.Sleep(stormSettlePause)
+		} else {
+			time.Sleep(min(max(after, stormSettlePause), maxRetryAfter))
 		}
-		if c.attempt(ctx, fmt.Sprintf("storm-%d-%d", i, k), body, timeout) || ctx.Err() != nil {
+		done, retryAfter := c.attempt(ctx, fmt.Sprintf("storm-%d-%d", i, k), body, timeout)
+		if done || ctx.Err() != nil {
 			return
 		}
+		after = retryAfter
 	}
 	c.t.gaveUp++
 }
 
 // attempt sends one request, sometimes twice at once, and reports whether
-// a copy returned the payment's outcome. key names this attempt; under
-// reuseKeys the payment's key is used instead.
-func (c *stormClient) attempt(ctx context.Context, key string, body []byte, timeout time.Duration) bool {
+// a copy returned the payment's outcome, and the longest Retry-After it
+// was given. key names this attempt; under reuseKeys the payment's key is
+// used instead.
+func (c *stormClient) attempt(ctx context.Context, key string, body []byte, timeout time.Duration) (bool, time.Duration) {
 	copies := 1
 	if c.rng.IntN(stormDupOneIn) == 0 {
 		copies = 2
 	}
 	c.pace(copies)
-	outcomes := make([]sendOutcome, copies)
+	outcomes := make([]sent, copies)
 	var wg sync.WaitGroup
 	for j := range copies {
 		k := c.requestKey(key, j)
@@ -180,12 +188,13 @@ func (c *stormClient) attempt(ctx context.Context, key string, body []byte, time
 	wg.Wait()
 	c.t.sent += copies
 	c.t.duplicateSends += copies - 1
-	done := false
+	done, after := false, time.Duration(0)
 	for _, o := range outcomes {
-		c.t.record(o)
-		done = done || o == sendDone
+		c.t.record(o.outcome)
+		done = done || o.outcome == sendDone
+		after = max(after, o.retryAfter)
 	}
-	return done
+	return done, after
 }
 
 // requestKey is the idempotency key of copy j of an attempt.
@@ -212,6 +221,12 @@ func (c *stormClient) pace(requests int) {
 		time.Sleep(d)
 	}
 	c.id.next = time.Now().Add(time.Duration(requests) * identityInterval)
+}
+
+// sent is the outcome of one request and the Retry-After it carried.
+type sent struct {
+	outcome    sendOutcome
+	retryAfter time.Duration
 }
 
 // sendOutcome classifies one request.
@@ -241,30 +256,35 @@ func (t *stormTally) record(o sendOutcome) {
 
 // send makes one request. A 200 with a pending payment is followed up with
 // GET ?wait until the payment is terminal.
-func (c *stormClient) send(ctx context.Context, key string, body []byte, timeout time.Duration) sendOutcome {
-	status, resp, err := c.id.do(ctx, http.MethodPost, "/v1/payments?wait=10", body,
+func (c *stormClient) send(ctx context.Context, key string, body []byte, timeout time.Duration) sent {
+	r, err := c.id.send(ctx, http.MethodPost, "/v1/payments?wait=10", body,
 		map[string]string{"Idempotency-Key": key}, timeout)
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return sendTimeout
+		return sent{outcome: sendTimeout}
 	case err != nil:
-		return sendOther
-	case status == http.StatusConflict:
-		return sendConflict
-	case status == http.StatusTooManyRequests:
-		return sendLimited
-	case status != http.StatusOK:
-		return sendOther
+		return sent{outcome: sendOther}
+	case r.status == http.StatusConflict:
+		return sent{outcome: sendConflict, retryAfter: r.retryAfter}
+	case r.status == http.StatusTooManyRequests:
+		return sent{outcome: sendLimited, retryAfter: r.retryAfter}
+	case r.status != http.StatusOK:
+		return sent{outcome: sendOther, retryAfter: r.retryAfter}
 	}
+	return sent{outcome: c.follow(ctx, r.body)}
+}
+
+// follow waits for the payment in a 200 response to become terminal.
+func (c *stormClient) follow(ctx context.Context, body []byte) sendOutcome {
 	var p payment
-	if json.Unmarshal(resp, &p) != nil {
+	if json.Unmarshal(body, &p) != nil {
 		return sendOther
 	}
 	for range stormSettleTries {
 		if p.terminal() {
 			return sendDone
 		}
-		status, resp, err = c.id.do(ctx, http.MethodGet, "/v1/payments/"+p.ID+"?wait=10", nil, nil, requestTimeout)
+		status, resp, err := c.id.do(ctx, http.MethodGet, "/v1/payments/"+p.ID+"?wait=10", nil, nil, requestTimeout)
 		if err != nil || status != http.StatusOK || json.Unmarshal(resp, &p) != nil {
 			return sendOther
 		}
