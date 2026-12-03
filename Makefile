@@ -105,7 +105,7 @@ gen-check: ## fail if a generated TypeScript file is stale
 
 pg-test: ## PostgreSQL conformance and integration tests
 ifeq ($(HAVE_PG),yes)
-	./scripts/with-postgres.sh $(GO) test -count=1 -tags pg ./internal/pgstore/... ./internal/runtime/... ./internal/api/...
+	./scripts/with-postgres.sh $(GO) test -count=1 -tags pg ./internal/pgstore/... ./internal/runtime/... ./internal/api/... ./cmd/switchyard-server/...
 else
 	@echo "SKIP pg-test: no PostgreSQL (run scripts/install-local-postgres.sh or install Docker)"
 	@if [ -n "$(REQUIRE_PG)" ]; then echo "pg-test: REQUIRE_PG is set"; exit 1; fi
