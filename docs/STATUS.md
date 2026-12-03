@@ -19,7 +19,7 @@ every gate.
 |---|---|
 | 0 Contracts | done |
 | 1 Parallel build (A to G) | done: all seven merged; gate `make check` passed on main (2 min 39 s, smoke 10,551 seeds, no violation) |
-| 2 Integration (H, I, J) | in progress: H and I merged; J (storage parity, API e2e, benchmarks) running |
+| 2 Integration (H, I, J) | all merged; gate `make full` pending |
 | 3 Hardening | not started |
 
 ## Done
@@ -50,6 +50,28 @@ every gate.
   world.Hunt and world replay), a worker pool of up to 4 sharing one compiled
   module, a fallback engine on bundled traces, and real recorded fixtures from
   scripts/record-fixtures.sh.
+
+- J merged: pluggable simulator storage (`sim.Config.Storage`), storage
+  parity (WAL, memstore and pgstore give identical traces under
+  crash-before-commit faults), the full sandbox flow on PostgreSQL, EXPLAIN
+  checks on every hot API statement, and cmd/switchyard-load.
+
+### Missed target: API latency
+
+The build brief asks for p99 at most 50 ms at concurrency 16. Measured by
+`make bench` (docs/BENCHMARKS.md): p99 455.9 ms at concurrency 16, with
+throughput flat at about 41 to 42 payments/s from concurrency 16 to 64 and 39.1
+database round trips per payment. The flat throughput points at serialised
+commits in the payment path rather than database capacity; this is the first
+item of the phase 3 performance pass. The measured value stands until a
+committed command produces a better one.
+
+### Known issue: idempotency key held after a cancelled request
+
+A request cancelled by its client while it holds an idempotency key can leave
+that key locked for about 21 s, during which retries with the same key get 409
+with Retry-After. No duplicate payment results; the retry succeeds after the
+lock expires. Reported by workstream J; to be fixed in phase 3.
 
 ## Make targets
 
@@ -100,4 +122,7 @@ docs/BENCHMARKS.md, which `make bench` will generate.
 | Time to first playing frame (bundled trace) | 541 ms | `make e2e` |
 | Time to WASM ready | 644 ms | `make e2e` |
 | Browser hunt throughput, M09, calm profile | 93.9 seeds/s on 4 workers | `make e2e` |
+| API load, concurrency 1 / 16 / 64 | 12.6 / 40.6 / 42.3 payments/s; p99 115.8 / 455.9 / 1681.2 ms | `make bench` |
+| Database round trips per payment | 39.1 | `make bench` (TCP proxy count) |
+| Retry storm, 400 payments | 1993 duplicate debits with a new key per retry, 0 with reused keys | `make bench` |
 | Native and WASM parity | 26 cases identical (state hash, trace SHA-256, violating seed) | `make wasm-parity` |
