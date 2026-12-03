@@ -10,12 +10,16 @@
 #   3. `go test -run '^$' -bench . -benchmem ./internal/sim/...`;
 #   4. server benchmarks: Go benchmarks in internal/api and internal/runtime,
 #      run with -tags pg against a throwaway PostgreSQL (scripts/with-postgres.sh).
-#      Recorded as not measured when no such benchmark exists yet.
+#      Recorded as not measured when no such benchmark exists yet;
+#   5. `switchyard-load`: the server binary under load, its database round
+#      trips per payment, and a retry storm, against a throwaway PostgreSQL
+#      (scripts/with-postgres.sh) with fsync and synchronous_commit on.
 #
 # Environment:
 #   BENCH_COUNT        -count for go test (default 1)
-#   BENCH_SKIP_SERVER  set to 1 to record the server section as skipped
-#                      instead of failing when PostgreSQL is unavailable
+#   BENCH_SKIP_SERVER  set to 1 to record the server and load sections as
+#                      skipped instead of failing when PostgreSQL is unavailable
+#   BENCH_LOAD_SECS    seconds per load level (default 10)
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true
 
@@ -37,6 +41,8 @@ trap 'case "${work}" in */swbench.*) rm -rf -- "${work}" ;; esac' EXIT
 
 "${GO}" build -o "${work}/benchfmt" ./tools/benchfmt
 "${GO}" build -tags mutation -o "${work}/switchyard-sim" ./cmd/switchyard-sim
+"${GO}" build -o "${work}/switchyard-server" ./cmd/switchyard-server
+"${GO}" build -o "${work}/switchyard-load" ./cmd/switchyard-load
 
 cpu_model() {
   if [[ -r /proc/cpuinfo ]] && grep -q -m1 'model name' /proc/cpuinfo; then
@@ -139,6 +145,35 @@ server_section() {
   echo
 }
 
+load_section() {
+  local secs="${BENCH_LOAD_SECS:-10}"
+  local cmd=("${work}/switchyard-load" -server "${work}/switchyard-server" -server-log "${work}/server.log" -duration "${secs}s")
+  echo "bench: switchyard-load -duration ${secs}s (PostgreSQL via scripts/with-postgres.sh)" >&2
+  local status=0
+  ./scripts/with-postgres.sh "${cmd[@]}" >"${work}/load.md" || status=$?
+  if [[ "${status}" -eq 2 && "${BENCH_SKIP_SERVER:-}" == "1" ]]; then
+    echo "## Server load"
+    echo
+    echo "Not measured: no PostgreSQL was available and BENCH_SKIP_SERVER=1 was set."
+    echo
+    return
+  fi
+  if [[ "${status}" -ne 0 ]]; then
+    tail -n 20 "${work}/server.log" >&2 2>/dev/null || true
+    fail "switchyard-load failed (exit ${status}); the end of the server log is above"
+  fi
+  [[ -s "${work}/load.md" ]] || fail "switchyard-load printed no report"
+  # The report starts with its first heading and a blank line; the setup
+  # paragraph goes right after them.
+  head -n 2 "${work}/load.md"
+  echo "Setup: \`scripts/with-postgres.sh switchyard-load -duration ${secs}s\`, with \`switchyard-server\`"
+  echo "and \`switchyard-load\` built from the commit above, against a throwaway PostgreSQL 16 cluster on the"
+  echo "same machine. scripts/with-postgres.sh leaves fsync and synchronous_commit at their defaults (on), and"
+  echo "pgstore sets synchronous_commit = on for its sessions."
+  echo
+  tail -n +3 "${work}/load.md"
+}
+
 {
   echo "# Benchmarks"
   echo
@@ -149,6 +184,7 @@ server_section() {
   sim_section
   go_bench_section
   server_section
+  load_section
 } >"${work}/BENCHMARKS.md"
 
 mv "${work}/BENCHMARKS.md" "${target}"
