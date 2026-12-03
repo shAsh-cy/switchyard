@@ -151,9 +151,9 @@ test("a link to a seed that only WebAssembly can run reloads to the same frame",
 test("measures hunt throughput in the browser", async ({ page }) => {
   await page.goto("/?view=hunt");
   await expect(page.getByTestId("engine-status")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
-  // M01 needs duplicated messages, which the calm profile never produces, so
-  // this hunt keeps searching until it is cancelled.
-  await page.getByLabel("Mutation").selectOption("M01");
+  // M09 needs a crash during a storage write, which the calm profile never
+  // injects, so this hunt keeps searching until it is cancelled.
+  await page.getByLabel("Mutation").selectOption("M09");
   await page.getByLabel("Fault profile").selectOption("calm");
   await page.getByTestId("hunt").click();
   await page.waitForTimeout(5000);
