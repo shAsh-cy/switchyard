@@ -6,7 +6,11 @@ import { HuntSession } from "./engine/session/huntSession.ts";
 import { RecorderSession } from "./engine/session/recorderSession.ts";
 import { SandboxSession } from "./engine/session/sandboxSession.ts";
 import { Store } from "./engine/session/store.ts";
+import { FallbackSimEngine } from "./engine/sim/fallbackEngine.ts";
 import { FetchFixtureSource, FixtureSimEngine } from "./engine/sim/fixtureEngine.ts";
+import type { SimEngine } from "./engine/sim/engine.ts";
+import { createWorkerPort, simWasmUrl } from "./engine/wasm/browser.ts";
+import { poolSize, startWasmEngine } from "./engine/wasm/wasmEngine.ts";
 import { AppNavigator } from "./engine/url/navigator.ts";
 import { BrowserUrlStore } from "./engine/url/urlState.ts";
 import { STORIES } from "./fixtures/catalog.ts";
@@ -31,7 +35,10 @@ if (params.get("bench") === "timeline") {
   void import("./bench/timelineBench.ts").then((m) => { m.mount(root); });
 } else {
   const theme = new ThemeController(storage());
-  const engine = new FixtureSimEngine({ source: new FetchFixtureSource() });
+  const engine = new FallbackSimEngine({
+    fixtures: new FixtureSimEngine({ source: new FetchFixtureSource() }),
+    primary: () => startSimulator(params),
+  });
   const nav = new AppNavigator(new BrowserUrlStore());
   const recorder = new RecorderSession(engine, animationFrameScheduler);
   const services: Services = {
@@ -57,14 +64,18 @@ if (params.get("bench") === "timeline") {
   const route = nav.route.get();
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const story = STORIES[0];
+  let first: Promise<void> = Promise.resolve();
   if (route.seed !== null && route.profile !== null) {
-    void recorder.load(
+    first = recorder.load(
       { seed: route.seed, profile: route.profile, mutations: route.mutations },
       { at: route.at, txn: route.txn, autoplay: !reduced, atEnd: reduced && route.at === null },
     );
   } else if (story !== undefined) {
-    void recorder.load(story, { autoplay: !reduced, atEnd: reduced });
+    first = recorder.load(story, { autoplay: !reduced, atEnd: reduced });
   }
+  // Load the simulator once the first trace is on screen, so its download
+  // does not delay first paint. A request that needs it starts it earlier.
+  void first.finally(() => engine.start());
 
   createRoot(root).render(
     <StrictMode>
@@ -73,4 +84,24 @@ if (params.get("bench") === "timeline") {
       </ServicesContext.Provider>
     </StrictMode>,
   );
+}
+
+/** Compiles sim.wasm and starts the worker pool, or fails with a reason the banner shows. */
+function startSimulator(params: URLSearchParams): Promise<SimEngine> {
+  // Lets the "WASM failed to load" state be inspected on purpose.
+  if (params.get("simulate") === "wasm-failure") {
+    return Promise.reject(new Error("Simulated failure requested by the URL (simulate=wasm-failure)"));
+  }
+  if (typeof WebAssembly !== "object" || typeof Worker !== "function") {
+    return Promise.reject(new Error("This browser lacks WebAssembly or Web Workers"));
+  }
+  if (simWasmUrl === undefined) {
+    return Promise.reject(new Error("sim.wasm is not part of this build (run make wasm before building)"));
+  }
+  return startWasmEngine({
+    wasmUrl: simWasmUrl,
+    workers: poolSize(navigator.hardwareConcurrency),
+    createPort: createWorkerPort,
+    stories: STORIES,
+  });
 }

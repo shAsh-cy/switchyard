@@ -50,8 +50,11 @@ export function HowItWorks() {
       <section>
         <h2 className="font-semibold">What this page runs</h2>
         <p className="text-dim">
-          Until the simulator&apos;s WebAssembly build lands, the recorder serves three traces recorded from the Go
-          simulator and bundled with the page.
+          The simulator in this page is the same Go code as the command-line tool, compiled to WebAssembly and run in up to
+          four Web Workers that share one compiled module. Replays and hunts run in your browser; nothing is sent to a
+          server. The three curated stories are traces recorded from the same simulator and bundled with the page, so they
+          play while the simulator loads. If WebAssembly cannot load, the page says so and keeps playing the bundled
+          traces.
         </p>
       </section>
     </article>

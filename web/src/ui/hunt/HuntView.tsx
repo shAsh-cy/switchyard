@@ -1,7 +1,7 @@
 import { useState } from "react";
 import mutationsTable from "../../gen/mutations.json";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, type MutationName, type Profile } from "../../engine/sim/params.ts";
-import { useStore } from "../hooks.ts";
+import { useEngineStatus, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Status } from "../common/Status.tsx";
 
@@ -10,7 +10,10 @@ const titles = new Map(mutationsTable.mutations.map((m) => [m.id, m.title]));
 export function HuntView({ preset }: { readonly preset: MutationName | null }) {
   const svc = useServices();
   const status = useStore(svc.hunt.status);
-  const [mutation, setMutation] = useState<MutationName>(preset ?? "M09");
+  const engineStatus = useEngineStatus(svc.engine);
+  // The mutation of the bundled caught-bug story is known to be implemented.
+  const caught = svc.engine.stories().find((s) => s.id === "bug")?.mutations[0];
+  const [mutation, setMutation] = useState<MutationName>(preset ?? caught ?? "M09");
   const [profile, setProfile] = useState<Profile>("swarm");
   const running = status.kind === "running";
   const caps = svc.engine.capabilities;
@@ -34,13 +37,25 @@ export function HuntView({ preset }: { readonly preset: MutationName | null }) {
           Pick an injected bug and search seeds until an invariant breaks. The first violating seed opens in the recorder,
           frozen on the violation.
         </p>
-        {caps.kind === "fixture" && (
-          <p className="mt-2 max-w-prose text-sm" data-testid="hunt-fixture-note">
-            <Status tone="warn">Fixture engine</Status>{" "}
+        {engineStatus.state === "loading" && (
+          <p className="mt-2 max-w-prose text-sm" data-testid="hunt-engine-note">
+            <Status tone="neutral">Loading the simulator</Status>{" "}
+            <span className="text-dim">A hunt started now begins when the WebAssembly simulator is ready.</span>
+          </p>
+        )}
+        {engineStatus.state !== "loading" && caps.kind === "fixture" && (
+          <p className="mt-2 max-w-prose text-sm" data-testid="hunt-engine-note">
+            <Status tone="warn">Bundled traces only</Status>{" "}
             <span className="text-dim">
-              The WebAssembly simulator is not built yet, so a hunt only examines the {svc.engine.stories().length} bundled
+              The WebAssembly simulator is not available, so a hunt only examines the {svc.engine.stories().length} bundled
               recorded seeds that match the chosen profile.
             </span>
+          </p>
+        )}
+        {caps.kind === "wasm" && (
+          <p className="mt-2 max-w-prose text-sm text-dim" data-testid="hunt-engine-note">
+            Seeds run in your browser on {caps.maxWorkers} {caps.maxWorkers === 1 ? "worker" : "workers"}. Worker i takes
+            seeds 1+i, 1+i+{caps.maxWorkers}, and so on, until the first violation.
           </p>
         )}
         <form

@@ -4,7 +4,7 @@ import { formatUrlState, type View } from "../engine/url/urlState.ts";
 import { BugGallery } from "./bugs/BugGallery.tsx";
 import { HowItWorks, REPO } from "./how/HowItWorks.tsx";
 import { HuntView } from "./hunt/HuntView.tsx";
-import { useStore } from "./hooks.ts";
+import { useEngineStatus, useStore } from "./hooks.ts";
 import { SEED_INPUT_ID } from "./recorder/RunControls.tsx";
 import { RecorderView } from "./recorder/RecorderView.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
@@ -174,9 +174,9 @@ export function App() {
 
 function EngineBanner() {
   const { engine } = useServices();
-  const s = engine.status();
+  const s = useEngineStatus(engine);
   return (
-    <div className="border-b border-border bg-surface-2" data-testid="engine-status">
+    <div className="border-b border-border bg-surface-2" data-testid="engine-status" data-state={s.state}>
       <p className="mx-auto max-w-[1440px] px-3 py-1.5 text-xs">
         {s.state === "wasm-failed" ? (
           <>
@@ -188,7 +188,10 @@ function EngineBanner() {
             <Status tone="warn">Fixture engine</Status> <span className="text-dim">{s.detail}</span>
           </>
         ) : s.state === "loading" ? (
-          <Status tone="neutral">Loading the simulator</Status>
+          <>
+            <Status tone="neutral">Loading the simulator</Status>{" "}
+            <span className="text-dim">The bundled recorded traces play while the WebAssembly simulator loads.</span>
+          </>
         ) : (
           <>
             <Status tone="ok">Simulator ready</Status> <span className="text-dim">{s.detail}</span>
