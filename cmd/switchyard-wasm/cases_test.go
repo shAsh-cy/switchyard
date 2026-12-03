@@ -56,7 +56,7 @@ func parityCases(t *testing.T) []parityCase {
 	}
 	cases := make([]parityCase, 0, len(entries)+len(fixedCases))
 	for _, e := range entries {
-		cases = append(cases, parityCase{seed: e.Seed, profile: e.Profile})
+		cases = append(cases, parityCase{seed: e.Seed, profile: e.Profile, mutations: e.Mutation})
 	}
 	return append(cases, fixedCases...)
 }
