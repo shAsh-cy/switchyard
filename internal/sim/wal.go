@@ -54,13 +54,6 @@ type walFaults interface {
 	draw(recordLen int) walFault
 }
 
-// walEntry locates the current value of a key inside the log.
-type walEntry struct {
-	key core.Key
-	off int
-	n   int
-}
-
 // span locates a journal record inside the log.
 type span struct {
 	off int
@@ -72,8 +65,14 @@ type span struct {
 // into the log. Values are never copied out of the log, so a steady-state
 // Update allocates only when the log or the view outgrows its capacity.
 type walStore struct {
-	log     []byte
-	view    []walEntry // sorted by key
+	log []byte
+	// index maps each live key to its value in the log. keys lists every key
+	// inserted since the last Load, possibly with deleted or repeated
+	// entries; Load sorts and compacts it. A sorted slice with binary
+	// insertion was quadratic when keys arrive out of order.
+	index   map[core.Key]span
+	keys    []core.Key
+	sorted  bool // keys is sorted, compact, and exactly the live keys
 	journal []span
 	faults  walFaults     // nil: no faults
 	obs     core.Observer // receives a batch's staged events once it is durable
@@ -209,36 +208,59 @@ func (s *walStore) applyOp(pos, end int) error {
 	return nil
 }
 
-func compareKey(e walEntry, k core.Key) int {
+// compareKey orders keys by (Space, ID).
+func compareKey(a, b core.Key) int {
 	switch {
-	case e.key.Less(k):
+	case a.Less(b):
 		return -1
-	case k.Less(e.key):
+	case b.Less(a):
 		return 1
 	}
 	return 0
 }
 
 func (s *walStore) put(k core.Key, off, n int) {
-	i, found := slices.BinarySearchFunc(s.view, k, compareKey)
-	if found {
-		s.view[i].off, s.view[i].n = off, n
-		return
+	if s.index == nil {
+		s.index = make(map[core.Key]span)
 	}
-	s.view = slices.Insert(s.view, i, walEntry{key: k, off: off, n: n})
+	if _, found := s.index[k]; !found {
+		s.keys = append(s.keys, k)
+		s.sorted = false
+	}
+	s.index[k] = span{off: off, n: n}
 }
 
 func (s *walStore) del(k core.Key) {
-	if i, found := slices.BinarySearchFunc(s.view, k, compareKey); found {
-		s.view = slices.Delete(s.view, i, i+1)
+	if _, found := s.index[k]; found {
+		delete(s.index, k)
+		s.sorted = false
 	}
+}
+
+// compact sorts keys and drops deleted and repeated entries, so that it
+// lists exactly the live keys in order.
+func (s *walStore) compact() {
+	if s.sorted {
+		return
+	}
+	slices.SortFunc(s.keys, compareKey)
+	out := s.keys[:0]
+	for i, k := range s.keys {
+		if _, live := s.index[k]; live && (i == 0 || k != s.keys[i-1]) {
+			out = append(out, k)
+		}
+	}
+	s.keys = out
+	s.sorted = true
 }
 
 // Load implements core.Storage. Values alias the log and are capped, so a
 // caller's append cannot overwrite the log.
 func (s *walStore) Load(visit func(k core.Key, v []byte) error) error {
-	for _, e := range s.view {
-		if err := visit(e.key, s.log[e.off:e.off+e.n:e.off+e.n]); err != nil {
+	s.compact()
+	for _, k := range s.keys {
+		e := s.index[k]
+		if err := visit(k, s.log[e.off:e.off+e.n:e.off+e.n]); err != nil {
 			return err
 		}
 	}
@@ -267,7 +289,9 @@ func (s *walStore) takeCrash() crashMode {
 // Under mutation M09 a torn final record is instead accepted: every whole
 // operation in its surviving prefix is kept and applied.
 func (s *walStore) recover() error {
-	s.view = s.view[:0]
+	clear(s.index)
+	s.keys = s.keys[:0]
+	s.sorted = true
 	s.journal = s.journal[:0]
 	s.dead = false
 	s.crash = crashNone
