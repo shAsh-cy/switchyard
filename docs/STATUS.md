@@ -19,7 +19,7 @@ every gate.
 |---|---|
 | 0 Contracts | done |
 | 1 Parallel build (A to G) | done: all seven merged; gate `make check` passed on main (2 min 39 s, smoke 10,551 seeds, no violation) |
-| 2 Integration (H, I, J) | in progress: H (mutations), I (WASM and web), J (storage parity, API e2e, benchmarks) running |
+| 2 Integration (H, I, J) | in progress: H merged; I (WASM and web) and J (storage parity, API e2e, benchmarks) running |
 | 3 Hardening | not started |
 
 ## Done
@@ -41,6 +41,11 @@ every gate.
 - Contract fix: events are published with the batch that makes them durable
   (ADR 0013). `core.Backoff` moved into core.
 
+- H mutation suite merged: hooks M01 to M10, tools/mutdiff, the
+  mutation-table command, docs/MUTATIONS.md and web/src/gen/mutations.json
+  from a real full run (20 searches, 200,000 seeds or 60 s each). Every
+  mutation detected in 20 of 20 searches except M08 (19 of 20).
+
 ## Make targets
 
 `make help` lists every target. `make gen-check` (part of `make check`)
@@ -54,6 +59,12 @@ fails when generated TypeScript is stale.
   process stops, or from a commit whose outcome is unknown, are lost from the
   read model (documented on internal/runtime Projector). The journal remains
   the record of truth and `switchyard-server audit` verifies it.
+- M08 (fresh msg_id per retry) is caught by I8, not by the expected I2: the
+  bank's per-transaction state table refuses the second apply even when the
+  inbox does not recognise the retry, so the bug stalls payments instead of
+  double-applying. Under M08 the WAL view grows by sorted insert and long runs
+  slow down; one of 20 searches hit the 5,000,000-event limit. Phase 3
+  performance pass should make the WAL view cheaper.
 - So far no simulator run has found a violation in unmutated code. The one
   protocol flaw found during the build (ADR 0013) was found by a randomised
   unit test in internal/core, not by the simulator, so docs/FOUND_BUGS.md has
