@@ -85,6 +85,12 @@ func viewWords(a core.Actor) []uint64 {
 	if v, ok := a.(core.BankView); ok {
 		v.Balances(func(id core.AccountID, b core.Paise) { w = append(w, uint64(id), uint64(b)) })
 		v.Txns(func(t core.TxnID, d core.DebitState, c core.CreditState, amount core.Paise) {
+			// A request decided without a state change can leave an
+			// empty record in memory that no batch stores. It holds no
+			// state, so it is not compared.
+			if d == core.DebitNone && c == core.CreditNone {
+				return
+			}
 			w = append(w, uint64(t), uint64(d), uint64(c), uint64(amount))
 		})
 	}
