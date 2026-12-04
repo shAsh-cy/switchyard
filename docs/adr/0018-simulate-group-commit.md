@@ -1,6 +1,6 @@
 # 0018 Group commit is shared code that the simulator runs
 
-Status: accepted
+Status: accepted; implemented in the simulator and the server (`internal/runtime` runs each drain as one group of `internal/groupcommit`).
 
 Context: the production runtime merges the steps of one actor drain (up to
 `Config.MaxDrain` inputs) into one `Storage.Update` and holds every message,
