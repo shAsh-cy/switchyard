@@ -1,0 +1,8 @@
+{
+  "threshold": 3,
+  "format": ["typescript", "tsx"],
+  "pattern": "web/**/*.{ts,tsx}",
+  "ignore": ["web/src/gen/**", "web/dist/**", "**/node_modules/**", ".git/**", ".claude/**", "coverage/**"],
+  "gitignore": true,
+  "reporters": ["console", "json"]
+}

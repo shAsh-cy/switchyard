@@ -1,0 +1,8 @@
+{
+  "threshold": 3,
+  "format": ["go"],
+  "pattern": "**/*.go",
+  "ignore": ["**/testdata/**", "web/**", "**/node_modules/**", ".git/**", ".claude/**", "coverage/**"],
+  "gitignore": true,
+  "reporters": ["console", "json"]
+}
