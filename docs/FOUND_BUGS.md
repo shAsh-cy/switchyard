@@ -10,11 +10,33 @@ Injected bugs (mutations M01 to M10) are not listed here; see
 
 ## Found by the simulator
 
-None so far. Every search of the unmutated code run during the build ended
-without a violation; the runs and their sizes are recorded in
-[STATUS.md](STATUS.md). This is stated plainly rather than padded: a clean
-search is weaker evidence than a found bug, which is why the mutation table
-exists to show that the same searches do find realistic bugs.
+### A write with an unknown outcome could land after recovery
+
+- Found by: the simulator, once its storage fault model included late writes
+  (commit `c86fb48`). A protocol review first described the failure for
+  PostgreSQL; the simulator then found it in the unmutated actors.
+- Seed: `switchyard-sim run --seed 5 --profile crashy`, built from commit
+  `c86fb48` (production build, no mutation tag). Result: `VIOLATION I5
+  stable outcomes at 13.922020s (event 10410)`: "Switch moved txn 84 out of
+  terminal state COMPLETED to CREDIT_POSTED". On that commit, 428 of crashy
+  seeds 1 to 600 violated an invariant.
+- Symptom: a node whose storage write returned `ErrCrashed` with nothing
+  durable yet restarted and moved on; the old write then became durable and
+  overwrote newer state. Depending on the step this rewound a terminal
+  payment (I5), double-applied a message (I2), or stranded a hold.
+- Root cause: the storage contract did not say that a batch written before a
+  node's `Recover` must never become durable afterwards, so nothing fenced
+  writes from a previous incarnation. With PostgreSQL this happens when a
+  timed-out client closes its connection but the server still commits.
+- Fix: commit `06bad8f` fences writes in the simulator's store, and [ADR 0015](adr/0015-fence-writes-across-recovery.md)
+  states the contract. Mutation M13 removes the fence; with it, seed 5 still
+  violates on current code (`switchyard-sim run --seed 5 --profile crashy
+  --mutations M13`). The PostgreSQL store needs the same fence (a per-node
+  generation checked by every Update); see docs/STATUS.md for its state.
+
+Every other search of the unmutated code run during the build ended without
+a violation; the runs and their sizes are recorded in
+[STATUS.md](STATUS.md).
 
 ## Found by other tests during the build
 
