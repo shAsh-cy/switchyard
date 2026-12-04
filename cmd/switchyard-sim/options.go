@@ -26,7 +26,7 @@ type simFlags struct {
 // register adds the world flags except --seed.
 func (s *simFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&s.profile, "profile", world.DefaultProfile,
-		"fault `profile`: swarm, calm, lossy, partitions, crashy, or clocks")
+		"fault `profile`: swarm, calm, lossy, partitions, crashy, clocks, or timeouts")
 	fs.StringVar(&s.mutations, "mutations", "", "comma-separated injected bugs, for example M01,M04 (needs -tags mutation)")
 	fs.DurationVar(&s.liveness, "liveness", 0, "liveness bound in virtual time after healing (0: simulator default)")
 	fs.DurationVar(&s.faultPhase, "fault-phase", 0, "virtual duration of the fault phase (0: simulator default)")

@@ -54,5 +54,15 @@ export default defineConfig(({ mode }) => ({
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     environment: "node" as const,
+    // `npm run coverage` (make coverage): line coverage of the engines,
+    // every source file under src/engine counted, gate in thresholds.
+    coverage: {
+      provider: "v8" as const,
+      include: ["src/engine/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+      reporter: ["text", "json-summary"],
+      reportsDirectory: "../coverage/web",
+      thresholds: { lines: 80 },
+    },
   },
 }));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventKind } from "../../gen/constants.ts";
+import { EventKind, MutationCount } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { eventFields } from "../model/eventFields.ts";
@@ -55,7 +55,7 @@ describe("ledger view", () => {
 
 describe("mutation table", () => {
   it("shows no numbers while the table is unmeasured", () => {
-    expect(mutationTable.mutations).toHaveLength(10);
+    expect(mutationTable.mutations).toHaveLength(MutationCount);
     const row = mutationTable.mutations[0];
     if (row === undefined) throw new Error("empty table");
     expect(measured({ ...mutationTable, measured: false }, row)).toBeNull();

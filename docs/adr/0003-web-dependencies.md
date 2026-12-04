@@ -16,6 +16,9 @@ development dependency, pinned exactly in `web/package.json` with
 | vitest 5.1.2, jsdom | Unit tests for the decoder, playback controller, and URL state. |
 | @playwright/test 1.65.2 | End-to-end flow and screenshots. |
 | openapi-typescript 7.13.0 | Generates API types from `api/openapi.yaml`. |
+| @vitest/coverage-v8 5.1.2 | Line coverage of `src/engine` for `make coverage`; its version must equal vitest's. |
+| jscpd 5.4.3 | Duplicated-code measurement for Go and TypeScript in `make coverage`. A self-contained binary per platform, no runtime dependencies. |
+| lighthouse 13.7.0 | Performance and accessibility scores of the production build (`make lighthouse`), run in Playwright's Chromium. |
 
 Version pins below the latest release, with reasons:
 

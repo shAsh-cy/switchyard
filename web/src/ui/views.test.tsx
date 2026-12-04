@@ -15,6 +15,7 @@ import { HuntView } from "./hunt/HuntView.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
 import { ServicesContext, type Services } from "./services.ts";
 import { ThemeController } from "./theme.ts";
+import { MutationCount } from "../gen/constants.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -55,7 +56,7 @@ afterEach(() => {
 describe("views", () => {
   it("bug gallery shows exactly the numbers in the mutation table", () => {
     const el = render(<BugGallery />);
-    expect(el.querySelectorAll("li[data-testid^='bug-']")).toHaveLength(10);
+    expect(el.querySelectorAll("li[data-testid^='bug-']")).toHaveLength(MutationCount);
     const status = el.querySelector("[data-testid='table-status']")?.textContent ?? "";
     for (const row of mutationTable.mutations) {
       const card = el.querySelector(`[data-testid='bug-${row.id}']`)?.textContent ?? "";
