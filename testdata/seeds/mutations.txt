@@ -2,19 +2,23 @@
 # found by make mutation-table. Format: see README.md in this directory.
 # M01 (inbox replay only) is undetected by design (ADR 0017), so it has no
 # line; the bug that also bypasses the state table is M12.
-11000000082  swarm M02:I8  # state and outbox in separate commits
+# When the swarm profile started grouping (ADR 0018), the M02, M05, M06,
+# M10, and M16 examples stopped showing their invariant and were replaced
+# by seeds found with switchyard-sim search from the same series; the next
+# mutation table run chooses the examples again.
+11000000002  swarm M02:I8  # state and outbox in separate commits
 10000000074  swarm M03:I7  # void without tombstone
 19000000149  swarm M04:I3  # late RESERVED accepted
-18000000148  swarm M05:I3  # cancel without tombstone
-18000000129  swarm M06:I3  # result before durable commit
+18000000012  swarm M05:I3  # cancel without tombstone
+18000000134  swarm M06:I3  # result before durable commit
 13000000092  swarm M07:I6  # fingerprint ignored
 7000000051   swarm M08:I8  # fresh msg_id per retry
 6000000044   swarm M09:I3  # torn WAL record accepted
-11000000094  swarm M10:I8  # timers not re-armed
+11000000002  swarm M10:I8  # timers not re-armed
 9000000064   swarm M11:I9  # reversal reported as FAILED
 1000000008   swarm M12:I2  # repeated reserve or credit decided as new
 4000000029   swarm M13:I2  # write before recovery lands after it
 9000000064   swarm M14:I10  # tenant ignored
 7000000050   swarm M15:I10  # conflicting opening accepted
-9000000066   swarm M16:I5  # terminal status pushed before durable commit
+9000000001   swarm M16:I5  # terminal status pushed before durable commit
 2            swarm M17:I5 group=on  # group sends before its commit; not yet in the table

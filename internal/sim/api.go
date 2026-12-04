@@ -44,7 +44,8 @@ type GroupMode uint8
 
 // Group modes.
 const (
-	// GroupProfile groups as the profile says.
+	// GroupProfile groups as the profile says: the swarm profile groups on
+	// half of its seeds, the named profiles never.
 	GroupProfile GroupMode = 0
 	// GroupOn groups on every profile. A profile that does not group draws
 	// its group parameters from the group stream.

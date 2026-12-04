@@ -142,14 +142,18 @@ const (
 var ErrProfile = fmt.Errorf("unknown profile: %w", ErrConfig)
 
 // NewProfile returns the profile called name. The swarm profile, and the
-// intensities of the others, are drawn from r (the swarm stream). No
-// profile groups yet; group is the group stream.
-func NewProfile(name string, r, _ *Rand) (Profile, error) {
+// intensities of the others, are drawn from r (the swarm stream). Whether
+// the swarm profile groups, and its group parameters, are drawn from group
+// (the group stream), so that they do not shift any other draw.
+func NewProfile(name string, r, group *Rand) (Profile, error) {
 	p := Profile{}
 	p.drawNetwork(r)
 	switch name {
 	case "", ProfileSwarm:
 		p.drawSwarm(r)
+		if group.Chance(familyOnPPM) {
+			p.DrawGroup(group)
+		}
 	case ProfileCalm:
 	case ProfileLossy:
 		p.drawLossy(r)

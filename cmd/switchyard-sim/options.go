@@ -37,7 +37,7 @@ func (s *simFlags) register(fs *flag.FlagSet) {
 	fs.IntVar(&s.size.AccountsPerBank, "accounts", 0, "genesis customer accounts per bank (0: simulator default, 4)")
 	fs.IntVar(&s.size.Banks, "banks", 0, "number of banks (0: default, 2)")
 	fs.StringVar(&s.group, "group", world.GroupProfileName,
-		"run actors in groups committed together: `mode` profile (as the profile draws), on, or off")
+		"run actors in groups committed together: `mode` profile (as the profile draws; swarm groups on about half its seeds), on, or off")
 }
 
 // registerSeed adds --seed.

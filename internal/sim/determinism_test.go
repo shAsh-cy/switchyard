@@ -102,8 +102,8 @@ func TestSwarmProfilesVary(t *testing.T) {
 			grouped++
 		}
 	}
-	if grouped != 0 {
-		t.Fatalf("%d of 64 swarm profiles group", grouped)
+	if grouped < 16 || grouped > 48 {
+		t.Fatalf("%d of 64 swarm profiles group, want about half", grouped)
 	}
 	if len(digests) != 64 {
 		t.Fatalf("only %d distinct profiles in 64 seeds", len(digests))
