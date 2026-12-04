@@ -150,15 +150,52 @@ func echoLines(c net.Conn) {
 	}
 }
 
+func TestStageSamplesParseServerTiming(t *testing.T) {
+	s := newStageSamples()
+	s.add(`auth;dur=0.250, psp-commit;dur=4.000, commits;desc=9, commit-each;desc="4.000 3.500", total;dur=40.5, bad;dur=x`)
+	s.add(`total;dur=50`)
+	if got := s.order; len(got) != 3 || got[0] != "auth" || got[2] != "total" {
+		t.Fatalf("order = %v", got)
+	}
+	if got := s.sorted("total"); len(got) != 2 || got[0] != 40500*time.Microsecond || got[1] != 50*time.Millisecond {
+		t.Fatalf("total = %v", got)
+	}
+	if s.medianCommits() != 9 || len(s.each) != 2 || s.sortedEach()[0] != 3500*time.Microsecond {
+		t.Fatalf("commits = %v, each = %v", s.commits, s.each)
+	}
+}
+
+func TestMedianRunByP99(t *testing.T) {
+	run := func(p99ms int) loadResult {
+		return loadResult{elapsed: time.Second, latencies: []time.Duration{time.Duration(p99ms) * time.Millisecond}}
+	}
+	l := levelResult{concurrency: 1, runs: []loadResult{run(30), run(10), run(20)}}
+	if got := l.medianRun().latencies[0]; got != 20*time.Millisecond {
+		t.Fatalf("median run p99 = %s", got)
+	}
+	if lo, hi := l.spread(latencyAt(p99)); lo != 10 || hi != 30 {
+		t.Fatalf("spread = %v to %v", lo, hi)
+	}
+}
+
 func TestReportMentionsTarget(t *testing.T) {
-	r := report{opts: options{duration: time.Second, identities: 1, stormClients: 1, stormPayments: 1, stormAttempts: 1},
-		loads:  []loadResult{{concurrency: targetConcurrency, elapsed: time.Second, latencies: []time.Duration{time.Millisecond}}},
-		storms: []stormResult{{policy: reuseKeys, logical: 1, debited: 1}}}
+	timed := newStageSamples()
+	timed.add(`terminal-to-response;dur=3, commits;desc=9, commit-each;desc="1 1 1"`)
+	one := loadResult{concurrency: 1, elapsed: time.Second, latencies: []time.Duration{15 * time.Millisecond}, stages: timed}
+	r := report{opts: options{duration: time.Second, runs: 1, identities: 1, stormClients: 1, stormPayments: 1, stormAttempts: 1},
+		loads: []levelResult{{concurrency: 1, runs: []loadResult{one}},
+			{concurrency: targetConcurrency, runs: []loadResult{{concurrency: targetConcurrency, elapsed: time.Second,
+				latencies: []time.Duration{time.Millisecond}}}}},
+		roundTrips: roundTripResult{payments: 1, roundTrips: 14},
+		storms:     []stormResult{{policy: reuseKeys, logical: 1, debited: 1}}}
 	var b bytes.Buffer
 	if err := r.write(&b); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Measured: 1.0 ms (met)", "| one key per payment | 1 |", "Round trips per payment"} {
+	for _, want := range []string{"| p99 at concurrency 16 (median run) | 100.0 ms | 1.0 ms | met |",
+		"commit floor + 10.0 ms = 21.0 ms | 15.0 ms | met |", "| 5.0 ms | 3.0 ms | met |",
+		"| Database round trips per payment | 16 | 14.0 | met |", "| `terminal-to-response` (ms) | 3.0 |",
+		"| one key per payment | 1 |", "Round trips per payment"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, b.String())
 		}

@@ -46,6 +46,7 @@ func startServer(ctx context.Context, bin, dbURL string, logw io.Writer) (*serve
 		"SWITCHYARD_LINK_KEY="+randomHex(),
 		"SWITCHYARD_ADDR="+addr,
 		"SWITCHYARD_WEB_ORIGIN=",
+		"SWITCHYARD_STAGE_TIMING=1",
 	)
 	cmd.Stdout, cmd.Stderr = logw, logw
 	if err := cmd.Start(); err != nil {

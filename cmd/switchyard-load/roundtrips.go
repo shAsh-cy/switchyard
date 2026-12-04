@@ -58,7 +58,7 @@ func measureRoundTrips(ctx context.Context, o options, logw io.Writer) (roundTri
 			return r, err
 		}
 		start := time.Now()
-		outcome := id.pay(ctx, fmt.Sprintf("rt-%d", n), paymentBody(id.accounts[0], id.accounts[accountsApart], 1))
+		outcome, _ := id.pay(ctx, fmt.Sprintf("rt-%d", n), paymentBody(id.accounts[0], id.accounts[accountsApart], 1))
 		pool.put(id, start)
 		if outcome == "COMPLETED" {
 			r.payments++

@@ -19,7 +19,8 @@
 #   BENCH_COUNT        -count for go test (default 1)
 #   BENCH_SKIP_SERVER  set to 1 to record the server and load sections as
 #                      skipped instead of failing when PostgreSQL is unavailable
-#   BENCH_LOAD_SECS    seconds per load level (default 10)
+#   BENCH_LOAD_SECS    seconds per measured load run (default 5); each level
+#                      runs a 2 s warm-up and then 5 measured runs
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true
 
@@ -146,7 +147,7 @@ server_section() {
 }
 
 load_section() {
-  local secs="${BENCH_LOAD_SECS:-10}"
+  local secs="${BENCH_LOAD_SECS:-5}"
   local cmd=("${work}/switchyard-load" -server "${work}/switchyard-server" -server-log "${work}/server.log" -duration "${secs}s")
   echo "bench: switchyard-load -duration ${secs}s (PostgreSQL via scripts/with-postgres.sh)" >&2
   local status=0
