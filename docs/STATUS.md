@@ -21,7 +21,7 @@ every gate.
 | 0 Contracts | done |
 | 1 Parallel build (A to G) | done; gate `make check` passed |
 | 2 Integration (H, I, J) | done; gate `make full` passed |
-| 3 Hardening | done: performance pass, four independent reviews and their fixes, mutation table on current main, soak, docs. Final gate: FINAL_GATE |
+| 3 Hardening | done: performance pass, four independent reviews and their fixes, mutation table on current main, soak, docs. Final gate: `make full` in a fresh clone of `9ab2733` passed (exit 0, 11 min 39 s; smoke 13,630 seeds, no violation; 124 web tests, 9 e2e tests; no vulnerabilities or leaks) |
 
 ## Completion by priority
 
