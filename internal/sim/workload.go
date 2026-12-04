@@ -62,10 +62,13 @@ type workload struct {
 	perBank  int
 	accounts []core.AccountSpec
 	total    core.Paise
-	reqs     []request
-	lastKey  core.IdemKey
-	active   bool
-	t        tenantState
+	// limit caps the client payment requests issued (Config.Payments); 0
+	// means no cap.
+	limit   int
+	reqs    []request
+	lastKey core.IdemKey
+	active  bool
+	t       tenantState
 }
 
 // genesis draws the opening balance of every customer account.
@@ -90,9 +93,11 @@ func (w *workload) scheduleStep() {
 	w.env.scheduleItem(item{at: w.env.now().Add(d), kind: itemWorkload})
 }
 
-// step issues one workload action and schedules the next.
+// step issues one workload action and schedules the next. Once the
+// payment limit is reached the workload issues nothing new; retries of
+// unanswered requests continue.
 func (w *workload) step() {
-	if !w.active {
+	if !w.active || w.exhausted() {
 		return
 	}
 	w.act(PPM(w.r.Below(uint64(Million))))
@@ -216,9 +221,19 @@ func (w *workload) pay(payer, payee core.AccountID, amount core.Paise, tenant co
 	w.issue(&m)
 }
 
+// exhausted reports whether the workload has issued Config.Payments
+// payment requests.
+func (w *workload) exhausted() bool {
+	return w.limit > 0 && len(w.reqs) >= w.limit
+}
+
 // issue records m as a new request with the next request id, sends it, and
-// schedules its retry.
+// schedules its retry. Past the payment limit it does nothing, so a burst
+// stops at the limit.
 func (w *workload) issue(m *core.Message) {
+	if w.exhausted() {
+		return
+	}
 	m.ID = core.MsgID(len(w.reqs) + 1)
 	w.reqs = append(w.reqs, request{msg: *m})
 	w.send(len(w.reqs) - 1)

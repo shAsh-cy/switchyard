@@ -61,6 +61,11 @@ type Config struct {
 	Banks int
 	// AccountsPerBank is the number of customer accounts per bank (default 4).
 	AccountsPerBank int
+	// Payments caps the client payment requests the workload issues,
+	// duplicates and key reuses included (default 0: no cap; the workload
+	// issues requests for the whole fault phase). A small cap with a short
+	// FaultPhase gives a short run that shows a few payments.
+	Payments int
 	// Roles constructs the actors.
 	Roles Roles
 	// Protocol holds the protocol timeouts (default core.DefaultConfig()).
@@ -186,6 +191,8 @@ func (c *Config) resolve() error {
 		return fmt.Errorf("banks %d: %w", c.Banks, ErrConfig)
 	case c.AccountsPerBank < 1 || c.AccountsPerBank > MaxAccountsPerBank:
 		return fmt.Errorf("accounts per bank %d: %w", c.AccountsPerBank, ErrConfig)
+	case c.Payments < 0:
+		return fmt.Errorf("payments %d: %w", c.Payments, ErrConfig)
 	case c.Roles.PSP == nil || c.Roles.Switch == nil || c.Roles.Bank == nil:
 		return fmt.Errorf("missing role factory: %w", ErrConfig)
 	case c.Mode != ModeCheck && c.Mode != ModeRecord:

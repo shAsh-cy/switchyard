@@ -66,6 +66,7 @@ func TestRunConfigErrors(t *testing.T) {
 		func(c *Config) { c.Banks = 14 },
 		func(c *Config) { c.Banks = -1 },
 		func(c *Config) { c.AccountsPerBank = -1 },
+		func(c *Config) { c.Payments = -1 },
 		func(c *Config) { c.Roles.Bank = nil },
 		func(c *Config) { c.Mode = 9 },
 		func(c *Config) { c.Profile = "nope" },
@@ -76,6 +77,31 @@ func TestRunConfigErrors(t *testing.T) {
 		if _, err := Run(c); !errors.Is(err, ErrConfig) {
 			t.Fatalf("case %d: err = %v", i, err)
 		}
+	}
+}
+
+// TestPaymentsCap checks that the workload issues exactly Payments
+// requests, that the run still settles, and that a cap of zero leaves the
+// run unchanged.
+func TestPaymentsCap(t *testing.T) {
+	for _, n := range []int{1, 3, 10} {
+		m := newFakeMonitor()
+		c := baseConfig(3, "lossy", m)
+		c.Payments = n
+		res, err := Run(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Payments != n || !m.Settled() || res.Violation != nil {
+			t.Fatalf("cap %d: %d payments, settled %v, violation %v", n, res.Payments, m.Settled(), res.Violation)
+		}
+	}
+	a, errA := Run(baseConfig(3, "swarm", newFakeMonitor()))
+	c := baseConfig(3, "swarm", newFakeMonitor())
+	c.Payments = 0
+	b, errB := Run(c)
+	if errA != nil || errB != nil || a.Events != b.Events || a.StateHash != b.StateHash {
+		t.Fatalf("cap 0 changed the run: %+v %+v", a, b)
 	}
 }
 

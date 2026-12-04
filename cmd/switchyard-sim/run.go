@@ -26,7 +26,18 @@ type runSummary struct {
 	ProfileSummary string           `json:"profileSummary"`
 	TraceFile      string           `json:"traceFile,omitempty"`
 	TraceSHA256    string           `json:"traceSha256,omitempty"`
+	Workload       workloadSummary  `json:"workload"`
 	Violation      *violationReport `json:"violation"`
+}
+
+// workloadSummary is the workload size and fault phase a run was asked for;
+// 0 means the default. A page that replays the run passes these values to
+// switchyard.replay (cmd/switchyard-wasm).
+type workloadSummary struct {
+	Payments     int   `json:"payments"`
+	Accounts     int   `json:"accounts"`
+	Banks        int   `json:"banks"`
+	FaultPhaseMs int64 `json:"faultPhaseMs"`
 }
 
 func newRunSummary(opts world.Options, res sim.Result) runSummary {
@@ -35,6 +46,10 @@ func newRunSummary(opts world.Options, res sim.Result) runSummary {
 		Events: res.Events, VirtualTimeNs: int64(res.End), Payments: res.Payments,
 		StateHash: hex64(res.StateHash), ProfileDigest: hex64(res.ProfileDigest),
 		ProfileSummary: res.ProfileSummary,
+		Workload: workloadSummary{
+			Payments: opts.Payments, Accounts: opts.AccountsPerBank, Banks: opts.Banks,
+			FaultPhaseMs: int64(opts.FaultPhase / core.Millisecond),
+		},
 	}
 }
 
