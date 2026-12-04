@@ -30,15 +30,16 @@ const (
 	M10 ID = 10 // switch does not re-arm timers after a restart
 	M11 ID = 11 // switch records a reversed payment as FAILED
 	M12 ID = 12 // bank decides a repeated DebitReserve or Credit as new
+	M13 ID = 13 // simulator WAL store lets a write made before recovery land
 	// Count is the number of mutations.
-	Count = 12
+	Count = 13
 )
 
 // ErrDisabled reports a request to enable mutations in a binary built
 // without the mutation build tag.
 var ErrDisabled = errors.New("mutation: mutations are not compiled into this binary")
 
-// ErrUnknown reports a mutation name that is not M01 to M12.
+// ErrUnknown reports a mutation name that is not M01 to M13.
 var ErrUnknown = errors.New("mutation: unknown mutation")
 
 // Name returns "M01", "M02", and so on.

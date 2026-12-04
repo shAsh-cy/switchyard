@@ -121,6 +121,18 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"original was applied) posts again. This was M01 before M01 was reduced to the " +
 			"inbox alone.",
 	},
+	mutation.M13: {
+		title: "Write before recovery lands after it",
+		description: "The simulator's write-ahead-log store lets a write whose Update reported a crash land " +
+			"after the node has recovered, instead of fencing it. This mutates the simulator's storage " +
+			"test double; production stores must implement the same fence.",
+		expected: []string{"I2", "I3", "I5"},
+		notes: "Needs a late write (the crash family's storage faults) that lands after the node's " +
+			"restart. The rebuilt actor has already acted on state that the stale write then " +
+			"overwrites: a request applied again because its first application had not landed " +
+			"yet (I2), a credit applied after a void (I3), or a switch or PSP state that moves " +
+			"back from a terminal state (I5). Which invariant fires first depends on the write.",
+	},
 }
 
 // writeChanges documents the workload and fault-profile changes made to
