@@ -76,8 +76,9 @@ type Scenarios struct {
 	held  map[core.TxnID]core.Message
 }
 
-// NewScenarios returns an interceptor that tracks at most limit pending
-// scenario requests and transactions each.
+// NewScenarios returns an interceptor that tracks at most limit scenario
+// payments, counting requests not yet bound to a transaction and bound
+// transactions not yet settled together.
 func NewScenarios(limit int) *Scenarios {
 	return &Scenarios{limit: limit, byKey: map[core.IdemKey]Scenario{},
 		byTxn: map[core.TxnID]Scenario{}, held: map[core.TxnID]core.Message{}}
@@ -91,7 +92,9 @@ func (s *Scenarios) Expect(key core.IdemKey, sc Scenario) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.byKey[key]; !ok && len(s.byKey) >= s.limit {
+	// Pending requests and bound transactions share the limit, so a
+	// registered request can always be bound when its Pay passes.
+	if _, ok := s.byKey[key]; !ok && len(s.byKey)+len(s.byTxn) >= s.limit {
 		return ErrScenarioCapacity
 	}
 	s.byKey[key] = sc
@@ -107,7 +110,8 @@ func (s *Scenarios) Forget(key core.IdemKey) {
 }
 
 // Restore binds sc to txn directly, for payments still in flight when the
-// process restarted.
+// process restarted. Beyond the limit the payment runs without its
+// scenario; the caller restores at most the limit.
 func (s *Scenarios) Restore(txn core.TxnID, sc Scenario) {
 	if sc == ScenarioNone {
 		return
@@ -131,8 +135,9 @@ func (s *Scenarios) Intercept(m core.Message, out []core.Message) []core.Message
 	if !ok {
 		return append(out, m)
 	}
-	if m.Kind == core.MsgCommitReply || m.Kind == core.MsgVoidReply {
-		// The remitter has settled: the scenario has nothing left to do.
+	if settles(&m) {
+		// The payment has reached its outcome: the scenario has nothing
+		// left to do.
 		delete(s.byTxn, m.Txn)
 		delete(s.held, m.Txn)
 		return append(out, m)
@@ -153,15 +158,34 @@ func (s *Scenarios) Intercept(m core.Message, out []core.Message) []core.Message
 	return append(out, m)
 }
 
+// settles reports whether m ends the payment's protocol path, after which
+// no message of the transaction needs a scenario: the remitter's commit or
+// void, a declined reserve (the payment fails without a void), or a
+// terminal status from the switch, which also covers a payment that fails
+// without contacting any bank. The PSP polls until it sees a terminal
+// status, so every payment's entry is removed.
+func settles(m *core.Message) bool {
+	return m.Kind == core.MsgCommitReply || m.Kind == core.MsgVoidReply ||
+		(m.Kind == core.MsgReserveReply && m.Result == core.ResultDeclined) ||
+		(m.Kind == core.MsgStatusReply && m.Status.Terminal())
+}
+
+// bind moves the scenario registered for the Pay's key to its transaction.
+// Expect reserved room for it.
 func (s *Scenarios) bind(m *core.Message) {
 	sc, ok := s.byKey[m.Key]
 	if !ok {
 		return
 	}
 	delete(s.byKey, m.Key)
-	if len(s.byTxn) < s.limit {
-		s.byTxn[m.Txn] = sc
-	}
+	s.byTxn[m.Txn] = sc
+}
+
+// Pending returns the number of scenario payments tracked.
+func (s *Scenarios) Pending() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.byKey) + len(s.byTxn)
 }
 
 // holdCredit keeps the latest copy of the Credit (retries are identical)
