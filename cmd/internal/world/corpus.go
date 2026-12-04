@@ -126,5 +126,5 @@ func validMutation(s string) bool {
 func validInvariant(s string) bool {
 	rest, ok := strings.CutPrefix(s, "I")
 	n, err := strconv.Atoi(rest)
-	return ok && err == nil && n >= int(core.InvI1) && n <= int(core.InvI9)
+	return ok && err == nil && n >= int(core.InvI1) && n <= int(core.InvI10)
 }

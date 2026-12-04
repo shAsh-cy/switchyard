@@ -133,6 +133,23 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"yet (I2), a credit applied after a void (I3), or a switch or PSP state that moves " +
 			"back from a terminal state (I5). Which invariant fires first depends on the write.",
 	},
+	mutation.M14: {
+		title:       "Tenant ignored",
+		description: "The bank accepts a DebitReserve or Credit whose tenant does not own the account.",
+		expected:    []string{"I10"},
+		notes: "The workload opens accounts for several tenants and issues payments that name a " +
+			"tenant owning neither the payer nor the payee. With the check gone such a payment " +
+			"completes, which the client's final audit reports.",
+	},
+	mutation.M15: {
+		title:       "Conflicting opening accepted",
+		description: "The bank answers OPENED to an OpenAccount for an existing account whatever its tenant and opening balance.",
+		expected:    []string{"I10"},
+		notes: "The workload sometimes repeats an OpenAccount with another tenant or opening balance. " +
+			"The bank posts nothing for the repeat, so no money moves, but the client is told that " +
+			"the account was opened on terms it was not opened on, which the client reports when " +
+			"it sees OPENED for two sets of terms.",
+	},
 }
 
 // writeChanges documents the workload and fault-profile changes made to

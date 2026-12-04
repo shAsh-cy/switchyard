@@ -14,3 +14,5 @@
 1           swarm M11:I9   # reversal reported as FAILED
 14000000099 swarm M12:I2   # repeated reserve or credit decided as new
 2           swarm M13:I5   # write before recovery lands after it
+1           swarm M14:I10  # tenant ignored
+1           swarm M15:I10  # conflicting opening accepted

@@ -152,8 +152,14 @@ func (b *Bank) refusal(a core.AccountID, tenant core.TenantID, amount core.Paise
 		return core.ReasonUnknownAccount
 	}
 	owner, ok := b.ledger.Tenant(a)
-	if !ok || owner != tenant {
+	if !ok {
 		return core.ReasonUnknownAccount
+	}
+	// Mutation M14 skips the tenant comparison here.
+	if !b.env.Mut.Has(mutation.M14) {
+		if owner != tenant {
+			return core.ReasonUnknownAccount
+		}
 	}
 	return core.ReasonNone
 }
@@ -175,7 +181,8 @@ func postingRefusal(err error) core.Reason {
 // account records its tenant and opening balance, so an identical repeat is
 // answered OPENED without posting and a conflicting one (another tenant or
 // opening balance) DECLINED with IDEM_MISMATCH, and the reply is a function
-// of the request and the account alone.
+// of the request and the account alone. Mutation M15 answers every repeat
+// OPENED here.
 func (b *Bank) open(m *core.Message) error {
 	if m.From != core.NodeClient {
 		b.ignore(m)
@@ -189,6 +196,11 @@ func (b *Bank) open(m *core.Message) error {
 		b.sendOpenReply(m, core.ResultDeclined, core.ReasonInvalid)
 		return nil
 	case b.ledger.Exists(a):
+		if b.env.Mut.Has(mutation.M15) {
+			// The account exists, so the request has been served.
+			b.sendOpenReply(m, core.ResultOpened, core.ReasonNone)
+			return nil
+		}
 		if b.sameOpening(a, m) {
 			b.sendOpenReply(m, core.ResultOpened, core.ReasonNone)
 		} else {

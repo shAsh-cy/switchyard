@@ -171,15 +171,16 @@ type InvariantID uint8
 // Invariants. Values are part of the trace format.
 const (
 	InvNone InvariantID = 0
-	InvI1   InvariantID = 1 // double entry
-	InvI2   InvariantID = 2 // no double apply
-	InvI3   InvariantID = 3 // atomicity
-	InvI4   InvariantID = 4 // no overdraft
-	InvI5   InvariantID = 5 // stable outcomes
-	InvI6   InvariantID = 6 // idempotency
-	InvI7   InvariantID = 7 // conservation at quiescence
-	InvI8   InvariantID = 8 // terminality at quiescence
-	InvI9   InvariantID = 9 // outcome agreement
+	InvI1   InvariantID = 1  // double entry
+	InvI2   InvariantID = 2  // no double apply
+	InvI3   InvariantID = 3  // atomicity
+	InvI4   InvariantID = 4  // no overdraft
+	InvI5   InvariantID = 5  // stable outcomes
+	InvI6   InvariantID = 6  // idempotency
+	InvI7   InvariantID = 7  // conservation at quiescence
+	InvI8   InvariantID = 8  // terminality at quiescence
+	InvI9   InvariantID = 9  // outcome agreement
+	InvI10  InvariantID = 10 // tenant isolation
 )
 
 // Violation describes a broken invariant. Detail is a plain-language sentence

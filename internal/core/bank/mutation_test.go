@@ -141,3 +141,36 @@ func TestM06RepliesBeforeCommit(t *testing.T) {
 		t.Fatalf("holds = %d, want 0", got)
 	}
 }
+
+// TestM14IgnoresTenant shows that a reserve naming another tenant than the
+// payer's is accepted.
+func TestM14IgnoresTenant(t *testing.T) {
+	f := mutated(t, mutation.M14)
+	acct := core.NewAccountID(node, 40)
+	f.send(core.Message{ID: 1, Kind: core.MsgOpenAccount, From: core.NodeClient, To: node, Payer: acct, Amount: 500, Tenant: 5})
+	m := req(core.MsgDebitReserve, core.MsgIDFor(txn, core.StepReserve))
+	m.Payer, m.Tenant, m.Amount = acct, 6, 400
+	f.send(m)
+	sent := f.rig.Net.Take()
+	if len(sent) != 2 || sent[1].Result != core.ResultReserved {
+		t.Fatalf("replies = %+v, want RESERVED", sent)
+	}
+}
+
+// TestM15AcceptsConflictingOpening shows that an OpenAccount with other
+// terms for an existing account is answered OPENED.
+func TestM15AcceptsConflictingOpening(t *testing.T) {
+	f := mutated(t, mutation.M15)
+	acct := core.NewAccountID(node, 40)
+	open := core.Message{ID: 1, Kind: core.MsgOpenAccount, From: core.NodeClient, To: node, Payer: acct, Amount: 500, Tenant: 5}
+	f.send(open)
+	open.Amount = 900
+	f.send(open)
+	sent := f.rig.Net.Take()
+	if len(sent) != 2 || sent[1].Result != core.ResultOpened {
+		t.Fatalf("replies = %+v, want OPENED twice", sent)
+	}
+	if f.balance(acct) != 500 {
+		t.Fatalf("balance = %d", f.balance(acct))
+	}
+}

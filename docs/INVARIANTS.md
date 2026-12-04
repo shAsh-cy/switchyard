@@ -15,8 +15,11 @@ has elapsed. Draining first matters: a duplicated, delayed, or reordered
 message still in flight when the payments settle can still post, and the
 audit must see its effect.
 
-`internal/invariant` implements them. Each invariant has a unit test that
-feeds a hand-built event sequence that violates it.
+`internal/invariant` implements I1 to I9. Each has a unit test that feeds a
+hand-built event sequence that violates it. I10 needs to know what the
+client asked for (which tenant a payment names, and the terms of each
+opening), which no event carries, so the simulated client in `internal/sim`
+checks it; mutations M14 and M15 show it firing.
 
 ## Inputs the checkers rely on
 
@@ -151,3 +154,25 @@ debit and credit states and the postings counted by I2.
 Why: follows from I2, I3, and the state tables. `COMPLETED` is entered only
 from `CREDIT_POSTED` on `COMMITTED`. `REVERSED` only on `VOIDED`, and a void
 is only sent when no credit was or will be applied.
+
+## I10 Tenant isolation
+
+A payment moves money only between accounts of the tenant it names, and a
+bank opens an account on one set of terms (tenant and opening balance) only.
+
+The simulated client opens accounts for three tenants (genesis accounts
+belong to tenant 0), repeats some openings with the same terms and some with
+other terms, pays between accounts of one tenant, and issues payments that
+name a tenant owning neither the payer nor the payee.
+
+Check, in the client: an `OpenReply` of `OPENED` for an account that a bank
+already answered `OPENED` with other terms is a violation. At the end of the
+run, a payment issued across tenants that is `PSP_COMPLETED` is a violation;
+I7 and I9 then hold that the `FAILED` or `REVERSED` alternatives moved no
+money. That each account is opened at most once is I1 (a second opening
+posting).
+
+Why: the bank refuses a `DebitReserve` or `Credit` whose tenant is not the
+account's (`UNKNOWN_ACCOUNT`), and answers an `OpenAccount` for an existing
+account `OPENED` only when tenant and opening balance match
+(docs/PROTOCOL.md section 5).
