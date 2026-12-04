@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"sync/atomic"
 	"time"
 
@@ -24,11 +23,6 @@ const (
 	DefaultReadTimeout   = 10 * time.Second
 )
 
-// pageRows is the number of rows Load and Journal fetch per statement.
-// Paging keeps every statement short, so recovery of a large store never
-// runs into the statement timeout.
-const pageRows = 512
-
 // Store is a core.Storage for one actor, identified by (namespace, node),
 // on a shared pool. Many Stores, for different nodes and namespaces, may
 // share one pool and one database. The Store must be the only writer of its
@@ -36,11 +30,9 @@ const pageRows = 512
 // so a new Store for the same pair continues where the previous one stopped
 // and fences it off.
 type Store struct {
+	reader
 	pool          *pgxpool.Pool
-	namespace     int64
-	node          int16
 	updateTimeout time.Duration
-	readTimeout   time.Duration
 	// generation is the node generation this Store writes as, 0 until its
 	// first Fence.
 	generation atomic.Int64
@@ -65,18 +57,16 @@ func WithUpdateTimeout(d time.Duration) Option {
 // WithReadTimeout sets the client-side deadline of each page that Load and
 // Journal fetch.
 func WithReadTimeout(d time.Duration) Option {
-	return func(s *Store) { s.readTimeout = d }
+	return func(s *Store) { s.timeout = d }
 }
 
 // New returns the Store of node within namespace. The pool should come from
 // ParsePoolConfig, and Migrate must have run against its database.
 func New(pool *pgxpool.Pool, namespace int64, node core.NodeID, opts ...Option) *Store {
 	s := &Store{
+		reader:        reader{q: pool, namespace: namespace, node: int16(node), timeout: DefaultReadTimeout},
 		pool:          pool,
-		namespace:     namespace,
-		node:          int16(node),
 		updateTimeout: DefaultUpdateTimeout,
-		readTimeout:   DefaultReadTimeout,
 	}
 	for _, o := range opts {
 		o(s)
@@ -163,47 +153,4 @@ func commitError(err error) error {
 		return fmt.Errorf("pgstore: update not applied: %w", err)
 	}
 	return fmt.Errorf("pgstore: update outcome unknown: %w: %w", core.ErrCrashed, err)
-}
-
-// Load visits every key of the node in ascending (Space, ID) order. Values
-// are fresh copies that the visitor may keep. An error from visit is
-// returned unchanged. Load reads in pages without a snapshot across them,
-// which is consistent because the Store's owner is the only writer and does
-// not write while it loads.
-func (s *Store) Load(visit func(k core.Key, v []byte) error) error {
-	start := kvRow{space: -1, id: math.MinInt64}
-	return eachPage(start, s.loadPage, func(r kvRow) error {
-		return visit(core.Key{Space: core.Space(r.space), ID: decodeID(r.id)}, r.value)
-	})
-}
-
-// Journal visits every journal record of the node in append order,
-// numbered from 1. Records are fresh copies. An error from visit is
-// returned unchanged.
-func (s *Store) Journal(visit func(seq uint64, rec []byte) error) error {
-	return eachPage(journalRow{}, s.journalPage, func(r journalRow) error {
-		return visit(uint64(r.seq), r.record)
-	})
-}
-
-// eachPage fetches pages after start until a short page, passing every row
-// to visit. Errors from fetch are wrapped by fetch; errors from visit are
-// returned unchanged.
-func eachPage[R any](start R, fetch func(after R) ([]R, error), visit func(R) error) error {
-	after := start
-	for {
-		page, err := fetch(after)
-		if err != nil {
-			return err
-		}
-		for _, r := range page {
-			if err := visit(r); err != nil {
-				return err
-			}
-		}
-		if len(page) < pageRows {
-			return nil
-		}
-		after = page[len(page)-1]
-	}
 }
