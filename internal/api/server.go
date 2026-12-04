@@ -91,6 +91,9 @@ type Server struct {
 	// authFail counts failed authentications per client address.
 	authFail *limiter
 	pings    pingCache
+	// keys caches API keys by key ID, accounts caches accounts.
+	keys     *lru[string, caller]
+	accounts *lru[core.AccountID, Account]
 }
 
 // New validates cfg and deps and returns a Server.
@@ -116,6 +119,8 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		perIP:    newLimiter(cfg.IPRate, cfg.LimiterKeys, deps.Now),
 		perKey:   newLimiter(cfg.KeyRate, cfg.LimiterKeys, deps.Now),
 		authFail: newLimiter(cfg.AuthFailRate, cfg.LimiterKeys, deps.Now),
+		keys:     newLRU[string, caller](cfg.CachedKeys),
+		accounts: newLRU[core.AccountID, Account](cfg.CachedKeys * cfg.AccountsPerSandbox),
 	}, nil
 }
 

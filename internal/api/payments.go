@@ -165,10 +165,8 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 // authorize checks that both accounts belong to the caller's sandbox. The
 // banks check again through the message's tenant.
 func (s *Server) authorize(ctx context.Context, c caller, accts ...core.AccountID) error {
-	ctx, cancel := s.storeCtx(ctx)
-	defer cancel()
 	for _, id := range accts {
-		a, err := s.deps.Accounts.Account(ctx, id)
+		a, err := s.account(ctx, id)
 		if errors.Is(err, ErrNotFound) || (err == nil && a.Sandbox != c.sandbox.ID) {
 			return problem(http.StatusForbidden, CodeForbidden, FormatAccount(id)+" is not an account of this sandbox")
 		}

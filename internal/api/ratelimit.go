@@ -1,7 +1,6 @@
 package api
 
 import (
-	"container/list"
 	"sync"
 	"time"
 )
@@ -18,23 +17,20 @@ type Rate struct {
 // never grows past its bound. An evicted key starts again with a full
 // bucket if it returns, which takes maxKeys other keys used after it.
 type limiter struct {
+	// mu makes taking a token atomic with reading the bucket.
 	mu      sync.Mutex
 	rate    Rate
-	maxKeys int
 	now     func() time.Time
-	buckets map[string]*list.Element
-	// lru orders the buckets from most (front) to least recently used.
-	lru list.List
+	buckets *lru[string, *bucket]
 }
 
 type bucket struct {
-	key    string
 	tokens float64
 	last   time.Time
 }
 
 func newLimiter(rate Rate, maxKeys int, now func() time.Time) *limiter {
-	return &limiter{rate: rate, maxKeys: max(maxKeys, 1), now: now, buckets: map[string]*list.Element{}}
+	return &limiter{rate: rate, now: now, buckets: newLRU[string, *bucket](maxKeys)}
 }
 
 // allow takes one token for key. If none is left it returns false and how
@@ -43,32 +39,17 @@ func (l *limiter) allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	b := l.bucket(key, now)
+	b, ok := l.buckets.get(key)
+	if !ok {
+		b = &bucket{tokens: float64(l.rate.Burst), last: now}
+		l.buckets.put(key, b)
+	}
 	l.refill(b, now)
 	if b.tokens < 1 {
-		return false, time.Duration((1 - b.tokens) / l.rate.PerSecond * float64(time.Second))
+		return false, l.wait(b)
 	}
 	b.tokens--
 	return true, 0
-}
-
-// bucket returns key's bucket, marked as the most recently used, creating
-// it full and evicting the least recently used one if the table is full.
-func (l *limiter) bucket(key string, now time.Time) *bucket {
-	if e, ok := l.buckets[key]; ok {
-		l.lru.MoveToFront(e)
-		b, _ := e.Value.(*bucket)
-		return b
-	}
-	if len(l.buckets) >= l.maxKeys {
-		if oldest := l.lru.Back(); oldest != nil {
-			b, _ := l.lru.Remove(oldest).(*bucket)
-			delete(l.buckets, b.key)
-		}
-	}
-	b := &bucket{key: key, tokens: float64(l.rate.Burst), last: now}
-	l.buckets[key] = l.lru.PushFront(b)
-	return b
 }
 
 // available reports whether key has a token left, without taking it or
@@ -76,16 +57,20 @@ func (l *limiter) bucket(key string, now time.Time) *bucket {
 func (l *limiter) available(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e, ok := l.buckets[key]
+	b, ok := l.buckets.peek(key)
 	if !ok {
 		return true, 0
 	}
-	b, _ := e.Value.(*bucket)
 	l.refill(b, l.now())
 	if b.tokens < 1 {
-		return false, time.Duration((1 - b.tokens) / l.rate.PerSecond * float64(time.Second))
+		return false, l.wait(b)
 	}
 	return true, 0
+}
+
+// wait is how long until b holds one token.
+func (l *limiter) wait(b *bucket) time.Duration {
+	return time.Duration((1 - b.tokens) / l.rate.PerSecond * float64(time.Second))
 }
 
 func (l *limiter) refill(b *bucket, now time.Time) {

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
 )
 
 var errUnauthorized = problem(http.StatusUnauthorized, CodeUnauthorized, "a valid sandbox API key is required")
@@ -52,6 +55,23 @@ func (s *Server) checkKey(r *http.Request) (caller, error) {
 	if !ok {
 		return caller{}, errUnauthorized
 	}
+	c, err := s.lookupKey(r, keyID)
+	if err != nil {
+		return caller{}, err
+	}
+	if !s.secrets.verify(c.key, secret) || !s.deps.Now().Before(c.sandbox.ExpiresAt) {
+		return caller{}, errUnauthorized
+	}
+	return c, nil
+}
+
+// lookupKey returns the key record and sandbox of keyID. Both are
+// immutable until the sandbox expires and is deleted, so they are cached;
+// the caller checks the secret and the expiry on every request.
+func (s *Server) lookupKey(r *http.Request, keyID string) (caller, error) {
+	if c, ok := s.keys.get(keyID); ok {
+		return c, nil
+	}
 	ctx, cancel := s.storeCtx(r.Context())
 	defer cancel()
 	key, sb, err := s.deps.Keys.LookupKey(ctx, keyID)
@@ -61,10 +81,25 @@ func (s *Server) checkKey(r *http.Request) (caller, error) {
 	if err != nil {
 		return caller{}, fmt.Errorf("api: lookup key: %w", err)
 	}
-	if !s.secrets.verify(key, secret) || !s.deps.Now().Before(sb.ExpiresAt) {
-		return caller{}, errUnauthorized
+	c := caller{key: key, sandbox: sb}
+	s.keys.put(keyID, c)
+	return c, nil
+}
+
+// account returns the account id. An account never changes owner, so
+// found accounts are cached.
+func (s *Server) account(ctx context.Context, id core.AccountID) (Account, error) {
+	if a, ok := s.accounts.get(id); ok {
+		return a, nil
 	}
-	return caller{key: key, sandbox: sb}, nil
+	ctx, cancel := s.storeCtx(ctx)
+	defer cancel()
+	a, err := s.deps.Accounts.Account(ctx, id)
+	if err != nil {
+		return a, err //nolint:wrapcheck // callers inspect ErrNotFound and wrap
+	}
+	s.accounts.put(id, a)
+	return a, nil
 }
 
 // parseWait reads the wait query parameter: 0 to 10 seconds, with an

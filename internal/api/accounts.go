@@ -84,15 +84,15 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := s.storeCtx(r.Context())
-	defer cancel()
-	a, err := s.deps.Accounts.Account(ctx, id)
+	a, err := s.account(r.Context(), id)
 	if errors.Is(err, ErrNotFound) || (err == nil && a.Sandbox != c.sandbox.ID) {
 		return problem(http.StatusNotFound, CodeNotFound, "no such account")
 	}
 	if err != nil {
 		return fmt.Errorf("api: account: %w", err)
 	}
+	ctx, cancel := s.storeCtx(r.Context())
+	defer cancel()
 	bal, err := s.deps.Accounts.Balance(ctx, id)
 	if err != nil {
 		return fmt.Errorf("api: balance: %w", err)

@@ -56,6 +56,9 @@ type Config struct {
 	AuthFailRate Rate
 	// LimiterKeys caps the buckets of each rate limiter.
 	LimiterKeys int
+	// CachedKeys caps the API keys held in memory; up to
+	// CachedKeys * AccountsPerSandbox accounts are held as well.
+	CachedKeys int
 	// CleanupInterval is the period of the expiry cleanup task.
 	CleanupInterval time.Duration
 }
@@ -72,6 +75,7 @@ const (
 	DefaultSubmitTimeout      = 5 * time.Second
 	DefaultStoreTimeout       = 3 * time.Second
 	DefaultLimiterKeys        = 100_000
+	DefaultCachedKeys         = 10_000
 	DefaultCleanupInterval    = time.Minute
 	// DefaultOpening is the opening balance of each seeded account,
 	// 10,000.00 INR.
@@ -130,6 +134,7 @@ func (c Config) withDefaults() (Config, error) {
 	setInt(&c.AccountsPerSandbox, DefaultAccountsPerSandbox)
 	setInt(&c.PaymentsPerSandbox, DefaultPaymentsPerSandbox)
 	setInt(&c.LimiterKeys, DefaultLimiterKeys)
+	setInt(&c.CachedKeys, DefaultCachedKeys)
 	if c.MaxBodyBytes <= 0 {
 		c.MaxBodyBytes = DefaultMaxBodyBytes
 	}
