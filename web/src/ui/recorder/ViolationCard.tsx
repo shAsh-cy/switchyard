@@ -22,9 +22,11 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
         <span className="mt-1.5"><Shape tone="violation" size={12} /></span>
         <span>{text.headline}</span>
       </h2>
-      <p className="mt-1 text-sm text-muted">Stopped at event <span className="num text-text">{seq}</span>. {text.detail}</p>
+      <p className="mt-1 text-sm text-muted">
+        Stopped at event <span className="num text-text">{seq}</span>. The numbers match the timeline.
+      </p>
       <h3 className="ui-label mt-3">How it happened</h3>
-      <ol className="mt-1 min-h-0 flex-1 space-y-1 overflow-auto text-sm" data-testid="violation-steps">
+      <ol className="mt-1 space-y-1 text-sm" data-testid="violation-steps">
         {steps.map((s) => (
           <li key={s.seq} className="flex items-start gap-2">
             <span className="num mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-bg)]" aria-hidden="true">
@@ -40,6 +42,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
           </li>
         ))}
       </ol>
+      <p className="mt-2 text-sm text-muted">{text.detail}</p>
       <p className="mt-2 text-sm"><span className="font-semibold">Rule: </span>{text.rule}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" icon="step-back" onClick={onCause} data-testid="step-to-cause">Step back to cause</Button>

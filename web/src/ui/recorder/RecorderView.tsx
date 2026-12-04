@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sameRequest, type ReplayRequest } from "../../engine/sim/engine.ts";
 import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
@@ -237,15 +237,39 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     if (c !== undefined) goTo(c.seq);
   };
 
+  // Where the timeline starts on the page, so it can fill the rest of the first screen.
+  const topRef = useRef<HTMLDivElement>(null);
+  const [top, setTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = topRef.current;
+      if (el === null) return;
+      setTop(Math.round(el.getBoundingClientRect().top + window.scrollY));
+      setViewportHeight(window.innerHeight);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(document.body);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
   const inspected = focus ?? cursor.seq;
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => `${l.label} (${l.role})`).join(", ")}. Playhead at event ${cursor.seq}.`;
-  // The timeline takes the height the page has left above the fold.
-  const height = narrow ? 320 : `clamp(260px, calc(100svh - ${legend ? 462 : 424}px), 620px)`;
+  // The timeline takes the height the page has left above the fold, with the
+  // scrubber, transport, and caption (and the legend, when open) under it.
+  const below = legend ? 236 : 196;
+  const height = narrow ? 320 : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
 
   return (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
+          <div ref={topRef}>
           <Timeline
             model={run.model}
             index={run.index}
@@ -264,6 +288,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             animate={!reduced}
             onPick={goTo}
           />
+          </div>
           <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} />
           <Transport
             run={run}
@@ -277,15 +302,15 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-col items-start gap-2 sm:flex-row">
+            <div className="w-full min-w-0 sm:flex-1">
               <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />
             </div>
             <Button
               size="sm"
               variant="ghost"
               icon={legend ? "chevron-up" : "chevron-down"}
-              className="mt-2"
+              className="sm:mt-2"
               aria-expanded={legend}
               aria-controls={LEGEND_ID}
               onClick={() => { setLegend(!legend); }}
