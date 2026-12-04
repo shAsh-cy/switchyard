@@ -145,7 +145,7 @@ export function App() {
           <p className="ml-auto"><a href={REPO}>Source and docs</a></p>
         </div>
       </footer>
-      <div aria-live="assertive" role="status" className="sr-only" data-testid="live-region">{announcement}</div>
+      <div role="status" aria-live="polite" className="sr-only" data-testid="live-region">{announcement}</div>
       <dialog
         ref={sheetRef}
         aria-labelledby="shortcuts-title"
