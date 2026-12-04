@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net"
 	"net/http"
 	"strconv"
 )
@@ -56,21 +55,10 @@ func (s *Server) limitIP(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if ok, after := s.perIP.allow(clientIP(r)); !ok {
+		if ok, after := s.perIP.allow(s.clientAddr(r)); !ok {
 			writeProblem(w, retryLater(http.StatusTooManyRequests, CodeRateLimited, "too many requests from this address", after))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// clientIP returns the host part of the connection's remote address.
-// Forwarding headers are ignored: they can be forged unless a trusted proxy
-// sets them, and no proxy is configured.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

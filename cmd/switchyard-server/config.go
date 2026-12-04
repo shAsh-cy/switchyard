@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
@@ -18,7 +19,11 @@ const (
 	envLinkKey     = "SWITCHYARD_LINK_KEY"
 	envAddr        = "SWITCHYARD_ADDR"
 	envWebOrigin   = "SWITCHYARD_WEB_ORIGIN"
+	envProxyHops   = "SWITCHYARD_TRUSTED_PROXY_HOPS"
 	defaultAddr    = ":8080"
+	// maxProxyHops bounds SWITCHYARD_TRUSTED_PROXY_HOPS; no deployment
+	// puts more reverse proxies in front of the server.
+	maxProxyHops = 4
 	// devSecretSize is the size of the secrets generated in dev mode.
 	devSecretSize = 32
 )
@@ -42,8 +47,10 @@ type config struct {
 	Addr        string
 	DatabaseURL string
 	WebOrigin   string
-	Pepper      []byte
-	LinkKey     []byte
+	// ProxyHops is api.Config.TrustedProxyHops.
+	ProxyHops int
+	Pepper    []byte
+	LinkKey   []byte
 	// Dev reports that the -dev flag was given, so missing secrets were
 	// generated for this process.
 	Dev bool
@@ -62,6 +69,9 @@ func loadConfig(getenv func(string) string, mode secretMode) (config, error) {
 		c.Addr = defaultAddr
 	}
 	var err error
+	if c.ProxyHops, err = proxyHops(getenv(envProxyHops)); err != nil {
+		return c, err
+	}
 	if c.Pepper, err = secret(getenv, envPepper, api.MinPepperSize, mode); err != nil {
 		return c, err
 	}
@@ -70,6 +80,20 @@ func loadConfig(getenv func(string) string, mode secretMode) (config, error) {
 	}
 	c.Dev = mode == generateSecrets
 	return c, nil
+}
+
+// proxyHops parses SWITCHYARD_TRUSTED_PROXY_HOPS: empty means 0, no proxy
+// is trusted.
+func proxyHops(v string) (int, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > maxProxyHops {
+		return 0, fmt.Errorf("%s: must be an integer from 0 to %d", envProxyHops, maxProxyHops)
+	}
+	return n, nil
 }
 
 func secret(getenv func(string) string, name string, minSize int, mode secretMode) ([]byte, error) {

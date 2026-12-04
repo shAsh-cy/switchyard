@@ -33,7 +33,7 @@ type sandboxCreatedJSON struct {
 
 // createSandbox handles POST /v1/sandboxes.
 func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) error {
-	ip := clientIP(r)
+	ip := s.clientAddr(r)
 	if ok, after := s.create.allow(ip); !ok {
 		return retryLater(http.StatusTooManyRequests, CodeRateLimited, "too many sandboxes created from this address", after)
 	}

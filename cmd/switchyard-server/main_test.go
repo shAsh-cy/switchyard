@@ -49,6 +49,20 @@ func TestConfigRequiresSecrets(t *testing.T) {
 	}
 }
 
+func TestConfigTrustedProxyHops(t *testing.T) {
+	for v, want := range map[string]int{"": 0, "0": 0, "1": 1, " 2 ": 2} {
+		cfg, err := loadConfig(env(map[string]string{envProxyHops: v}), generateSecrets)
+		if err != nil || cfg.ProxyHops != want {
+			t.Errorf("%s=%q: hops %d, err %v, want %d", envProxyHops, v, cfg.ProxyHops, err, want)
+		}
+	}
+	for _, v := range []string{"-1", "x", "5"} {
+		if _, err := loadConfig(env(map[string]string{envProxyHops: v}), generateSecrets); err == nil {
+			t.Errorf("%s=%q accepted", envProxyHops, v)
+		}
+	}
+}
+
 func TestConfigDevGeneratesMissingSecrets(t *testing.T) {
 	cfg, err := loadConfig(env(nil), generateSecrets)
 	if err != nil || !cfg.Dev || len(cfg.Pepper) < 32 || len(cfg.LinkKey) < 32 {
