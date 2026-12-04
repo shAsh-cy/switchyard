@@ -87,7 +87,8 @@ func TestLateCommitOfOldGenerationFails(t *testing.T) {
 
 // TestOldStoreUpdateAfterFenceIsRefused sends a whole Update of the old
 // generation after the new one fenced the node: it must be refused as
-// ErrFenced, a known outcome, and apply nothing.
+// ErrFenced, which wraps core.ErrCrashed so the actor is rebuilt, and
+// apply nothing.
 func TestOldStoreUpdateAfterFenceIsRefused(t *testing.T) {
 	old, fresh := fencedPair(t)
 	if err := fresh.Fence(); err != nil {
@@ -97,8 +98,8 @@ func TestOldStoreUpdateAfterFenceIsRefused(t *testing.T) {
 	b.Put(fenceKey, []byte("zombie"))
 	b.Append([]byte("zombie"))
 	err := old.Update(&b)
-	if !errors.Is(err, ErrFenced) || errors.Is(err, core.ErrCrashed) {
-		t.Fatalf("old Update = %v, want ErrFenced and not ErrCrashed", err)
+	if !errors.Is(err, ErrFenced) || !errors.Is(err, core.ErrCrashed) {
+		t.Fatalf("old Update = %v, want ErrFenced and ErrCrashed", err)
 	}
 	if got := readAll(t, fresh); got.keys[fenceKey] != "before" || len(got.journal) != 0 {
 		t.Fatalf("fenced update applied: %+v", got)
