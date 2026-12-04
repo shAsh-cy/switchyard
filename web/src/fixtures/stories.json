@@ -76,27 +76,27 @@
     {
       "id": "bug",
       "file": "bug.bin",
-      "seed": "957",
-      "profile": "timeouts",
+      "seed": "673",
+      "profile": "swarm",
       "mutations": [
         "M05"
       ],
-      "focusTxn": "2",
+      "focusTxn": "4",
       "workload": {
-        "payments": 3,
+        "payments": 5,
         "accounts": 1,
         "banks": 2,
-        "faultPhaseMs": 1000
+        "faultPhaseMs": 2000
       },
-      "events": 260,
-      "stateHash": "0xed1945586d87951b",
-      "traceSha256": "7675b19e107220e10a5159ebf8e32d0337c77430f09470774d0d1224f187db83",
+      "events": 273,
+      "stateHash": "0xd55b2d11b9520324",
+      "traceSha256": "bb53aed9cbafcd7f8c7b89fa3e9301e793666bb75fdbf28805ee836f5c50c514",
       "violation": {
         "invariant": "I3 atomicity",
         "invariantId": 3,
-        "detail": "Credit applied after the debit was voided: 232675.32 INR created (I3)",
-        "txn": "2",
-        "seq": 256
+        "detail": "Credit applied after the debit was voided: 105312.23 INR created (I3)",
+        "txn": "4",
+        "seq": 269
       }
     }
   ]
