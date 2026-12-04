@@ -77,6 +77,9 @@ func TestDetectRecoveredSendNeedsTheResend(t *testing.T) {
 		{Seq: 4, Cause: 3, Kind: core.EvRestart, Node: core.NodeSwitch},
 		{Seq: 5, Cause: 4, Kind: core.EvSend, Node: core.NodeSwitch, Peer: core.BankNode(0), Txn: 1, Msg: core.MsgDebitCommit},
 		{Seq: 6, Kind: core.EvTransition, Node: core.NodePSP, Txn: 1, StateTo: core.PSPCompleted.Code()},
+		// The payment moves money between two banks, as every story's does.
+		{Seq: 7, Kind: core.EvSend, Node: core.NodeSwitch, Peer: core.BankNode(0), Txn: 1, Msg: core.MsgDebitReserve},
+		{Seq: 8, Kind: core.EvSend, Node: core.NodeSwitch, Peer: core.BankNode(1), Txn: 1, Msg: core.MsgCredit},
 	}
 	if txn, ok := detectRecoveredSend(newTraceFacts(ev)); !ok || txn != 1 {
 		t.Fatalf("detector missed the recovery: %d %v", txn, ok)
@@ -86,6 +89,11 @@ func TestDetectRecoveredSendNeedsTheResend(t *testing.T) {
 		t.Fatal("detector matched without a re-send from recovery")
 	}
 	ev[4].Cause = 4
+	ev[7].Peer = core.BankNode(0) // the Credit goes to the payer's bank
+	if _, ok := detectRecoveredSend(newTraceFacts(ev)); ok {
+		t.Fatal("detector matched a payment within one bank")
+	}
+	ev[7].Peer = core.BankNode(1)
 	ev[2].Flags |= core.FlagTorn
 	if _, ok := detectRecoveredSend(newTraceFacts(ev)); ok {
 		t.Fatal("detector matched a torn write, which loses the commit")
