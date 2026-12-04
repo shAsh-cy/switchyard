@@ -7,6 +7,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
+	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
@@ -21,6 +22,29 @@ type slowModel struct{ *memrepo.Repo }
 func (m slowModel) Apply(ctx context.Context, changes []api.Change) error {
 	time.Sleep(time.Duration(len(changes)) * slowWrite)
 	return m.Repo.Apply(ctx, changes)
+}
+
+// slowStore delays every Update, so an actor commits after the others.
+type slowStore struct{ core.Storage }
+
+func (s slowStore) Update(b *core.Batch) error {
+	time.Sleep(slowWrite)
+	return s.Storage.Update(b)
+}
+
+// TestPaymentWaitsForSlowPSP checks that a payment's response, built as
+// soon as the switch is terminal, leaves only once the PSP has committed
+// the same status, even when the PSP commits slower than everyone else.
+func TestPaymentWaitsForSlowPSP(t *testing.T) {
+	mem := runtimetest.MemStores()
+	stores := func(n core.NodeID) (core.Storage, error) {
+		s, err := mem(n)
+		if n == core.NodePSP {
+			s = slowStore{s}
+		}
+		return s, err
+	}
+	checkPaymentOutcomes(t, newEnvStores(t, api.Config{}, memrepo.New(), runtimetest.FakeRoles(), stores))
 }
 
 // TestReadYourWritesWithSlowReadModel checks that what POST /v1/sandboxes
