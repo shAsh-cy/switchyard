@@ -9,7 +9,12 @@ import (
 
 // doubleEntry checks I1: every posting moves a positive amount between two
 // accounts of the posting bank, so each bank's trial balance stays zero, and
-// the mirror built from postings equals every bank's ledger.
+// the mirror built from postings equals every bank's ledger. Money enters
+// only through the first opening posting of each account, so customer money
+// plus holds plus settlement payables minus settlement receivables (the
+// balances of every account but the funding accounts) always equals the
+// opening total: a posting out of a funding account that is not a first
+// opening, or into one, breaks that identity and is a violation.
 type doubleEntry struct{}
 
 func (doubleEntry) observe(e *core.Event, f *facts, r *reporter) {
@@ -28,13 +33,42 @@ func (doubleEntry) observe(e *core.Event, f *facts, r *reporter) {
 	case from.Bank() != e.Node:
 		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
 			"Bank %s posted %s INR between accounts of %s", e.Node, amount, from.Bank()))
+	case from.Kind() == core.KindFunding || to.Kind() == core.KindFunding:
+		checkFunding(e, f, r)
 	default:
-		_, errFrom := f.balance(from).Sub(amount)
-		_, errTo := f.balance(to).Add(amount)
-		if errFrom != nil || errTo != nil {
-			r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
-				"Posting of %s INR from %s to %s overflows an account balance", amount, trace.AccountName(from), trace.AccountName(to)))
-		}
+		checkOverflow(e, f, r)
+	}
+}
+
+// checkFunding checks a posting that touches a funding account: it must be
+// the first opening of its account.
+func checkFunding(e *core.Event, f *facts, r *reporter) {
+	from, to, amount := e.Account, e.Account2, e.Amount
+	switch {
+	case to.Kind() == core.KindFunding:
+		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
+			"Posting of %s INR from %s back into %s: %s INR destroyed",
+			amount, trace.AccountName(from), trace.AccountName(to), amount))
+	case !isOpening(e):
+		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
+			"%s posting of %s INR for txn %d comes out of %s instead of opening an account: %s INR created",
+			e.Msg, amount, e.Txn, trace.AccountName(from), amount))
+	case f.opened(to):
+		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
+			"Account %s is opened a second time with %s INR: %s INR created", trace.AccountName(to), amount, amount))
+	default:
+		checkOverflow(e, f, r)
+	}
+}
+
+// checkOverflow reports a posting that would overflow either balance.
+func checkOverflow(e *core.Event, f *facts, r *reporter) {
+	from, to, amount := e.Account, e.Account2, e.Amount
+	_, errFrom := f.balance(from).Sub(amount)
+	_, errTo := f.balance(to).Add(amount)
+	if errFrom != nil || errTo != nil {
+		r.report(atEvent(core.InvI1, e, amount), fmt.Sprintf(
+			"Posting of %s INR from %s to %s overflows an account balance", amount, trace.AccountName(from), trace.AccountName(to)))
 	}
 }
 
@@ -44,6 +78,27 @@ func (doubleEntry) audit(s *snapshot, f *facts, r *reporter) {
 			continue
 		}
 		auditBankLedger(core.BankNode(i), b, f, r)
+	}
+	if s.allBanks && !r.failed() {
+		auditIssued(s, f, r)
+	}
+}
+
+// auditIssued checks the identity from the views: the balances of every
+// account but the funding accounts sum to the opening total.
+func auditIssued(s *snapshot, f *facts, r *reporter) {
+	var total core.Paise
+	for _, b := range s.views.Banks {
+		b.Balances(func(a core.AccountID, balance core.Paise) {
+			if a.Kind() != core.KindFunding {
+				total += balance
+			}
+		})
+	}
+	if total != f.initial {
+		r.report(atAudit(core.InvI1, f, 0, 0, total-f.initial), fmt.Sprintf(
+			"Customer money, holds, and settlement balances total %s INR but opening balances total %s INR: %s",
+			total, f.initial, createdOrDestroyed(total-f.initial)))
 	}
 }
 

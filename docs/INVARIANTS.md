@@ -37,10 +37,17 @@ Incremental check: maintain a mirror balance per account from `EvPosting`.
 Every posting moves one amount between two accounts of the same bank, so a
 posting whose two accounts are in different banks, or whose amount is not
 positive, is a violation. The trial balance (sum of all balances including
-funding) of each bank stays zero.
+funding) of each bank stays zero. The initial total is the sum of the first
+opening posting of every account (a genesis posting or an `OpenAccount`
+posting, out of a funding account and outside any transaction). Any other
+posting out of a funding account, any posting into one, and a second opening
+of an account would change the balances outside the funding accounts without
+changing the initial total, so each is a violation; the identity above then
+holds after every posting.
 
 Audit: sum `BankView.Balances` per bank; it must be zero, and the mirror must
-equal the view for every account.
+equal the view for every account. With every bank up, the balances of every
+account but the funding accounts must sum to the initial total.
 
 Why the protocol satisfies it: the ledger only exposes a two-sided posting
 operation, and every posting and its balance updates are written in one

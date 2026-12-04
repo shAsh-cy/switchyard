@@ -34,8 +34,11 @@ func TestI1PostingAtAnotherBank(t *testing.T) {
 
 func TestI1Overflow(t *testing.T) {
 	h := newHarness(t)
-	h.post(bank1, 0, core.MsgOpenAccount, sys(bank1, core.AcctFunding), cust(bank1, 16), 1<<62)
-	h.post(bank1, 0, core.MsgOpenAccount, sys(bank1, core.AcctFunding), cust(bank1, 16), 1<<62)
+	// Each account is opened once; the funding account overflows on the
+	// third opening.
+	for _, n := range []uint64{16, 17, 18} {
+		h.post(bank1, 0, core.MsgOpenAccount, sys(bank1, core.AcctFunding), cust(bank1, n), 1<<62)
+	}
 	h.expect(core.InvI1, "overflows an account balance")
 }
 
@@ -221,4 +224,49 @@ func TestI4AuditNegativeBalance(t *testing.T) {
 	// disagrees with the postings.
 	h.audit()
 	h.expect(core.InvI1, "Account bank1/16 holds -0.01 INR")
+}
+
+func TestI1DuplicateOpening(t *testing.T) {
+	h := newHarness(t)
+	h.genesis()
+	// The bank applies the opening of bank1/16 twice: money from nothing.
+	h.post(bank1, 0, core.MsgOpenAccount, sys(bank1, core.AcctFunding), cust(bank1, 16), opening)
+	v := h.expect(core.InvI1, "Account bank1/16 is opened a second time with 1000.00 INR: 1000.00 INR created")
+	if v.Amount != opening {
+		t.Fatalf("amount = %d", v.Amount)
+	}
+}
+
+func TestI1CreditFromFunding(t *testing.T) {
+	h := newHarness(t)
+	h.genesis()
+	p := pay(1, 100_00)
+	h.submit(p)
+	h.reserve(p)
+	bb := p.payee.Bank()
+	h.post(bb, p.txn, core.MsgCredit, sys(bb, core.AcctFunding), p.payee, p.amount)
+	h.expect(core.InvI1, "Credit posting of 100.00 INR for txn 1 comes out of bank2/funding instead of opening an account: 100.00 INR created")
+}
+
+func TestI1PostingIntoFunding(t *testing.T) {
+	h := newHarness(t)
+	h.genesis()
+	h.post(bank1, 0, core.MsgNone, cust(bank1, 16), sys(bank1, core.AcctFunding), 1)
+	h.expect(core.InvI1, "back into bank1/funding: 0.01 INR destroyed")
+}
+
+func TestI1AuditIssuedTotal(t *testing.T) {
+	h := newHarness(t)
+	h.genesis()
+	h.complete(pay(1, 500_00))
+	// The views hold 0.01 INR more customer money and 0.01 INR less in
+	// funding than the postings: the trial balance still sums to zero.
+	h.balances[cust(bank1, 16)] += 1
+	h.balances[sys(bank1, core.AcctFunding)] -= 1
+	var snap snapshot
+	var r reporter
+	snap.load(h.views())
+	auditIssued(&snap, &h.m.facts, &r)
+	expectFrom(t, r.first, core.InvI1,
+		"Customer money, holds, and settlement balances total 4000.01 INR but opening balances total 4000.00 INR: 0.01 INR created")
 }

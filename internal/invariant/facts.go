@@ -54,6 +54,8 @@ func accountKey(a core.AccountID) uint64 {
 // accountFact is the mirror of one ledger account, built from postings.
 type accountFact struct {
 	balance core.Paise
+	// opened is set by the account's first opening posting.
+	opened bool
 }
 
 // bankFact summarises one bank's mirror.
@@ -83,7 +85,10 @@ type facts struct {
 	accounts table[accountFact]
 	txns     table[txnFact]
 	banks    [nodeSlots]bankFact
-	// initial is the total of opening postings out of funding accounts.
+	// initial is the total of the first opening posting of every account:
+	// the money the banks issued. A second opening of one account, or any
+	// other posting out of a funding account, is an I1 violation and does
+	// not count.
 	initial core.Paise
 	// switchTxns counts transactions with a switch state.
 	switchTxns int
@@ -124,11 +129,14 @@ func (f *facts) apply(e *core.Event) {
 }
 
 func (f *facts) applyPosting(e *core.Event) {
+	if isOpening(e) {
+		if to := f.accounts.at(accountKey(e.Account2)); !to.opened {
+			to.opened = true
+			f.initial += e.Amount
+		}
+	}
 	f.adjust(e.Account, -e.Amount)
 	f.adjust(e.Account2, e.Amount)
-	if e.Account.Kind() == core.KindFunding {
-		f.initial += e.Amount
-	}
 	slot := slotByMsg[e.Msg]
 	if slot == slotNone || e.Txn == 0 {
 		return
@@ -143,6 +151,22 @@ func (f *facts) applyPosting(e *core.Event) {
 	} else {
 		t.debitBank = e.Node
 	}
+}
+
+// isOpening reports whether posting e opens an account: it moves money out
+// of a funding account outside any payment, for a genesis account (MsgNone)
+// or an OpenAccount request.
+func isOpening(e *core.Event) bool {
+	return e.Account.Kind() == core.KindFunding && e.Txn == 0 &&
+		(e.Msg == core.MsgNone || e.Msg == core.MsgOpenAccount)
+}
+
+// opened reports whether a has had its opening posting.
+func (f *facts) opened(a core.AccountID) bool {
+	if acc := f.accounts.get(accountKey(a)); acc != nil {
+		return acc.opened
+	}
+	return false
 }
 
 // adjust adds delta to the mirror of a. Overflow wraps; the I1 checker
