@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,6 +15,34 @@ import (
 )
 
 var errOverloaded = runtime.ErrOverloaded
+
+// TestFailedSandboxCreationIsRecorded checks that the sandbox is recorded
+// before its banks open accounts, so a creation that fails after that
+// still counts against the address's cap (and expires with its accounts)
+// instead of leaving untracked accounts behind.
+func TestFailedSandboxCreationIsRecorded(t *testing.T) {
+	e := newEnv(t, api.Config{SandboxesPerOrigin: 1})
+	e.d.Drive(t, e.d.Ready)
+	e.protocol.overloaded = true
+	expect(t, e.do(request{method: http.MethodPost, path: "/v1/sandboxes"}), http.StatusTooManyRequests, "overloaded")
+	e.protocol.overloaded = false
+	expect(t, e.do(request{method: http.MethodPost, path: "/v1/sandboxes"}), http.StatusTooManyRequests, "sandbox_limit")
+}
+
+// TestSandboxCreationOutlivesItsClient serves a creation whose client has
+// already gone: the openings must not be cut short by the client's
+// context.
+func TestSandboxCreationOutlivesItsClient(t *testing.T) {
+	e := newEnv(t, api.Config{})
+	e.d.Drive(t, e.d.Ready)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/v1/sandboxes", nil)
+	req.RemoteAddr = e.ip + ":40000"
+	rec := httptest.NewRecorder()
+	e.handler.ServeHTTP(rec, req)
+	expect(t, rec, http.StatusCreated, "")
+}
 
 var keyPattern = regexp.MustCompile(`^sk_sbx_[0-9a-f]{16}_[0-9a-f]{64}$`)
 
