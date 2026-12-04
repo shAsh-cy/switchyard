@@ -16,9 +16,14 @@ export const MutationID = {
   M08: 8,
   M09: 9,
   M10: 10,
+  M11: 11,
+  M12: 12,
+  M13: 13,
+  M14: 14,
+  M15: 15,
 } as const;
 export type MutationID = (typeof MutationID)[keyof typeof MutationID];
-export const MutationCount = 10;
+export const MutationCount = 15;
 
 // ---- package core ----
 
@@ -96,6 +101,7 @@ export const InvariantID = {
   InvI7: 7,
   InvI8: 8,
   InvI9: 9,
+  InvI10: 10,
 } as const;
 export type InvariantID = (typeof InvariantID)[keyof typeof InvariantID];
 
@@ -285,6 +291,7 @@ export const invariantNames: Readonly<Record<number, string>> = {
   7: "I7 conservation",
   8: "I8 terminality",
   9: "I9 outcome agreement",
+  10: "I10 tenant isolation",
 };
 
 export const msgKindNames: Readonly<Record<number, string>> = {
