@@ -125,6 +125,8 @@ type recorder struct {
 	replies  chan core.Message
 	restarts chan struct{}
 	eventsAt []int // number of events recorded when each reply arrived
+	// discard keeps no events, for benchmarks.
+	discard bool
 }
 
 func newRecorder() *recorder {
@@ -132,6 +134,9 @@ func newRecorder() *recorder {
 }
 
 func (r *recorder) Record(o *runtime.Observation) {
+	if r.discard {
+		return
+	}
 	r.mu.Lock()
 	r.events = append(r.events, *o)
 	r.mu.Unlock()
@@ -151,9 +156,11 @@ func (r *recorder) awaitRestart(t *testing.T) {
 }
 
 func (r *recorder) Deliver(m *core.Message) {
-	r.mu.Lock()
-	r.eventsAt = append(r.eventsAt, len(r.events))
-	r.mu.Unlock()
+	if !r.discard {
+		r.mu.Lock()
+		r.eventsAt = append(r.eventsAt, len(r.events))
+		r.mu.Unlock()
+	}
 	r.replies <- *m
 }
 

@@ -8,7 +8,8 @@
 #   1. machine: CPU model, cores, OS, Go version, commit, date (UTC);
 #   2. `switchyard-sim bench --json` (built with -tags mutation, as `make sim`);
 #   3. `go test -run '^$' -bench . -benchmem ./internal/sim/...`;
-#   4. server benchmarks: Go benchmarks in internal/api and internal/runtime,
+#   4. server benchmarks: Go benchmarks in internal/api, internal/runtime, and
+#      internal/pgstore,
 #      run with -tags pg against a throwaway PostgreSQL (scripts/with-postgres.sh).
 #      Recorded as not measured when no such benchmark exists yet;
 #   5. `switchyard-load`: the server binary under load, its database round
@@ -122,7 +123,7 @@ go_bench_section() {
 }
 
 server_section() {
-  local pkgs=(./internal/api/... ./internal/runtime/...)
+  local pkgs=(./internal/api/... ./internal/runtime/... ./internal/pgstore/...)
   echo "## Server benchmarks"
   echo
   if ! grep -rlq --include='*_test.go' '^func Benchmark' internal/api internal/runtime 2>/dev/null; then
