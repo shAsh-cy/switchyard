@@ -109,7 +109,7 @@ func TestReadCorpusErrors(t *testing.T) {
 		"bad seed":          "five\n",
 		"negative seed":     "-1\n",
 		"unknown mutation":  "5 M99:I3\n",
-		"unknown invariant": "5 M04:I11\n",
+		"unknown invariant": "5 M04:I12\n",
 		"profile last":      "5 M04:I3 calm\n",
 		"setting first":     "5 payments=1 calm\n",
 		"unknown setting":   "5 colour=red\n",
