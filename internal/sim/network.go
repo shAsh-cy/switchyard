@@ -133,15 +133,16 @@ func (s *engine) scheduleDelivery(l *link, it *item) {
 }
 
 // deliver hands a message to its receiver, or drops it if the receiver is
-// down.
+// down or the link is cut: a partition loses the messages in flight on the
+// link as well as new ones.
 func (s *engine) deliver(it *item) {
 	m := &it.msg
 	n := &s.nodes[it.node]
-	if it.node != core.NodeClient && !n.up {
+	l := &s.net.links[it.peer][it.node]
+	if (it.node != core.NodeClient && !n.up) || l.cut > 0 {
 		s.emit(s.msgEvent(core.EvDrop, it.node, it.peer, m), it.cause)
 		return
 	}
-	l := &s.net.links[it.peer][it.node]
 	flags := it.flags
 	if uint64(it.aux) < l.delivered {
 		flags |= core.FlagReordered
