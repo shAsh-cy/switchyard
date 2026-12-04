@@ -18,6 +18,7 @@ import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
 import { InvariantID } from "../gen/constants.ts";
 import { isMutationName } from "../engine/sim/params.ts";
+import { formatUtcDay } from "../engine/model/dates.ts";
 import { STORIES, type StoryInfo } from "../fixtures/catalog.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -88,8 +89,12 @@ describe("views", () => {
       for (const f of fired) expect(q("caught")).toContain(`${f.code} x${String(f.count)}`);
     }
     if (mutationTable.measured) {
-      expect(status).toContain(`Measured ${mutationTable.generated_at ?? ""} at commit ${(mutationTable.commit ?? "").slice(0, 12)}`);
-      expect(status).toContain(mutationTable.command ?? "");
+      expect(status).toContain(`Measured on ${formatUtcDay(mutationTable.generated_at ?? "")} at commit ${(mutationTable.commit ?? "").slice(0, 12)}`);
+      // The command is behind a disclosure.
+      act(() => {
+        el.querySelector<HTMLButtonElement>("[aria-controls='table-method']")?.click();
+      });
+      expect(el.querySelector("[data-testid='table-status']")?.textContent).toContain(mutationTable.command ?? "");
     } else {
       expect(status).toContain("Not yet measured");
     }
@@ -127,6 +132,9 @@ describe("views", () => {
     });
     expect(rows()).toBe(switchRows);
     expect(el.querySelector("[data-testid='actor-switch']")?.getAttribute("aria-pressed")).toBe("true");
+    // The undetected callout follows the filter.
+    const missedSwitch = mutationTable.measured ? mutationTable.mutations.filter((m) => m.detected === 0 && actorOf(m) === "switch").length : 0;
+    expect(el.querySelector("[data-testid='undetected']") === null).toBe(missedSwitch === 0);
     act(() => {
       el.querySelector<HTMLButtonElement>("[data-testid='actor-switch']")?.click();
     });
