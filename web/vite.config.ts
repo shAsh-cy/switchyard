@@ -7,11 +7,12 @@ import tailwindcss from "@tailwindcss/vite";
 /**
  * The headers of the "/*" rule in deploy/cloudflare/_headers, the template
  * that scripts/prepare-pages.sh fills in for the deployment. The preview
- * serves them so end-to-end tests run under the deployed policy. Two
- * differences, both in the Content-Security-Policy: the API origin
- * placeholder becomes the origin of VITE_API_URL (or nothing), as
- * prepare-pages.sh does, and upgrade-insecure-requests is dropped, because
- * the preview is served over plain http.
+ * serves the same headers, so end-to-end tests run under the deployed
+ * policy. The one difference: the API origin placeholder in connect-src
+ * becomes the origin of VITE_API_URL, or nothing when it is unset, as
+ * prepare-pages.sh does with SWITCHYARD_API_ORIGIN. upgrade-insecure-requests
+ * stays: the browser does not upgrade http://localhost, so the http preview
+ * still loads (the Playwright suite passes with it in Chromium).
  */
 function deployedHeaders(apiUrl: string | undefined): Record<string, string> {
   const template = readFileSync(new URL("../deploy/cloudflare/_headers", import.meta.url), "utf8");
@@ -24,15 +25,10 @@ function deployedHeaders(apiUrl: string | undefined): Record<string, string> {
     if (!line.startsWith("  ")) break;
     const colon = line.indexOf(":");
     const name = line.slice(0, colon).trim();
-    let value = line.slice(colon + 1).trim();
-    if (name === "Content-Security-Policy") {
-      value = value
-        .split(";")
-        .map((d) => d.trim().replace(" __API_ORIGIN__", origin === "" ? "" : ` ${origin}`))
-        .filter((d) => d !== "upgrade-insecure-requests")
-        .join("; ");
-    }
-    headers[name] = value;
+    headers[name] = line
+      .slice(colon + 1)
+      .trim()
+      .replace(" __API_ORIGIN__", origin === "" ? "" : ` ${origin}`);
   }
   if (headers["Content-Security-Policy"] === undefined) throw new Error("deploy/cloudflare/_headers sets no Content-Security-Policy");
   return headers;
