@@ -129,8 +129,9 @@ func (s *engine) checkViolation() bool {
 	return true
 }
 
-// finish enters the audit phase: every node is brought up and the monitor
-// runs the quiescence invariants.
+// finish enters the audit phase: every node is brought up, every node's
+// state rebuilt from storage must equal its live state (recheck), and the
+// monitor runs the quiescence invariants.
 func (s *engine) finish() {
 	if s.done {
 		return
@@ -142,6 +143,10 @@ func (s *engine) finish() {
 	}
 	if !s.allUp() {
 		s.fail(ErrNodeDown)
+		return
+	}
+	if err := s.recheck(); err != nil {
+		s.fail(err)
 		return
 	}
 	s.cfg.Monitor.Final(s.views)
