@@ -164,7 +164,11 @@ func TestFenceAfterAbandonedUpdate(t *testing.T) {
 	if _, err := locker.Exec(ctx, `SELECT 1 FROM storage_kv WHERE namespace = $1 FOR UPDATE`, ns); err != nil {
 		t.Fatal(err)
 	}
-	old := New(newPool(t), ns, core.NodeSwitch, WithUpdateTimeout(200*time.Millisecond))
+	// The abandoned statement is recognised by its session's name, as other
+	// packages' tests may run updates in the same database at the same time.
+	const abandonedApp = "switchyard-fence-abandoned"
+	oldPool := newPool(t, func(c *pgxpool.Config) { c.ConnConfig.RuntimeParams["application_name"] = abandonedApp })
+	old := New(oldPool, ns, core.NodeSwitch, WithUpdateTimeout(200*time.Millisecond))
 	if err := old.Fence(); err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +187,8 @@ func TestFenceAfterAbandonedUpdate(t *testing.T) {
 	recovered := readAll(t, fresh)
 	var running int
 	if err := fresh.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-		WHERE query LIKE 'WITH deleted AS%' AND state <> 'idle'`).Scan(&running); err != nil {
+		WHERE query LIKE 'WITH deleted AS%' AND state <> 'idle' AND application_name = $1`, abandonedApp).
+		Scan(&running); err != nil {
 		t.Fatal(err)
 	}
 	if running != 0 {
