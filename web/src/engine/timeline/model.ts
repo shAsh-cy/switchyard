@@ -1,7 +1,9 @@
 import { EventKind, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID } from "../../gen/constants.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { accountBank, nodeName } from "../model/ids.ts";
-import { lowerBound } from "../state/traceIndex.ts";
+import { lowerBound, upperBound } from "../state/traceIndex.ts";
+
+const EMPTY = new Int32Array(0);
 
 export const FlightStatus = {
   Delivered: 0,
@@ -47,6 +49,9 @@ export class TimelineModel {
   readonly crashes: readonly Band[];
   readonly partitions: readonly Band[];
   readonly bankCount: number;
+  /** Virtual time of each event, index seq - 1, for the time axis. */
+  readonly times: Float64Array;
+  private byTxn: Map<bigint, Int32Array> | null = null;
 
   constructor(d: TraceDecoder) {
     this.decoder = d;
@@ -60,7 +65,9 @@ export class TimelineModel {
     const partitions: Band[] = [];
     const openCrash = new Map<number, number>();
     const openPartition = new Map<string, { start: number; flags: number }>();
+    this.times = new Float64Array(d.length);
     for (let s = 1; s <= d.length; s++) {
+      this.times[s - 1] = d.timeNs(s);
       const kind = d.kind(s);
       if (kind === EventKind.EvDeliver || kind === EventKind.EvDrop) {
         const send = d.causeSeq(s);
@@ -114,6 +121,88 @@ export class TimelineModel {
     this.longFlights = Int32Array.from(long);
     this.crashes = crashes;
     this.partitions = partitions;
+  }
+
+  /** Time of the first and the last event. */
+  get startNs(): number {
+    return this.times[0] ?? 0;
+  }
+
+  get endNs(): number {
+    return this.times[this.length - 1] ?? 0;
+  }
+
+  /** Virtual time of event seq; seq 0 is the start and seqs past the end are the end. */
+  timeOf(seq: number): number {
+    if (seq <= 1) return this.startNs;
+    if (seq >= this.length) return this.endNs;
+    return this.times[seq - 1] ?? 0;
+  }
+
+  /** The first seq whose time is at least t, or length + 1 when none is. */
+  firstAtOrAfter(t: number): number {
+    return lowerBound(this.times, t) + 1;
+  }
+
+  /** The last seq whose time is at most t, or 0 when none is. */
+  lastAtOrBefore(t: number): number {
+    return upperBound(this.times, t);
+  }
+
+  /**
+   * Virtual time at a fractional playhead. Between two events of `steps` (the
+   * selected payment's events, when playback steps through them) time moves
+   * linearly from one to the next; otherwise between neighbouring events.
+   */
+  timeAt(position: number, steps: readonly number[] | null = null): number {
+    let a = Math.floor(position);
+    let b = a + 1;
+    if (steps !== null && steps.length > 0) {
+      const i = upperBound(steps, position);
+      a = steps[i - 1] ?? 0;
+      b = steps[i] ?? this.length;
+      if (b <= a) return this.timeOf(a);
+    }
+    const ta = this.timeOf(a);
+    const tb = this.timeOf(b);
+    const f = Math.max(0, Math.min(1, (position - a) / (b - a)));
+    return ta + (tb - ta) * f;
+  }
+
+  /** Indices of the flights whose message names txn, in send order. */
+  flightsOf(txn: bigint): Int32Array {
+    if (this.byTxn === null) {
+      const lists = new Map<bigint, number[]>();
+      for (let i = 0; i < this.flightSend.length; i++) {
+        const t = this.decoder.txn(this.flightSend[i] ?? 1);
+        if (t === 0n) continue;
+        let l = lists.get(t);
+        if (l === undefined) {
+          l = [];
+          lists.set(t, l);
+        }
+        l.push(i);
+      }
+      this.byTxn = new Map([...lists].map(([t, l]) => [t, Int32Array.from(l)]));
+    }
+    return this.byTxn.get(txn) ?? EMPTY;
+  }
+
+  /**
+   * Median send-to-arrival time of a payment's delivered messages, in
+   * nanoseconds, or 0 when none arrived. The timeline sets its default scale
+   * so that a typical arrow is long enough to label.
+   */
+  typicalHop(txn: bigint): number {
+    const hops: number[] = [];
+    for (const i of this.flightsOf(txn)) {
+      const status = this.flightStatus[i] ?? 0;
+      if (status === FlightStatus.Dropped || status === FlightStatus.Undelivered) continue;
+      const d = this.timeOf(this.flightEnd[i] ?? 0) - this.timeOf(this.flightSend[i] ?? 0);
+      if (d > 0) hops.push(d);
+    }
+    hops.sort((a, b) => a - b);
+    return hops[Math.floor(hops.length / 2)] ?? 0;
   }
 
   get flightCount(): number {

@@ -7,7 +7,7 @@ import { formatTimeNs } from "../../engine/model/units.ts";
 import { TextButton } from "../components/index.ts";
 
 const ROW = 28;
-const VIEW = 260;
+const DEFAULT_HEIGHT = 260;
 const OVERSCAN = 8;
 
 export interface EventTableProps {
@@ -16,13 +16,15 @@ export interface EventTableProps {
   readonly run: LoadedRun;
   readonly seq: number;
   readonly selectedTxn: bigint | null;
+  /** Height of the scrolling region in CSS pixels. */
+  readonly height?: number;
 }
 
 /**
  * Text alternative to the timeline: every event as a table row. Only the rows
  * in view are in the DOM, so a 100,000-event trace stays cheap.
  */
-export function EventTable({ id, session, run, seq, selectedTxn }: EventTableProps) {
+export function EventTable({ id, session, run, seq, selectedTxn, height: view = DEFAULT_HEIGHT }: EventTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const d = run.decoder;
@@ -33,14 +35,14 @@ export function EventTable({ id, session, run, seq, selectedTxn }: EventTablePro
     const el = scrollRef.current;
     if (el === null || seq < 1) return;
     const y = (seq - 1) * ROW;
-    if (y < el.scrollTop || y + ROW > el.scrollTop + VIEW) {
-      el.scrollTop = Math.max(0, y - VIEW / 2);
+    if (y < el.scrollTop || y + ROW > el.scrollTop + view) {
+      el.scrollTop = Math.max(0, y - view / 2);
       setTop(el.scrollTop);
     }
-  }, [seq]);
+  }, [seq, view]);
 
   const first = Math.max(1, Math.floor(top / ROW) + 1 - OVERSCAN);
-  const last = Math.min(total, Math.ceil((top + VIEW) / ROW) + OVERSCAN);
+  const last = Math.min(total, Math.ceil((top + view) / ROW) + OVERSCAN);
   const rows: number[] = [];
   for (let s = first; s <= last; s++) rows.push(s);
 
@@ -49,7 +51,7 @@ export function EventTable({ id, session, run, seq, selectedTxn }: EventTablePro
       id={id}
       ref={scrollRef}
       className="ui-card overflow-auto"
-      style={{ height: VIEW }}
+      style={{ height: view }}
       onScroll={(e) => {
         setTop(e.currentTarget.scrollTop);
       }}

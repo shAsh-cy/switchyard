@@ -1,6 +1,8 @@
-import { EventKind, FlagAsymmetric, NodeID, SwitchState } from "../../gen/constants.ts";
-import { stateName } from "../model/describe.ts";
-import { formatTimeNs } from "../model/units.ts";
+import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState, TimerKind } from "../../gen/constants.ts";
+import { invariantName, isReply, messageOutcome, msgName, stateName } from "../model/describe.ts";
+import { nodeName } from "../model/ids.ts";
+import { formatAxisTime, timeTicks } from "./axis.ts";
+import { LabelPlacer, clampInto, type Box } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 
 export interface TimelinePalette {
@@ -25,26 +27,45 @@ export interface TimelinePalette {
 }
 
 export interface TimelineViewState {
-  /** Fractional playhead. */
+  /** Fractional playhead in events. */
   readonly position: number;
-  readonly pxPerEvent: number;
+  /** Virtual time at the playhead. */
+  readonly playheadNs: number;
+  /** Virtual time at the left edge of the plot, and nanoseconds per CSS pixel. */
+  readonly t0: number;
+  readonly nsPerPx: number;
   readonly lanes: readonly Lane[];
   readonly selectedTxn: bigint | null;
+  /** The selected payment's events in seq order (TraceIndex.eventsOf), or null without one. */
+  readonly paymentEvents: readonly number[] | null;
+  /**
+   * Draw all traffic. With a selected payment and this off, only that payment
+   * is drawn; with it on, the rest is drawn dimmed behind it.
+   */
+  readonly allTraffic: boolean;
   /** The event the inspector shows, ringed. */
   readonly focus: number | null;
   /** Events on the causal chain to highlight, or null. */
   readonly chain: ReadonlySet<number> | null;
+  /** Numbered steps of a violation explanation, by seq. */
+  readonly steps: ReadonlyMap<number, number> | null;
+  /** Show messages in flight at the playhead; off under reduced motion. */
+  readonly inFlight: boolean;
   readonly palette: TimelinePalette;
 }
 
 export interface RenderStats {
+  /** Seq range of the visible time window. */
   readonly from: number;
   readonly to: number;
   readonly events: number;
   readonly flights: number;
+  /** Arrow labels drawn, and arrows that had no room for one. */
+  readonly labels: number;
+  readonly unlabelled: number;
 }
 
-/** Draws a trace as swimlanes. Implementations own no trace state of their own. */
+/** Draws a trace as swimlanes over a linear time axis. Implementations own no trace state of their own. */
 export interface TimelineRenderer {
   setModel(model: TimelineModel | null): void;
   resize(cssWidth: number, cssHeight: number, dpr: number): void;
@@ -59,25 +80,98 @@ export function laneColor(p: TimelinePalette, lane: Lane | undefined): string {
   return p.lanes[Math.min(i, p.lanes.length - 1)] ?? p.text;
 }
 
-export const MIN_PX_PER_EVENT = 2;
-export const MAX_PX_PER_EVENT = 48;
-const RULER = 24;
-const PLAYHEAD_AT = 0.62;
-/** A gap in virtual time larger than this is marked on the timeline. */
-const GAP_NS = 20_000_000;
+const RULER = 26;
+const BOTTOM = 6;
+const RIGHT_PAD = 12;
+const NARROW = 560;
+/** Shortest drawn arrow, so a message lost the instant it was sent still points somewhere. */
+const MIN_ARROW_PX = 18;
+/** Background events beyond this many in view are drawn as a density strip instead. */
+const BACKGROUND_BUDGET = 6000;
+/** Arrow labels are attempted for at most this many flights per frame. */
+const LABEL_BUDGET = 240;
+const CHIP_H = 16;
+const LABEL_H = 15;
+const FUTURE_ALPHA = 0.3;
+const BACKGROUND_ALPHA = 0.22;
+const TICK_GAP_PX = 120;
+
+/** Width of the lane-label gutter for a canvas width. */
+export function gutterFor(width: number): number {
+  return width < NARROW ? 84 : 116;
+}
+
+/** Width of the time plot for a canvas width: what a viewport must span. */
+export function plotWidthFor(width: number): number {
+  return Math.max(1, width - gutterFor(width) - RIGHT_PAD);
+}
 
 interface Geometry {
   readonly gutter: number;
-  readonly start: number;
+  readonly right: number;
+  readonly laneH: number;
+  readonly t0: number;
+  readonly nsPerPx: number;
+  /** Seq range whose times fall in the window, with a little slack. */
   readonly from: number;
   readonly to: number;
-  readonly laneH: number;
 }
 
+interface ArrowLabel {
+  readonly full: string;
+  readonly short: string;
+  readonly color: string;
+  readonly alpha: number;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+}
+
+interface PlacedText {
+  readonly box: Box;
+  readonly text: string;
+  readonly color: string;
+  readonly alpha: number;
+  readonly seq: number;
+  readonly border: string | null;
+  readonly bold: boolean;
+  readonly size: number;
+}
+
+const ARROW_FONT = 11;
+const CHIP_FONT = 10;
+
+const terminalStates = new Set<number>([
+  SwitchState.SwitchCompleted,
+  SwitchState.SwitchFailed,
+  SwitchState.SwitchReversed,
+  PSPState.PSPCompleted,
+  PSPState.PSPFailed,
+  PSPState.PSPReversed,
+]);
+
+const deadlineTimers = new Set<number>([TimerKind.TimerReserveDeadline, TimerKind.TimerCreditDeadline, TimerKind.TimerClientDeadline]);
+
+const timerLabels: Readonly<Record<number, string>> = {
+  [TimerKind.TimerReserveDeadline]: "reserve deadline",
+  [TimerKind.TimerCreditDeadline]: "credit deadline",
+  [TimerKind.TimerClientDeadline]: "client deadline",
+};
+
+const faultSuffix: Readonly<Record<FlightStatus, string>> = {
+  [FlightStatus.Delivered]: "",
+  [FlightStatus.Dropped]: " (lost)",
+  [FlightStatus.Duplicate]: " (dup)",
+  [FlightStatus.Delayed]: " (delayed)",
+  [FlightStatus.Undelivered]: " (not delivered)",
+};
+
 /**
- * Canvas 2D swimlane renderer. It draws only the visible window: events are
- * columns, so culling is index arithmetic, and flights come from the model's
- * window query. There is no DOM node per event.
+ * Canvas 2D swimlane renderer over a linear time axis. It draws only the
+ * visible window: the window's seq range comes from a binary search over
+ * event times, flights from the model's window query, and the selected
+ * payment's flights from a per-payment list. There is no DOM node per event.
  */
 export class CanvasTimelineRenderer implements TimelineRenderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -86,6 +180,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private height = 0;
   private dpr = 1;
   private readonly laneOfNode = new Int8Array(256).fill(-1);
+  private readonly widths = new Map<string, number>();
+  /** Chips drawn in the last frame, so a click on one picks its event. */
+  private chips: PlacedText[] = [];
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
@@ -93,6 +190,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   setModel(model: TimelineModel | null): void {
     this.model = model;
+  }
+
+  /** Text drawn on the plot in the last frame: state chips, deadline and violation labels, arrow labels. */
+  get texts(): readonly { readonly box: Box; readonly text: string; readonly seq: number }[] {
+    return this.chips;
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -107,24 +209,20 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   private geometry(v: TimelineViewState): Geometry {
-    const length = this.model?.length ?? 0;
-    const gutter = this.width < 560 ? 64 : 104;
-    const plot = Math.max(1, this.width - gutter);
-    const span = plot / v.pxPerEvent;
-    const maxStart = Math.max(0, length + 1 - span);
-    const start = Math.max(0, Math.min(v.position - span * PLAYHEAD_AT, maxStart));
-    const laneH = (this.height - RULER) / Math.max(1, v.lanes.length);
-    return {
-      gutter,
-      start,
-      from: Math.max(1, Math.floor(start)),
-      to: Math.min(length, Math.ceil(start + span)),
-      laneH,
-    };
+    const m = this.model;
+    const gutter = gutterFor(this.width);
+    const right = this.width - RIGHT_PAD;
+    const laneH = (this.height - RULER - BOTTOM) / Math.max(1, v.lanes.length);
+    const slack = MIN_ARROW_PX * v.nsPerPx;
+    const tFrom = v.t0 - slack;
+    const tTo = v.t0 + (right - gutter) * v.nsPerPx + slack;
+    const from = m === null ? 1 : Math.max(1, m.firstAtOrAfter(tFrom));
+    const to = m === null ? 0 : Math.min(m.length, m.lastAtOrBefore(tTo));
+    return { gutter, right, laneH, t0: v.t0, nsPerPx: v.nsPerPx, from, to };
   }
 
-  private x(g: Geometry, seq: number, px: number): number {
-    return g.gutter + (seq - g.start) * px;
+  private x(g: Geometry, t: number): number {
+    return g.gutter + (t - g.t0) / g.nsPerPx;
   }
 
   private laneY(g: Geometry, lane: number): number {
@@ -138,26 +236,52 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     });
   }
 
+  private lane(node: number): number {
+    return this.laneOfNode[node] ?? -1;
+  }
+
+  private textWidth(text: string, font: string): number {
+    const key = `${font}|${text}`;
+    let w = this.widths.get(key);
+    if (w === undefined) {
+      this.ctx.font = font;
+      const m = this.ctx.measureText(text) as TextMetrics | undefined;
+      w = m?.width ?? text.length * 6.6;
+      if (this.widths.size > 4000) this.widths.clear();
+      this.widths.set(key, w);
+    }
+    return w;
+  }
+
   render(v: TimelineViewState): RenderStats {
     const ctx = this.ctx;
     const p = v.palette;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, this.width, this.height);
+    this.chips = [];
     const model = this.model;
     if (model === null || v.lanes.length === 0) {
-      return { from: 0, to: 0, events: 0, flights: 0 };
+      return { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0 };
     }
     this.mapLanes(v.lanes);
     const g = this.geometry(v);
     this.drawLanes(g, v);
     this.drawBands(g, v, model);
+    this.drawGrid(g, v);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(g.gutter, RULER, g.right - g.gutter, this.height - RULER);
+    ctx.clip();
+    const focusOnly = v.selectedTxn !== null && !v.allTraffic;
+    let background = 0;
+    if (v.selectedTxn !== null && v.allTraffic) background = this.drawBackground(g, v, model);
+    const fg = focusOnly || v.selectedTxn !== null ? this.paymentLayer(g, v, model) : this.trafficLayer(g, v, model);
+    ctx.restore();
     this.drawRuler(g, v, model);
-    const flights = this.drawFlights(g, v, model);
-    const events = this.drawEvents(g, v, model);
-    this.drawPlayhead(g, v);
     this.drawLabels(g, v);
-    return { from: g.from, to: g.to, events, flights };
+    return { from: g.from, to: g.to, events: fg.events + background, flights: fg.flights, labels: fg.labels, unlabelled: fg.unlabelled };
   }
 
   private drawLanes(g: Geometry, v: TimelineViewState): void {
@@ -179,174 +303,335 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private drawLabels(g: Geometry, v: TimelineViewState): void {
     const ctx = this.ctx;
     const p = v.palette;
+    ctx.globalAlpha = 1;
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, g.gutter, this.height);
-    ctx.font = `600 12px ${p.font}`;
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     v.lanes.forEach((lane, i) => {
       const y = this.laneY(g, i);
       ctx.fillStyle = laneColor(p, lane);
-      ctx.fillRect(6, y - 8, 4, 16);
+      ctx.fillRect(6, y - 12, 4, 24);
       ctx.fillStyle = p.text;
+      ctx.font = `600 12px ${p.font}`;
       ctx.fillText(lane.label, 16, y - 6);
-      if (g.gutter > 64) {
-        ctx.fillStyle = p.textDim;
-        ctx.font = `11px ${p.font}`;
-        ctx.fillText(lane.role, 16, y + 8);
-        ctx.font = `600 12px ${p.font}`;
-      }
+      ctx.fillStyle = p.textDim;
+      ctx.font = `10px ${p.font}`;
+      ctx.fillText(lane.role, 16, y + 8);
     });
   }
 
+  /** Node-down and partition periods: quiet bands with a label, below everything else. */
   private drawBands(g: Geometry, v: TimelineViewState, m: TimelineModel): void {
     const ctx = this.ctx;
     const p = v.palette;
-    const px = v.pxPerEvent;
-    ctx.font = `11px ${p.font}`;
+    ctx.font = `10px ${p.font}`;
     ctx.textBaseline = "top";
     ctx.textAlign = "left";
+    const span = (start: number, end: number): [number, number] | null => {
+      const x0 = Math.max(g.gutter, this.x(g, m.timeOf(start)));
+      const x1 = Math.min(this.width, this.x(g, m.timeOf(end)));
+      return x1 < g.gutter || x0 > this.width ? null : [x0, Math.max(x0 + 2, x1)];
+    };
     for (const b of m.partitions) {
-      if (b.end < g.from || b.start > g.to) continue;
-      const a = this.laneOfNode[b.node] ?? -1;
-      const c = this.laneOfNode[b.peer] ?? -1;
-      if (a < 0 || c < 0) continue;
-      const top = RULER + g.laneH * Math.min(a, c) + g.laneH * 0.5;
-      const bottom = RULER + g.laneH * Math.max(a, c) + g.laneH * 0.5;
-      const x0 = Math.max(g.gutter, this.x(g, b.start, px));
-      const x1 = Math.min(this.width, this.x(g, b.end, px));
-      ctx.fillStyle = p.partition;
-      ctx.fillRect(x0, top, x1 - x0, Math.max(6, bottom - top));
-      ctx.strokeStyle = p.textDim;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(x0 + 0.5, top + 0.5, x1 - x0 - 1, Math.max(6, bottom - top) - 1);
-      ctx.setLineDash([]);
-      ctx.fillStyle = p.text;
-      ctx.fillText((b.flags & FlagAsymmetric) !== 0 ? "one-way partition" : "partition", x0 + 4, top + 3);
+      const a = this.lane(b.node);
+      const c = this.lane(b.peer);
+      const s = span(b.start, b.end);
+      if (a < 0 || c < 0 || s === null) continue;
+      const top = this.laneY(g, Math.min(a, c));
+      const h = Math.max(8, this.laneY(g, Math.max(a, c)) - top);
+      this.band(p, s[0], s[1], top, h, (b.flags & FlagAsymmetric) !== 0 ? "one-way partition" : "partition", g.gutter);
     }
     for (const b of m.crashes) {
-      if (b.end < g.from || b.start > g.to) continue;
-      const lane = this.laneOfNode[b.node] ?? -1;
-      if (lane < 0) continue;
-      const top = RULER + g.laneH * lane + 3;
-      const h = g.laneH - 6;
-      const x0 = Math.max(g.gutter, this.x(g, b.start, px));
-      const x1 = Math.min(this.width, this.x(g, b.end, px));
-      ctx.fillStyle = p.crash;
-      ctx.fillRect(x0, top, x1 - x0, h);
-      ctx.strokeStyle = p.dropped;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      // Hatching marks the node as down regardless of colour perception.
-      for (let x = x0 - h; x < x1; x += 10) {
-        ctx.moveTo(Math.max(x0, x), top + h - Math.max(0, x0 - x));
-        ctx.lineTo(Math.min(x1, x + h), top + Math.max(0, x + h - x1));
-      }
-      ctx.stroke();
-      ctx.fillStyle = p.text;
-      ctx.fillText("down", x0 + 4, top + 2);
+      const lane = this.lane(b.node);
+      const s = span(b.start, b.end);
+      if (lane < 0 || s === null) continue;
+      this.band(p, s[0], s[1], RULER + g.laneH * lane + 2, g.laneH - 4, `${nodeName(b.node)} down`, g.gutter);
     }
   }
 
+  private band(p: TimelinePalette, x0: number, x1: number, top: number, h: number, label: string, gutter: number): void {
+    const ctx = this.ctx;
+    ctx.globalAlpha = 0.55;
+    ctx.fillStyle = p.grid;
+    ctx.fillRect(x0, top, x1 - x0, h);
+    ctx.globalAlpha = 0.6;
+    ctx.strokeStyle = p.textDim;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x0, top + 0.5);
+    ctx.lineTo(x1, top + 0.5);
+    ctx.moveTo(x0, top + h - 0.5);
+    ctx.lineTo(x1, top + h - 0.5);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = p.textDim;
+    ctx.fillText(label, Math.max(gutter, x0) + 4, top + 3);
+  }
+
+  private drawGrid(g: Geometry, v: TimelineViewState): void {
+    const ctx = this.ctx;
+    const { ticks } = timeTicks(g.t0, g.t0 + (g.right - g.gutter) * g.nsPerPx, g.nsPerPx, TICK_GAP_PX);
+    ctx.strokeStyle = v.palette.grid;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.7;
+    ctx.beginPath();
+    for (const t of ticks) {
+      const x = Math.round(this.x(g, t.ns)) + 0.5;
+      ctx.moveTo(x, RULER);
+      ctx.lineTo(x, this.height);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  /** The time axis, and the playhead with its time, which tick labels never overlap. */
   private drawRuler(g: Geometry, v: TimelineViewState, m: TimelineModel): void {
     const ctx = this.ctx;
     const p = v.palette;
-    const px = v.pxPerEvent;
-    const d = m.decoder;
+    ctx.globalAlpha = 1;
     ctx.fillStyle = p.bg;
     ctx.fillRect(g.gutter, 0, this.width - g.gutter, RULER);
-    ctx.font = `11px ${p.font}`;
+    const tEnd = g.t0 + (g.right - g.gutter) * g.nsPerPx;
+    const { step, ticks } = timeTicks(g.t0, tEnd, g.nsPerPx, TICK_GAP_PX);
+    const font = `11px ${p.font}`;
+    ctx.font = font;
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    const step = tickStep(px);
-    const first = Math.ceil(g.from / step) * step;
+    const head = this.playheadBox(g, v, m, step, tEnd);
     ctx.strokeStyle = p.grid;
     ctx.fillStyle = p.textDim;
     ctx.beginPath();
-    for (let s = first; s <= g.to; s += step) {
-      const x = Math.round(this.x(g, s, px)) + 0.5;
+    let lastEnd = -Infinity;
+    for (const t of ticks) {
+      const x = Math.round(this.x(g, t.ns)) + 0.5;
       ctx.moveTo(x, RULER - 6);
       ctx.lineTo(x, RULER);
-      ctx.fillText(formatTimeNs(d.timeNs(s)), x + 3, RULER / 2 - 1);
+      const w = this.textWidth(t.label, font);
+      const box = { x: x + 3, y: 2, w, h: RULER - 4 };
+      const clear = head === null || box.x + box.w + 4 < head.box.x || box.x > head.box.x + head.box.w + 4;
+      if (clear && box.x > lastEnd + 8 && box.x + w <= this.width) {
+        ctx.fillText(t.label, box.x, RULER / 2);
+        lastEnd = box.x + w;
+      }
     }
     ctx.stroke();
-    // Long silences in virtual time (deadlines, backoff) are marked so that
-    // event spacing is not mistaken for elapsed time.
-    ctx.strokeStyle = p.textDim;
-    ctx.setLineDash([2, 4]);
+    ctx.strokeStyle = p.grid;
     ctx.beginPath();
-    let lastLabel = -Infinity;
-    for (let s = Math.max(2, g.from); s <= g.to; s++) {
-      const gap = d.timeNs(s) - d.timeNs(s - 1);
-      if (gap < GAP_NS) continue;
-      const x = Math.round(this.x(g, s - 0.5, px)) + 0.5;
+    ctx.moveTo(g.gutter, RULER - 0.5);
+    ctx.lineTo(this.width, RULER - 0.5);
+    ctx.stroke();
+    this.drawPlayhead(v, head);
+  }
+
+  private playheadBox(g: Geometry, v: TimelineViewState, m: TimelineModel, step: number, tEnd: number): PlayheadLabel | null {
+    if (m.length === 0) return null;
+    const x = this.x(g, v.playheadNs);
+    const font = `600 11px ${v.palette.font}`;
+    const side: -1 | 0 | 1 = x < g.gutter ? -1 : x > g.right ? 1 : 0;
+    const time = formatAxisTime(v.playheadNs, step / 10, tEnd);
+    const text = side === -1 ? `< playhead ${time}` : side === 1 ? `playhead ${time} >` : time;
+    const w = this.textWidth(text, font) + 10;
+    const bx = side === -1 ? g.gutter + 2 : side === 1 ? this.width - w - 2 : clampInto(x - w / 2, w, g.gutter, this.width);
+    return { box: { x: bx, y: 3, w, h: RULER - 6 }, text, x, side };
+  }
+
+  private drawPlayhead(v: TimelineViewState, head: PlayheadLabel | null): void {
+    if (head === null) return;
+    const ctx = this.ctx;
+    const p = v.palette;
+    if (head.side === 0) {
+      const x = Math.round(head.x) + 0.5;
+      ctx.strokeStyle = p.playhead;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
       ctx.moveTo(x, RULER);
       ctx.lineTo(x, this.height);
-      if (x - lastLabel > 70) {
-        ctx.fillText(`+${formatTimeNs(gap)}`, x + 3, RULER + 9);
-        lastLabel = x;
-      }
+      ctx.stroke();
     }
+    const b = head.box;
+    ctx.fillStyle = head.side === 0 ? p.playhead : p.bg;
+    ctx.strokeStyle = p.playhead;
+    ctx.lineWidth = 1;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 3);
+    ctx.fill();
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.fillStyle = head.side === 0 ? p.bg : p.playhead;
+    ctx.font = `600 11px ${p.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(head.text, b.x + b.w / 2, b.y + b.h / 2 + 0.5);
+    ctx.textAlign = "left";
   }
 
-  private alphaFor(seq: number, v: TimelineViewState, inTxn: boolean): number {
-    if (v.chain !== null) return v.chain.has(seq) ? 1 : 0.25;
-    const future = seq > v.position;
-    const base = future ? 0.22 : 1;
-    return v.selectedTxn === null || inTxn ? base : base * 0.4;
-  }
-
-  private drawFlights(g: Geometry, v: TimelineViewState, m: TimelineModel): number {
+  /** Every flight and event in view, dimmed and unlabelled, behind the selected payment. */
+  private drawBackground(g: Geometry, v: TimelineViewState, m: TimelineModel): number {
     const ctx = this.ctx;
-    const px = v.pxPerEvent;
+    const p = v.palette;
     const d = m.decoder;
-    let count = 0;
-    ctx.lineWidth = 1.5;
+    const txn = v.selectedTxn;
+    if (g.to - g.from > BACKGROUND_BUDGET) return this.drawDensity(g, v, m);
+    ctx.globalAlpha = BACKGROUND_ALPHA;
+    ctx.strokeStyle = p.textDim;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
     m.forEachFlight(g.from, g.to, (i) => {
       const send = m.flightSend[i] ?? 0;
-      const end = m.flightEnd[i] ?? 0;
-      const status = (m.flightStatus[i] ?? 0) as FlightStatus;
-      const fromNode = d.node(send);
-      const toNode = d.peer(send);
-      const a = fromNode === NodeID.NodeClient ? -1 : (this.laneOfNode[fromNode] ?? -1);
-      const b = toNode === NodeID.NodeClient ? -1 : (this.laneOfNode[toNode] ?? -1);
-      if (a < 0 && b < 0) return;
-      const x0 = this.x(g, send, px);
-      const x1 = this.x(g, end, px);
-      // Client messages enter or leave the PSP lane from the ruler edge.
-      const y0 = a < 0 ? RULER + 2 : this.laneY(g, a);
-      const y1 = b < 0 ? RULER + 2 : this.laneY(g, b);
-      const inTxn = v.selectedTxn !== null && d.txn(send) === v.selectedTxn;
-      const onChain = v.chain !== null && v.chain.has(send) && v.chain.has(end);
-      ctx.globalAlpha = this.alphaFor(end, v, inTxn);
-      if (onChain) ctx.globalAlpha = 1;
-      this.drawFlight(v, status, x0, y0, x1, y1, onChain);
-      if (send <= v.position && v.position < end && v.chain === null) {
-        // The message is in flight at the playhead: draw its head.
-        const t = (v.position - send) / Math.max(1, end - send);
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = colorFor(v.palette, status);
-        ctx.beginPath();
-        ctx.arc(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      count++;
+      if (d.txn(send) === txn) return;
+      const geo = this.flightGeometry(g, m, i);
+      if (geo === null) return;
+      ctx.moveTo(geo.x0, geo.y0);
+      ctx.lineTo(geo.x1, geo.y1);
     });
+    ctx.stroke();
+    ctx.fillStyle = p.textDim;
+    let n = 0;
+    for (let s = g.from; s <= g.to; s++) {
+      const lane = this.lane(d.node(s));
+      const k = d.kind(s);
+      if (lane < 0 || k === EventKind.EvPhase || k === EventKind.EvEnd || k === EventKind.EvDeliver || k === EventKind.EvSend) continue;
+      ctx.fillRect(this.x(g, m.timeOf(s)) - 1.5, this.laneY(g, lane) - 1.5, 3, 3);
+      n++;
+    }
     ctx.globalAlpha = 1;
-    return count;
+    return n;
   }
 
-  private drawFlight(v: TimelineViewState, status: FlightStatus, x0: number, y0: number, x1: number, y1: number, onChain: boolean): void {
+  /** Events per pixel column and lane, for windows too dense to draw one by one. */
+  private drawDensity(g: Geometry, v: TimelineViewState, m: TimelineModel): number {
     const ctx = this.ctx;
-    const color = onChain ? v.palette.highlight : colorFor(v.palette, status);
+    const d = m.decoder;
+    const cols = Math.max(1, Math.ceil((g.right - g.gutter) / 2));
+    const lanes = v.lanes.length;
+    const bins = new Uint16Array(cols * lanes);
+    let max = 1;
+    for (let s = g.from; s <= g.to; s++) {
+      const lane = this.lane(d.node(s));
+      if (lane < 0) continue;
+      const c = Math.floor((this.x(g, m.timeOf(s)) - g.gutter) / 2);
+      if (c < 0 || c >= cols) continue;
+      const i = lane * cols + c;
+      const n = (bins[i] ?? 0) + 1;
+      bins[i] = n;
+      if (n > max) max = n;
+    }
+    ctx.fillStyle = v.palette.textDim;
+    for (let lane = 0; lane < lanes; lane++) {
+      const y = this.laneY(g, lane);
+      for (let c = 0; c < cols; c++) {
+        const n = bins[lane * cols + c] ?? 0;
+        if (n === 0) continue;
+        const h = 2 + (n / max) * (g.laneH * 0.5);
+        ctx.globalAlpha = BACKGROUND_ALPHA;
+        ctx.fillRect(g.gutter + c * 2, y - h / 2, 2, h);
+      }
+    }
+    ctx.globalAlpha = 1;
+    return g.to - g.from + 1;
+  }
+
+  private flightGeometry(g: Geometry, m: TimelineModel, i: number): { x0: number; y0: number; x1: number; y1: number } | null {
+    const d = m.decoder;
+    const send = m.flightSend[i] ?? 0;
+    const end = m.flightEnd[i] ?? 0;
+    const from = d.node(send);
+    const to = d.peer(send);
+    const a = from === NodeID.NodeClient ? -1 : this.lane(from);
+    const b = to === NodeID.NodeClient ? -1 : this.lane(to);
+    if (a < 0 && b < 0) return null;
+    const x0 = this.x(g, m.timeOf(send));
+    let x1 = this.x(g, end > m.length ? m.endNs : m.timeOf(end));
+    if (x1 - x0 < MIN_ARROW_PX) x1 = x0 + MIN_ARROW_PX;
+    if (x1 < g.gutter - MIN_ARROW_PX || x0 > this.width + MIN_ARROW_PX) return null;
+    // Client messages enter or leave the PSP lane from the top edge.
+    const y0 = a < 0 ? RULER + 4 : this.laneY(g, a);
+    const y1 = b < 0 ? RULER + 4 : this.laneY(g, b);
+    return { x0, y0, x1, y1 };
+  }
+
+  /** Every message in view, drawn and labelled, when no payment is selected. */
+  private trafficLayer(g: Geometry, v: TimelineViewState, m: TimelineModel): LayerStats {
+    const flights: number[] = [];
+    if (g.to - g.from > BACKGROUND_BUDGET) {
+      return { events: this.drawDensity(g, v, m), flights: 0, labels: 0, unlabelled: 0 };
+    }
+    m.forEachFlight(g.from, g.to, (i) => flights.push(i));
+    const events: number[] = [];
+    for (let s = g.from; s <= g.to; s++) events.push(s);
+    return this.drawLayer(g, v, m, flights, events);
+  }
+
+  /** The selected payment: its messages, state changes, postings, timers, and violation. */
+  private paymentLayer(g: Geometry, v: TimelineViewState, m: TimelineModel): LayerStats {
+    const txn = v.selectedTxn;
+    if (txn === null) return { events: 0, flights: 0, labels: 0, unlabelled: 0 };
+    const flights: number[] = [];
+    for (const i of m.flightsOf(txn)) {
+      const send = m.flightSend[i] ?? 0;
+      const end = m.flightEnd[i] ?? 0;
+      if (end >= g.from && send <= g.to) flights.push(i);
+    }
+    const events = (v.paymentEvents ?? []).filter((s) => s >= g.from && s <= g.to);
+    return this.drawLayer(g, v, m, flights, events);
+  }
+
+  private alpha(v: TimelineViewState, seq: number): number {
+    if (v.chain !== null) return v.chain.has(seq) ? 1 : 0.45;
+    return seq > v.position ? FUTURE_ALPHA : 1;
+  }
+
+  private drawLayer(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[], events: readonly number[]): LayerStats {
+    const placer = new LabelPlacer({ x: g.gutter + 2, y: RULER + 2, w: g.right - g.gutter - 2, h: this.height - RULER - 4 });
+    // Labels claim space in order of importance: the violation, state chips, deadlines, then arrows.
+    const texts = events.length <= LABEL_BUDGET * 2 ? this.placeEventTexts(g, v, m, events, placer) : [];
+    const arrows: ArrowLabel[] = [];
+    for (const i of flights) {
+      const label = this.drawFlight(g, v, m, i);
+      if (label !== null) arrows.push(label);
+    }
+    const drawn = this.drawEventGlyphs(g, v, m, events);
+    let labels = 0;
+    let unlabelled = 0;
+    const arrowTexts: PlacedText[] = [];
+    for (const a of arrows.slice(0, LABEL_BUDGET)) {
+      const placed = this.placeArrowLabel(v, a, placer);
+      if (placed === null) unlabelled++;
+      else {
+        arrowTexts.push(placed);
+        labels++;
+      }
+    }
+    unlabelled += Math.max(0, arrows.length - LABEL_BUDGET);
+    for (const t of [...arrowTexts, ...texts]) this.drawText(v.palette, t);
+    this.chips = [...texts, ...arrowTexts];
+    this.drawInFlight(g, v, m, flights);
+    this.drawSteps(g, v, m);
+    return { events: drawn, flights: flights.length, labels, unlabelled };
+  }
+
+  private drawFlight(g: Geometry, v: TimelineViewState, m: TimelineModel, i: number): ArrowLabel | null {
+    const geo = this.flightGeometry(g, m, i);
+    if (geo === null) return null;
+    const ctx = this.ctx;
+    const p = v.palette;
+    const d = m.decoder;
+    const send = m.flightSend[i] ?? 0;
+    const end = m.flightEnd[i] ?? 0;
+    const status = (m.flightStatus[i] ?? 0) as FlightStatus;
+    const reply = isReply(d.msg(send));
+    const onChain = v.chain !== null && v.chain.has(send) && (v.chain.has(end) || end > m.length);
+    const color = onChain ? p.highlight : colorFor(p, status);
+    const alpha = onChain ? 1 : this.alpha(v, send);
+    const { x0, y0, x1, y1 } = geo;
+    ctx.globalAlpha = alpha;
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = onChain ? 3 : 1.5;
-    if (status === FlightStatus.Delayed) ctx.setLineDash([5, 3]);
-    else if (status === FlightStatus.Undelivered) ctx.setLineDash([1, 3]);
-    const stopAt = status === FlightStatus.Dropped ? 0.8 : 1;
+    ctx.lineWidth = onChain ? 2.5 : 1.5;
+    if (status === FlightStatus.Undelivered) ctx.setLineDash([1, 3]);
+    else if (reply) ctx.setLineDash([6, 3]);
+    const stopAt = status === FlightStatus.Dropped ? 0.55 : 1;
     const ex = x0 + (x1 - x0) * stopAt;
     const ey = y0 + (y1 - y0) * stopAt;
     ctx.beginPath();
@@ -356,79 +641,159 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.setLineDash([]);
     const angle = Math.atan2(y1 - y0, x1 - x0);
     switch (status) {
-      case FlightStatus.Delivered:
-        arrowHead(ctx, x1, y1, angle, true);
+      case FlightStatus.Dropped:
+        cross(ctx, ex, ey, 4.5);
         break;
       case FlightStatus.Duplicate:
-        arrowHead(ctx, x1, y1, angle, true);
-        arrowHead(ctx, x1 - 6 * Math.cos(angle), y1 - 6 * Math.sin(angle), angle, true);
+        arrowHead(ctx, x1, y1, angle, !reply);
+        arrowHead(ctx, x1 - 7 * Math.cos(angle), y1 - 7 * Math.sin(angle), angle, !reply);
         break;
       case FlightStatus.Delayed:
-        ctx.beginPath();
-        ctx.arc(x1, y1, 4, 0, Math.PI * 2);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        break;
-      case FlightStatus.Dropped:
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(ex - 4, ey - 4);
-        ctx.lineTo(ex + 4, ey + 4);
-        ctx.moveTo(ex + 4, ey - 4);
-        ctx.lineTo(ex - 4, ey + 4);
-        ctx.stroke();
+        arrowHead(ctx, x1, y1, angle, !reply);
+        clock(ctx, (x0 + x1) / 2, (y0 + y1) / 2, 5, p.bg);
         break;
       case FlightStatus.Undelivered:
         arrowHead(ctx, x1, y1, angle, false);
         break;
+      case FlightStatus.Delivered:
+        arrowHead(ctx, x1, y1, angle, !reply);
+        break;
     }
+    ctx.globalAlpha = 1;
+    const name = msgName(d.msg(send));
+    const outcome = reply ? messageOutcome(d, send) : null;
+    const suffix = faultSuffix[status];
+    return {
+      full: `${name}${outcome === null ? "" : ` ${outcome}`}${suffix}`,
+      short: `${name}${suffix}`,
+      color: status === FlightStatus.Delivered ? p.text : color,
+      alpha: Math.max(alpha, 0.6),
+      x0,
+      y0,
+      x1: ex,
+      y1: ey,
+    };
   }
 
-  private drawEvents(g: Geometry, v: TimelineViewState, m: TimelineModel): number {
+  private placeArrowLabel(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer): PlacedText | null {
+    const font = `600 ${ARROW_FONT}px ${v.palette.font}`;
+    const candidates: Box[] = [];
+    const texts: string[] = [];
+    // Only the part of the arrow inside the plot can carry its label.
+    const dx = a.x1 - a.x0;
+    const left = gutterFor(this.width);
+    const right = this.width - RIGHT_PAD;
+    const lo = dx <= 0 ? 0 : Math.max(0, (left - a.x0) / dx);
+    const hi = dx <= 0 ? 1 : Math.min(1, (right - a.x0) / dx);
+    if (hi <= lo) return null;
+    for (const text of a.full === a.short ? [a.full] : [a.full, a.short]) {
+      const w = this.textWidth(text, font) + 6;
+      for (const f0 of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+        const f = lo + (hi - lo) * f0;
+        const cx = a.x0 + dx * f;
+        const cy = a.y0 + (a.y1 - a.y0) * f;
+        candidates.push({ x: cx - w / 2, y: cy - LABEL_H - 3, w, h: LABEL_H });
+        candidates.push({ x: cx - w / 2, y: cy + 3, w, h: LABEL_H });
+        candidates.push({ x: cx + 4, y: cy - LABEL_H / 2, w, h: LABEL_H });
+        texts.push(text, text, text);
+      }
+    }
+    const box = placer.place(candidates);
+    if (box === null) return null;
+    const text = texts[candidates.indexOf(box)] ?? a.short;
+    return { box, text, color: a.color, alpha: a.alpha, seq: 0, border: null, bold: true, size: ARROW_FONT };
+  }
+
+  /** Places state chips, the violation, and deadline labels before any arrow label. */
+  private placeEventTexts(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], placer: LabelPlacer): PlacedText[] {
+    const d = m.decoder;
+    const p = v.palette;
+    const out: PlacedText[] = [];
+    const font = `600 10px ${p.font}`;
+    const order = [...events].sort((a, b) => rank(d.kind(a)) - rank(d.kind(b)) || a - b);
+    for (const s of order) {
+      const kind = d.kind(s);
+      const lane = this.lane(d.node(s));
+      if (lane < 0) continue;
+      const x = this.x(g, m.timeOf(s));
+      const y = this.laneY(g, lane);
+      let text: string | null = null;
+      let color = p.text;
+      let border: string | null = null;
+      let bold = false;
+      if (kind === EventKind.EvTransition) {
+        text = stateName(d.stateTo(s));
+        border = laneColor(p, v.lanes[lane]);
+        bold = terminalStates.has(d.stateTo(s));
+      } else if (kind === EventKind.EvViolation) {
+        text = `${invariantName(d.result(s))} broken`;
+        color = p.violation;
+        border = p.violation;
+        bold = true;
+      } else if (kind === EventKind.EvTimer && deadlineTimers.has(d.result(s))) {
+        text = timerLabels[d.result(s)] ?? "deadline";
+        color = p.textDim;
+      }
+      if (text === null) continue;
+      const w = this.textWidth(text, font) + (border === null ? 4 : 10);
+      const left = clampInto(x - 5, w, g.gutter + 2, g.right - 2);
+      const rows = border === null ? [y + 8, y - 8 - CHIP_H, y + 10 + CHIP_H] : [y - 8 - CHIP_H, y + 8, y - 10 - 2 * CHIP_H, y + 10 + CHIP_H];
+      const candidates: Box[] = [];
+      for (const top of rows) {
+        candidates.push({ x: left, y: top, w, h: CHIP_H });
+        candidates.push({ x: clampInto(left + w / 2 + 6, w, g.gutter + 2, g.right - 2), y: top, w, h: CHIP_H });
+      }
+      const box = placer.place(candidates);
+      if (box !== null) out.push({ box, text, color, alpha: this.alpha(v, s), seq: s, border, bold, size: CHIP_FONT });
+    }
+    return out;
+  }
+
+  private drawText(p: TimelinePalette, t: PlacedText): void {
+    const ctx = this.ctx;
+    const b = t.box;
+    ctx.globalAlpha = t.alpha;
+    ctx.fillStyle = p.bg;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 3);
+    ctx.fill();
+    if (t.border !== null) {
+      ctx.strokeStyle = t.border;
+      ctx.lineWidth = t.bold ? 2 : 1;
+      ctx.stroke();
+    }
+    ctx.fillStyle = t.color;
+    ctx.font = `${t.bold || t.border === null ? 600 : 500} ${t.size}px ${p.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(t.text, b.x + b.w / 2, b.y + b.h / 2 + 0.5);
+    ctx.textAlign = "left";
+    ctx.globalAlpha = 1;
+  }
+
+  private drawEventGlyphs(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[]): number {
     const ctx = this.ctx;
     const p = v.palette;
     const d = m.decoder;
-    const px = v.pxPerEvent;
     let count = 0;
-    let lastLabelEnd = -Infinity;
-    ctx.font = `10px ${p.font}`;
-    ctx.textBaseline = "bottom";
-    ctx.textAlign = "left";
-    for (let s = g.from; s <= g.to; s++) {
+    for (const s of events) {
       const kind = d.kind(s);
-      const lane = this.laneOfNode[d.node(s)] ?? -1;
+      const lane = this.lane(d.node(s));
       if (lane < 0 || kind === EventKind.EvPhase || kind === EventKind.EvEnd) continue;
-      const x = this.x(g, s, px);
+      const x = this.x(g, m.timeOf(s));
+      if (x < g.gutter - 12 || x > this.width + 12) continue;
       const y = this.laneY(g, lane);
-      const inTxn = v.selectedTxn !== null && d.txn(s) === v.selectedTxn;
-      ctx.globalAlpha = this.alphaFor(s, v, inTxn);
+      ctx.globalAlpha = this.alpha(v, s);
       const accent = laneColor(p, v.lanes[lane]);
       count++;
       switch (kind) {
-        case EventKind.EvTransition: {
-          const terminal = d.stateTo(s) >= SwitchState.SwitchCompleted && d.stateTo(s) <= SwitchState.SwitchReversed && d.node(s) === NodeID.NodeSwitch;
+        case EventKind.EvTransition:
           ctx.fillStyle = accent;
           ctx.fillRect(x - 4, y - 4, 8, 8);
-          if (terminal) {
-            ctx.strokeStyle = p.text;
-            ctx.lineWidth = 1.5;
-            ctx.strokeRect(x - 6, y - 6, 12, 12);
-          }
-          if (inTxn && px >= 6) {
-            const label = stateName(d.stateTo(s));
-            const w = label.length * 6;
-            if (x - 4 > lastLabelEnd) {
-              ctx.fillStyle = p.text;
-              ctx.fillText(label, x - 4, y - 7);
-              lastLabelEnd = x - 4 + w;
-            }
-          }
           break;
-        }
         case EventKind.EvPosting:
           ctx.fillStyle = accent;
           ctx.beginPath();
-          ctx.arc(x, y, 4.5, 0, Math.PI * 2);
+          ctx.arc(x, y, 5, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = p.bg;
           ctx.lineWidth = 1.5;
@@ -439,14 +804,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           break;
         case EventKind.EvTimer:
           ctx.strokeStyle = accent;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-          ctx.moveTo(x, y);
-          ctx.lineTo(x, y - 3);
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + 2.5, y);
-          ctx.stroke();
+          clock(ctx, x, y, 5, p.bg);
           break;
         case EventKind.EvIgnored:
           ctx.strokeStyle = p.textDim;
@@ -471,24 +829,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText("!", x, y + 0.5);
-          ctx.font = `10px ${p.font}`;
           ctx.textAlign = "left";
-          ctx.textBaseline = "bottom";
           break;
         case EventKind.EvCrash:
         case EventKind.EvRestart:
-          ctx.fillStyle = kind === EventKind.EvCrash ? p.dropped : p.delivered;
+          ctx.fillStyle = kind === EventKind.EvCrash ? p.dropped : p.textDim;
           ctx.fillRect(x - 1, y - g.laneH / 2 + 3, 2, g.laneH - 6);
           break;
         case EventKind.EvSend:
-        case EventKind.EvDeliver:
-        case EventKind.EvDrop:
           ctx.fillStyle = accent;
           ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
           break;
         default:
-          ctx.fillStyle = p.textDim;
-          ctx.fillRect(x - 2, y - 2, 4, 4);
+          break;
       }
       if (v.focus === s) {
         ctx.globalAlpha = 1;
@@ -503,54 +856,120 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     return count;
   }
 
-  private drawPlayhead(g: Geometry, v: TimelineViewState): void {
+  /** A dot on each arrow whose message is in flight at the playhead. */
+  private drawInFlight(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[]): void {
+    if (!v.inFlight || v.chain !== null) return;
     const ctx = this.ctx;
-    const x = Math.round(this.x(g, v.position, v.pxPerEvent)) + 0.5;
-    if (x < g.gutter) return;
-    ctx.strokeStyle = v.palette.playhead;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, this.height);
-    ctx.stroke();
-    ctx.fillStyle = v.palette.playhead;
-    ctx.beginPath();
-    ctx.moveTo(x - 5, 0);
-    ctx.lineTo(x + 5, 0);
-    ctx.lineTo(x, 7);
-    ctx.closePath();
-    ctx.fill();
+    for (const i of flights) {
+      const send = m.flightSend[i] ?? 0;
+      const end = m.flightEnd[i] ?? 0;
+      if (!(send <= v.position && v.position < end)) continue;
+      const geo = this.flightGeometry(g, m, i);
+      if (geo === null) continue;
+      const status = (m.flightStatus[i] ?? 0) as FlightStatus;
+      const span = geo.x1 - geo.x0;
+      const px = this.x(g, v.playheadNs);
+      let f = span <= 0 ? 1 : (px - geo.x0) / span;
+      if (status === FlightStatus.Dropped) f = Math.min(f, 0.55);
+      f = Math.max(0, Math.min(1, f));
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = colorFor(v.palette, status);
+      ctx.strokeStyle = v.palette.bg;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(geo.x0 + span * f, geo.y0 + (geo.y1 - geo.y0) * f, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  /** Numbered badges for the steps of a violation explanation. */
+  private drawSteps(g: Geometry, v: TimelineViewState, m: TimelineModel): void {
+    if (v.steps === null) return;
+    const ctx = this.ctx;
+    const p = v.palette;
+    const d = m.decoder;
+    for (const [seq, n] of v.steps) {
+      if (seq < 1 || seq > m.length) continue;
+      const lane = this.lane(d.node(seq));
+      if (lane < 0) continue;
+      const x = this.x(g, m.timeOf(seq)) - 10;
+      const y = this.laneY(g, lane) + 13;
+      if (x < g.gutter - 10 || x > this.width + 10) continue;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = p.highlight;
+      ctx.strokeStyle = p.bg;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = p.bg;
+      ctx.font = `700 10px ${p.font}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(n), x, y + 0.5);
+      ctx.textAlign = "left";
+    }
   }
 
   hitTest(x: number, y: number, v: TimelineViewState): number | null {
     const m = this.model;
     if (m === null || x < 0 || y < RULER) return null;
+    for (const c of this.chips) {
+      const b = c.box;
+      if (c.seq > 0 && x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) return c.seq;
+    }
     this.mapLanes(v.lanes);
     const g = this.geometry(v);
     const lane = Math.floor((y - RULER) / g.laneH);
-    const center = Math.round(g.start + (x - g.gutter) / v.pxPerEvent);
+    const reach = 10;
+    const lo = m.firstAtOrAfter(g.t0 + (x - g.gutter - reach) * g.nsPerPx);
+    const hi = m.lastAtOrBefore(g.t0 + (x - g.gutter + reach) * g.nsPerPx);
+    const only = v.selectedTxn !== null && !v.allTraffic ? new Set(v.paymentEvents ?? []) : null;
     let best: number | null = null;
     let bestDist = Infinity;
-    const reach = Math.max(1, Math.ceil(10 / v.pxPerEvent));
-    for (let s = Math.max(1, center - reach); s <= Math.min(m.length, center + reach); s++) {
+    for (let s = Math.max(1, lo); s <= Math.min(m.length, hi, lo + 400); s++) {
+      if (only !== null && !only.has(s)) continue;
       const kind = m.decoder.kind(s);
-      if (kind === EventKind.EvPhase || kind === EventKind.EvEnd) continue;
-      if ((this.laneOfNode[m.decoder.node(s)] ?? -1) !== lane) continue;
-      const dist = Math.abs(this.x(g, s, v.pxPerEvent) - x);
-      if (dist < bestDist) {
+      if (kind === EventKind.EvPhase || kind === EventKind.EvEnd || kind === EventKind.EvDeliver) continue;
+      if (this.lane(m.decoder.node(s)) !== lane) continue;
+      const dist = Math.abs(this.x(g, m.timeOf(s)) - x);
+      // Events at the same instant share a point; the latest of them wins.
+      if (dist <= bestDist) {
         best = s;
         bestDist = dist;
       }
     }
-    return bestDist <= Math.max(10, v.pxPerEvent / 2) ? best : null;
+    return bestDist <= reach ? best : null;
   }
 }
 
-function tickStep(px: number): number {
-  for (const s of [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]) {
-    if (s * px >= 90) return s;
+interface PlayheadLabel {
+  readonly box: Box;
+  readonly text: string;
+  readonly x: number;
+  /** -1 or 1 when the playhead is left or right of the window, 0 when in it. */
+  readonly side: -1 | 0 | 1;
+}
+
+interface LayerStats {
+  readonly events: number;
+  readonly flights: number;
+  readonly labels: number;
+  readonly unlabelled: number;
+}
+
+/** Placement priority of an event's label: lower goes first. */
+function rank(kind: number): number {
+  switch (kind) {
+    case EventKind.EvViolation:
+      return 0;
+    case EventKind.EvTransition:
+      return 1;
+    default:
+      return 2;
   }
-  return 1000;
 }
 
 function colorFor(p: TimelinePalette, s: FlightStatus): string {
@@ -569,14 +988,44 @@ function colorFor(p: TimelinePalette, s: FlightStatus): string {
 }
 
 function arrowHead(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, filled: boolean): void {
-  const size = 7;
+  const size = 8;
+  ctx.beginPath();
+  ctx.moveTo(x - size * Math.cos(angle - 0.42), y - size * Math.sin(angle - 0.42));
+  ctx.lineTo(x, y);
+  ctx.lineTo(x - size * Math.cos(angle + 0.42), y - size * Math.sin(angle + 0.42));
+  if (filled) {
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+function cross(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x - r, y - r);
+  ctx.lineTo(x + r, y + r);
+  ctx.moveTo(x + r, y - r);
+  ctx.lineTo(x - r, y + r);
+  ctx.stroke();
+}
+
+/** A clock face: a ring with two hands, filled with the background so it reads over a line. */
+function clock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string): void {
+  ctx.fillStyle = fill;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.lineTo(x - size * Math.cos(angle - 0.45), y - size * Math.sin(angle - 0.45));
-  ctx.lineTo(x - size * Math.cos(angle + 0.45), y - size * Math.sin(angle + 0.45));
-  ctx.closePath();
-  if (filled) ctx.fill();
-  else ctx.stroke();
+  ctx.lineTo(x, y - r + 1.5);
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + r - 2, y);
+  ctx.stroke();
 }
 
 function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
@@ -588,4 +1037,18 @@ function diamond(ctx: CanvasRenderingContext2D, x: number, y: number, r: number,
   ctx.lineTo(x - r, y);
   ctx.closePath();
   ctx.fill();
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
 }

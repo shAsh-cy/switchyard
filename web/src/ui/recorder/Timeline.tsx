@@ -3,7 +3,8 @@ import type { PlaybackController } from "../../engine/playback/controller.ts";
 import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
-import { CanvasTimelineRenderer, type TimelineViewState } from "../../engine/timeline/renderer.ts";
+import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
+import { FIT_ZOOM, TimelineViewport, clampZoom, paymentWindow } from "../../engine/timeline/viewport.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
 
@@ -13,27 +14,65 @@ export interface TimelineProps {
   readonly controller: PlaybackController;
   readonly focus: Store<number | null>;
   readonly chain: Store<boolean>;
+  /** Zoom level; the value when the view was last fitted means "fit". */
   readonly zoom: Store<number>;
   readonly theme: Store<Theme>;
   readonly lanes: readonly Lane[];
   readonly label: string;
   /** Id of the element that offers the same content as text. */
   readonly describedBy?: string;
-  readonly height: number;
+  /** Height in CSS pixels, or a CSS length the host element takes. */
+  readonly height: number | string;
   readonly onPick: (seq: number) => void;
+  /** With a selected payment: draw the rest of the traffic dimmed behind it. Off by default. */
+  readonly allTraffic?: Store<boolean>;
+  /** Each change fits the whole selected payment into the view. */
+  readonly fit?: Store<number>;
+  /** Numbered freeze-frame steps by seq. */
+  readonly steps?: ReadonlyMap<number, number> | null;
+  /** Draws messages in flight at the playhead; off under reduced motion. */
+  readonly animate?: boolean;
+}
+
+/** Few enough events to fit a whole run without a selected payment. */
+const SMALL_RUN = 400;
+/** Events either side of the playhead fitted when there is no payment and the run is long. */
+const AROUND = 30;
+/** A pointer that moves less than this between down and up is a click, not a drag. */
+const CLICK_SLOP = 4;
+const WHEEL_ZOOM = 0.0015;
+
+interface Pointer {
+  x: number;
+  y: number;
 }
 
 /**
  * Hosts the canvas and redraws it on playback frames, focus, zoom, theme, and
- * resize. Drawing is coalesced to one frame per animation frame.
+ * resize, coalesced to one draw per animation frame. Owns the time window:
+ * it fits the selected payment, follows the playhead when it leaves the
+ * window, and turns wheel, drag, and pinch into zoom and pan.
  */
 export function Timeline(props: TimelineProps) {
-  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick } = props;
+  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, animate = true } = props;
+  const rendererRef = useRef<CanvasTimelineRenderer | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<TimelineViewState | null>(null);
-  const rendererRef = useRef<CanvasTimelineRenderer | null>(null);
+  const onPickRef = useRef(onPick);
+  const stepsRef = useRef(steps);
+  const redrawRef = useRef<(() => void) | null>(null);
   const [unsupported, setUnsupported] = useState(false);
+
+  useEffect(() => {
+    onPickRef.current = onPick;
+  }, [onPick]);
+
+  // Steps change without moving the window, so they do not rebuild the renderer.
+  useEffect(() => {
+    stepsRef.current = steps;
+    redrawRef.current?.();
+  }, [steps]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -47,20 +86,70 @@ export function Timeline(props: TimelineProps) {
     const renderer = new CanvasTimelineRenderer(ctx);
     rendererRef.current = renderer;
     renderer.setModel(model);
+    const vp = new TimelineViewport(model.startNs, model.endNs);
     let palette = readPalette();
     let pending = 0;
+    let base = zoom.get();
+    let width = 1;
+    let fittedTxn: bigint | null | undefined;
+    let lastPosition = Number.NaN;
+    /** Plot x the next zoom keeps still, set by the wheel and pinch; null means the playhead or centre. */
+    let anchor: number | null = null;
+
+    const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
+    /** Fits the selected payment: at a readable scale around the playhead, or whole when `whole`. */
+    const refit = (whole = false) => {
+      const f = controller.frame;
+      const events = paymentEvents(f.selectedTxn);
+      fittedTxn = f.selectedTxn;
+      base = zoom.get();
+      if (events !== null && events.length > 0 && f.selectedTxn !== null) {
+        const first = model.timeOf(events[0] ?? 1);
+        const last = model.timeOf(events.at(-1) ?? 1);
+        const [a, b] = whole
+          ? [first, last]
+          : paymentWindow(first, last, model.timeOf(Math.max(1, f.seq)), model.typicalHop(f.selectedTxn), vp.plotWidth);
+        vp.fit(a, b);
+      } else if (model.length <= SMALL_RUN) {
+        vp.fit(model.startNs, model.endNs);
+      } else {
+        const s = Math.max(1, f.seq);
+        vp.fit(model.timeOf(s - AROUND), model.timeOf(s + AROUND));
+      }
+      lastPosition = Number.NaN;
+    };
+
     const draw = () => {
       pending = 0;
       const f = controller.frame;
+      if (f.selectedTxn !== fittedTxn) refit();
+      const events = paymentEvents(f.selectedTxn);
+      const focusOnly = f.selectedTxn !== null && allTraffic?.get() !== true;
+      const playheadNs = model.timeAt(f.position, focusOnly ? events : null);
+      if (f.position !== lastPosition) {
+        // Follow the playhead, but within the selected payment only, so its
+        // whole story stays framed while playback crosses other traffic.
+        let target = playheadNs;
+        if (events !== null && events.length > 0) {
+          target = Math.max(model.timeOf(events[0] ?? 1), Math.min(model.timeOf(events.at(-1) ?? 1), playheadNs));
+        }
+        vp.ensureVisible(target);
+        lastPosition = f.position;
+      }
       const fseq = focus.get();
-      const chainSet = chain.get() && fseq !== null ? new Set(index.causalChain(fseq)) : null;
       const v: TimelineViewState = {
         position: f.position,
-        pxPerEvent: zoom.get(),
+        playheadNs,
+        t0: vp.t0,
+        nsPerPx: vp.nsPerPx,
         lanes,
         selectedTxn: f.selectedTxn,
+        paymentEvents: events,
+        allTraffic: allTraffic?.get() === true,
         focus: fseq,
-        chain: chainSet,
+        chain: chain.get() && fseq !== null ? new Set(index.causalChain(fseq)) : null,
+        steps: stepsRef.current,
+        inFlight: animate,
         palette,
       };
       viewRef.current = v;
@@ -69,13 +158,99 @@ export function Timeline(props: TimelineProps) {
     const schedule = () => {
       if (pending === 0) pending = requestAnimationFrame(draw);
     };
+    redrawRef.current = schedule;
     const resize = () => {
-      renderer.resize(wrap.clientWidth, height, window.devicePixelRatio || 1);
+      width = wrap.clientWidth;
+      renderer.resize(width, wrap.clientHeight, window.devicePixelRatio || 1);
+      vp.setWidth(plotWidthFor(width));
+      if (fittedTxn === undefined) refit();
       draw();
     };
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
     resize();
+
+    const onZoom = () => {
+      const plotX = anchor ?? Math.max(0, Math.min(vp.plotWidth, vp.x(viewRef.current?.playheadNs ?? vp.t0)));
+      vp.setZoom((FIT_ZOOM * zoom.get()) / base, plotX);
+      anchor = null;
+      schedule();
+    };
+    const zoomBy = (factor: number, plotX: number) => {
+      anchor = plotX;
+      zoom.set(clampZoom(zoom.get() * factor));
+      anchor = null;
+    };
+
+    // Wheel: vertical zooms around the pointer, horizontal pans. Not passive,
+    // so the page does not scroll while the pointer is over the timeline.
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const plotX = e.offsetX - gutterFor(width);
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+        vp.panBy(-e.deltaX);
+        schedule();
+      } else {
+        zoomBy(Math.exp(-e.deltaY * WHEEL_ZOOM), plotX);
+      }
+    };
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+
+    // Pointers: one drags to pan, two pinch to zoom, a click without movement picks.
+    const pointers = new Map<number, Pointer>();
+    let moved = 0;
+    let pinch = 0;
+    const local = (e: PointerEvent): Pointer => {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const spread = () => {
+      const [a, b] = [...pointers.values()];
+      return a === undefined || b === undefined ? 0 : Math.hypot(a.x - b.x, a.y - b.y);
+    };
+    const onDown = (e: PointerEvent) => {
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, local(e));
+      moved = 0;
+      pinch = spread();
+    };
+    const onMove = (e: PointerEvent) => {
+      const prev = pointers.get(e.pointerId);
+      if (prev === undefined) return;
+      const p = local(e);
+      pointers.set(e.pointerId, p);
+      if (pointers.size >= 2) {
+        const now = spread();
+        const [a, b] = [...pointers.values()];
+        if (pinch > 0 && now > 0 && a !== undefined && b !== undefined) zoomBy(now / pinch, (a.x + b.x) / 2 - gutterFor(width));
+        pinch = now;
+        moved += CLICK_SLOP;
+        return;
+      }
+      const dx = p.x - prev.x;
+      moved += Math.abs(dx) + Math.abs(p.y - prev.y);
+      if (moved > CLICK_SLOP && dx !== 0) {
+        vp.panBy(dx);
+        schedule();
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      const p = pointers.get(e.pointerId);
+      pointers.delete(e.pointerId);
+      pinch = spread();
+      const v = viewRef.current;
+      if (p === undefined || moved > CLICK_SLOP || v === null || pointers.size > 0) return;
+      const seq = renderer.hitTest(p.x, p.y, v);
+      if (seq !== null) onPickRef.current(seq);
+    };
+    const onCancel = (e: PointerEvent) => {
+      pointers.delete(e.pointerId);
+    };
+    canvas.addEventListener("pointerdown", onDown);
+    canvas.addEventListener("pointermove", onMove);
+    canvas.addEventListener("pointerup", onUp);
+    canvas.addEventListener("pointercancel", onCancel);
+
     // Labels are drawn in the self-hosted mono face; redraw once it has loaded.
     let live = true;
     if ("fonts" in document) {
@@ -87,7 +262,12 @@ export function Timeline(props: TimelineProps) {
       controller.subscribe(schedule),
       focus.subscribe(schedule),
       chain.subscribe(schedule),
-      zoom.subscribe(schedule),
+      zoom.subscribe(onZoom),
+      allTraffic?.subscribe(schedule) ?? (() => undefined),
+      fit?.subscribe(() => {
+        refit(true);
+        schedule();
+      }) ?? (() => undefined),
       theme.subscribe(() => {
         palette = readPalette();
         schedule();
@@ -96,20 +276,17 @@ export function Timeline(props: TimelineProps) {
     return () => {
       live = false;
       ro.disconnect();
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointermove", onMove);
+      canvas.removeEventListener("pointerup", onUp);
+      canvas.removeEventListener("pointercancel", onCancel);
       if (pending !== 0) cancelAnimationFrame(pending);
       for (const off of offs) off();
       rendererRef.current = null;
+      redrawRef.current = null;
     };
-  }, [model, index, controller, focus, chain, zoom, theme, lanes, height]);
-
-  const pick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const r = rendererRef.current;
-    const v = viewRef.current;
-    if (r === null || v === null) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const seq = r.hitTest(e.clientX - rect.left, e.clientY - rect.top, v);
-    if (seq !== null) onPick(seq);
-  };
+  }, [model, index, controller, focus, chain, zoom, theme, lanes, allTraffic, fit, animate]);
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-hidden rounded-sm border border-border" style={{ height }}>
@@ -119,14 +296,14 @@ export function Timeline(props: TimelineProps) {
         // The canvas is a picture of the trace; the event table is its text alternative.
         <canvas
           ref={canvasRef}
-          // Assistive technology meets an image. The click is a pointer shortcut for picking an event; the event table
-          // (the transitions list in the sandbox) gives keyboard users the same events.
+          // Assistive technology meets an image. Clicks, drags, and the wheel are pointer shortcuts for picking an
+          // event and moving the window; the event table, the narration, and the zoom buttons give keyboard users
+          // the same.
           // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
           role="img"
           aria-label={props.label}
           aria-describedby={props.describedBy}
-          className="block h-full w-full cursor-crosshair"
-          onClick={pick}
+          className="block h-full w-full cursor-grab touch-pan-y active:cursor-grabbing"
         />
       )}
     </div>

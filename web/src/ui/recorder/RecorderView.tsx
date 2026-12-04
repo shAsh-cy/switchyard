@@ -1,12 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { sameRequest, type ReplayRequest } from "../../engine/sim/engine.ts";
-import type { LoadedRun } from "../../engine/session/recorderSession.ts";
+import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
+import { Store } from "../../engine/session/store.ts";
+import { captionIndexAt, narrate } from "../../engine/narration/narrate.ts";
+import { freezeSteps } from "../../engine/narration/steps.ts";
+import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { StoryInfo } from "../../fixtures/catalog.ts";
 import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { EventTable } from "./EventTable.tsx";
+import { EvidenceStrip } from "./EvidenceStrip.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { Legend } from "./Legend.tsx";
+import { CaptionBar, NarrationList } from "./Narration.tsx";
 import { RunControls } from "./RunControls.tsx";
 import { Scrubber } from "./Scrubber.tsx";
 import { StoryPicker } from "./StoryPicker.tsx";
@@ -16,6 +22,7 @@ import { ViolationCard } from "./ViolationCard.tsx";
 import { Button, Card } from "../components/index.ts";
 
 const TABLE_ID = "event-table";
+const LEGEND_ID = "timeline-legend";
 
 export function RecorderView() {
   const svc = useServices();
@@ -24,13 +31,18 @@ export function RecorderView() {
   const reduced = useReducedMotion();
   const [firstRun, setFirstRun] = useState(() => !svc.prefs.firstRunDone());
   const [share, setShare] = useState<{ link: string; copied: boolean } | null>(null);
+  const narrow = useMediaQuery("(max-width: 640px)");
+  const [runOpen, setRunOpen] = useState(false);
 
   const request = status.kind === "empty" ? null : status.kind === "ready" ? status.run.request : status.request;
   const stories = svc.engine.stories();
   const currentStory = request === null ? null : (stories.find((s) => sameRequest(s, request))?.id ?? null);
+  // The story whose recorded run ends in a caught bug, read from the fixture data.
+  const bugStory = stories.find((s) => s.recorded.violation !== null) ?? null;
 
   const run = (req: ReplayRequest, autoplay: boolean) => {
     setShare(null);
+    recorder.zoom.set(DEFAULT_ZOOM);
     nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null }, "push");
     void recorder.load(req, { autoplay: autoplay && !reduced, atEnd: reduced });
   };
@@ -48,7 +60,9 @@ export function RecorderView() {
     const r = recorder.run;
     if (r === null) return;
     const c = recorder.cursor.get();
+    const route = nav.route.get();
     const link = nav.href({
+      ...route,
       view: "recorder",
       seed: r.request.seed,
       profile: r.request.profile,
@@ -61,23 +75,48 @@ export function RecorderView() {
   };
 
   return (
-    <div className="space-y-4">
-      <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} />
-      <Card>
-        <RunControls
-          key={request === null ? "none" : `${request.seed}-${request.profile}-${request.mutations.join()}`}
-          initial={request}
-          busy={status.kind === "loading"}
-          onRun={(r) => {
-            run(r, true);
-          }}
-          onShare={() => void shareLink()}
-          shareLink={share?.link ?? null}
+    <div className="space-y-3">
+      <h1 className="sr-only">Recorder</h1>
+      <EvidenceStrip
+        onWatchBug={
+          bugStory === null
+            ? null
+            : () => {
+                pickStory(bugStory);
+              }
+        }
+      />
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} />
+        {narrow && (
+          <Button size="sm" icon={runOpen ? "chevron-up" : "chevron-down"} aria-expanded={runOpen} aria-controls="run-controls" onClick={() => { setRunOpen(!runOpen); }}>
+            Run a seed
+          </Button>
+        )}
+        {(!narrow || runOpen) && (
+          <div id="run-controls" className="min-w-0">
+            <RunControls
+              key={request === null ? "none" : `${request.seed}-${request.profile}-${request.mutations.join()}`}
+              initial={request}
+              busy={status.kind === "loading"}
+              onRun={(r) => {
+                run(r, true);
+              }}
+              onShare={() => void shareLink()}
+              shareLink={share?.link ?? null}
+              copied={share?.copied ?? false}
+            />
+          </div>
+        )}
+      </div>
+      {status.kind === "ready" ? (
+        <ReadyRecorder
+          key={status.run.id}
+          run={status.run}
+          summary={stories.find((s) => s.id === currentStory)?.summary ?? null}
+          onShareLink={shareLink}
           copied={share?.copied ?? false}
         />
-      </Card>
-      {status.kind === "ready" ? (
-        <ReadyRecorder run={status.run} onShareLink={shareLink} copied={share?.copied ?? false} />
       ) : status.kind === "error" ? (
         <Card pad="lg" edge="warning" className="flex min-h-[420px] flex-col items-start justify-center gap-2" role="alert" data-testid="run-error">
           <h2 className="text-md font-semibold">This run cannot be shown</h2>
@@ -100,16 +139,59 @@ export function RecorderView() {
   );
 }
 
-function ReadyRecorder({ run, onShareLink, copied }: { readonly run: LoadedRun; readonly onShareLink: () => Promise<void>; readonly copied: boolean }) {
+interface Frozen {
+  readonly seq: number;
+  readonly text: ViolationExplanation;
+}
+
+interface ReadyProps {
+  readonly run: LoadedRun;
+  /** The bundled story's summary, when the run is one. */
+  readonly summary: string | null;
+  readonly onShareLink: () => Promise<void>;
+  readonly copied: boolean;
+}
+
+function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const svc = useServices();
   const { recorder, nav } = svc;
   const cursor = useStore(recorder.cursor);
   const focus = useStore(recorder.focus);
   const chainOn = useStore(recorder.chain);
   const zoom = useStore(recorder.zoom);
+  const reduced = useReducedMotion();
   const narrow = useMediaQuery("(max-width: 640px)");
+  const [allTrafficStore] = useState(() => new Store(false));
+  const [fitStore] = useState(() => new Store(0));
+  const allTraffic = useStore(allTrafficStore);
+  const [legend, setLegend] = useState(() => window.matchMedia("(min-width: 1024px) and (min-height: 860px)").matches);
   const lanes = useMemo(() => run.model.lanesFor(cursor.selectedTxn), [run, cursor.selectedTxn]);
+  const txn = cursor.selectedTxn;
+  const captions = useMemo(() => (txn === null ? [] : narrate(run.decoder, run.index, txn)), [run, txn]);
+  const current = captionIndexAt(captions, cursor.seq);
+
+  // With a payment selected and the rest hidden, playback steps through that payment's events.
+  useEffect(() => {
+    run.controller.setPaymentPlayback(!allTraffic);
+  }, [run, allTraffic]);
+
+  // The freeze-frame stays up while the reader steps through its numbered
+  // events, until playback resumes.
   const explanation = useMemo(() => (cursor.frozenOn === null ? null : recorder.explanation()), [recorder, cursor.frozenOn]);
+  const [frozen, setFrozen] = useState<Frozen | null>(null);
+  useEffect(() => {
+    if (explanation !== null) setFrozen(explanation);
+  }, [explanation]);
+  useEffect(() => {
+    if (cursor.playing) setFrozen(null);
+  }, [cursor.playing]);
+  const steps = useMemo(() => {
+    if (frozen === null) return null;
+    const vtxn = run.decoder.txn(frozen.seq);
+    const caps = vtxn === txn ? captions : narrate(run.decoder, run.index, vtxn);
+    return freezeSteps(run.decoder, caps, run.index.causalChain(frozen.seq), frozen.text.cites);
+  }, [frozen, run, txn, captions]);
+  const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
 
   // Mirror the paused frame into the address bar so a reload reproduces it.
   useEffect(() => {
@@ -125,52 +207,108 @@ function ReadyRecorder({ run, onShareLink, copied }: { readonly run: LoadedRun; 
     if (explanation !== null) svc.announcer.set(`Violation at event ${explanation.seq}. ${explanation.text.headline}`);
   }, [svc.announcer, explanation]);
 
+  const goTo = (seq: number) => {
+    run.controller.seek(seq);
+    recorder.setFocus(seq);
+  };
+  const stepCaption = (i: number) => {
+    const c = captions[Math.max(0, Math.min(captions.length - 1, i))];
+    if (c !== undefined) goTo(c.seq);
+  };
+
   const inspected = focus ?? cursor.seq;
-  const label = `Swimlane timeline of ${run.decoder.length} events across ${lanes.map((l) => l.label).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => `${l.label} (${l.role})`).join(", ")}. Playhead at event ${cursor.seq}.`;
+  // The timeline takes the height the page has left above the fold.
+  const height = narrow ? 320 : `clamp(260px, calc(100svh - ${legend ? 462 : 424}px), 620px)`;
 
   return (
     <>
-      {explanation !== null && (
-        <ViolationCard
-          seq={explanation.seq}
-          text={explanation.text}
-          onCause={() => {
-            recorder.stepToCause();
-          }}
-          onReplay={() => {
-            recorder.replay();
-          }}
-          onCopy={() => void onShareLink()}
-          copied={copied}
-        />
-      )}
-      <Card className="space-y-2" aria-label="Timeline">
-        <Timeline
-          model={run.model}
-          index={run.index}
-          controller={run.controller}
-          focus={recorder.focus}
-          chain={recorder.chain}
-          zoom={recorder.zoom}
-          theme={svc.theme.theme}
-          lanes={lanes}
-          label={label}
-          describedBy={TABLE_ID}
-          height={narrow ? 260 : 320}
-          onPick={(s) => {
-            run.controller.seek(s);
-            recorder.setFocus(s);
-          }}
-        />
-        <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} />
-        <Transport run={run} cursor={cursor} zoom={recorder.zoom} zoomValue={zoom} />
-        <Legend />
-      </Card>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
+          <Timeline
+            model={run.model}
+            index={run.index}
+            controller={run.controller}
+            focus={recorder.focus}
+            chain={recorder.chain}
+            zoom={recorder.zoom}
+            theme={svc.theme.theme}
+            lanes={lanes}
+            label={label}
+            describedBy={TABLE_ID}
+            height={height}
+            allTraffic={allTrafficStore}
+            fit={fitStore}
+            steps={stepNumbers}
+            animate={!reduced}
+            onPick={goTo}
+          />
+          <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} />
+          <Transport
+            run={run}
+            cursor={cursor}
+            zoom={recorder.zoom}
+            zoomValue={zoom}
+            allTraffic={allTraffic}
+            onAllTraffic={(on) => { allTrafficStore.set(on); }}
+            onFit={() => {
+              recorder.zoom.set(DEFAULT_ZOOM);
+              fitStore.update((n) => n + 1);
+            }}
+          />
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />
+            </div>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={legend ? "chevron-up" : "chevron-down"}
+              className="mt-2"
+              aria-expanded={legend}
+              aria-controls={LEGEND_ID}
+              onClick={() => { setLegend(!legend); }}
+            >
+              Legend
+            </Button>
+          </div>
+          {legend && <Legend id={LEGEND_ID} />}
+        </Card>
+        <aside className="min-w-0 xl:relative" aria-label={frozen === null ? "Story of the payment" : "Violation"}>
+          <div className="flex max-h-[28rem] flex-col xl:absolute xl:inset-0 xl:max-h-none">
+            {frozen !== null && steps !== null ? (
+              <ViolationCard
+                seq={frozen.seq}
+                text={frozen.text}
+                steps={steps}
+                onStep={goTo}
+                onCause={() => {
+                  recorder.stepToCause();
+                }}
+                onReplay={() => {
+                  recorder.replay();
+                }}
+                onCopy={() => void onShareLink()}
+                copied={copied}
+              />
+            ) : (
+              <Card className="flex min-h-0 flex-1 flex-col gap-2">
+                <h2 className="text-sm font-semibold">
+                  {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
+                  {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} steps</span>}
+                </h2>
+                {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
+                <NarrationList captions={captions} current={current} onStep={stepCaption} />
+              </Card>
+            )}
+          </div>
+        </aside>
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
         <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />
-        <section aria-labelledby="events-title" className="space-y-1">
+        <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
-          <EventTable id={TABLE_ID} session={recorder} run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} />
+          <EventTable id={TABLE_ID} session={recorder} run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} height={narrow ? 320 : 500} />
         </section>
       </div>
     </>

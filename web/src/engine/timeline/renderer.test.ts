@@ -1,21 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { SYNTHETIC_PARAMS, benchmarkTrace, m05Story } from "../fixtures/stories.ts";
+import { EventKind, MsgKind } from "../../gen/constants.ts";
+import { SYNTHETIC_PARAMS, benchmarkTrace, m05Story, timeoutStory } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
+import { overlaps } from "./labels.ts";
 import { FlightStatus, TimelineModel } from "./model.ts";
-import { CanvasTimelineRenderer, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
+import { CanvasTimelineRenderer, plotWidthFor, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
+import { TimelineViewport } from "./viewport.ts";
 
-/** A 2D context that records call counts and draws nothing. */
-function fakeContext(): { ctx: CanvasRenderingContext2D; calls: Map<string, number> } {
+/** A 2D context that records call counts and the text it was asked to draw, and draws nothing. */
+function fakeContext(): { ctx: CanvasRenderingContext2D; calls: Map<string, number>; text: string[] } {
   const calls = new Map<string, number>();
+  const text: string[] = [];
   const props: Record<string, unknown> = {};
   const ctx = new Proxy(props, {
     get(target, key) {
       if (typeof key !== "string") return undefined;
       if (key in target) return target[key];
       if (key === "canvas") return undefined;
-      return () => {
+      return (...args: unknown[]) => {
         calls.set(key, (calls.get(key) ?? 0) + 1);
+        if (key === "fillText" && typeof args[0] === "string") text.push(args[0]);
       };
     },
     set(target, key, value) {
@@ -23,7 +28,7 @@ function fakeContext(): { ctx: CanvasRenderingContext2D; calls: Map<string, numb
       return true;
     },
   });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
+  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls, text };
 }
 
 const palette: TimelinePalette = {
@@ -68,72 +73,257 @@ describe("TimelineModel", () => {
     const late = seen.some((i) => (model.flightEnd[i] ?? 0) - (model.flightSend[i] ?? 0) > 30);
     expect(late).toBe(true);
   });
+
+  it("maps times to seqs by binary search", () => {
+    const d = model.decoder;
+    for (const s of [1, 20, 57, model.length]) {
+      const t = d.timeNs(s);
+      expect(model.timeOf(s)).toBe(t);
+      expect(model.timeOf(model.firstAtOrAfter(t))).toBe(t);
+      expect(model.timeOf(model.lastAtOrBefore(t))).toBe(t);
+      expect(model.firstAtOrAfter(t)).toBeLessThanOrEqual(s);
+      expect(model.lastAtOrBefore(t)).toBeGreaterThanOrEqual(s);
+    }
+    expect(model.firstAtOrAfter(model.endNs + 1)).toBe(model.length + 1);
+    expect(model.lastAtOrBefore(model.startNs - 1)).toBe(0);
+  });
+
+  it("interpolates the playhead time between the selected payment's events", () => {
+    const index = new TraceIndex(model.decoder);
+    const steps = index.eventsOf(1n);
+    const a = steps[3] ?? 0;
+    const b = steps[4] ?? 0;
+    const ta = model.timeOf(a);
+    const tb = model.timeOf(b);
+    expect(model.timeAt(a, steps)).toBe(ta);
+    expect(model.timeAt(a + (b - a) / 2, steps)).toBeCloseTo((ta + tb) / 2, 3);
+    expect(model.timeAt(b, steps)).toBe(tb);
+    expect(model.timeAt(0)).toBe(model.startNs);
+  });
+
+  it("lists exactly the flights of one payment", () => {
+    const d = model.decoder;
+    const mine = new Set(model.flightsOf(1n));
+    expect(mine.size).toBeGreaterThan(5);
+    for (let i = 0; i < model.flightCount; i++) {
+      expect(mine.has(i)).toBe(d.txn(model.flightSend[i] ?? 1) === 1n);
+    }
+    expect(model.flightsOf(404n)).toHaveLength(0);
+  });
+
+  it("measures a payment's typical hop from its delivered messages", () => {
+    const hop = model.typicalHop(1n);
+    expect(hop).toBeGreaterThan(0);
+    // The median: no more than half of the arrived messages on either side.
+    let shorter = 0;
+    let longer = 0;
+    let arrived = 0;
+    for (const i of model.flightsOf(1n)) {
+      const s = model.flightStatus[i];
+      if (s === FlightStatus.Dropped || s === FlightStatus.Undelivered) continue;
+      const d = model.timeOf(model.flightEnd[i] ?? 0) - model.timeOf(model.flightSend[i] ?? 0);
+      if (d <= 0) continue;
+      arrived++;
+      if (d < hop) shorter++;
+      if (d > hop) longer++;
+    }
+    expect(arrived).toBeGreaterThan(2);
+    expect(shorter).toBeLessThanOrEqual(arrived / 2);
+    expect(longer).toBeLessThanOrEqual(arrived / 2);
+    expect(model.typicalHop(404n)).toBe(0);
+  });
 });
 
 describe("CanvasTimelineRenderer", () => {
   const model = new TimelineModel(new BinaryTraceDecoder(m05Story(m05)));
+  const index = new TraceIndex(model.decoder);
+  const events = index.eventsOf(1n);
+  const WIDTH = 1200;
+  const viewport = (from: number, to: number, width = WIDTH) => {
+    const vp = new TimelineViewport(model.startNs, model.endNs);
+    vp.setWidth(plotWidthFor(width));
+    vp.fit(from, to);
+    return vp;
+  };
+  const fitted = viewport(model.timeOf(events[0] ?? 1), model.timeOf(events.at(-1) ?? 1));
   const view = (over: Partial<TimelineViewState> = {}): TimelineViewState => ({
-    position: 60,
-    pxPerEvent: 18,
+    position: model.length,
+    playheadNs: model.endNs,
+    t0: fitted.t0,
+    nsPerPx: fitted.nsPerPx,
     lanes: model.lanesFor(1n),
     selectedTxn: 1n,
+    paymentEvents: events,
+    allTraffic: false,
     focus: null,
     chain: null,
+    steps: null,
+    inFlight: true,
     palette,
     ...over,
   });
-
-  it("draws only the visible window", () => {
-    const { ctx } = fakeContext();
-    const r = new CanvasTimelineRenderer(ctx);
+  const renderer = (width = WIDTH, height = 360) => {
+    const f = fakeContext();
+    const r = new CanvasTimelineRenderer(f.ctx);
     r.setModel(model);
-    r.resize(400, 300, 1);
-    const stats = r.render(view());
-    expect(stats.to - stats.from).toBeLessThanOrEqual(Math.ceil((400 - 64) / 18) + 1);
-    expect(stats.events).toBeGreaterThan(0);
+    r.resize(width, height, 1);
+    return { r, ...f };
+  };
+
+  it("in focus mode draws only the selected payment's flights", () => {
+    const { r } = renderer();
+    const focus = r.render(view());
+    const flights = model.flightsOf(1n).length;
+    expect(focus.flights).toBe(flights);
+    const all = r.render(view({ allTraffic: true }));
+    expect(all.flights).toBe(flights);
+    expect(all.events).toBeGreaterThan(focus.events);
   });
 
-  it("hit-tests the event under a point", () => {
-    const { ctx } = fakeContext();
-    const r = new CanvasTimelineRenderer(ctx);
-    r.setModel(model);
-    r.resize(1200, 300, 1);
-    const v = view({ position: 89 });
-    const stats = r.render(v);
-    // The violation is at bank2 (lane 3) at the last columns.
-    const laneH = (300 - 24) / 4;
-    let found: number | null = null;
-    for (let x = 104; x < 1200 && found !== 89; x += 2) {
-      found = r.hitTest(x, 24 + laneH * 3.5, v);
+  // The synthetic payment runs its first hops within 4 ms and its deadline 2 s later.
+  const start = model.timeOf(events[0] ?? 1);
+  const early = viewport(start, start + 4_000_000);
+  const deadline = model.timeOf(events.find((s) => model.decoder.kind(s) === EventKind.EvTimer && model.decoder.result(s) === 3) ?? 1);
+  const late = (width: number) => viewport(deadline, deadline + 2_000_000, width);
+
+  it("labels arrows with their message names and outcomes, without overlaps", () => {
+    const { r, text } = renderer();
+    const stats = r.render(view({ t0: early.t0, nsPerPx: early.nsPerPx }));
+    expect(stats.labels).toBeGreaterThanOrEqual(4);
+    expect(stats.unlabelled).toBe(0);
+    expect(text).toContain("Pay");
+    expect(text.some((t) => t.startsWith("ReserveReply RESERVED") || t === "ReserveReply")).toBe(true);
+    r.render(view());
+    expect(text.some((t) => t.startsWith("Credit") && t.endsWith("(lost)"))).toBe(true);
+    expect(text.some((t) => t.endsWith("(delayed)"))).toBe(true);
+    const boxes = r.texts.map((t) => t.box);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i];
+        const b = boxes[j];
+        if (a !== undefined && b !== undefined) expect(overlaps(a, b), `${r.texts[i]?.text} / ${r.texts[j]?.text}`).toBe(false);
+      }
     }
-    expect(found).toBe(89);
-    expect(stats.to).toBe(model.length);
+  });
+
+  it("draws state chips whole, inside the plot, even at its edges", () => {
+    for (const width of [1200, 390]) {
+      const vp = late(width);
+      const { r } = renderer(width, 300);
+      r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
+      const chips = r.texts.filter((t) => t.seq > 0);
+      expect(chips.map((c) => c.text)).toEqual(expect.arrayContaining(["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED", "credit deadline"]));
+      for (const c of chips) {
+        expect(c.box.x).toBeGreaterThanOrEqual(0);
+        expect(c.box.x + c.box.w).toBeLessThanOrEqual(width);
+      }
+    }
+    // The last transition sits at the right edge of a window that ends on it.
+    const last = events.filter((s) => model.decoder.kind(s) === EventKind.EvTransition).at(-1) ?? 1;
+    const { r } = renderer();
+    r.render(view({ t0: model.timeOf(last) - 1000 * fitted.nsPerPx }));
+    for (const c of r.texts) expect(c.box.x + c.box.w).toBeLessThanOrEqual(WIDTH);
+  });
+
+  it("labels the playhead and never draws a tick label over it", () => {
+    const { r, text } = renderer();
+    const mid = events[Math.floor(events.length / 2)] ?? 1;
+    r.render(view({ position: mid, playheadNs: model.timeOf(mid) }));
+    const labels = text.filter((t) => / (s|ms|us|ns)$/.test(t));
+    expect(new Set(labels).size).toBe(labels.length);
+    expect(labels.length).toBeGreaterThan(2);
+  });
+
+  it("hit-tests the event under a point, and a click on a chip picks its transition", () => {
+    const { r } = renderer();
+    const v = view();
+    r.render(v);
+    const chip = r.texts.find((t) => t.seq > 0);
+    if (chip === undefined) throw new Error("no chip");
+    expect(r.hitTest(chip.box.x + chip.box.w / 2, chip.box.y + chip.box.h / 2, v)).toBe(chip.seq);
+    const violation = index.violations[0] ?? 0;
+    const laneH = (360 - 26 - 6) / 4;
+    let found: number | null = null;
+    for (let x = 116; x < WIDTH && found !== violation; x += 1) {
+      found = r.hitTest(x, 26 + laneH * 3.5, v);
+    }
+    expect(found).toBe(violation);
+  });
+
+  it("numbers the steps of a freeze-frame on the timeline", () => {
+    const { r, text } = renderer();
+    const violation = index.violations[0] ?? 0;
+    r.render(view({ steps: new Map([[violation, 1]]), chain: new Set(index.causalChain(violation)) }));
+    expect(text).toContain("1");
+  });
+
+  it("labels the crash band quietly with the node's name", () => {
+    const crash = model.crashes[0];
+    if (crash === undefined) throw new Error("no crash");
+    const vp = viewport(model.timeOf(crash.start), model.timeOf(crash.end));
+    const { r, text } = renderer();
+    r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
+    expect(text).toContain("bank1 down");
+  });
+
+  it("labels a partition between two lanes of the payment", () => {
+    const tm = new TimelineModel(new BinaryTraceDecoder(timeoutStory(SYNTHETIC_PARAMS.timeout)));
+    const p = tm.partitions[0];
+    if (p === undefined) throw new Error("no partition");
+    const vp = new TimelineViewport(tm.startNs, tm.endNs);
+    vp.setWidth(plotWidthFor(WIDTH));
+    vp.fit(tm.timeOf(p.start), tm.timeOf(p.end));
+    const f = fakeContext();
+    const r = new CanvasTimelineRenderer(f.ctx);
+    r.setModel(tm);
+    r.resize(WIDTH, 360, 1);
+    const ix = new TraceIndex(tm.decoder);
+    r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx, lanes: tm.lanesFor(1n), paymentEvents: ix.eventsOf(1n) }));
+    expect(f.text).toContain("partition");
+    const sends = ix.eventsOf(1n).filter((s) => tm.decoder.kind(s) === EventKind.EvSend && tm.decoder.msg(s) === MsgKind.MsgCreditCancel);
+    expect(sends.length).toBeGreaterThan(0);
   });
 
   it("renders a 100,000-event trace within a 60 fps frame budget while scrubbing", () => {
     const big = new TimelineModel(new BinaryTraceDecoder(benchmarkTrace(2800)));
     expect(big.length).toBeGreaterThanOrEqual(100_000);
-    const index = new TraceIndex(big.decoder);
-    expect(index.violations).toEqual([]);
+    const bigIndex = new TraceIndex(big.decoder);
+    expect(bigIndex.violations).toEqual([]);
     const { ctx } = fakeContext();
     const r = new CanvasTimelineRenderer(ctx);
     r.setModel(big);
     r.resize(1440, 420, 2);
     const frames = 600;
     const results: Record<string, number> = {};
-    for (const px of [18, 2]) {
+    const meanGap = (big.endNs - big.startNs) / big.length;
+    const paymentEvents = bigIndex.eventsOf(5n);
+    // About 400 and about 4,000 events in view, all traffic drawn behind the payment.
+    for (const [name, perPx] of [["near", 0.3], ["far", 3]] as const) {
+      const nsPerPx = meanGap * perPx;
       const t0 = performance.now();
       for (let i = 0; i < frames; i++) {
         const position = (i * 997) % big.length;
-        r.render(view({ position, pxPerEvent: px, lanes: big.lanesFor(5n), selectedTxn: 5n }));
+        const playheadNs = big.timeOf(position);
+        r.render(
+          view({
+            position,
+            playheadNs,
+            t0: playheadNs - nsPerPx * 400,
+            nsPerPx,
+            lanes: big.lanesFor(5n),
+            selectedTxn: 5n,
+            paymentEvents,
+            allTraffic: true,
+          }),
+        );
       }
-      results[`px${px}`] = (performance.now() - t0) / frames;
+      results[name] = (performance.now() - t0) / frames;
     }
     console.log(
       `timeline frame cost on ${big.length} events (JS side, no rasterisation): ` +
-        `${results.px18?.toFixed(3)} ms at 18 px/event, ${results.px2?.toFixed(3)} ms at 2 px/event`,
+        `${results.near?.toFixed(3)} ms near, ${results.far?.toFixed(3)} ms far`,
     );
-    expect(results.px18).toBeLessThan(16.7);
-    expect(results.px2).toBeLessThan(16.7);
+    expect(results.near).toBeLessThan(16.7);
+    expect(results.far).toBeLessThan(16.7);
   });
 });
