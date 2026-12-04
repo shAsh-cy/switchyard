@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "measured": true,
-  "generated_at": "2026-12-04T21:17:17Z",
-  "commit": "fea359e3149d50e4a372461aa3c0901debecc212",
+  "generated_at": "2026-12-04T22:36:24Z",
+  "commit": "0972f4ba767c0f4df9fdcc25bff4c7088ca65524-dirty",
   "command": "switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json",
   "searches": 20,
   "max_seeds": 200000,
@@ -36,11 +36,11 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 184,
+      "median_ms": 193,
       "fired": {
         "I8": 20
       },
-      "example_seed": 11000000082
+      "example_seed": 3000000024
     },
     {
       "id": "M03",
@@ -54,7 +54,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 585,
+      "median_ms": 358,
       "fired": {
         "I7": 20
       },
@@ -72,7 +72,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 731,
+      "median_ms": 439,
       "fired": {
         "I3": 20
       },
@@ -89,12 +89,12 @@
       "diff": "--- a/internal/core/bank/tables.go\n+++ b/internal/core/bank/tables.go (M05)\n@@ internal/core/bank/tables.go:133 func (b *Bank) cancel(_ *core.Message, rec *txnRec) outcome @@\n \t\t// A cancel for an unseen transaction leaves a tombstone so that a late\n \t\t// Credit is refused. Mutation M05 skips the tombstone here.\n-\t\trec.credit = core.CreditCancelled\n \t\treturn answer(core.ResultCancelled, core.ReasonNone, 0)\n \tcase core.CreditApplied:\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 10,
-      "median_ms": 808,
+      "median_seeds": 6,
+      "median_ms": 714,
       "fired": {
         "I3": 20
       },
-      "example_seed": 18000000148
+      "example_seed": 2000000016
     },
     {
       "id": "M06",
@@ -109,13 +109,13 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 75,
+      "median_ms": 219,
       "fired": {
-        "I3": 15,
-        "I7": 3,
+        "I3": 17,
+        "I7": 1,
         "I8": 2
       },
-      "example_seed": 18000000129
+      "example_seed": 6000000044
     },
     {
       "id": "M07",
@@ -129,7 +129,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 6,
+      "median_ms": 1,
       "fired": {
         "I6": 20
       },
@@ -146,8 +146,8 @@
       "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M08)\n@@ internal/core/switching/switch.go:342 func (s *Switch) retry(id core.TxnID, t *txn) @@\n \t\treturn\n \t}\n+\t// Each attempt is a new request, so it gets a new msg_id.\n+\tt.req.ID = core.MsgID(s.env.Rand.Uint64())\n \ts.send(\u0026t.req)\n \tt.attempt++\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 1,
-      "median_ms": 414,
+      "median_seeds": 2,
+      "median_ms": 455,
       "fired": {
         "I8": 20
       },
@@ -164,15 +164,14 @@
       "diff": "--- a/internal/sim/wal.go\n+++ b/internal/sim/wal.go (M09)\n@@ internal/sim/wal.go:400 func (s *walStore) recoverTail(pos int) error @@\n // as the end of the log.\n func (s *walStore) recoverTail(pos int) error {\n+\tif kept := s.wholeOps(pos); kept \u003e 0 {\n+\t\ts.log = s.log[:pos+walHeaderSize+kept]\n+\t\ts.seal(pos, kept)\n+\t\treturn s.apply(pos)\n+\t}\n \ts.log = s.log[:pos]\n \treturn nil\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 2,
-      "median_ms": 97,
+      "median_seeds": 1,
+      "median_ms": 106,
       "fired": {
         "I1": 9,
-        "I3": 2,
-        "I4": 3,
-        "I5": 6
+        "I4": 4,
+        "I5": 7
       },
-      "example_seed": 6000000044
+      "example_seed": 15000000106
     },
     {
       "id": "M10",
@@ -185,12 +184,12 @@
       "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M10)\n@@ internal/core/switching/switch.go:102 func (s *Switch) Recover() error @@\n \t\t}\n \t\ts.send(\u0026t.req)\n-\t\ts.rearm(id, t)\n \t}\n \treturn nil\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 6,
-      "median_ms": 486,
+      "median_seeds": 4,
+      "median_ms": 269,
       "fired": {
         "I8": 20
       },
-      "example_seed": 11000000094
+      "example_seed": 4000000032
     },
     {
       "id": "M11",
@@ -204,7 +203,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 100,
+      "median_ms": 74,
       "fired": {
         "I9": 20
       },
@@ -222,12 +221,12 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 0,
+      "median_ms": 3,
       "fired": {
         "I11": 2,
         "I2": 18
       },
-      "example_seed": 1000000008
+      "example_seed": 14000000099
     },
     {
       "id": "M13",
@@ -243,14 +242,16 @@
       "diff": "--- a/internal/sim/wal.go\n+++ b/internal/sim/wal.go (M13)\n@@ internal/sim/wal.go:175 func (s *walStore) land() (bool, error) @@\n \tr := s.late[0]\n \ts.late = s.late[1:]\n-\tif r.gen != s.gen {\n-\t\treturn false, nil\n-\t}\n \tstart := len(s.log)\n \ts.log = append(s.log, r.rec...)\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 2,
-      "median_ms": 97,
+      "median_seeds": 3,
+      "median_ms": 147,
       "fired": {
+        "I1": 1,
         "I2": 10,
         "I3": 3,
-        "I5": 7
+        "I5": 5,
+        "I8": 1
       },
-      "example_seed": 4000000029
+      "example_seed": 6000000048
     },
     {
       "id": "M14",
@@ -264,7 +265,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 102,
+      "median_ms": 60,
       "fired": {
         "I10": 20
       },
@@ -282,11 +283,11 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 17,
+      "median_ms": 18,
       "fired": {
         "I10": 20
       },
-      "example_seed": 7000000050
+      "example_seed": 1
     },
     {
       "id": "M16",
@@ -299,12 +300,33 @@
       "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M16)\n@@ internal/core/switching/switch.go:281 func (s *Switch) settle(id core.TxnID) error @@\n // outcome that a crash could still undo. Mutation M16 notifies first.\n func (s *Switch) settle(id core.TxnID) error {\n-\tif err := s.commit(id, \u0026s.next); err != nil {\n-\t\treturn err\n-\t}\n-\ts.notify(id, s.next.state)\n-\treturn nil\n+\t// The outcome is decided, so tell the PSP while the commit is\n+\t// written.\n+\ts.notify(id, s.next.state)\n+\treturn s.commit(id, \u0026s.next)\n }\n \n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 2,
-      "median_ms": 70,
+      "median_seeds": 4,
+      "median_ms": 226,
       "fired": {
         "I5": 20
       },
-      "example_seed": 9000000066
+      "example_seed": 9000000092
+    },
+    {
+      "id": "M17",
+      "title": "Group replies before its commit",
+      "description": "Group commit sends a group's messages before the write that makes the group durable, so a crash in that write lets replies and requests escape for steps that never happened.",
+      "notes": "The bug is in internal/groupcommit, which the runtime and the simulator share, so only runs whose profile groups can show it (the swarm profile groups on about half of its seeds; --group on forces it). It needs a storage crash inside a group's commit, after which another node acts on a message whose cause was lost.",
+      "expected": [
+        "I3",
+        "I5"
+      ],
+      "diff": "--- a/internal/groupcommit/groupcommit.go\n+++ b/internal/groupcommit/groupcommit.go (M17)\n@@ internal/groupcommit/groupcommit.go:147 func (g *Group[O, A]) Commit(r Releaser[O, A]) error @@\n func (g *Group[O, A]) Commit(r Releaser[O, A]) error {\n \tdefer g.reset()\n+\tg.releaseSends(r)\n \tif g.merged.Len() \u003e 0 {\n \t\tif err := g.real.Update(\u0026g.merged); err != nil {\n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 3,
+      "median_ms": 152,
+      "fired": {
+        "I3": 7,
+        "I5": 12,
+        "I8": 1
+      },
+      "example_seed": 8000000064
     }
   ]
 }
