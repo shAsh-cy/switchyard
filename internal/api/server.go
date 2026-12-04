@@ -29,7 +29,12 @@ type Correlator interface {
 
 // Trails wakes long polls when a payment's audit trail changes.
 type Trails interface {
+	// Await returns the trail once the PSP holds a terminal status, or
+	// when ctx ends.
 	Await(ctx context.Context, txn core.TxnID) runtime.Trail
+	// AwaitSettled returns the trail once the switch or the PSP holds a
+	// terminal status (runtime.Trail.Settled), or when ctx ends.
+	AwaitSettled(ctx context.Context, txn core.TxnID) runtime.Trail
 }
 
 // ScenarioRegistry registers scenario payees with the transport hook.

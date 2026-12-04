@@ -110,28 +110,6 @@ describe("TimelineModel", () => {
     }
     expect(model.flightsOf(404n)).toHaveLength(0);
   });
-
-  it("measures a payment's typical hop from its delivered messages", () => {
-    const hop = model.typicalHop(1n);
-    expect(hop).toBeGreaterThan(0);
-    // The median: no more than half of the arrived messages on either side.
-    let shorter = 0;
-    let longer = 0;
-    let arrived = 0;
-    for (const i of model.flightsOf(1n)) {
-      const s = model.flightStatus[i];
-      if (s === FlightStatus.Dropped || s === FlightStatus.Undelivered) continue;
-      const d = model.timeOf(model.flightEnd[i] ?? 0) - model.timeOf(model.flightSend[i] ?? 0);
-      if (d <= 0) continue;
-      arrived++;
-      if (d < hop) shorter++;
-      if (d > hop) longer++;
-    }
-    expect(arrived).toBeGreaterThan(2);
-    expect(shorter).toBeLessThanOrEqual(arrived / 2);
-    expect(longer).toBeLessThanOrEqual(arrived / 2);
-    expect(model.typicalHop(404n)).toBe(0);
-  });
 });
 
 describe("CanvasTimelineRenderer", () => {
@@ -256,6 +234,63 @@ describe("CanvasTimelineRenderer", () => {
     r.render(view({ steps: new Map([[violation, 1]]), chain: new Set(index.causalChain(violation)) }));
     expect(text).toContain("1");
   });
+
+  it("draws every step badge of a fitted freeze-frame, on its lane, clear of other badges and labels", () => {
+    const violation = index.violations[0] ?? 0;
+    const chain = index.causalChain(violation);
+    const steps = new Map(chain.slice(-7).map((s, i) => [s, i + 1]));
+    const seqs = [...steps.keys()];
+    const vp = viewport(model.timeOf(Math.min(...seqs)), model.timeOf(Math.max(...seqs)));
+    const { r } = renderer();
+    r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx, position: violation, playheadNs: model.timeOf(violation), steps, chain: new Set(chain) }));
+    const badges = r.stepBadges;
+    expect(badges.map((b) => b.n).sort((a, b) => a - b)).toEqual([...steps.values()].sort((a, b) => a - b));
+    const box = (b: { x: number; y: number }) => ({ x: b.x - 6, y: b.y - 6, w: 12, h: 12 });
+    for (let i = 0; i < badges.length; i++) {
+      const a = badges[i];
+      if (a === undefined) continue;
+      for (const b of badges.slice(i + 1)) expect(overlaps(box(a), box(b)), `badges ${a.n} and ${b.n}`).toBe(false);
+      for (const t of r.texts) expect(overlaps(box(a), t.box), `badge ${a.n} and ${t.text}`).toBe(false);
+    }
+  });
+
+  it("keeps the violation's label off its own red line", () => {
+    const violation = index.violations[0] ?? 0;
+    const { r } = renderer();
+    r.render(view({ position: violation, playheadNs: model.timeOf(violation) }));
+    const label = r.texts.find((t) => t.seq === violation);
+    if (label === undefined) throw new Error("no violation label");
+    const x = 116 + (model.timeOf(violation) - fitted.t0) / fitted.nsPerPx;
+    expect(x < label.box.x || x > label.box.x + label.box.w).toBe(true);
+  });
+
+  it("names where a lost message was going", () => {
+    const { r, text } = renderer();
+    r.render(view());
+    expect(text.some((t) => /^Credit to bank\d \(lost\)$/.test(t))).toBe(true);
+  });
+
+  it("says where an arrow that enters from the left edge came from", () => {
+    // The payment's longest message, with the window starting halfway along it.
+    let longest = -1;
+    let span = 0;
+    for (const i of model.flightsOf(1n)) {
+      const end = model.flightEnd[i] ?? 0;
+      if (end > model.length) continue;
+      const d = model.timeOf(end) - model.timeOf(model.flightSend[i] ?? 0);
+      if (d > span) {
+        span = d;
+        longest = i;
+      }
+    }
+    const send = model.flightSend[longest] ?? 1;
+    const from = model.timeOf(send) + span / 2;
+    const vp = viewport(from, from + span);
+    const { r, text } = renderer();
+    r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
+    expect(text.some((t) => t.startsWith("from "))).toBe(true);
+  });
+
 
   it("labels the crash band quietly with the node's name", () => {
     const crash = model.crashes[0];

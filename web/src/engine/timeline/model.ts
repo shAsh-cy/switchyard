@@ -188,23 +188,6 @@ export class TimelineModel {
     return this.byTxn.get(txn) ?? EMPTY;
   }
 
-  /**
-   * Median send-to-arrival time of a payment's delivered messages, in
-   * nanoseconds, or 0 when none arrived. The timeline sets its default scale
-   * so that a typical arrow is long enough to label.
-   */
-  typicalHop(txn: bigint): number {
-    const hops: number[] = [];
-    for (const i of this.flightsOf(txn)) {
-      const status = this.flightStatus[i] ?? 0;
-      if (status === FlightStatus.Dropped || status === FlightStatus.Undelivered) continue;
-      const d = this.timeOf(this.flightEnd[i] ?? 0) - this.timeOf(this.flightSend[i] ?? 0);
-      if (d > 0) hops.push(d);
-    }
-    hops.sort((a, b) => a - b);
-    return hops[Math.floor(hops.length / 2)] ?? 0;
-  }
-
   get flightCount(): number {
     return this.flightSend.length;
   }

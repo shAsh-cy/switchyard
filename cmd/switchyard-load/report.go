@@ -23,9 +23,10 @@ const (
 	targetRoundTrips = 16
 	// apiSequentialCommits are the durable commits of the API that a
 	// payment waits for besides the actors': the idempotency record's
-	// insert before the payment starts, and the stored response after it
-	// ends.
-	apiSequentialCommits = 2
+	// insert before the payment starts. The payment row is written while
+	// the actors run, and the stored response and the read model while the
+	// PSP commits the terminal status, so none of them adds to the path.
+	apiSequentialCommits = 1
 )
 
 // Server-Timing stage that the terminal-to-response target reads.
@@ -108,9 +109,11 @@ func (r *report) writeStages(b *bytes.Buffer) {
 		"`Server-Timing` header (`SWITCHYARD_STAGE_TIMING=1`, set by `switchyard-load` only). Percentiles are " +
 		"over every completed payment of the measured runs at each concurrency. API stages, in request order: " +
 		"`auth` (API key and account checks), `idem-begin` (idempotency record insert), `cap` (payments per " +
-		"sandbox), `submit` (from handing ClientPay to the PSP until its Pay leaves), `create` (payment row), " +
-		"`read-model` (waiting for the read model), `outcome` (waiting for the terminal status and building " +
-		"the response), `idem-complete` (storing the response). Actor stages are summed over the payment's " +
+		"sandbox), `submit` (from handing ClientPay to the PSP until its Pay leaves), `create` (payment row, " +
+		"written while the payment runs), `outcome` (from the end of `submit` until the switch's terminal " +
+		"status is observed and the response is built), then, at the same time, `idem-complete` (storing the " +
+		"response), `read-model` (waiting for the read model), and `psp-confirm` (waiting for the PSP to " +
+		"commit the terminal status, which the response waits for). Actor stages are summed over the payment's " +
 		"steps: `<role>-queue` is the time its messages waited in that role's mailboxes, `<role>-commit` the " +
 		"time in durable commits that held one of its steps. `terminal-to-response` runs from the end of the " +
 		"switch's terminal commit to the response; `total` is the server's time for the request. The last two " +
@@ -220,8 +223,9 @@ func (r *report) writeTargets(b *bytes.Buffer) {
 		update := percentile(s.sortedEach(), p50)
 		floor := time.Duration(commits) * update
 		fmt.Fprintf(b, "Commit floor at concurrency 1: %d sequential durable commits (the median of %d actor "+
-			"commits per payment, plus %d of the API: the idempotency record before the payment and the stored "+
-			"response after it) times the median actor commit, %s, measured in the same runs: %s.\n\n",
+			"commits per payment, plus %d of the API: the idempotency record before the payment; the payment "+
+			"row, the stored response, and the read model are written while actors commit) times the median "+
+			"actor commit, %s, measured in the same runs: %s.\n\n",
 			commits, s.medianCommits(), apiSequentialCommits, ms(update), ms(floor))
 		b.WriteString("| Target | Limit | Measured | Verdict |\n|---|---|---|---|\n")
 		tr := percentile(s.sorted(stageTerminalToResponse), p50)

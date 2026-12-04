@@ -22,9 +22,10 @@ export const MutationID = {
   M14: 14,
   M15: 15,
   M16: 16,
+  M17: 17,
 } as const;
 export type MutationID = (typeof MutationID)[keyof typeof MutationID];
-export const MutationCount = 16;
+export const MutationCount = 17;
 
 // ---- package core ----
 

@@ -24,25 +24,19 @@ export function zoomStep(level: number, dir: 1 | -1): number {
   return clampZoom(dir === 1 ? level * ZOOM_STEP : level / ZOOM_STEP);
 }
 
-/** A typical arrow is drawn at least this long by the default fit, so its label fits beside it. */
-export const READABLE_HOP_PX = 90;
-
-/**
- * The range the timeline fits for a payment. The whole payment when its
- * typical hop is then at least READABLE_HOP_PX long; otherwise (a payment
- * whose hops take milliseconds and whose deadline takes seconds) the
- * readable-scale window inside the payment around time `at`, which the
- * timeline then follows as the playhead moves.
- */
-export function paymentWindow(firstNs: number, lastNs: number, atNs: number, hopNs: number, plotPx: number): [number, number] {
-  const span = lastNs - firstNs;
-  const usable = plotPx * (1 - 2 * FIT_PAD);
-  if (hopNs <= 0 || span <= 0 || (hopNs / span) * usable >= READABLE_HOP_PX) return [firstNs, lastNs];
-  const w = Math.max(MIN_FIT_NS, (hopNs * usable) / READABLE_HOP_PX);
-  if (w >= span) return [firstNs, lastNs];
-  const from = Math.max(firstNs, Math.min(lastNs - w, atNs - w * 0.35));
-  return [from, from + w];
+/** A range of events by sequence number, both ends included. */
+export interface SeqRange {
+  readonly from: number;
+  readonly to: number;
 }
+
+/** The virtual times of a range's first and last event, in order, for fitting it into view. */
+export function seqRange(times: { timeOf(seq: number): number }, r: SeqRange): [number, number] {
+  const a = times.timeOf(r.from);
+  const b = times.timeOf(r.to);
+  return a <= b ? [a, b] : [b, a];
+}
+
 
 /**
  * The visible window of a linear time axis: which virtual time sits at the

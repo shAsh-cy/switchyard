@@ -95,6 +95,12 @@ func checkPaymentOutcomes(t *testing.T, e *env) {
 		if p.Transitions[0].State != "INITIATED" || p.Transitions[len(p.Transitions)-1].State != c.want {
 			t.Fatalf("%s: transitions = %+v", c.scenario, p.Transitions)
 		}
+		// The response is built once the switch is terminal but leaves only
+		// once the PSP holds the same status.
+		txn, _ := api.ParsePayment(p.ID)
+		if tr, _ := e.d.Tracker.Watch(txn); tr.Status().String() != c.want {
+			t.Fatalf("%s: PSP status at response = %s", c.scenario, tr.Status())
+		}
 	}
 	a := e.account(sb.APIKey, payer, "")
 	if a.Available != int64(api.DefaultOpening)-100_00 || a.Held != 0 {

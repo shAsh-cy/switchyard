@@ -17,8 +17,9 @@ type Transition struct {
 }
 
 // Trail is the audit trail of one payment: the switch's transitions and the
-// PSP's state. The status reported to clients comes from the PSP, which
-// never reports a terminal status it has not received from the switch.
+// PSP's state. Status is the PSP's view, which never holds a terminal
+// status it has not received from the switch; Settled is the switch's
+// durable terminal status, which the PSP's view reaches one commit later.
 type Trail struct {
 	Transitions []Transition
 	PSP         core.PSPState
@@ -34,6 +35,24 @@ func (t *Trail) Status() core.PaymentStatus {
 	case core.PSPReversed:
 		return core.StatusReversed
 	case core.PSPNone, core.PSPSubmitted, core.PSPPending:
+	}
+	return core.StatusPending
+}
+
+// Settled returns the terminal status of the payment once the switch has
+// made one durable or the PSP holds one, and PENDING before that. It runs
+// ahead of Status by the PSP's commit of the switch's notification. The
+// switch's transitions are observed only with the commit that made them
+// durable (ADR 0013), and a terminal state never changes (I5), so the PSP
+// reports the same status once it learns it (ADR 0016).
+func (t *Trail) Settled() core.PaymentStatus {
+	if st := t.Status(); st.Terminal() {
+		return st
+	}
+	for _, tr := range t.Transitions {
+		if tr.State.Terminal() {
+			return tr.State.Status()
+		}
 	}
 	return core.StatusPending
 }
@@ -111,9 +130,20 @@ func (t *Tracker) Watch(txn core.TxnID) (Trail, <-chan struct{}) {
 // Await returns the trail of txn once its status is terminal, or the
 // latest trail when ctx ends. It wakes only on changes, never on a timer.
 func (t *Tracker) Await(ctx context.Context, txn core.TxnID) Trail {
+	return t.await(ctx, txn, (*Trail).Status)
+}
+
+// AwaitSettled is Await with Settled in place of Status: it returns as
+// soon as the switch's terminal transition is observed, usually one PSP
+// commit before Await would.
+func (t *Tracker) AwaitSettled(ctx context.Context, txn core.TxnID) Trail {
+	return t.await(ctx, txn, (*Trail).Settled)
+}
+
+func (t *Tracker) await(ctx context.Context, txn core.TxnID, status func(*Trail) core.PaymentStatus) Trail {
 	for {
 		tr, changed := t.Watch(txn)
-		if tr.Status().Terminal() {
+		if status(&tr).Terminal() {
 			return tr
 		}
 		select {

@@ -193,7 +193,7 @@ func TestReportMentionsTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"| p99 at concurrency 16 (median run) | 100.0 ms | 1.0 ms | met |",
-		"commit floor + 10.0 ms = 21.0 ms | 15.0 ms | met |", "| 5.0 ms | 3.0 ms | met |",
+		"commit floor + 10.0 ms = 20.0 ms | 15.0 ms | met |", "| 5.0 ms | 3.0 ms | met |",
 		"| Database round trips per payment | 16 | 14.0 | met |", "| `terminal-to-response` (ms) | 3.0 |",
 		"| one key per payment | 1 |", "Round trips per payment"} {
 		if !strings.Contains(b.String(), want) {

@@ -1,8 +1,9 @@
 import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState, TimerKind } from "../../gen/constants.ts";
 import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
+import { formatTimeNs } from "../model/units.ts";
 import { formatAxisTime, timeTicks } from "./axis.ts";
-import { LabelPlacer, clampInto, type Box } from "./labels.ts";
+import { LabelPlacer, clampInto, layoutBadges, segmentHitsBox, type Badge, type Box, type Segment } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 
 export interface TimelinePalette {
@@ -93,7 +94,13 @@ const LABEL_BUDGET = 240;
 const CHIP_H = 16;
 const LABEL_H = 15;
 const FUTURE_ALPHA = 0.3;
-const BACKGROUND_ALPHA = 0.22;
+const BACKGROUND_ALPHA = 0.35;
+/** Labels avoid crossing arrows only while at most this many arrows are in view. */
+const SEGMENT_BUDGET = 300;
+/** Radius of a freeze-frame step badge. */
+const BADGE_R = 8;
+/** How far the drawn part of a lost message's arrow reaches towards its destination. */
+const LOST_REACH = 0.55;
 const TICK_GAP_PX = 120;
 
 /** Width of the lane-label gutter for a canvas width. */
@@ -117,26 +124,40 @@ interface Geometry {
   readonly to: number;
 }
 
+interface FlightGeo extends Segment {
+  readonly i: number;
+}
+
 interface ArrowLabel {
   readonly full: string;
   readonly short: string;
   readonly color: string;
-  readonly alpha: number;
+  /** Not yet reached by the playhead, or off the causal chain: drawn muted. */
+  readonly dim: boolean;
   readonly x0: number;
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
+  /** Where an arrow that enters from the left edge came from, or null when its start is in view. */
+  readonly origin: string | null;
 }
 
 interface PlacedText {
   readonly box: Box;
   readonly text: string;
   readonly color: string;
-  readonly alpha: number;
+  /** Muted: dim text colour and a dashed border, at full opacity so it stays legible. */
+  readonly dim: boolean;
   readonly seq: number;
   readonly border: string | null;
   readonly bold: boolean;
   readonly size: number;
+}
+
+/** Soft obstacles a label should not sit on: arrows, and the playhead and violation lines. */
+interface Avoid {
+  readonly crossesArrow: (b: Box) => boolean;
+  readonly onLine: (b: Box) => boolean;
 }
 
 const ARROW_FONT = 11;
@@ -183,6 +204,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private readonly widths = new Map<string, number>();
   /** Chips drawn in the last frame, so a click on one picks its event. */
   private chips: PlacedText[] = [];
+  /** Freeze-frame step badges drawn in the last frame. */
+  private badges: readonly Badge[] = [];
 
   constructor(ctx: CanvasRenderingContext2D) {
     this.ctx = ctx;
@@ -195,6 +218,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** Text drawn on the plot in the last frame: state chips, deadline and violation labels, arrow labels. */
   get texts(): readonly { readonly box: Box; readonly text: string; readonly seq: number }[] {
     return this.chips;
+  }
+
+  /** Freeze-frame step badges drawn in the last frame, at their centres. */
+  get stepBadges(): readonly Badge[] {
+    return this.badges;
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -261,6 +289,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, this.width, this.height);
     this.chips = [];
+    this.badges = [];
     const model = this.model;
     if (model === null || v.lanes.length === 0) {
       return { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0 };
@@ -584,39 +613,62 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   private drawLayer(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[], events: readonly number[]): LayerStats {
     const placer = new LabelPlacer({ x: g.gutter + 2, y: RULER + 2, w: g.right - g.gutter - 2, h: this.height - RULER - 4 });
-    // Labels claim space in order of importance: the violation, state chips, deadlines, then arrows.
-    const texts = events.length <= LABEL_BUDGET * 2 ? this.placeEventTexts(g, v, m, events, placer) : [];
-    const arrows: ArrowLabel[] = [];
+    const geos: FlightGeo[] = [];
     for (const i of flights) {
-      const label = this.drawFlight(g, v, m, i);
-      if (label !== null) arrows.push(label);
+      const geo = this.flightGeometry(g, m, i);
+      if (geo !== null) geos.push({ i, ...geo });
     }
+    const avoid = this.obstacles(g, v, m, events, geos);
+    // Step badges sit on their events and claim their space first.
+    const badges = this.layoutSteps(g, v, m);
+    const inset = BADGE_R - 2;
+    for (const b of badges) placer.block({ x: b.x - inset, y: b.y - inset, w: 2 * inset, h: 2 * inset });
+    // Labels claim space in order of importance: the violation, state chips, deadlines, then arrows.
+    const texts = events.length <= LABEL_BUDGET * 2 ? this.placeEventTexts(g, v, m, events, placer, avoid) : [];
+    const arrows: ArrowLabel[] = [];
+    for (const geo of geos) arrows.push(this.drawFlight(v, m, geo, g.gutter));
     const drawn = this.drawEventGlyphs(g, v, m, events);
     let labels = 0;
     let unlabelled = 0;
     const arrowTexts: PlacedText[] = [];
     for (const a of arrows.slice(0, LABEL_BUDGET)) {
-      const placed = this.placeArrowLabel(v, a, placer);
+      const placed = this.placeArrowLabel(v, a, placer, avoid);
       if (placed === null) unlabelled++;
       else {
         arrowTexts.push(placed);
         labels++;
       }
+      const origin = this.placeOrigin(v, a, placer, avoid);
+      if (origin !== null) arrowTexts.push(origin);
     }
     unlabelled += Math.max(0, arrows.length - LABEL_BUDGET);
     for (const t of [...arrowTexts, ...texts]) this.drawText(v.palette, t);
     this.chips = [...texts, ...arrowTexts];
     this.drawInFlight(g, v, m, flights);
-    this.drawSteps(g, v, m);
+    this.drawBadges(v.palette, badges);
     return { events: drawn, flights: flights.length, labels, unlabelled };
   }
 
-  private drawFlight(g: Geometry, v: TimelineViewState, m: TimelineModel, i: number): ArrowLabel | null {
-    const geo = this.flightGeometry(g, m, i);
-    if (geo === null) return null;
+  /** The arrows in view, and the vertical playhead and violation lines, as soft obstacles for labels. */
+  private obstacles(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], geos: readonly Segment[]): Avoid {
+    const segments = geos.length <= SEGMENT_BUDGET ? geos : [];
+    const lines: number[] = [];
+    const head = this.x(g, v.playheadNs);
+    if (head >= g.gutter && head <= g.right) lines.push(head);
+    if (events.length <= LABEL_BUDGET * 2) {
+      for (const s of events) if (m.decoder.kind(s) === EventKind.EvViolation) lines.push(this.x(g, m.timeOf(s)));
+    }
+    return {
+      crossesArrow: (b) => segments.some((seg) => segmentHitsBox(seg, b)),
+      onLine: (b) => lines.some((x) => x > b.x - 3 && x < b.x + b.w + 3),
+    };
+  }
+
+  private drawFlight(v: TimelineViewState, m: TimelineModel, geo: FlightGeo, left: number): ArrowLabel {
     const ctx = this.ctx;
     const p = v.palette;
     const d = m.decoder;
+    const i = geo.i;
     const send = m.flightSend[i] ?? 0;
     const end = m.flightEnd[i] ?? 0;
     const status = (m.flightStatus[i] ?? 0) as FlightStatus;
@@ -631,7 +683,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.lineWidth = onChain ? 2.5 : 1.5;
     if (status === FlightStatus.Undelivered) ctx.setLineDash([1, 3]);
     else if (reply) ctx.setLineDash([6, 3]);
-    const stopAt = status === FlightStatus.Dropped ? 0.55 : 1;
+    const lost = status === FlightStatus.Dropped;
+    const stopAt = lost ? LOST_REACH : 1;
     const ex = x0 + (x1 - x0) * stopAt;
     const ey = y0 + (y1 - y0) * stopAt;
     ctx.beginPath();
@@ -643,6 +696,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     switch (status) {
       case FlightStatus.Dropped:
         cross(ctx, ex, ey, 4.5);
+        this.ghost(ex, ey, x1, y1, alpha);
         break;
       case FlightStatus.Duplicate:
         arrowHead(ctx, x1, y1, angle, !reply);
@@ -665,19 +719,40 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // The switch's terminal push to the PSP reads apart from an answer to a poll.
     const notice = isNotification(d, send);
     const suffix = faultSuffix[status];
+    // A lost message names where it was going: its cross can fall on a lane between the two.
+    const to = lost ? ` to ${nodeName(d.peer(send))}` : "";
+    const enters = x0 < left && x1 > left + MIN_ARROW_PX;
     return {
-      full: notice ? `notify ${outcome ?? ""}${suffix}` : `${name}${outcome === null ? "" : ` ${outcome}`}${suffix}`,
+      full: notice ? `notify ${outcome ?? ""}${suffix}` : `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}`,
       short: notice ? `notify${suffix}` : `${name}${suffix}`,
       color: status === FlightStatus.Delivered ? p.text : color,
-      alpha: Math.max(alpha, 0.6),
+      dim: alpha < 1,
       x0,
       y0,
       x1: ex,
       y1: ey,
+      origin: enters ? `from ${nodeName(d.node(send))}, ${formatTimeNs(m.timeOf(send))}` : null,
     };
   }
 
-  private placeArrowLabel(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer): PlacedText | null {
+  /** The rest of a lost message's path, faint and dashed, ending in an open ring at its destination. */
+  private ghost(ex: number, ey: number, x1: number, y1: number, alpha: number): void {
+    const ctx = this.ctx;
+    ctx.globalAlpha = alpha * 0.45;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(x1, y1, 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  private placeArrowLabel(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer, avoid: Avoid): PlacedText | null {
     const font = `600 ${ARROW_FONT}px ${v.palette.font}`;
     const candidates: Box[] = [];
     const texts: string[] = [];
@@ -697,17 +772,35 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         candidates.push({ x: cx - w / 2, y: cy - LABEL_H - 3, w, h: LABEL_H });
         candidates.push({ x: cx - w / 2, y: cy + 3, w, h: LABEL_H });
         candidates.push({ x: cx + 4, y: cy - LABEL_H / 2, w, h: LABEL_H });
-        texts.push(text, text, text);
+        candidates.push({ x: cx - w - 4, y: cy - LABEL_H / 2, w, h: LABEL_H });
+        texts.push(text, text, text, text);
       }
     }
-    const box = placer.place(candidates);
+    const box = placer.placePreferring(candidates, (b) => avoid.onLine(b) || avoid.crossesArrow(b));
     if (box === null) return null;
     const text = texts[candidates.indexOf(box)] ?? a.short;
-    return { box, text, color: a.color, alpha: a.alpha, seq: 0, border: null, bold: true, size: ARROW_FONT };
+    return { box, text, color: a.color, dim: a.dim, seq: 0, border: null, bold: true, size: ARROW_FONT };
+  }
+
+  /** For an arrow that enters from the left edge: where and when it was sent. */
+  private placeOrigin(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer, avoid: Avoid): PlacedText | null {
+    if (a.origin === null) return null;
+    const left = gutterFor(this.width);
+    const dx = a.x1 - a.x0;
+    const f = dx <= 0 ? 0 : (left - a.x0) / dx;
+    const cy = a.y0 + (a.y1 - a.y0) * f;
+    const w = this.textWidth(a.origin, `${CHIP_FONT}px ${v.palette.font}`) + 6;
+    const x = left + 4;
+    const candidates = [
+      { x, y: cy - LABEL_H - 3, w, h: LABEL_H },
+      { x, y: cy + 3, w, h: LABEL_H },
+    ];
+    const box = placer.placePreferring(candidates, (b) => avoid.onLine(b) || avoid.crossesArrow(b));
+    return box === null ? null : { box, text: a.origin, color: a.color, dim: a.dim, seq: 0, border: null, bold: false, size: CHIP_FONT };
   }
 
   /** Places state chips, the violation, and deadline labels before any arrow label. */
-  private placeEventTexts(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], placer: LabelPlacer): PlacedText[] {
+  private placeEventTexts(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], placer: LabelPlacer, avoid: Avoid): PlacedText[] {
     const d = m.decoder;
     const p = v.palette;
     const out: PlacedText[] = [];
@@ -744,32 +837,42 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       for (const top of rows) {
         candidates.push({ x: left, y: top, w, h: CHIP_H });
         candidates.push({ x: clampInto(left + w / 2 + 6, w, g.gutter + 2, g.right - 2), y: top, w, h: CHIP_H });
+        candidates.push({ x: clampInto(x + 6, w, g.gutter + 2, g.right - 2), y: top, w, h: CHIP_H });
+        candidates.push({ x: clampInto(x - w - 6, w, g.gutter + 2, g.right - 2), y: top, w, h: CHIP_H });
       }
-      const box = placer.place(candidates);
-      if (box !== null) out.push({ box, text, color, alpha: this.alpha(v, s), seq: s, border, bold, size: CHIP_FONT });
+      // Chips keep off arrows; the violation's label also keeps off the playhead and its own red line.
+      const soft = kind === EventKind.EvViolation ? (b: Box) => avoid.onLine(b) || avoid.crossesArrow(b) : avoid.crossesArrow;
+      const box = placer.placePreferring(candidates, soft);
+      if (box !== null) out.push({ box, text, color, dim: this.alpha(v, s) < 1, seq: s, border, bold, size: CHIP_FONT });
     }
     return out;
   }
 
+  /**
+   * A label on an opaque pill of the background colour, so lines behind it
+   * never cross its text. Muted labels keep full opacity for contrast and
+   * show their state with the dim text colour and a dashed border.
+   */
   private drawText(p: TimelinePalette, t: PlacedText): void {
     const ctx = this.ctx;
     const b = t.box;
-    ctx.globalAlpha = t.alpha;
+    ctx.globalAlpha = 1;
     ctx.fillStyle = p.bg;
     roundRect(ctx, b.x, b.y, b.w, b.h, 3);
     ctx.fill();
     if (t.border !== null) {
-      ctx.strokeStyle = t.border;
-      ctx.lineWidth = t.bold ? 2 : 1;
+      ctx.strokeStyle = t.dim ? p.textDim : t.border;
+      ctx.lineWidth = t.bold && !t.dim ? 2 : 1;
+      if (t.dim) ctx.setLineDash([3, 2]);
       ctx.stroke();
+      ctx.setLineDash([]);
     }
-    ctx.fillStyle = t.color;
+    ctx.fillStyle = t.dim ? p.textDim : t.color;
     ctx.font = `${t.bold || t.border === null ? 600 : 500} ${t.size}px ${p.font}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(t.text, b.x + b.w / 2, b.y + b.h / 2 + 0.5);
     ctx.textAlign = "left";
-    ctx.globalAlpha = 1;
   }
 
   private drawEventGlyphs(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[]): number {
@@ -885,25 +988,44 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     }
   }
 
-  /** Numbered badges for the steps of a violation explanation. */
-  private drawSteps(g: Geometry, v: TimelineViewState, m: TimelineModel): void {
-    if (v.steps === null) return;
-    const ctx = this.ctx;
-    const p = v.palette;
+  /**
+   * Positions of the numbered badges of a violation explanation: on each
+   * step's event, moved sideways along the lane when steps share an instant,
+   * and clear of the violation's diamond.
+   */
+  private layoutSteps(g: Geometry, v: TimelineViewState, m: TimelineModel): Badge[] {
+    if (v.steps === null) return [];
     const d = m.decoder;
+    const points: Badge[] = [];
+    const diamonds: Box[] = [];
     for (const [seq, n] of v.steps) {
       if (seq < 1 || seq > m.length) continue;
       const lane = this.lane(d.node(seq));
-      if (lane < 0) continue;
-      const x = this.x(g, m.timeOf(seq)) - 10;
-      const y = this.laneY(g, lane) + 13;
-      if (x < g.gutter - 10 || x > this.width + 10) continue;
+      const client = d.node(seq) === NodeID.NodeClient;
+      if (lane < 0 && !client) continue;
+      const x = this.x(g, m.timeOf(seq));
+      if (x < g.gutter - BADGE_R || x > g.right + BADGE_R) continue;
+      // The client has no lane: its messages meet the PSP lane at the top edge, and so does its badge.
+      const y = client ? RULER + BADGE_R + 2 : this.laneY(g, lane);
+
+      points.push({ x, y, n });
+      if (d.kind(seq) === EventKind.EvViolation) diamonds.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
+    }
+    points.sort((a, b) => a.n - b.n);
+    return layoutBadges(points, BADGE_R, diamonds, g.gutter, g.right);
+  }
+
+  /** Draws the step badges where layoutSteps put them. */
+  private drawBadges(p: TimelinePalette, badges: readonly Badge[]): void {
+    const ctx = this.ctx;
+    this.badges = badges;
+    for (const { x, y, n } of badges) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = p.highlight;
       ctx.strokeStyle = p.bg;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.arc(x, y, BADGE_R, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = p.bg;

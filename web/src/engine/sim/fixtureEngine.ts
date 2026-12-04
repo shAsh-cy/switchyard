@@ -151,6 +151,9 @@ export class FixtureSimEngine implements SimEngine {
       }
       onProgress(progress());
     }
+    // A hunt cancelled before or between seeds rejects, even when no bundled
+    // seed was a candidate.
+    throwIfAborted(signal);
     done = true;
     return {
       found: false,

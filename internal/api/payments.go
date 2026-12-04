@@ -157,7 +157,7 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 	t.mark("auth", at)
 	rec := IdemRecord{KeyID: c.key.ID, Key: idemKey, Hash: s.secrets.idemHash(c.key.ID, idemKey),
 		Fingerprint: req.fingerprint(), LockedUntil: s.deps.Now().Add(s.cfg.LockTimeout())}
-	return s.idempotent(w, r, rec, t, func(ctx context.Context) (StoredResponse, error) {
+	return s.idempotent(w, r, rec, t, func(ctx context.Context) (execResult, error) {
 		return s.executePayment(ctx, c, rec, req, wait, t)
 	})
 }
@@ -196,9 +196,10 @@ var errClientGone = retryLater(http.StatusServiceUnavailable, CodeUnavailable,
 //
 // The response leaves only once it is stored and the read model holds
 // everything the response reports, so a repeat and a later read agree with
-// it. The two writes run at the same time.
+// it, and once the result's confirm, if any, has returned. The two writes
+// and confirm run at the same time.
 func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord, t *paymentTiming,
-	exec func(ctx context.Context) (StoredResponse, error)) error {
+	exec func(ctx context.Context) (execResult, error)) error {
 	ctx, cancel := s.storeCtx(context.WithoutCancel(r.Context()))
 	at := t.now()
 	got, outcome, err := s.deps.Idempotency.Begin(ctx, rec, s.deps.Now())
@@ -222,7 +223,7 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemReco
 	case BeginAcquired:
 	}
 	ectx, cancelExec := context.WithTimeout(r.Context(), s.cfg.execTimeout())
-	resp, err := exec(ectx)
+	res, err := exec(ectx)
 	cancelExec()
 	if err == nil && r.Context().Err() != nil {
 		err = errClientGone
@@ -231,13 +232,18 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemReco
 		s.release(rec)
 		return err
 	}
+	resp := res.resp
 	synced := s.catchUpAsync(context.WithoutCancel(r.Context()))
+	confirmed := timed(res.confirm)
 	ctx, cancel = s.storeCtx(context.WithoutCancel(r.Context()))
 	defer cancel()
 	at = t.now()
 	err = s.deps.Idempotency.Complete(ctx, rec.KeyID, rec.Key, resp)
 	t.mark("idem-complete", at)
 	t.add("read-model", <-synced)
+	if confirmed != nil {
+		t.add("psp-confirm", <-confirmed)
+	}
 	if err != nil {
 		return fmt.Errorf("api: store response: %w", err)
 	}
@@ -254,41 +260,76 @@ func (s *Server) release(rec IdemRecord) {
 	}
 }
 
+// execResult is what idempotent's exec produced: the response to store
+// and send, and, if not nil, confirm, which idempotent runs alongside its
+// own writes and waits for before the response leaves.
+type execResult struct {
+	resp    StoredResponse
+	confirm func()
+}
+
+// timed runs f, if not nil, on its own goroutine and sends how long it took
+// on the returned channel. It returns nil if f is nil.
+func timed(f func()) <-chan time.Duration {
+	if f == nil {
+		return nil
+	}
+	done := make(chan time.Duration, 1)
+	go func() {
+		start := time.Now()
+		f()
+		done <- time.Since(start)
+	}()
+	return done
+}
+
 // executePayment submits the payment to the PSP, records it, and waits up
-// to wait for a terminal status.
+// to wait for a terminal status. The payment row is written while the
+// payment runs; it is stored before the response is.
 func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, req paymentRequest, wait time.Duration,
-	t *paymentTiming) (StoredResponse, error) {
+	t *paymentTiming) (execResult, error) {
 	at := t.now()
 	if err := s.checkPaymentCap(ctx, c.sandbox.ID); err != nil {
-		return StoredResponse{}, err
+		return execResult{}, err
 	}
 	at = t.mark("cap", at)
 	txn, fresh, err := s.submit(ctx, c, rec, req)
 	if err != nil {
-		return StoredResponse{}, err
+		return execResult{}, err
 	}
 	at = t.mark("submit", at)
 	t.setTxn(txn)
 	p := Payment{ID: txn, Sandbox: c.sandbox.ID, Payer: req.payer, Payee: req.payee, Amount: req.amount,
 		Scenario: req.scenario, CreatedAt: s.deps.Now()}
-	sctx, cancel := s.storeCtx(ctx)
-	err = s.deps.Payments.CreatePayment(sctx, p)
-	cancel()
-	if err != nil {
-		return StoredResponse{}, fmt.Errorf("api: create payment: %w", err)
-	}
-	at = t.mark("create", at)
-	var body []byte
+	var createErr error
+	created := timed(func() {
+		sctx, cancel := s.storeCtx(ctx)
+		createErr = s.deps.Payments.CreatePayment(sctx, p)
+		cancel()
+	})
+	var res execResult
 	if fresh {
-		body, err = s.awaitTrail(ctx, p, wait)
+		res.resp.Body, res.confirm, err = s.awaitTrail(ctx, p, wait)
 	} else {
-		body, err = s.awaitPayment(ctx, c, txn, wait)
+		// The read model is read below, so the payment row must exist.
+		t.add("create", <-created)
+		created = nil
+		if createErr == nil {
+			res.resp.Body, err = s.awaitPayment(ctx, c, txn, wait)
+		}
+	}
+	if created != nil {
+		t.add("create", <-created)
+	}
+	if createErr != nil {
+		return execResult{}, fmt.Errorf("api: create payment: %w", createErr)
 	}
 	if err != nil {
-		return StoredResponse{}, err
+		return execResult{}, err
 	}
 	t.mark("outcome", at)
-	return StoredResponse{Status: http.StatusOK, Body: body}, nil
+	res.resp.Status = http.StatusOK
+	return res, nil
 }
 
 func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID) error {
@@ -346,20 +387,40 @@ func (s *Server) waitContext(ctx context.Context, wait time.Duration) (context.C
 }
 
 // awaitTrail returns the JSON of payment p, which this request started,
-// once it is terminal or after wait. Its status and transitions come from
-// the runtime's audit trail, which has seen every transition of p; the
-// read model receives each observation before the trail does, and the
-// caller waits for it to apply them before answering.
-func (s *Server) awaitTrail(ctx context.Context, p Payment, wait time.Duration) ([]byte, error) {
+// once it is settled (runtime.Trail.Settled) or after wait. Its status and
+// transitions come from the runtime's audit trail, which has seen every
+// transition of p; the read model receives each observation before the
+// trail does, and the caller waits for it to apply them before answering.
+//
+// The body is final once the switch's terminal commit is durable, one PSP
+// commit before the PSP holds the status. If the PSP does not hold it yet,
+// awaitTrail also returns confirm, which waits until it does or until the
+// same wait ends. The caller stores the response and updates the read
+// model while confirm runs, so those writes overlap the PSP's commit
+// instead of following it. If the PSP has not learned the status when the
+// wait ends, which takes a lost notification and its next poll, the
+// response still reports the switch's durable terminal status, the status
+// the PSP will report (ADR 0016).
+func (s *Server) awaitTrail(ctx context.Context, p Payment, wait time.Duration) (body []byte, confirm func(), err error) {
 	wctx, cancel := s.waitContext(ctx, wait)
-	tr := s.deps.Trails.Await(wctx, p.ID)
+	tr := s.deps.Trails.AwaitSettled(wctx, p.ID)
+	p.Status, p.Transitions = tr.Settled(), tr.Transitions
+	body, err = paymentBody(p)
+	deadline, _ := wctx.Deadline()
 	cancel()
-	p.Status, p.Transitions = tr.Status(), tr.Transitions
-	return paymentBody(p)
+	if err != nil || !p.Status.Terminal() || tr.Status().Terminal() {
+		return body, nil, err
+	}
+	// ctx ends when the caller returns; confirm runs after that.
+	return body, func() {
+		cctx, cancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+		defer cancel()
+		s.deps.Trails.Await(cctx, p.ID)
+	}, nil
 }
 
 // awaitPayment returns the payment's JSON from the read model once it is
-// terminal, or after wait. It wakes on audit trail changes, not on a
+// settled, or after wait. It wakes on audit trail changes, not on a
 // timer. A payment of another sandbox is reported as not found.
 func (s *Server) awaitPayment(ctx context.Context, c caller, txn core.TxnID, wait time.Duration) ([]byte, error) {
 	s.catchUp(ctx)
@@ -369,7 +430,7 @@ func (s *Server) awaitPayment(ctx context.Context, c caller, txn core.TxnID, wai
 	}
 	if wait > 0 && !p.Status.Terminal() {
 		wctx, cancel := s.waitContext(ctx, wait)
-		s.deps.Trails.Await(wctx, txn)
+		s.deps.Trails.AwaitSettled(wctx, txn)
 		cancel()
 		s.catchUp(ctx)
 		if p, err = s.loadPayment(ctx, c, txn); err != nil {

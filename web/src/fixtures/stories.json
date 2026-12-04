@@ -22,8 +22,8 @@
     {
       "id": "timeout",
       "file": "timeout.bin",
-      "seed": "1299",
-      "profile": "swarm",
+      "seed": "413",
+      "profile": "timeouts",
       "mutations": [],
       "focusTxn": "1",
       "workload": {
@@ -32,27 +32,27 @@
         "banks": 2,
         "faultPhaseMs": 1000
       },
-      "events": 121,
-      "stateHash": "0xfb86c69b0cbe0416",
-      "traceSha256": "96d755169f7a9cf91d69fe0b7b47c56673e1c7874f41d5ddbd3d75ba6c19ebb8",
+      "events": 101,
+      "stateHash": "0x616a920a5795a131",
+      "traceSha256": "6a96c7705102f25740878c6a8b8a796502e4c5a53857df018b751dc3d5b64969",
       "violation": null
     },
     {
       "id": "already-credited",
       "file": "already-credited.bin",
-      "seed": "1201",
-      "profile": "swarm",
+      "seed": "965",
+      "profile": "timeouts",
       "mutations": [],
       "focusTxn": "1",
       "workload": {
-        "payments": 2,
+        "payments": 1,
         "accounts": 1,
         "banks": 2,
         "faultPhaseMs": 1000
       },
-      "events": 167,
-      "stateHash": "0x441999024bd53cc4",
-      "traceSha256": "45375a43038b9630f82736041bbb6864541e71b7d3d3c8ffa81f677e567a7d33",
+      "events": 97,
+      "stateHash": "0x9e6adad3b8b2db86",
+      "traceSha256": "085a5aed91178ecde0120bf00b3352c9546c143ba95a648a9655ab680e18e3b7",
       "violation": null
     },
     {
@@ -76,27 +76,27 @@
     {
       "id": "bug",
       "file": "bug.bin",
-      "seed": "673",
-      "profile": "swarm",
+      "seed": "957",
+      "profile": "timeouts",
       "mutations": [
         "M05"
       ],
-      "focusTxn": "4",
+      "focusTxn": "2",
       "workload": {
-        "payments": 5,
+        "payments": 3,
         "accounts": 1,
         "banks": 2,
-        "faultPhaseMs": 2000
+        "faultPhaseMs": 1000
       },
-      "events": 273,
-      "stateHash": "0xd55b2d11b9520324",
-      "traceSha256": "bb53aed9cbafcd7f8c7b89fa3e9301e793666bb75fdbf28805ee836f5c50c514",
+      "events": 260,
+      "stateHash": "0xed1945586d87951b",
+      "traceSha256": "7675b19e107220e10a5159ebf8e32d0337c77430f09470774d0d1224f187db83",
       "violation": {
         "invariant": "I3 atomicity",
         "invariantId": 3,
-        "detail": "Credit applied after the debit was voided: 105312.23 INR created (I3)",
-        "txn": "4",
-        "seq": 269
+        "detail": "Credit applied after the debit was voided: 232675.32 INR created (I3)",
+        "txn": "2",
+        "seq": 256
       }
     }
   ]

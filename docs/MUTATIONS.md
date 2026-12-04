@@ -8,8 +8,8 @@ finds each one. All money is fake.
 | Item | Value |
 |---|---|
 | Command | `switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json` (built with `-tags mutation`) |
-| Commit | `fea359e3149d50e4a372461aa3c0901debecc212` |
-| Date | 2026-12-04T21:17:17Z |
+| Commit | `0972f4ba767c0f4df9fdcc25bff4c7088ca65524-dirty` |
+| Date | 2026-12-04T22:36:24Z |
 | Machine | AMD Ryzen 7 7840HS w/ Radeon 780M Graphics, 6 logical CPUs, linux/amd64 6.6.87.2-microsoft-standard-WSL2, go1.27.4 |
 
 ## Method
@@ -36,21 +36,22 @@ finds each one. All money is fake.
 | ID | Bug | Expected | Detected | Median seeds | Median wall time | Invariants fired | Example seed |
 |---|---|---|---|---|---|---|---|
 | M01 | Bank skips inbox dedup | I11 | 0 of 20 | none detected | none detected | none | none |
-| M02 | State and outbox in separate commits | I8 | 20 of 20 | 2 | 184 ms | I8 x20 | 11000000082 |
-| M03 | Void without tombstone | I7 | 20 of 20 | 6 | 585 ms | I7 x20 | 10000000074 |
-| M04 | Late RESERVED accepted | I3 | 20 of 20 | 6 | 731 ms | I3 x20 | 19000000149 |
-| M05 | Cancel without tombstone | I3 | 20 of 20 | 10 | 808 ms | I3 x20 | 18000000148 |
-| M06 | Result before durable commit | I8, I9 | 20 of 20 | 2 | 75 ms | I3 x15, I7 x3, I8 x2 | 18000000129 |
-| M07 | Fingerprint ignored | I6 | 20 of 20 | 1 | 6 ms | I6 x20 | 13000000092 |
-| M08 | Fresh msg_id per retry | I2 | 20 of 20 | 1 | 414 ms | I8 x20 | 7000000051 |
-| M09 | Torn WAL record accepted | I1 | 20 of 20 | 2 | 97 ms | I1 x9, I3 x2, I4 x3, I5 x6 | 6000000044 |
-| M10 | Timers not re-armed | I8 | 20 of 20 | 6 | 486 ms | I8 x20 | 11000000094 |
-| M11 | Reversal reported as FAILED | I9 | 20 of 20 | 1 | 100 ms | I9 x20 | 9000000064 |
-| M12 | Repeated reserve or credit decided as new | I2 | 20 of 20 | 1 | 0 ms | I2 x18, I11 x2 | 1000000008 |
-| M13 | Write before recovery lands after it | I1, I2, I3, I5 | 20 of 20 | 2 | 97 ms | I2 x10, I3 x3, I5 x7 | 4000000029 |
-| M14 | Tenant ignored | I10 | 20 of 20 | 1 | 102 ms | I10 x20 | 9000000064 |
-| M15 | Conflicting opening accepted | I10 | 20 of 20 | 1 | 17 ms | I10 x20 | 7000000050 |
-| M16 | Terminal status pushed before durable commit | I5 | 20 of 20 | 2 | 70 ms | I5 x20 | 9000000066 |
+| M02 | State and outbox in separate commits | I8 | 20 of 20 | 2 | 193 ms | I8 x20 | 3000000024 |
+| M03 | Void without tombstone | I7 | 20 of 20 | 6 | 358 ms | I7 x20 | 10000000074 |
+| M04 | Late RESERVED accepted | I3 | 20 of 20 | 6 | 439 ms | I3 x20 | 19000000149 |
+| M05 | Cancel without tombstone | I3 | 20 of 20 | 6 | 714 ms | I3 x20 | 2000000016 |
+| M06 | Result before durable commit | I8, I9 | 20 of 20 | 2 | 219 ms | I3 x17, I7 x1, I8 x2 | 6000000044 |
+| M07 | Fingerprint ignored | I6 | 20 of 20 | 1 | 1 ms | I6 x20 | 13000000092 |
+| M08 | Fresh msg_id per retry | I2 | 20 of 20 | 2 | 455 ms | I8 x20 | 7000000051 |
+| M09 | Torn WAL record accepted | I1 | 20 of 20 | 1 | 106 ms | I1 x9, I4 x4, I5 x7 | 15000000106 |
+| M10 | Timers not re-armed | I8 | 20 of 20 | 4 | 269 ms | I8 x20 | 4000000032 |
+| M11 | Reversal reported as FAILED | I9 | 20 of 20 | 1 | 74 ms | I9 x20 | 9000000064 |
+| M12 | Repeated reserve or credit decided as new | I2 | 20 of 20 | 1 | 3 ms | I2 x18, I11 x2 | 14000000099 |
+| M13 | Write before recovery lands after it | I1, I2, I3, I5 | 20 of 20 | 3 | 147 ms | I1 x1, I2 x10, I3 x3, I5 x5, I8 x1 | 6000000048 |
+| M14 | Tenant ignored | I10 | 20 of 20 | 1 | 60 ms | I10 x20 | 9000000064 |
+| M15 | Conflicting opening accepted | I10 | 20 of 20 | 1 | 18 ms | I10 x20 | 1 |
+| M16 | Terminal status pushed before durable commit | I5 | 20 of 20 | 4 | 226 ms | I5 x20 | 9000000092 |
+| M17 | Group replies before its commit | I3, I5 | 20 of 20 | 3 | 152 ms | I3 x7, I5 x12, I8 x1 | 8000000064 |
 
 ## Workload and profile changes
 
@@ -99,7 +100,7 @@ Expected catcher: I8. Detected in 20 of 20 searches; invariants fired: I8 x20.
 
 Only a storage crash between the two commits shows the bug: the new state is durable but the outbox still holds the previous request. States with a deadline recover when the deadline fires; CREDIT_POSTED and REVERSAL_PENDING have none and stay stuck.
 
-Example: `switchyard-sim run --seed 11000000082 --profile swarm --mutations M02` reports I8 terminality at 140.000000s (event 25476): Liveness bound exceeded: 3 payments not settled; txn 81 is CREDIT_POSTED at the switch and PSP_PENDING at the PSP (I8)
+Example: `switchyard-sim run --seed 3000000024 --profile swarm --mutations M02` reports I8 terminality at 140.000000s (event 34047): Liveness bound exceeded: 3 payments not settled; txn 39 is CREDIT_POSTED at the switch and PSP_PENDING at the PSP (I8)
 
 ```diff
 --- a/internal/core/switching/switch.go
@@ -176,7 +177,7 @@ Expected catcher: I3. Detected in 20 of 20 searches; invariants fired: I3 x20.
 
 Needs a credit deadline that fires while the Credit is in flight, and the cancel to overtake it.
 
-Example: `switchyard-sim run --seed 18000000148 --profile swarm --mutations M05` reports I3 atomicity at 0.473248s (event 564): Credit applied after the debit was voided: 3314.79 INR created (I3)
+Example: `switchyard-sim run --seed 2000000016 --profile swarm --mutations M05` reports I3 atomicity at 2.521440s (event 2948): Credit applied after the debit was voided: 2079.20 INR created (I3)
 
 ```diff
 --- a/internal/core/bank/tables.go
@@ -195,11 +196,11 @@ The bank emits its result before the commit is durable, so a crash loses an effe
 
 Hook: `func (b *Bank) commitStep(m *core.Message, old, next *txnRec, o *outcome) error` in `internal/core/bank/bank.go`, line 317.
 
-Expected catcher: I8, I9. Detected in 20 of 20 searches; invariants fired: I3 x15, I7 x3, I8 x2.
+Expected catcher: I8, I9. Detected in 20 of 20 searches; invariants fired: I3 x17, I7 x1, I8 x2.
 
 Only a bank storage crash that loses the commit (a crash before the write or a torn write) shows the bug. The switch has already acted on the lost result: for example a lost reserve leaves the later DebitCommit unanswered, and a lost credit, commit, or void leaves ledgers that contradict the switch's outcome. Which invariant fires first depends on the step that was lost.
 
-Example: `switchyard-sim run --seed 18000000129 --profile swarm --mutations M06` reports I3 atomicity at 2.477142s (event 2586): Debit of 3622.27 INR committed before its credit was applied (I3)
+Example: `switchyard-sim run --seed 6000000044 --profile swarm --mutations M06` reports I3 atomicity at 0.134565s (event 172): Debit of 4626.72 INR committed before its credit was applied (I3)
 
 ```diff
 --- a/internal/core/bank/bank.go
@@ -229,7 +230,7 @@ Expected catcher: I6. Detected in 20 of 20 searches; invariants fired: I6 x20.
 
 The workload reuses keys with a different amount, which the PSP must reject.
 
-Example: `switchyard-sim run --seed 13000000092 --profile swarm --mutations M07` reports I6 idempotency at 0.233403s (event 51): Key 1 reused with a different fingerprint was answered FAILED instead of REJECTED (I6)
+Example: `switchyard-sim run --seed 13000000092 --profile swarm --mutations M07` reports I6 idempotency at 0.296692s (event 102): Key 1 reused with a different fingerprint was answered FAILED instead of REJECTED (I6)
 
 ```diff
 --- a/internal/core/psp/psp.go
@@ -275,11 +276,11 @@ Recovery in the simulator's write-ahead-log store accepts a torn record instead 
 
 Hook: `func (s *walStore) recoverTail(pos int) error` in `internal/sim/wal.go`, line 400.
 
-Expected catcher: I1. Detected in 20 of 20 searches; invariants fired: I1 x9, I3 x2, I4 x3, I5 x6.
+Expected catcher: I1. Detected in 20 of 20 searches; invariants fired: I1 x9, I4 x4, I5 x7.
 
 The accepted prefix of a torn batch holds only part of a step, for example a posting's balance updates without the transaction record that explains them. Which invariant fires first depends on which part survived.
 
-Example: `switchyard-sim run --seed 6000000044 --profile swarm --mutations M09` reports I3 atomicity at 0.137575s (event 171): Debit of 4626.72 INR committed before its credit was applied (I3)
+Example: `switchyard-sim run --seed 15000000106 --profile swarm --mutations M09` reports I4 no overdraft at 2.362276s (event 1792): DebitCommit for txn 43 leaves account bank1/holds at -1819.82 INR (I4)
 
 ```diff
 --- a/internal/sim/wal.go
@@ -306,7 +307,7 @@ Expected catcher: I8. Detected in 20 of 20 searches; invariants fired: I8 x20.
 
 Needs a switch restart with a non-terminal payment whose re-sent request or its answer is then lost.
 
-Example: `switchyard-sim run --seed 11000000094 --profile swarm --mutations M10` reports I8 terminality at 140.000000s (event 21167): Liveness bound exceeded: 1 payment not settled; txn 272 is INITIATED at the switch and PSP_PENDING at the PSP (I8)
+Example: `switchyard-sim run --seed 4000000032 --profile swarm --mutations M10` reports I8 terminality at 140.000000s (event 22768): Liveness bound exceeded: 2 payments not settled; txn 194 is CREDIT_POSTED at the switch and PSP_PENDING at the PSP (I8)
 
 ```diff
 --- a/internal/core/switching/switch.go
@@ -356,7 +357,7 @@ Expected catcher: I2. Detected in 20 of 20 searches; invariants fired: I2 x18, I
 
 A DebitReserve or Credit bypasses both the inbox replay and the per-transaction state check, so any second copy (a network duplicate or a switch retry whose original was applied) posts again. This was M01 before M01 was reduced to the inbox alone.
 
-Example: `switchyard-sim run --seed 1000000008 --profile swarm --mutations M12` reports I2 no double apply at 0.066955s (event 34): Second Credit posting for txn 1 at bank2: 4024.90 INR applied twice (I2)
+Example: `switchyard-sim run --seed 14000000099 --profile swarm --mutations M12` reports I2 no double apply at 0.089361s (event 30): Second DebitReserve posting for txn 1 at bank1: 983.13 INR applied twice (I2)
 
 ```diff
 --- a/internal/core/bank/bank.go
@@ -379,14 +380,14 @@ The simulator's write-ahead-log store lets a write whose Update reported a crash
 
 Hook: `func (s *walStore) land() (bool, error)` in `internal/sim/wal.go`, line 175.
 
-Expected catcher: I1, I2, I3, I5. Detected in 20 of 20 searches; invariants fired: I2 x10, I3 x3, I5 x7.
+Expected catcher: I1, I2, I3, I5. Detected in 20 of 20 searches; invariants fired: I1 x1, I2 x10, I3 x3, I5 x5, I8 x1.
 
 Seeds that ended with a simulator error, such as the event limit, instead of a
 result, and counted as not detecting: 1.
 
 Needs a late write (the crash family's storage faults) that lands after the node's restart. The rebuilt actor has already acted on state that the stale write then overwrites: a request applied again because its first application had not landed yet (I2), a credit applied after a void or a void after a credit (I3), a switch or PSP state that moves back from a terminal state (I5), or account balances that no longer match the postings (I1). Which invariant fires first depends on the write.
 
-Example: `switchyard-sim run --seed 4000000029 --profile swarm --mutations M13` reports I2 no double apply at 2.085202s (event 1083): Second DebitReserve posting for txn 12 at bank1: 3211.54 INR applied twice (I2)
+Example: `switchyard-sim run --seed 6000000048 --profile swarm --mutations M13` reports I5 stable outcomes at 1.761464s (event 565): Switch moved txn 7 out of terminal state COMPLETED to DEBIT_RESERVED (I5)
 
 ```diff
 --- a/internal/sim/wal.go
@@ -436,7 +437,7 @@ Expected catcher: I10. Detected in 20 of 20 searches; invariants fired: I10 x20.
 
 The workload sometimes repeats an OpenAccount with another tenant or opening balance. The bank posts nothing for the repeat, so no money moves, but the client is told that the account was opened on terms it was not opened on, which the client reports when it sees OPENED for two sets of terms.
 
-Example: `switchyard-sim run --seed 7000000050 --profile swarm --mutations M15` reports I10 tenant isolation at 2.023224s (event 861): Account bank1/1020 was opened for tenant 1 with 54114.78 INR and again for tenant 1 with 54114.79 INR (I10)
+Example: `switchyard-sim run --seed 1 --profile swarm --mutations M15` reports I10 tenant isolation at 1.003114s (event 1024): Account bank2/1020 was opened for tenant 2 with 83658.72 INR and again for tenant 2 with 83658.73 INR (I10)
 
 ```diff
 --- a/internal/core/bank/tables.go
@@ -467,7 +468,7 @@ Expected catcher: I5. Detected in 20 of 20 searches; invariants fired: I5 x20.
 
 Only the push path can show the bug: a poll answer is built from the durable state. It needs a switch storage crash inside a terminal commit. The PSP then reports the outcome to its client while the restarted switch is still in the previous state, which I5 reports when the client reply is sent.
 
-Example: `switchyard-sim run --seed 9000000066 --profile swarm --mutations M16` reports I5 stable outcomes at 0.541283s (event 378): PSP reported COMPLETED for txn 9 while the switch is at CREDIT_POSTED (I5)
+Example: `switchyard-sim run --seed 9000000092 --profile swarm --mutations M16` reports I5 stable outcomes at 0.181742s (event 148): PSP reported FAILED for txn 3 while the switch is at INITIATED (I5)
 
 ```diff
 --- a/internal/core/switching/switch.go
@@ -486,5 +487,28 @@ Example: `switchyard-sim run --seed 9000000066 --profile swarm --mutations M16` 
 +	return s.commit(id, &s.next)
  }
  
+```
+
+## M17 Group replies before its commit
+
+Group commit sends a group's messages before the write that makes the group durable, so a crash in that write lets replies and requests escape for steps that never happened.
+
+Hook: `func (g *Group[O, A]) Commit(r Releaser[O, A]) error` in `internal/groupcommit/groupcommit.go`, line 147.
+
+Expected catcher: I3, I5. Detected in 20 of 20 searches; invariants fired: I3 x7, I5 x12, I8 x1.
+
+The bug is in internal/groupcommit, which the runtime and the simulator share, so only runs whose profile groups can show it (the swarm profile groups on about half of its seeds; --group on forces it). It needs a storage crash inside a group's commit, after which another node acts on a message whose cause was lost.
+
+Example: `switchyard-sim run --seed 8000000064 --profile swarm --mutations M17` reports I5 stable outcomes at 0.212164s (event 184): PSP reported COMPLETED for txn 3 while the switch is at CREDIT_POSTED (I5)
+
+```diff
+--- a/internal/groupcommit/groupcommit.go
++++ b/internal/groupcommit/groupcommit.go (M17)
+@@ internal/groupcommit/groupcommit.go:147 func (g *Group[O, A]) Commit(r Releaser[O, A]) error @@
+ func (g *Group[O, A]) Commit(r Releaser[O, A]) error {
+ 	defer g.reset()
++	g.releaseSends(r)
+ 	if g.merged.Len() > 0 {
+ 		if err := g.real.Update(&g.merged); err != nil {
 ```
 
