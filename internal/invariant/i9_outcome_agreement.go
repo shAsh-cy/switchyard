@@ -7,8 +7,8 @@ import (
 )
 
 // outcomeAgreement checks I9 at quiescence: COMPLETED means the debit was
-// committed and the credit applied exactly once; FAILED and REVERSED mean no
-// net movement.
+// committed and the credit applied exactly once; REVERSED means no net
+// movement; FAILED means nothing was reserved, credited, or posted.
 type outcomeAgreement struct{}
 
 func (outcomeAgreement) final(s *snapshot, f *facts, r *reporter) {
@@ -39,6 +39,12 @@ func outcomeHolds(sw core.SwitchState, bt bankTxn, posts [slotCount]uint8) bool 
 	if sw == core.SwitchCompleted {
 		return bt.debit == core.DebitCommitted && bt.credit == core.CreditApplied &&
 			posts == [slotCount]uint8{slotReserve: 1, slotCommit: 1, slotCredit: 1}
+	}
+	if sw == core.SwitchFailed {
+		// FAILED is entered only before anything was reserved: on a
+		// declined reserve or an invalid payment.
+		return (bt.debit == core.DebitNone || bt.debit == core.DebitDeclined) &&
+			bt.credit == core.CreditNone && posts == [slotCount]uint8{}
 	}
 	noHold := bt.debit != core.DebitReserved && bt.debit != core.DebitCommitted
 	return noHold && bt.credit != core.CreditApplied &&
