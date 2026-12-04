@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
@@ -20,15 +21,23 @@ const DefaultProjectorBacklog = 4096
 // one ReadModel.Apply.
 const DefaultProjectorBatch = 256
 
+// DefaultProjectorDelay is the longest an observation waits in a Projector
+// before it is written when no reader calls Sync.
+const DefaultProjectorDelay = 100 * time.Millisecond
+
 // Projector is the runtime Sink that keeps the API's read model: account
 // balances and ledger entries from postings, switch transitions, and the
 // PSP's terminal statuses.
 //
 // Record only queues the observation, so a slow read-model store does not
-// stall the actors' loops. One writer goroutine, Run, takes everything
-// queued and applies it in order with one write. A reader that must see an
-// observation it learned of elsewhere, for example from the runtime's
-// tracker, calls Sync first. An actor waits in Record only
+// stall the actors' loops. One writer goroutine, Run, collects queued
+// observations and applies them in order with one write as soon as a
+// reader calls Sync, the batch is full, or the oldest has waited the
+// Projector's delay. A reader that must see an observation it learned of
+// elsewhere, for example from the runtime's tracker, calls Sync first.
+// Holding observations until someone reads them lets one write cover all of
+// a payment's steps instead of one write per step. An actor waits in Record
+// only
 // while the backlog is full, that is when the store has fallen
 // DefaultProjectorBacklog observations behind; each write is bounded by the
 // Projector's timeout.
@@ -44,8 +53,13 @@ type Projector struct {
 	model   ReadModel
 	log     *slog.Logger
 	timeout time.Duration
+	delay   time.Duration
 	queue   chan runtime.Observation
 	stopped chan struct{}
+	// syncing counts Sync calls waiting for the writer, and wake tells the
+	// writer that one started waiting.
+	syncing atomic.Int32
+	wake    chan struct{}
 	mu      sync.Mutex
 	payers  map[core.TxnID]core.AccountID
 
@@ -62,19 +76,33 @@ type Projector struct {
 // ErrProjectorStopped reports that the Projector's writer has stopped.
 var ErrProjectorStopped = errors.New("api: read model projector stopped")
 
+// ProjectorOption configures a Projector.
+type ProjectorOption func(*Projector)
+
+// WithProjectorDelay sets how long an observation may wait before it is
+// written when no reader calls Sync. Zero writes every batch at once.
+func WithProjectorDelay(d time.Duration) ProjectorOption {
+	return func(p *Projector) { p.delay = d }
+}
+
 // NewProjector returns a Projector writing to model, bounding each write
 // by timeout. It applies nothing until Run is started.
-func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration) *Projector {
+func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration, opts ...ProjectorOption) *Projector {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Projector{
-		model: model, log: log, timeout: timeout,
+	p := &Projector{
+		model: model, log: log, timeout: timeout, delay: DefaultProjectorDelay,
 		queue:    make(chan runtime.Observation, DefaultProjectorBacklog),
 		stopped:  make(chan struct{}),
+		wake:     make(chan struct{}, 1),
 		payers:   map[core.TxnID]core.AccountID{},
 		progress: make(chan struct{}),
 	}
+	for _, o := range opts {
+		o(p)
+	}
+	return p
 }
 
 // Record implements runtime.Sink. It queues o, waiting while the backlog is
@@ -98,6 +126,12 @@ func (p *Projector) Sync(ctx context.Context) error {
 	p.enq.Lock()
 	target := p.queued
 	p.enq.Unlock()
+	p.syncing.Add(1)
+	defer p.syncing.Add(-1)
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
 	for {
 		p.prog.Lock()
 		done, progress := p.applied >= target, p.progress
@@ -116,22 +150,50 @@ func (p *Projector) Sync(ctx context.Context) error {
 }
 
 // Run applies queued observations in order until ctx ends. Start it once.
-// It takes every observation queued at the time, up to
-// DefaultProjectorBatch, and writes them with one Apply, so the read model
+// It collects observations into a batch of up to DefaultProjectorBatch
+// (see collect) and writes each batch with one Apply, so the read model
 // keeps up with many actors at the cost of one durable write per batch
 // rather than one per observation.
 func (p *Projector) Run(ctx context.Context) {
 	defer close(p.stopped)
 	batch := make([]runtime.Observation, 0, DefaultProjectorBatch)
 	changes := make([]Change, 0, DefaultProjectorBatch)
+	timer := time.NewTimer(p.delay)
+	timer.Stop()
 	for {
 		select {
 		case o := <-p.queue:
-			batch = p.drain(append(batch[:0], o))
+			var ok bool
+			if batch, ok = p.collect(ctx, append(batch[:0], o), timer); !ok {
+				return
+			}
 			changes = p.applyBatch(batch, changes[:0])
 			p.advance(len(batch))
 		case <-ctx.Done():
 			return
+		}
+	}
+}
+
+// collect adds queued observations to batch until it is full, a Sync is
+// waiting, or the delay has passed since the first one. It returns false
+// if ctx ends first.
+func (p *Projector) collect(ctx context.Context, batch []runtime.Observation, timer *time.Timer) ([]runtime.Observation, bool) {
+	timer.Reset(p.delay)
+	defer timer.Stop()
+	for {
+		batch = p.drain(batch)
+		if len(batch) >= DefaultProjectorBatch || p.delay <= 0 || p.syncing.Load() > 0 {
+			return batch, true
+		}
+		select {
+		case o := <-p.queue:
+			batch = append(batch, o)
+		case <-p.wake:
+		case <-timer.C:
+			return p.drain(batch), true
+		case <-ctx.Done():
+			return batch, false
 		}
 	}
 }
