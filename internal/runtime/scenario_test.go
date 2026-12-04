@@ -229,6 +229,39 @@ func TestTrackerAwaitWakesOnTerminal(t *testing.T) {
 	}
 }
 
+// TestTrackerAwaitSettledWakesOnSwitchTerminal checks that AwaitSettled
+// returns on the switch's terminal transition, before the PSP holds it.
+func TestTrackerAwaitSettledWakesOnSwitchTerminal(t *testing.T) {
+	tr := runtime.NewTracker(8)
+	done := make(chan runtime.Trail)
+	go func() { done <- tr.AwaitSettled(context.Background(), scTxn) }()
+	tr.Record(transitionObs(core.NodeSwitch, scTxn, core.SwitchInitiated.Code()))
+	tr.Record(transitionObs(core.NodeSwitch, scTxn, core.SwitchFailed.Code()))
+	got := <-done
+	if got.Settled() != core.StatusFailed || got.Status() != core.StatusPending {
+		t.Fatalf("settled = %s, status = %s", got.Settled(), got.Status())
+	}
+}
+
+func TestTrailSettled(t *testing.T) {
+	tests := []struct {
+		name  string
+		trail runtime.Trail
+		want  core.PaymentStatus
+	}{
+		{"empty", runtime.Trail{}, core.StatusPending},
+		{"switch pending", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchCreditPosted}}}, core.StatusPending},
+		{"switch terminal", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchCreditPosted},
+			{State: core.SwitchCompleted}}}, core.StatusCompleted},
+		{"psp terminal", runtime.Trail{PSP: core.PSPReversed}, core.StatusReversed},
+	}
+	for _, tt := range tests {
+		if got := tt.trail.Settled(); got != tt.want {
+			t.Errorf("%s: Settled() = %s, want %s", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestTrackerAwaitReturnsOnContextEnd(t *testing.T) {
 	tr := runtime.NewTracker(8)
 	ctx, cancel := context.WithCancel(context.Background())
