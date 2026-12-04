@@ -1,0 +1,14 @@
+# Pinned results of a few runs: seed, profile, mutation ("-" for none),
+# event count, SHA-256 of the trace file, and state hash. TestGolden in
+# cmd/internal/world checks them. Regenerate after an intended change with
+#   go test -tags mutation ./cmd/internal/world -run TestGolden -update
+# and say in the commit why the results changed.
+1 swarm - 19939 0b3e83c6244c107fc1c3e7af821a9e4527ac4bb39d7cac1d0a362124f7579e6e 1d01c611918500fb
+7 calm - 17111 210b9fd3050b0751993a75915a08b9d427b0aa96936b2d05133c2395da24054e 341fc4955b100e95
+11 lossy - 20202 cc38bebf6b043693fe4d5a3885b4790b10e2ab3e29de2e494e1fc7146ae1f2e5 10a1e7b88f2e40bf
+13 partitions - 19570 a005893c6b17d4b8240e377e227b96e078f2b60632c9364fa14dc99fc8cc7d34 59ad4b3350d5051f
+17 crashy - 39699 512699fa1231bfafc20fab674ff35f0ede4c9e9d63846ba7c42b6b918c94eeb7 b7c88224a009d2de
+19 clocks - 17748 c8024260106ca26c4ef304bdfe24cfb4d3c22cfc596240a35569e6bd8e76333d 4a788188e82b2fd8
+1000003 swarm - 42312 0d161060da276589b8b7ad4b6b752608c3c3f146dc29af74221bb883e0b806ff 7d8a66c3062e4cc1
+23 swarm M13 5349 2b7bcf2f280beae90702d2e9ef51e26371e87c87b35a6c85a3de9baabcc1cbc8 07b20843f7560eee
+1 swarm M14 20035 5bb63772481595918539f9faf15d21f53be8109e83ab6f0e0d5b01adf844576b 9fc7b30d79cc62a3
