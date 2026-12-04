@@ -37,6 +37,17 @@ export interface WasmEngineOptions {
 interface Lowest {
   seed: bigint | null;
   txn: bigint | null;
+  invariant: number | null;
+}
+
+/** A worker's progress while its hunt runs. */
+interface MutableLane {
+  readonly first: bigint;
+  readonly step: bigint;
+  explored: number;
+  found: bigint | null;
+  foundIndex: number | null;
+  done: boolean;
 }
 
 /**
@@ -96,12 +107,27 @@ export class WasmSimEngine implements SimEngine {
   async hunt(req: HuntRequest, onProgress: (p: HuntProgress) => void, signal?: AbortSignal): Promise<HuntResult> {
     throwIfAborted(signal);
     const workers = this.clients.length;
+    const step = BigInt(workers);
     const began = this.now();
-    let explored = 0;
+    const lanes: MutableLane[] = this.clients.map((_, i) => ({
+      first: HUNT_START + BigInt(i),
+      step,
+      explored: 0,
+      found: null,
+      foundIndex: null,
+      done: false,
+    }));
     let reported = -Infinity;
     const progress = (): HuntProgress => {
       const elapsedMs = this.now() - began;
-      return { seedsExplored: explored, seedsPerSecond: elapsedMs > 0 ? (explored * 1000) / elapsedMs : 0, workers, elapsedMs };
+      const explored = lanes.reduce((n, l) => n + l.explored, 0);
+      return {
+        seedsExplored: explored,
+        seedsPerSecond: elapsedMs > 0 ? (explored * 1000) / elapsedMs : 0,
+        workers,
+        elapsedMs,
+        lanes: lanes.map((l) => ({ ...l })),
+      };
     };
     const report = (force: boolean) => {
       const t = this.now();
@@ -109,10 +135,11 @@ export class WasmSimEngine implements SimEngine {
       reported = t;
       onProgress(progress());
     };
-    const lowest: Lowest = { seed: null, txn: null };
-    const lane = async (client: SimWorkerClient, first: bigint) => {
-      let next = first;
-      while (signal?.aborted !== true && explored < this.maxSeeds && (lowest.seed === null || next < lowest.seed)) {
+    const lowest: Lowest = { seed: null, txn: null, invariant: null };
+    const total = () => lanes.reduce((n, l) => n + l.explored, 0);
+    const lane = async (client: SimWorkerClient, l: MutableLane) => {
+      let next = l.first;
+      while (signal?.aborted !== true && total() < this.maxSeeds && (lowest.seed === null || next < lowest.seed)) {
         const r = await client.slice({
           start: next.toString(),
           step: workers.toString(),
@@ -120,22 +147,30 @@ export class WasmSimEngine implements SimEngine {
           profile: req.profile,
           mutations: req.mutation,
         });
-        explored += r.seedsTried;
+        l.explored += r.seedsTried;
         next = BigInt(r.nextSeed);
         if (r.found && r.seed !== undefined) {
           const seed = BigInt(r.seed);
+          l.found = seed;
+          l.foundIndex = Number((seed - l.first) / step);
           if (lowest.seed === null || seed < lowest.seed) {
             lowest.seed = seed;
             lowest.txn = r.txn === undefined ? null : BigInt(r.txn);
+            lowest.invariant = r.invariant ?? null;
           }
         }
         report(false);
       }
+      l.done = true;
     };
     report(true);
-    await Promise.all(this.clients.map((c, i) => lane(c, HUNT_START + BigInt(i))));
+    await Promise.all(this.clients.map((c, i) => {
+      const l = lanes[i];
+      return l === undefined ? Promise.resolve() : lane(c, l);
+    }));
     throwIfAborted(signal);
     report(true);
+    const explored = total();
     if (lowest.seed === null) {
       return {
         found: false,
@@ -144,7 +179,12 @@ export class WasmSimEngine implements SimEngine {
       };
     }
     const replay = await this.replay({ seed: lowest.seed, profile: req.profile, mutations: [req.mutation] }, signal);
-    return { found: true, progress: progress(), replay: { ...replay, focusTxn: lowest.txn } };
+    return {
+      found: true,
+      progress: progress(),
+      replay: { ...replay, focusTxn: lowest.txn },
+      violation: { seed: lowest.seed, invariant: lowest.invariant },
+    };
   }
 
   /** Stops every worker. The engine cannot be used afterwards. */

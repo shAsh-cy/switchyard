@@ -117,6 +117,8 @@ export class FixtureSimEngine implements SimEngine {
   async hunt(req: HuntRequest, onProgress: (p: HuntProgress) => void, signal?: AbortSignal): Promise<HuntResult> {
     const start = this.now();
     let explored = 0;
+    let found: { seed: bigint; index: number } | null = null;
+    let done = false;
     const progress = (): HuntProgress => {
       const elapsedMs = this.now() - start;
       return {
@@ -124,6 +126,8 @@ export class FixtureSimEngine implements SimEngine {
         seedsPerSecond: elapsedMs > 0 ? (explored * 1000) / elapsedMs : 0,
         workers: 1,
         elapsedMs,
+        // The bundled seeds are not a stride, so the lane has no first seed.
+        lanes: [{ first: null, step: 1n, explored, found: found?.seed ?? null, foundIndex: found?.index ?? null, done }],
       };
     };
     const want = mutationBits([req.mutation]);
@@ -137,12 +141,17 @@ export class FixtureSimEngine implements SimEngine {
       const trace = await this.load(story);
       explored++;
       const d = new BinaryTraceDecoder(trace);
-      const matches = (d.header.mutationBits & want) === want && lastViolation(d) !== 0;
-      onProgress(progress());
-      if (matches) {
-        return { found: true, progress: progress(), replay: this.result(story, trace) };
+      const v = (d.header.mutationBits & want) === want ? lastViolation(d) : 0;
+      if (v !== 0) {
+        found = { seed: story.seed, index: explored - 1 };
+        done = true;
+        const p = progress();
+        onProgress(p);
+        return { found: true, progress: p, replay: this.result(story, trace), violation: { seed: story.seed, invariant: d.result(v) } };
       }
+      onProgress(progress());
     }
+    done = true;
     return {
       found: false,
       progress: progress(),

@@ -78,6 +78,11 @@ describe("HuntSession", () => {
     const r = await h.start({ mutation: bugMutation, profile: bug.profile });
     expect(r.kind).toBe("found");
     expect(kinds[0]).toBe("running");
+    if (r.kind !== "found") return;
+    // The fixture engine reads the invariant from the bundled trace's violation.
+    expect(r.violation).toEqual({ seed: bug.seed, invariant: bug.recorded.violation?.invariantId });
+    expect(r.progress.lanes).toHaveLength(1);
+    expect(r.progress.lanes?.[0]).toMatchObject({ first: null, found: bug.seed, done: true });
   });
 
   it("reports cancellation", async () => {

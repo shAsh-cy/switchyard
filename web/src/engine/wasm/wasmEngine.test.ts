@@ -137,6 +137,14 @@ describe("WasmSimEngine", () => {
     expect(r.progress.workers).toBe(3);
     expect(r.progress.seedsExplored).toBe(3 + 2 + 3);
     expect(seen[0]?.seedsExplored).toBe(0);
+    expect(r.violation).toEqual({ seed: 5n, invariant: 4 });
+    // Each worker reports its own stride and progress; the lanes add up to the total.
+    expect(r.progress.lanes).toEqual([
+      { first: 1n, step: 3n, explored: 3, found: 7n, foundIndex: 2, done: true },
+      { first: 2n, step: 3n, explored: 2, found: 5n, foundIndex: 1, done: true },
+      { first: 3n, step: 3n, explored: 3, found: null, foundIndex: null, done: true },
+    ]);
+    expect(seen[0]?.lanes?.map((l) => l.explored)).toEqual([0, 0, 0]);
   });
 
   it("gives up after the seed limit", async () => {

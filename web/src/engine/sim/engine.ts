@@ -19,15 +19,43 @@ export interface HuntRequest {
   readonly profile: Profile;
 }
 
+/**
+ * What one worker of a hunt has explored. A worker runs the seeds first,
+ * first+step, first+2*step, ... in order, so its explored seeds are the first
+ * `explored` of that sequence.
+ */
+export interface HuntLane {
+  /** The first seed of the worker; null when its seeds are not a stride (the bundled seeds). */
+  readonly first: bigint | null;
+  readonly step: bigint;
+  /** Seeds this worker has run. */
+  readonly explored: number;
+  /** The lowest violating seed this worker found, if any. */
+  readonly found: bigint | null;
+  /** Index of the found seed in the worker's sequence (0 for its first seed), or null. */
+  readonly foundIndex: number | null;
+  /** The worker has stopped. */
+  readonly done: boolean;
+}
+
 export interface HuntProgress {
   readonly seedsExplored: number;
   readonly seedsPerSecond: number;
   readonly workers: number;
   readonly elapsedMs: number;
+  /** One entry per worker, in worker order. Absent before the first report. */
+  readonly lanes?: readonly HuntLane[];
+}
+
+/** The violation a hunt found. */
+export interface HuntViolation {
+  readonly seed: bigint;
+  /** InvariantID of the first invariant that broke, when the engine reports it. */
+  readonly invariant: number | null;
 }
 
 export type HuntResult =
-  | { readonly found: true; readonly progress: HuntProgress; readonly replay: ReplayResult }
+  | { readonly found: true; readonly progress: HuntProgress; readonly replay: ReplayResult; readonly violation: HuntViolation }
   | { readonly found: false; readonly progress: HuntProgress; readonly reason: string };
 
 export interface EngineCapabilities {
