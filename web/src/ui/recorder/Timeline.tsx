@@ -109,9 +109,12 @@ export function Timeline(props: TimelineProps) {
         <p className="p-4 text-dim">This browser cannot draw the timeline. Use the event table below.</p>
       ) : (
         // The canvas is a picture of the trace; the event table is its text alternative.
-         
         <canvas
           ref={canvasRef}
+          // Assistive technology meets an image. The click is a pointer shortcut for picking an event; the event table
+          // (the transitions list in the sandbox) gives keyboard users the same events.
+          // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
+          role="img"
           aria-label={props.label}
           aria-describedby={props.describedBy}
           className="block h-full w-full cursor-crosshair"
