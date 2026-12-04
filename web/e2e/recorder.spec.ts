@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
@@ -66,6 +66,24 @@ function pageNow(page: Page): Promise<number> {
   return page.evaluate(() => performance.now());
 }
 
+/** Measurements of this run, written to e2e/report.json once every test has run. */
+const measurements: Record<string, { value: number; unit: string }> = {};
+
+function measure(name: string, value: number, unit: string): void {
+  measurements[name] = { value: Math.round(value * 100) / 100, unit };
+}
+
+test.afterAll(({ browser }) => {
+  const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" });
+  const report = {
+    measured_at: new Date().toISOString(),
+    commit: head.status === 0 ? head.stdout.trim() : null,
+    browser: `${browser.browserType().name()} ${browser.version()}`,
+    ...measurements,
+  };
+  writeFileSync(new URL("report.json", import.meta.url), `${JSON.stringify(report, null, 2)}\n`);
+});
+
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on("console", (m) => {
@@ -83,9 +101,12 @@ test("plays the bundled story within about a second while the simulator loads", 
   });
   const firstFrame = await pageNow(page);
   console.log(`time to first playing frame: ${firstFrame.toFixed(0)} ms after navigation start`);
+  measure("first_playing_frame", firstFrame, "ms after navigation start");
   expect(firstFrame).toBeLessThan(1500);
   await expect(page.getByTestId("engine-status")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
-  console.log(`WebAssembly simulator ready: ${(await pageNow(page)).toFixed(0)} ms after navigation start`);
+  const ready = await pageNow(page);
+  console.log(`WebAssembly simulator ready: ${ready.toFixed(0)} ms after navigation start`);
+  measure("wasm_ready", ready, "ms after navigation start");
   await expect(page.getByTestId("footer")).toHaveText("All money is fake. Not NPCI-compliant and not affiliated with NPCI.");
   await expect(page.getByTestId("first-run")).toBeVisible();
 });
@@ -156,11 +177,14 @@ test("measures hunt throughput in the browser", async ({ page }) => {
   await page.getByLabel("Mutation").selectOption("M09");
   await page.getByLabel("Fault profile").selectOption("calm");
   await page.getByTestId("hunt").click();
+  const started = Date.now();
   await page.waitForTimeout(5000);
   const text = (await page.getByTestId("hunt-progress").innerText()).replace(/\s+/g, " ");
+  const elapsed = (Date.now() - started) / 1000;
   await page.getByRole("button", { name: "Cancel" }).click();
   console.log(`hunt progress after about 5 s: ${text}`);
   const seeds = Number(/Seeds explored (\d+)/i.exec(text)?.[1] ?? "0");
+  measure("hunt_throughput", seeds / elapsed, "seeds per second (M09, calm profile, 4 workers)");
   expect(seeds).toBeGreaterThan(0);
 });
 
@@ -185,7 +209,7 @@ test("keyboard: space plays, arrows step, slash focuses the seed, ? opens the sh
   await page.keyboard.press("Escape");
   await page.locator("main").click({ position: { x: 1, y: 1 } });
   await page.locator("body").press(" ");
-  await expect(page.getByTestId("play")).toHaveText("Pause");
+  await expect(page.getByTestId("play")).toHaveAccessibleName("Pause");
 });
 
 test("shows designed states for WASM failure, seeds it cannot run, and no sandbox server", async ({ page }) => {
@@ -224,6 +248,74 @@ test("captures every view at desktop and mobile sizes", async ({ page }) => {
     await page.getByRole("button", { name: "Switch to light theme" }).click();
     await page.screenshot({ path: `${SHOTS}/recorder-light-${size.name}.png`, fullPage: true });
     await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  }
+});
+
+test("captures the recorder states at three widths in both themes", async ({ page }) => {
+  test.setTimeout(180_000);
+  const timeout = story("timeout");
+  const bug = story("bug");
+  const focusUrl = `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.47)}&txn=${timeout.focusTxn}`;
+  const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  const widths = [
+    { width: 1440, height: 900 },
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ];
+  const shot = async (name: string, width: number, theme: string) => {
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/recorder-${name}-${width}-${theme}.png` });
+  };
+  for (const theme of ["dark", "light"]) {
+    await page.addInitScript((t) => {
+      localStorage.setItem("switchyard.theme", t);
+      localStorage.setItem("switchyard.firstRun", "done");
+    }, theme);
+    for (const { width, height } of widths) {
+      await page.setViewportSize({ width, height });
+
+      await page.goto("/");
+      await expect(page.getByTestId("caption")).not.toBeEmpty();
+      await page.waitForTimeout(1200);
+      await shot("default", width, theme);
+
+      await page.goto(focusUrl);
+      await expect(page.getByTestId("caption")).not.toBeEmpty();
+      await expect(page.getByTestId("all-traffic")).toHaveAttribute("aria-pressed", "false");
+      await shot("focus", width, theme);
+      // Every part of the recorder fits the width, with no sideways scrolling.
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, `${width} ${theme}`).toBeLessThanOrEqual(0);
+
+      await page.getByTestId("all-traffic").click();
+      await expect(page.getByTestId("all-traffic")).toHaveAttribute("aria-pressed", "true");
+      await shot("all", width, theme);
+
+      // The caption track: Next moves the playhead to the next step of the story.
+      await page.goto(focusUrl);
+      const before = await position(page);
+      const caption = await page.getByTestId("caption").innerText();
+      await page.getByTestId("caption-next").click();
+      await expect(page.getByTestId("position")).not.toHaveText(before);
+      await expect(page.getByTestId("caption")).not.toHaveText(caption);
+      await page.getByTestId("caption-next").click();
+      await shot("narration", width, theme);
+      await page.getByTestId("caption-prev").click();
+      await expect(page.getByTestId("caption")).not.toHaveText(caption);
+
+      // The freeze-frame: numbered steps, each one moves the playhead to its event.
+      await page.goto(bugUrl);
+      const card = page.getByTestId("violation-card");
+      await expect(card).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
+      await shot("freeze-frame", width, theme);
+      const first = card.getByTestId("violation-step-1");
+      const label = (await first.getAttribute("aria-label")) ?? "";
+      const target = /event (\d+)/.exec(label)?.[1] ?? "";
+      // By keyboard: on a phone the fixed bottom navigation can sit over the button after scrolling.
+      await first.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("position")).toContainText(`event ${target} /`);
+    }
   }
 });
 
@@ -282,6 +374,8 @@ test("timeline renders a 100,000-event trace at 60 fps while scrubbing", async (
   await expect(result).not.toHaveText("running", { timeout: 60_000 });
   const r = JSON.parse((await result.textContent()) ?? "{}") as { events: number; meanMs: number; p95Ms: number; scrubFps: number };
   console.log(`timeline benchmark: ${JSON.stringify(r)}`);
+  measure("timeline_frame_mean", r.meanMs, `ms per frame, ${r.events} events, all traffic behind a payment`);
+  measure("timeline_frame_p95", r.p95Ms, `ms per frame, ${r.events} events, all traffic behind a payment`);
   expect(r.events).toBeGreaterThanOrEqual(100_000);
   expect(r.p95Ms).toBeLessThan(16.7);
 });
