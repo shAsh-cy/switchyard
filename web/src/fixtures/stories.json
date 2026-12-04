@@ -7,42 +7,96 @@
       "seed": "1",
       "profile": "calm",
       "mutations": [],
-      "focusTxn": "2",
-      "events": 17289,
-      "stateHash": "0x758a65d0f23e79a6",
-      "traceSha256": "739af20b339dd38a886a25910700cec1a86e566bcad14cce71d75682e7a3fe14",
+      "focusTxn": "1",
+      "workload": {
+        "payments": 1,
+        "accounts": 1,
+        "banks": 2,
+        "faultPhaseMs": 1000
+      },
+      "events": 49,
+      "stateHash": "0x5b09e5dd28f42278",
+      "traceSha256": "2792241688138188142a653ed33a9ccb9cfffdf24b952d9452f67c31917068ff",
       "violation": null
     },
     {
       "id": "timeout",
       "file": "timeout.bin",
-      "seed": "1",
-      "profile": "timeouts",
+      "seed": "1299",
+      "profile": "swarm",
       "mutations": [],
-      "focusTxn": "187",
-      "events": 34554,
-      "stateHash": "0x24b45980ae7cf49f",
-      "traceSha256": "9ea10b3c744899073825eb9702c6323433c30607f3088080b39bec6096cfe81c",
+      "focusTxn": "1",
+      "workload": {
+        "payments": 1,
+        "accounts": 1,
+        "banks": 2,
+        "faultPhaseMs": 1000
+      },
+      "events": 121,
+      "stateHash": "0xfb86c69b0cbe0416",
+      "traceSha256": "96d755169f7a9cf91d69fe0b7b47c56673e1c7874f41d5ddbd3d75ba6c19ebb8",
+      "violation": null
+    },
+    {
+      "id": "already-credited",
+      "file": "already-credited.bin",
+      "seed": "1201",
+      "profile": "swarm",
+      "mutations": [],
+      "focusTxn": "1",
+      "workload": {
+        "payments": 2,
+        "accounts": 1,
+        "banks": 2,
+        "faultPhaseMs": 1000
+      },
+      "events": 167,
+      "stateHash": "0x441999024bd53cc4",
+      "traceSha256": "45375a43038b9630f82736041bbb6864541e71b7d3d3c8ffa81f677e567a7d33",
+      "violation": null
+    },
+    {
+      "id": "recovery",
+      "file": "recovery.bin",
+      "seed": "365",
+      "profile": "crashy",
+      "mutations": [],
+      "focusTxn": "1",
+      "workload": {
+        "payments": 1,
+        "accounts": 1,
+        "banks": 2,
+        "faultPhaseMs": 1000
+      },
+      "events": 47,
+      "stateHash": "0xe8a37eb60b8f2bed",
+      "traceSha256": "a4fdff490da9299f70d0837c40282f2cbbea97e654a87e0607801cdcfce10bc4",
       "violation": null
     },
     {
       "id": "bug",
       "file": "bug.bin",
-      "seed": "2",
+      "seed": "673",
       "profile": "swarm",
       "mutations": [
         "M05"
       ],
-      "focusTxn": "29",
-      "events": 6278,
-      "stateHash": "0x4a1bc0a07c00a59b",
-      "traceSha256": "e07beeaafc0fa36bb9f5d335c48aae5c584fad641301ad9061f1e58d3546654f",
+      "focusTxn": "4",
+      "workload": {
+        "payments": 5,
+        "accounts": 1,
+        "banks": 2,
+        "faultPhaseMs": 2000
+      },
+      "events": 273,
+      "stateHash": "0xd55b2d11b9520324",
+      "traceSha256": "bb53aed9cbafcd7f8c7b89fa3e9301e793666bb75fdbf28805ee836f5c50c514",
       "violation": {
         "invariant": "I3 atomicity",
         "invariantId": 3,
-        "detail": "Credit applied after the debit was voided: 4291.95 INR created (I3)",
-        "txn": "29",
-        "seq": 6274
+        "detail": "Credit applied after the debit was voided: 105312.23 INR created (I3)",
+        "txn": "4",
+        "seq": 269
       }
     }
   ]
