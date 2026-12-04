@@ -11,7 +11,7 @@ type Tab = "ledger" | "transaction" | "event" | "invariants";
 const TABS: readonly TabItem<Tab>[] = [
   { id: "ledger", label: "Ledger" },
   { id: "transaction", label: "Transaction" },
-  { id: "event", label: "Event" },
+  { id: "event", label: "Selected event" },
   { id: "invariants", label: "Invariants" },
 ];
 
