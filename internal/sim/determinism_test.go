@@ -89,13 +89,21 @@ func TestDeterminismCheckModeMatchesRecordMode(t *testing.T) {
 func TestSwarmProfilesVary(t *testing.T) {
 	digests := map[uint64]bool{}
 	families := map[[4]bool]bool{}
+	grouped := 0
 	for seed := uint64(1); seed <= 64; seed++ {
-		p, err := NewProfile(ProfileSwarm, &NewStreams(seed).Swarm)
+		st := NewStreams(seed)
+		p, err := NewProfile(ProfileSwarm, &st.Swarm, &st.Group)
 		if err != nil {
 			t.Fatal(err)
 		}
 		digests[p.Digest()] = true
 		families[[4]bool{p.LossPPM > 0, p.PartitionEvery > 0, p.CrashEvery > 0, p.JumpEvery > 0}] = true
+		if p.Grouped() {
+			grouped++
+		}
+	}
+	if grouped != 0 {
+		t.Fatalf("%d of 64 swarm profiles group", grouped)
 	}
 	if len(digests) != 64 {
 		t.Fatalf("only %d distinct profiles in 64 seeds", len(digests))
@@ -103,11 +111,12 @@ func TestSwarmProfilesVary(t *testing.T) {
 	if len(families) < 12 {
 		t.Fatalf("only %d of 16 family combinations in 64 seeds", len(families))
 	}
-	calm, _ := NewProfile(ProfileCalm, NewRand(1))
-	if calm.LossPPM != 0 || calm.CrashEvery != 0 || calm.PartitionEvery != 0 || calm.JumpEvery != 0 || calm.StoragePPM != 0 {
+	calm, _ := NewProfile(ProfileCalm, NewRand(1), NewRand(2))
+	if calm.LossPPM != 0 || calm.CrashEvery != 0 || calm.PartitionEvery != 0 || calm.JumpEvery != 0 ||
+		calm.StoragePPM != 0 || calm.Grouped() {
 		t.Fatalf("calm profile has faults: %+v", calm)
 	}
-	if _, err := NewProfile("bogus", NewRand(1)); !errors.Is(err, ErrConfig) {
+	if _, err := NewProfile("bogus", NewRand(1), NewRand(2)); !errors.Is(err, ErrConfig) {
 		t.Fatalf("bogus profile: %v", err)
 	}
 }

@@ -12,6 +12,7 @@ type sinkLog struct {
 	timers []timerHit
 	arm    []armReq // timers to arm in Recover, per node
 	writes bool     // commit a batch in every Handle
+	echo   bool     // answer every message, after its commit
 }
 
 type timerHit struct {
@@ -47,7 +48,12 @@ func (k *sink) Handle(m *core.Message) error {
 	if k.log.writes {
 		k.batch.Reset()
 		k.batch.Put(core.Key{Space: core.SpaceInbox, ID: uint64(m.ID)}, []byte{1})
-		return k.env.Store.Update(&k.batch)
+		if err := k.env.Store.Update(&k.batch); err != nil {
+			return err
+		}
+	}
+	if k.log.echo && m.Kind == core.MsgStatus {
+		k.env.Net.Send(&core.Message{Kind: core.MsgStatusReply, From: k.env.Node, To: m.From, ID: m.ID})
 	}
 	return nil
 }
@@ -77,6 +83,7 @@ func testEngine(t *testing.T, prof Profile, log *sinkLog) (*engine, *fakeMonitor
 	s.prof = prof
 	s.initLinks()
 	s.initClocks()
+	s.initGroups()
 	s.faultsOn = true
 	s.storage.on = true
 	for i := 1; i < s.nNodes; i++ {
@@ -84,7 +91,7 @@ func testEngine(t *testing.T, prof Profile, log *sinkLog) (*engine, *fakeMonitor
 		if err := s.start(n); err != nil {
 			t.Fatal(err)
 		}
-		s.afterStep(n, n.actor.Recover())
+		s.recoverActor(n)
 	}
 	return s, m
 }

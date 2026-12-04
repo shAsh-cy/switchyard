@@ -19,6 +19,8 @@ const (
 	itemClientRetry
 	itemPhase
 	itemLateWrite
+	// itemDrain commits the group of inputs waiting at a node.
+	itemDrain
 )
 
 // item is one scheduled event. It is a value type: the queue stores items
@@ -40,13 +42,14 @@ type item struct {
 }
 
 // pending reports whether it can still make a protocol node act: a message
-// to a protocol node, a timer, a client retry, a restart, or a late write. Stale timers and
+// to a protocol node, a timer, a client retry, a restart, a late write, or
+// a group's commit. Stale timers and
 // retries of answered requests count too; they leave the queue when due.
 func (a *item) pending() bool {
 	switch a.kind {
 	case itemDeliver:
 		return a.node != core.NodeClient
-	case itemTimer, itemClientRetry, itemRestart, itemLateWrite:
+	case itemTimer, itemClientRetry, itemRestart, itemLateWrite, itemDrain:
 		return true
 	case itemNone, itemCrash, itemPartition, itemHeal, itemClockJump, itemWorkload, itemPhase:
 	}

@@ -64,6 +64,12 @@ type Profile struct {
 	// fire while messages are still in flight. Zero keeps the configured timeouts. Timeouts affect liveness
 	// only, so tightening them is a fault like any other.
 	TimeoutScalePPM PPM
+	// GroupMax, when nonzero, runs every protocol node in groups of up to
+	// GroupMax inputs committed together, as the production runtime does
+	// (docs/adr/0018-simulate-group-commit.md). The first input of a group
+	// waits a delay drawn from [0, GroupWindow] for others to join it.
+	GroupMax    int64
+	GroupWindow core.Duration
 }
 
 // Profile names accepted by Config.Profile.
@@ -124,14 +130,21 @@ const (
 	minScaledTimeout = 1 * core.Millisecond
 	// familyOnPPM is the chance that a swarm profile enables a family.
 	familyOnPPM = PPM(500_000)
+	// Groups take up to 2 to 64 inputs (64 is the runtime's default
+	// drain) and wait up to 1 to 10 ms, about the cost of one to two
+	// durable PostgreSQL commits.
+	groupMaxLo, groupMaxHi = int64(2), int64(64)
+	groupWindowLo          = 1 * core.Millisecond
+	groupWindowHi          = 10 * core.Millisecond
 )
 
 // ErrProfile reports an unknown profile name.
 var ErrProfile = fmt.Errorf("unknown profile: %w", ErrConfig)
 
 // NewProfile returns the profile called name. The swarm profile, and the
-// intensities of the others, are drawn from r (the swarm stream).
-func NewProfile(name string, r *Rand) (Profile, error) {
+// intensities of the others, are drawn from r (the swarm stream). No
+// profile groups yet; group is the group stream.
+func NewProfile(name string, r, _ *Rand) (Profile, error) {
 	p := Profile{}
 	p.drawNetwork(r)
 	switch name {
@@ -227,6 +240,15 @@ func (p *Profile) Timeouts(c core.Config) core.Config {
 	}
 }
 
+// DrawGroup turns grouping on with parameters drawn from r.
+func (p *Profile) DrawGroup(r *Rand) {
+	p.GroupMax = r.Range(groupMaxLo, groupMaxHi)
+	p.GroupWindow = drawDuration(r, groupWindowLo, groupWindowHi)
+}
+
+// Grouped reports whether nodes run in groups.
+func (p *Profile) Grouped() bool { return p.GroupMax > 0 }
+
 func (p *Profile) drawLossy(r *Rand) {
 	p.SpikePPM = r.PPMRange(spikeLo, spikeHi)
 	p.SpikeMax = drawDuration(r, spikeMaxLo, spikeMaxHi)
@@ -260,8 +282,14 @@ func (p *Profile) drawClocks(r *Rand) {
 	p.JumpMax = drawDuration(r, jumpMaxLo, jumpMaxHi)
 }
 
-// profileVersion is the first byte of an encoded profile.
-const profileVersion = 3
+// Encoding versions, the first byte of an encoded profile. A profile that
+// groups is encoded as version 4, which appends the group fields; one that
+// does not keeps version 3, so its digest is what it was before grouping
+// existed.
+const (
+	profileVersion        = 3
+	profileVersionGrouped = 4
+)
 
 // fields lists the profile values in encoding order.
 func (p *Profile) fields() []int64 {
@@ -278,10 +306,17 @@ func (p *Profile) fields() []int64 {
 }
 
 // AppendBinary appends the encoding of p: a version byte, then every field
-// as a little-endian int64 in declaration order.
+// as a little-endian int64 in declaration order. The group fields are
+// written only by version 4, for a profile that groups.
 func (p *Profile) AppendBinary(dst []byte) []byte {
-	dst = append(dst, profileVersion)
-	for _, v := range p.fields() {
+	fields := p.fields()
+	version := byte(profileVersion)
+	if p.Grouped() {
+		version = profileVersionGrouped
+		fields = append(fields, p.GroupMax, int64(p.GroupWindow))
+	}
+	dst = append(dst, version)
+	for _, v := range fields {
 		dst = binary.LittleEndian.AppendUint64(dst, uint64(v))
 	}
 	return dst
@@ -327,6 +362,10 @@ func (p *Profile) Summary() string {
 	}
 	if p.TimeoutScalePPM > 0 {
 		parts = append(parts, "timeouts at "+pct(p.TimeoutScalePPM)+" of default")
+	}
+	if p.Grouped() {
+		parts = append(parts, "groups of up to "+strconv.FormatInt(p.GroupMax, 10)+
+			" inputs within "+dur(p.GroupWindow))
 	}
 	return strings.Join(parts, "; ")
 }

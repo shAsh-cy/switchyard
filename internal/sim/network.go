@@ -149,6 +149,11 @@ func (s *engine) deliver(it *item) {
 	} else {
 		l.delivered = uint64(it.aux)
 	}
+	if n.grouped() {
+		it.flags = flags
+		s.enqueue(n, it)
+		return
+	}
 	ev := s.msgEvent(core.EvDeliver, it.node, it.peer, m)
 	ev.Flags = flags
 	s.emit(ev, it.cause)

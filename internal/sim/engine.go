@@ -46,10 +46,16 @@ type engine struct {
 }
 
 // Observe is the stamping observer handed to actors. It copies e, stamps
-// Seq, Time, and Cause, and forwards it.
+// Seq, Time, and Cause, and forwards it. The cause is the event being
+// handled, unless e already names one: a group stamps its staged events
+// with the input of the step that staged them (group.go).
 func (s *engine) Observe(e *core.Event) {
 	s.actorEv = *e
-	s.emit(&s.actorEv, s.cause)
+	cause := s.cause
+	if e.Cause != 0 {
+		cause = e.Cause
+	}
+	s.emit(&s.actorEv, cause)
 }
 
 // emit stamps ev and feeds it to the monitor and, in record mode, the
@@ -125,6 +131,8 @@ func (s *engine) dispatch(it *item) {
 		s.phaseEvent(core.Phase(it.aux))
 	case itemLateWrite:
 		s.landLate(it)
+	case itemDrain:
+		s.drainEvent(it)
 	case itemNone:
 	}
 }
@@ -132,9 +140,18 @@ func (s *engine) dispatch(it *item) {
 // newEngine builds the run state for a resolved config.
 func newEngine(cfg *Config) (*engine, error) {
 	s := &engine{cfg: cfg, rng: NewStreams(cfg.Seed), q: newQueue(initialQueueCap)}
-	prof, err := NewProfile(cfg.Profile, &s.rng.Swarm)
+	prof, err := NewProfile(cfg.Profile, &s.rng.Swarm, &s.rng.Group)
 	if err != nil {
 		return nil, err
+	}
+	switch cfg.Group {
+	case GroupOn:
+		if !prof.Grouped() {
+			prof.DrawGroup(&s.rng.Group)
+		}
+	case GroupOff:
+		prof.GroupMax, prof.GroupWindow = 0, 0
+	case GroupProfile:
 	}
 	if cfg.StorageFaults == StorageFaultsBeforeCommit {
 		// Every storage fault becomes a crash before the write. The
@@ -169,6 +186,7 @@ func newEngine(cfg *Config) (*engine, error) {
 	if err := s.plugStores(); err != nil {
 		return nil, err
 	}
+	s.initGroups()
 	s.initClocks()
 	s.initLinks()
 	return s, nil

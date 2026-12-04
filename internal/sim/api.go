@@ -38,6 +38,21 @@ const (
 	StorageFaultsBeforeCommit StorageFaultModel = 1
 )
 
+// GroupMode selects whether protocol nodes run in groups of inputs
+// committed together (docs/adr/0018-simulate-group-commit.md).
+type GroupMode uint8
+
+// Group modes.
+const (
+	// GroupProfile groups as the profile says.
+	GroupProfile GroupMode = 0
+	// GroupOn groups on every profile. A profile that does not group draws
+	// its group parameters from the group stream.
+	GroupOn GroupMode = 1
+	// GroupOff never groups.
+	GroupOff GroupMode = 2
+)
+
 // Mode selects what a run records.
 type Mode uint8
 
@@ -99,6 +114,8 @@ type Config struct {
 	Storage StorageFactory
 	// StorageFaults restricts storage faults (default StorageFaultsProfile).
 	StorageFaults StorageFaultModel
+	// Group selects grouped execution (default GroupProfile).
+	Group GroupMode
 
 	// protocolExplicit records that the caller set Protocol.
 	protocolExplicit bool
@@ -121,7 +138,7 @@ type Result struct {
 	// ProfileSummary describes the fault profile in one line for humans.
 	ProfileSummary string
 	// InFlight is the number of messages to protocol nodes still queued
-	// when the run ended.
+	// when the run ended, on the network or waiting for a group.
 	InFlight int
 }
 
@@ -169,7 +186,7 @@ func Run(cfg *Config) (Result, error) {
 	s.result.End = s.nowG
 	s.result.Payments = len(s.wl.reqs)
 	s.result.Violation = s.violation
-	s.result.InFlight = s.q.toNodes
+	s.result.InFlight = s.q.toNodes + s.waiting()
 	return s.result, s.err
 }
 
@@ -199,6 +216,8 @@ func (c *Config) resolve() error {
 		return fmt.Errorf("mode %d: %w", c.Mode, ErrConfig)
 	case c.FaultPhase < 0 || c.Liveness < 0:
 		return fmt.Errorf("negative phase duration: %w", ErrConfig)
+	case c.Group > GroupOff:
+		return fmt.Errorf("group mode %d: %w", c.Group, ErrConfig)
 	case c.StorageFaults > StorageFaultsBeforeCommit:
 		return fmt.Errorf("storage fault model %d: %w", c.StorageFaults, ErrConfig)
 	case c.Storage != nil && c.StorageFaults != StorageFaultsBeforeCommit:

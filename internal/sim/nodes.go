@@ -18,6 +18,7 @@ type node struct {
 	link    nodeNet
 	epoch   uint32 // incremented on every crash; stale timers carry an old epoch
 	up      bool
+	grp     groupState // grouped execution; unused unless the profile groups
 }
 
 // txnCounter allocates dense TxnIDs from 1. It lives in the simulator, not
@@ -41,7 +42,7 @@ func (noAuth) Verify(*core.Message) error { return nil }
 
 // env assembles the core.Env of node n.
 func (s *engine) env(n *node) core.Env {
-	return core.Env{
+	env := core.Env{
 		Node:     n.id,
 		Clock:    &n.clock,
 		Rand:     &s.rng.Actors[n.id],
@@ -55,6 +56,10 @@ func (s *engine) env(n *node) core.Env {
 		Genesis:  s.genesis,
 		Banks:    s.cfg.Banks,
 	}
+	if n.grouped() {
+		n.groupEnv(&env)
+	}
+	return env
 }
 
 // scheduleTimer implements timerScheduler. The timer carries the node's
@@ -79,6 +84,10 @@ func (s *engine) fireTimer(it *item) {
 	if n.clock.Now() < target {
 		it.at = n.clock.dueAt(s.nowG, target)
 		s.schedule(it)
+		return
+	}
+	if n.grouped() {
+		s.enqueue(n, it)
 		return
 	}
 	ev := s.newEvent(core.EvTimer, it.node)
@@ -137,9 +146,13 @@ func (s *engine) crash(n *node, flags uint8) {
 	ev := s.newEvent(core.EvCrash, n.id)
 	ev.Flags = flags
 	s.emit(ev, s.cause)
+	crashSeq := s.seq
+	if n.grouped() {
+		s.dropInbox(n)
+	}
 	it := item{
 		at: s.nowG.Add(s.downtime()), kind: itemRestart, node: n.id,
-		epoch: n.epoch, cause: s.seq,
+		epoch: n.epoch, cause: crashSeq,
 	}
 	s.schedule(&it)
 }
@@ -177,8 +190,17 @@ func (s *engine) restart(n *node) {
 		s.fail(err)
 		return
 	}
-	err := n.actor.Recover()
-	s.afterStep(n, err)
+	s.recoverActor(n)
+}
+
+// recoverActor runs Recover on n's new actor, as a group of one step when
+// n runs in groups.
+func (s *engine) recoverActor(n *node) {
+	if n.grouped() {
+		s.recoverGrouped(n)
+		return
+	}
+	s.afterStep(n, n.actor.Recover())
 }
 
 // start recovers n's store and constructs a new actor incarnation.
