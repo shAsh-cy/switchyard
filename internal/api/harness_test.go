@@ -35,7 +35,7 @@ var (
 )
 
 // contract loads api/openapi.yaml once for every test.
-func contract(t *testing.T) *apitest.Contract {
+func contract(t testing.TB) *apitest.Contract {
 	t.Helper()
 	specOnce.Do(func() { spec, specErr = apitest.LoadContract(specPath) })
 	if specErr != nil {
@@ -81,7 +81,7 @@ func (p *protocol) Admit(m *core.Message) error {
 // env is an API server on fake actors, memrepo, and a manual clock. Every
 // response it returns has been validated against api/openapi.yaml.
 type env struct {
-	t        *testing.T
+	t        testing.TB
 	srv      *api.Server
 	handler  http.Handler
 	repo     repotest.Repo
@@ -91,26 +91,26 @@ type env struct {
 	d        *runtimetest.Deployment
 }
 
-func newEnv(t *testing.T, cfg api.Config) *env {
+func newEnv(t testing.TB, cfg api.Config) *env {
 	t.Helper()
 	return newEnvWith(t, cfg, memrepo.New())
 }
 
 // newEnvWith is newEnv on the given repository.
-func newEnvWith(t *testing.T, cfg api.Config, repo repotest.Repo) *env {
+func newEnvWith(t testing.TB, cfg api.Config, repo repotest.Repo) *env {
 	t.Helper()
 	return newEnvOn(t, cfg, repo, runtimetest.FakeRoles())
 }
 
 // newEnvOn is newEnv on the given repository and actors.
-func newEnvOn(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles) *env {
+func newEnvOn(t testing.TB, cfg api.Config, repo repotest.Repo, roles runtime.Roles) *env {
 	t.Helper()
 	return newEnvStores(t, cfg, repo, roles, runtimetest.MemStores())
 }
 
 // newEnvStores is newEnvOn with the given actor storage. Each of opts may
 // change the API's dependencies before the server is built.
-func newEnvStores(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles, stores runtime.StoreFor,
+func newEnvStores(t testing.TB, cfg api.Config, repo repotest.Repo, roles runtime.Roles, stores runtime.StoreFor,
 	opts ...func(*api.Deps)) *env {
 	t.Helper()
 	proj := api.NewProjector(repo, nil, time.Second)
@@ -167,7 +167,7 @@ func (e *env) validate(req *http.Request, rec *httptest.ResponseRecorder) {
 	}
 }
 
-func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
+func decode[T any](t testing.TB, rec *httptest.ResponseRecorder) T {
 	t.Helper()
 	var v T
 	if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil {
@@ -176,7 +176,7 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
-func expect(t *testing.T, rec *httptest.ResponseRecorder, status int, code string) {
+func expect(t testing.TB, rec *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	if rec.Code != status {
 		t.Fatalf("status = %d, want %d; body %s", rec.Code, status, rec.Body)

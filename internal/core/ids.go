@@ -42,6 +42,9 @@ const (
 	StepVoid    Step = 5
 	StepCancel  Step = 6
 	StepStatus  Step = 7
+	// StepNotify marks the switch's unsolicited terminal StatusReply to the
+	// PSP (ADR 0016). It is not a request: nothing answers it.
+	StepNotify Step = 8
 )
 
 // MsgID identifies a request. Replies carry the MsgID of their request.

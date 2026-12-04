@@ -48,6 +48,8 @@ type options struct {
 	databaseURL   string
 	serverLog     string
 	duration      time.Duration
+	warmup        time.Duration
+	runs          int
 	concurrency   []int
 	identities    int
 	stormClients  int
@@ -59,7 +61,9 @@ type options struct {
 
 // Defaults.
 const (
-	defaultDuration      = 10 * time.Second
+	defaultDuration      = 5 * time.Second
+	defaultWarmup        = 2 * time.Second
+	defaultRuns          = 5
 	defaultConcurrency   = "1,16,64"
 	defaultIdentities    = 256
 	defaultStormClients  = 16
@@ -99,7 +103,9 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (op
 	fs.StringVar(&o.databaseURL, "database-url", getenv("SWITCHYARD_TEST_DATABASE_URL"),
 		"PostgreSQL URL for the server (default $SWITCHYARD_TEST_DATABASE_URL)")
 	fs.StringVar(&o.serverLog, "server-log", "", "file that receives the server's log (default: discarded)")
-	fs.DurationVar(&o.duration, "duration", defaultDuration, "length of each load level")
+	fs.DurationVar(&o.duration, "duration", defaultDuration, "length of each measured run")
+	fs.DurationVar(&o.warmup, "warmup", defaultWarmup, "length of the discarded warm-up run before each level")
+	fs.IntVar(&o.runs, "runs", defaultRuns, "measured runs per concurrency level")
 	fs.StringVar(&levels, "concurrency", defaultConcurrency, "comma-separated client concurrencies")
 	fs.IntVar(&o.identities, "identities", defaultIdentities, "loopback addresses and sandboxes the load uses")
 	fs.IntVar(&o.stormClients, "storm-clients", defaultStormClients, "clients in the retry storm")
@@ -119,7 +125,7 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (op
 		return o, errors.New("-server is required")
 	case o.databaseURL == "":
 		return o, errors.New("-database-url is required")
-	case o.duration <= 0 || o.identities < 1 || o.stormClients < 1 || o.stormPayments < 1 ||
+	case o.duration <= 0 || o.warmup < 0 || o.runs < 1 || o.identities < 1 || o.stormClients < 1 || o.stormPayments < 1 ||
 		o.stormAttempts < 1 || o.roundTrips < 1:
 		return o, errors.New("durations and counts must be positive")
 	case o.identities > maxIdentities || o.stormClients > maxIdentities:
@@ -183,8 +189,9 @@ func measureDirect(ctx context.Context, o options, logw, stderr io.Writer, rep *
 	}
 	pool := newIdentityPool(ids)
 	for _, c := range o.concurrency {
-		_, _ = fmt.Fprintf(stderr, "switchyard-load: concurrency %d for %s\n", c, o.duration)
-		rep.loads = append(rep.loads, runLoad(ctx, pool, c, o.duration))
+		_, _ = fmt.Fprintf(stderr, "switchyard-load: concurrency %d: warm-up %s, then %d runs of %s\n",
+			c, o.warmup, o.runs, o.duration)
+		rep.loads = append(rep.loads, runLevel(ctx, pool, c, o.warmup, o.duration, o.runs))
 	}
 	for _, p := range []keyPolicy{freshKeys, reuseKeys} {
 		_, _ = fmt.Fprintf(stderr, "switchyard-load: retry storm, %s\n", p)

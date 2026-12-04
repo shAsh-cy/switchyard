@@ -133,6 +133,8 @@ type response struct {
 	body   []byte
 	// retryAfter is the Retry-After header, or 0.
 	retryAfter time.Duration
+	// timing is the Server-Timing header.
+	timing string
 }
 
 // send is do, returning the Retry-After header as well.
@@ -158,7 +160,7 @@ func (id *identity) send(ctx context.Context, method, path string, body []byte, 
 		return response{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	r := response{status: resp.StatusCode}
+	r := response{status: resp.StatusCode, timing: resp.Header.Get("Server-Timing")}
 	if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
 		r.retryAfter = time.Duration(secs) * time.Second
 	}
@@ -184,12 +186,13 @@ func paymentBody(payer, payee string, amount int64) []byte {
 
 // pay creates a payment with idempotency key idem, waiting up to 10 s for
 // its outcome, and returns the outcome: the payment status for a 200, or
-// a description of the failure.
-func (id *identity) pay(ctx context.Context, idem string, body []byte) string {
+// a description of the failure. It also returns the response's
+// Server-Timing header.
+func (id *identity) pay(ctx context.Context, idem string, body []byte) (string, string) {
 	id.uses++
-	status, resp, err := id.do(ctx, http.MethodPost, "/v1/payments?wait=10", body,
+	r, err := id.send(ctx, http.MethodPost, "/v1/payments?wait=10", body,
 		map[string]string{"Idempotency-Key": idem}, requestTimeout)
-	return describe(status, resp, err)
+	return describe(r.status, r.body, err), r.timing
 }
 
 // describe summarises a payment response.

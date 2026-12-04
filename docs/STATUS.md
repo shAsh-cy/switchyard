@@ -142,6 +142,24 @@ sooner helped at concurrency 16 but raised p99 at 64 to 1112 ms, so it was
 not adopted. Reaching 50 ms needs the switch to report terminal status to the
 PSP (a protocol change) or storage with faster durable commits.
 
+### Server targets (replace the 50 ms target above)
+
+The 50 ms p99 target is retired; the section above is its history. The
+targets now are, all checked by `make bench` in docs/BENCHMARKS.md:
+
+- switch terminal commit to HTTP response at most 5 ms at p50;
+- p50 at concurrency 1 at most the commit floor plus 10 ms (commit floor:
+  sequential durable commits on the happy path times the median actor
+  commit, measured in the same run);
+- p99 at concurrency 16 at most 100 ms;
+- database round trips per payment at most 16 (28.1 before this work).
+
+In the committed run only the round-trip target is met (14.4). The stage
+breakdown shows why the others are not: at concurrency 1 the PSP learns the
+outcome by polling, so terminal-to-response is about 30 ms at p50; at
+concurrency 16 the switch's queue and commit dominate. Both need fewer
+sequential commits or the switch's terminal push to the PSP.
+
 ## Review fixes (phase 3)
 
 Four independent read-only reviews (protocol, simulation evidence, security,

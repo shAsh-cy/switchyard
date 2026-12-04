@@ -8,7 +8,8 @@
 #   1. machine: CPU model, cores, OS, Go version, commit, date (UTC);
 #   2. `switchyard-sim bench --json` (built with -tags mutation, as `make sim`);
 #   3. `go test -run '^$' -bench . -benchmem ./internal/sim/...`;
-#   4. server benchmarks: Go benchmarks in internal/api and internal/runtime,
+#   4. server benchmarks: Go benchmarks in internal/api, internal/runtime, and
+#      internal/pgstore,
 #      run with -tags pg against a throwaway PostgreSQL (scripts/with-postgres.sh).
 #      Recorded as not measured when no such benchmark exists yet;
 #   5. `switchyard-load`: the server binary under load, its database round
@@ -19,7 +20,8 @@
 #   BENCH_COUNT        -count for go test (default 1)
 #   BENCH_SKIP_SERVER  set to 1 to record the server and load sections as
 #                      skipped instead of failing when PostgreSQL is unavailable
-#   BENCH_LOAD_SECS    seconds per load level (default 10)
+#   BENCH_LOAD_SECS    seconds per measured load run (default 5); each level
+#                      runs a 2 s warm-up and then 5 measured runs
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true
 
@@ -121,7 +123,7 @@ go_bench_section() {
 }
 
 server_section() {
-  local pkgs=(./internal/api/... ./internal/runtime/...)
+  local pkgs=(./internal/api/... ./internal/runtime/... ./internal/pgstore/...)
   echo "## Server benchmarks"
   echo
   if ! grep -rlq --include='*_test.go' '^func Benchmark' internal/api internal/runtime 2>/dev/null; then
@@ -146,7 +148,7 @@ server_section() {
 }
 
 load_section() {
-  local secs="${BENCH_LOAD_SECS:-10}"
+  local secs="${BENCH_LOAD_SECS:-5}"
   local cmd=("${work}/switchyard-load" -server "${work}/switchyard-server" -server-log "${work}/server.log" -duration "${secs}s")
   echo "bench: switchyard-load -duration ${secs}s (PostgreSQL via scripts/with-postgres.sh)" >&2
   local status=0

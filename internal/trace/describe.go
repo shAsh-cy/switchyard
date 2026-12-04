@@ -64,10 +64,18 @@ var describers = [256]func(e *core.Event) string{
 		return txnPart(e) + " " + e.StateFrom.String() + " -> " + e.StateTo.String()
 	},
 	core.EvPosting: func(e *core.Event) string {
-		return txnPart(e) + " " + e.Msg.String() + " " + e.Amount.String() + " INR " +
+		step := e.Msg.String()
+		if e.Msg == core.MsgNone {
+			step = "genesis" // an opening balance posted at the first start
+		}
+		return txnPart(e) + " " + step + " " + e.Amount.String() + " INR " +
 			AccountName(e.Account) + " -> " + AccountName(e.Account2)
 	},
 	core.EvIgnored: func(e *core.Event) string {
+		if e.Msg == core.MsgNone {
+			// A stale deadline (core.IgnoredTimer): Result holds the timer kind.
+			return core.TimerKind(e.Result).String() + " timer, " + txnPart(e)
+		}
 		return messagePart(e, "from") + resultPart(e)
 	},
 	core.EvSend:    describeSend,
@@ -125,6 +133,9 @@ func describeSend(e *core.Event) string {
 	b.WriteString(resultPart(e))
 	if statusKinds[e.Msg] {
 		b.WriteString(", status " + core.PaymentStatus(e.StateTo).String())
+	}
+	if e.Msg == core.MsgStatusReply && e.MsgID.Step() == core.StepNotify {
+		b.WriteString(", unsolicited")
 	}
 	if reason := core.Reason(e.StateFrom); reason != core.ReasonNone {
 		b.WriteString(", reason " + reason.String())

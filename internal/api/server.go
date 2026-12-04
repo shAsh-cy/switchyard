@@ -91,6 +91,9 @@ type Server struct {
 	// authFail counts failed authentications per client address.
 	authFail *limiter
 	pings    pingCache
+	// keys caches API keys by key ID, accounts caches accounts.
+	keys     *lru[string, caller]
+	accounts *lru[core.AccountID, Account]
 }
 
 // New validates cfg and deps and returns a Server.
@@ -116,6 +119,8 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		perIP:    newLimiter(cfg.IPRate, cfg.LimiterKeys, deps.Now),
 		perKey:   newLimiter(cfg.KeyRate, cfg.LimiterKeys, deps.Now),
 		authFail: newLimiter(cfg.AuthFailRate, cfg.LimiterKeys, deps.Now),
+		keys:     newLRU[string, caller](cfg.CachedKeys),
+		accounts: newLRU[core.AccountID, Account](cfg.CachedKeys * cfg.AccountsPerSandbox),
 	}, nil
 }
 
@@ -165,6 +170,33 @@ func notFound(http.ResponseWriter, *http.Request) error {
 // storeCtx bounds one repository call.
 func (s *Server) storeCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, s.cfg.StoreTimeout)
+}
+
+// catchUp waits, at most StoreTimeout, until the read model holds
+// everything observed so far. A read model that cannot catch up only makes
+// the answer less current, so the failure is logged and the caller goes
+// on.
+func (s *Server) catchUp(ctx context.Context) {
+	if s.deps.Projection == nil {
+		return
+	}
+	ctx, cancel := s.storeCtx(ctx)
+	defer cancel()
+	if err := s.deps.Projection.Sync(ctx); err != nil {
+		s.deps.Log.Warn("read model is behind", "err", err)
+	}
+}
+
+// catchUpAsync runs catchUp on its own goroutine and sends how long it
+// took on the returned channel.
+func (s *Server) catchUpAsync(ctx context.Context) <-chan time.Duration {
+	done := make(chan time.Duration, 1)
+	go func() {
+		start := time.Now()
+		s.catchUp(ctx)
+		done <- time.Since(start)
+	}()
+	return done
 }
 
 // syncReadModel waits, at most StoreTimeout, until the read model holds

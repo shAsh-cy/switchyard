@@ -4,14 +4,32 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"time"
 )
 
-// Latency target from the build brief: p99 at concurrency 16.
+// Targets of iteration 1 (docs/STATUS.md).
 const (
+	// targetTerminalToResponse bounds the p50, at concurrency 1, of the
+	// time from the switch's terminal commit to the HTTP response.
+	targetTerminalToResponse = 5 * time.Millisecond
+	// floorSlack is how far p50 at concurrency 1 may exceed the commit
+	// floor.
+	floorSlack = 10 * time.Millisecond
+	// targetConcurrency and targetP99 bound p99 at concurrency 16.
 	targetConcurrency = 16
-	targetP99         = 50 * time.Millisecond
+	targetP99         = 100 * time.Millisecond
+	// targetRoundTrips bounds the database round trips per payment.
+	targetRoundTrips = 16
+	// apiSequentialCommits are the durable commits of the API that a
+	// payment waits for besides the actors': the idempotency record's
+	// insert before the payment starts, and the stored response after it
+	// ends.
+	apiSequentialCommits = 2
 )
+
+// Server-Timing stage that the terminal-to-response target reads.
+const stageTerminalToResponse = "terminal-to-response"
 
 // Percentiles reported, in parts per thousand.
 const (
@@ -23,7 +41,7 @@ const (
 // report collects every measurement.
 type report struct {
 	opts       options
-	loads      []loadResult
+	loads      []levelResult
 	storms     []stormResult
 	roundTrips roundTripResult
 }
@@ -31,7 +49,9 @@ type report struct {
 func (r *report) write(out io.Writer) error {
 	var b bytes.Buffer
 	r.writeLoad(&b)
+	r.writeStages(&b)
 	r.writeRoundTrips(&b)
+	r.writeTargets(&b)
 	r.writeStorms(&b)
 	_, err := out.Write(b.Bytes())
 	return err
@@ -39,37 +59,131 @@ func (r *report) write(out io.Writer) error {
 
 func ms(d time.Duration) string { return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond)) }
 
+func msf(v float64) string { return fmt.Sprintf("%.1f", v) }
+
+func latencyAt(perMille int) func(loadResult) float64 {
+	return func(r loadResult) float64 {
+		return float64(percentile(r.latencies, perMille)) / float64(time.Millisecond)
+	}
+}
+
 func (r *report) writeLoad(b *bytes.Buffer) {
 	o := r.opts
 	b.WriteString("## Server load\n\n")
-	fmt.Fprintf(b, "Command: `switchyard-load -duration %s -identities %d` against `switchyard-server serve`.\n\n",
-		o.duration, o.identities)
-	b.WriteString("Each worker makes one payment at a time: `POST /v1/payments?wait=10` with scenario `none`, " +
-		"timed from sending the request to reading the response, which arrives once the payment is terminal. " +
-		"Payments per second counts completed payments over the level's wall time. " +
-		"Requests come from many loopback addresses, one sandbox each, each kept below the server's default " +
-		"per-address and per-key rate limits; \"Paced\" counts requests delayed because no client address " +
-		"was free to send.\n\n")
-	b.WriteString("| Concurrency | Completed | Payments/s | p50 | p95 | p99 | Failed | Paced |\n")
+	fmt.Fprintf(b, "Command: `switchyard-load -duration %s -warmup %s -runs %d -identities %d` against "+
+		"`switchyard-server serve`.\n\n", o.duration, o.warmup, o.runs, o.identities)
+	fmt.Fprintf(b, "Each worker makes one payment at a time: `POST /v1/payments?wait=10` with scenario `none`, "+
+		"timed from sending the request to reading the response, which arrives once the payment is terminal. "+
+		"Each concurrency level starts with a warm-up run of %s whose results are discarded, followed by %d "+
+		"runs of %s on the same server. The table shows the run with the median p99 among them, with the "+
+		"smallest and largest value of each column over the %d runs in brackets. Payments per second counts "+
+		"completed payments over the run's wall time. Requests come from many loopback addresses, one sandbox "+
+		"each, each kept below the server's default per-address and per-key rate limits; \"Paced\" counts "+
+		"requests delayed because no client address was free to send. Completed, Failed, and Paced are totals "+
+		"over the measured runs.\n\n", o.warmup, o.runs, o.duration, o.runs)
+	b.WriteString("| Concurrency | Completed | Payments/s | p50 (ms) | p95 (ms) | p99 (ms) | Failed | Paced |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|\n")
 	for _, l := range r.loads {
-		fmt.Fprintf(b, "| %d | %d | %.1f | %s | %s | %s | %s | %d |\n", l.concurrency, len(l.latencies), l.perSecond(),
-			ms(percentile(l.latencies, p50)), ms(percentile(l.latencies, p95)), ms(percentile(l.latencies, p99)),
-			failureSummary(l.failures), l.waits)
-	}
-	b.WriteString("\n")
-	for _, l := range r.loads {
-		if l.concurrency != targetConcurrency {
+		if len(l.runs) == 0 {
 			continue
 		}
-		got := percentile(l.latencies, p99)
-		verdict := "met"
-		if got > targetP99 || len(l.latencies) == 0 {
-			verdict = "not met"
-		}
-		fmt.Fprintf(b, "Target p99 at concurrency %d: at most %s. Measured: %s (%s).\n\n",
-			targetConcurrency, ms(targetP99), ms(got), verdict)
+		med := l.medianRun()
+		fmt.Fprintf(b, "| %d | %d | %s | %s | %s | %s | %s | %d |\n", l.concurrency, l.completed(),
+			withSpread(l, med, loadResult.perSecond), withSpread(l, med, latencyAt(p50)),
+			withSpread(l, med, latencyAt(p95)), withSpread(l, med, latencyAt(p99)),
+			failureSummary(l.failures()), l.waits())
 	}
+	b.WriteString("\n")
+}
+
+// withSpread formats f of the median run with its range over all runs.
+func withSpread(l levelResult, med loadResult, f func(loadResult) float64) string {
+	lo, hi := l.spread(f)
+	return fmt.Sprintf("%s (%s to %s)", msf(f(med)), msf(lo), msf(hi))
+}
+
+func (r *report) writeStages(b *bytes.Buffer) {
+	b.WriteString("## Stage breakdown\n\n")
+	b.WriteString("The server measures each payment's stages with the monotonic clock and returns them in a " +
+		"`Server-Timing` header (`SWITCHYARD_STAGE_TIMING=1`, set by `switchyard-load` only). Percentiles are " +
+		"over every completed payment of the measured runs at each concurrency. API stages, in request order: " +
+		"`auth` (API key and account checks), `idem-begin` (idempotency record insert), `cap` (payments per " +
+		"sandbox), `submit` (from handing ClientPay to the PSP until its Pay leaves), `create` (payment row), " +
+		"`read-model` (waiting for the read model), `outcome` (waiting for the terminal status and building " +
+		"the response), `idem-complete` (storing the response). Actor stages are summed over the payment's " +
+		"steps: `<role>-queue` is the time its messages waited in that role's mailboxes, `<role>-commit` the " +
+		"time in durable commits that held one of its steps. `terminal-to-response` runs from the end of the " +
+		"switch's terminal commit to the response; `total` is the server's time for the request. The last two " +
+		"rows count the durable actor commits per payment and give the duration of each such commit.\n\n")
+	b.WriteString("| Stage |")
+	sep := "|---|"
+	for _, l := range r.loads {
+		fmt.Fprintf(b, " c%d p50 | c%d p95 | c%d p99 |", l.concurrency, l.concurrency, l.concurrency)
+		sep += "---|---|---|"
+	}
+	b.WriteString("\n" + sep + "\n")
+	pooled := make([]stageSamples, len(r.loads))
+	for i, l := range r.loads {
+		pooled[i] = l.pooled()
+	}
+	for _, name := range stageOrder(pooled) {
+		fmt.Fprintf(b, "| `%s` (ms) |", name)
+		for i := range pooled {
+			v := pooled[i].sorted(name)
+			fmt.Fprintf(b, " %s | %s | %s |", msOrDash(v, p50), msOrDash(v, p95), msOrDash(v, p99))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("| actor commits per payment |")
+	for i := range pooled {
+		v := intsAsDurations(pooled[i].commits)
+		fmt.Fprintf(b, " %s | %s | %s |", countOrDash(v, p50), countOrDash(v, p95), countOrDash(v, p99))
+	}
+	b.WriteString("\n| each actor commit (ms) |")
+	for i := range pooled {
+		v := pooled[i].sortedEach()
+		fmt.Fprintf(b, " %s | %s | %s |", msOrDash(v, p50), msOrDash(v, p95), msOrDash(v, p99))
+	}
+	b.WriteString("\n\n")
+}
+
+// stageOrder lists every stage name in the order the server reported it.
+func stageOrder(levels []stageSamples) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, s := range levels {
+		for _, name := range s.order {
+			if !seen[name] {
+				seen[name] = true
+				out = append(out, name)
+			}
+		}
+	}
+	return out
+}
+
+func msOrDash(sorted []time.Duration, perMille int) string {
+	if len(sorted) == 0 {
+		return "-"
+	}
+	return msf(float64(percentile(sorted, perMille)) / float64(time.Millisecond))
+}
+
+func countOrDash(sorted []time.Duration, perMille int) string {
+	if len(sorted) == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%d", int64(percentile(sorted, perMille)))
+}
+
+// intsAsDurations sorts counts as durations so that percentile applies.
+func intsAsDurations(v []int) []time.Duration {
+	out := make([]time.Duration, 0, len(v))
+	for _, n := range v {
+		out = append(out, time.Duration(n))
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (r *report) writeRoundTrips(b *bytes.Buffer) {
@@ -83,6 +197,50 @@ func (r *report) writeRoundTrips(b *bytes.Buffer) {
 		"writes are included. Payments are made one at a time, scenario `none`.\n\n")
 	b.WriteString("| Payments completed | Failed | Round trips | Round trips per payment |\n|---|---|---|---|\n")
 	fmt.Fprintf(b, "| %d | %s | %d | %.1f |\n\n", rt.payments, failureSummary(rt.failures), rt.roundTrips, rt.perPayment())
+}
+
+// level returns the level with concurrency c, if measured.
+func (r *report) level(c int) (levelResult, bool) {
+	for _, l := range r.loads {
+		if l.concurrency == c && len(l.runs) > 0 {
+			return l, true
+		}
+	}
+	return levelResult{}, false
+}
+
+// verdict names whether a target is met.
+var verdict = map[bool]string{true: "met", false: "not met"}
+
+func (r *report) writeTargets(b *bytes.Buffer) {
+	b.WriteString("## Targets\n\n")
+	if one, ok := r.level(1); ok {
+		s := one.pooled()
+		commits := s.medianCommits() + apiSequentialCommits
+		update := percentile(s.sortedEach(), p50)
+		floor := time.Duration(commits) * update
+		fmt.Fprintf(b, "Commit floor at concurrency 1: %d sequential durable commits (the median of %d actor "+
+			"commits per payment, plus %d of the API: the idempotency record before the payment and the stored "+
+			"response after it) times the median actor commit, %s, measured in the same runs: %s.\n\n",
+			commits, s.medianCommits(), apiSequentialCommits, ms(update), ms(floor))
+		b.WriteString("| Target | Limit | Measured | Verdict |\n|---|---|---|---|\n")
+		tr := percentile(s.sorted(stageTerminalToResponse), p50)
+		fmt.Fprintf(b, "| Switch terminal commit to response, p50 at concurrency 1 | %s | %s | %s |\n",
+			ms(targetTerminalToResponse), ms(tr), verdict[tr <= targetTerminalToResponse && tr > 0])
+		got := percentile(one.medianRun().latencies, p50)
+		fmt.Fprintf(b, "| p50 at concurrency 1 (median run) | commit floor + %s = %s | %s | %s |\n",
+			ms(floorSlack), ms(floor+floorSlack), ms(got), verdict[got <= floor+floorSlack && floor > 0])
+	} else {
+		b.WriteString("| Target | Limit | Measured | Verdict |\n|---|---|---|---|\n")
+	}
+	if l, ok := r.level(targetConcurrency); ok {
+		got := percentile(l.medianRun().latencies, p99)
+		fmt.Fprintf(b, "| p99 at concurrency %d (median run) | %s | %s | %s |\n",
+			targetConcurrency, ms(targetP99), ms(got), verdict[got <= targetP99])
+	}
+	per := r.roundTrips.perPayment()
+	fmt.Fprintf(b, "| Database round trips per payment | %d | %.1f | %s |\n\n",
+		targetRoundTrips, per, verdict[per > 0 && per <= targetRoundTrips])
 }
 
 func (r *report) writeStorms(b *bytes.Buffer) {

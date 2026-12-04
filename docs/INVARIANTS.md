@@ -105,7 +105,14 @@ Incremental check: an `EvTransition` out of a terminal state is a violation. A
 or that differs from the switch's terminal state, is a violation.
 
 Why: the switch state table has no outgoing transition from a terminal state,
-and the PSP only reports terminal statuses copied from a `StatusReply`.
+and the PSP only reports terminal statuses copied from a `StatusReply`. The
+switch puts a terminal status in a `StatusReply`, whether an answer to `Pay`
+or `Status` or its unsolicited notification (ADR 0016), only once the
+terminal state is durable: answers are built from the state that recovery
+reads, and the notification is sent after the commit. So any copy, however
+late, duplicated, or reordered, carries the switch's final status, and the
+PSP may accept it whether or not it asked. Mutation M16 sends the
+notification before the commit, and this check catches it.
 
 ## I6 Idempotency
 
@@ -138,7 +145,9 @@ Why: every non-terminal switch state has exactly one outstanding request in
 the outbox, re-sent with backoff until it is answered or a deadline moves the
 state on. Once faults stop, every request is eventually delivered and
 answered. Deadlines and retries are re-armed on restart. The PSP polls
-`Status` until it holds a terminal status.
+`Status` until it holds a terminal status. The switch's terminal
+notification usually ends the polling earlier, but the argument does not
+rely on it: it is sent once and may be lost.
 
 The liveness bound is a run parameter (`--liveness`, default 120 s of virtual
 time after healing). Exceeding it is a violation of I8.

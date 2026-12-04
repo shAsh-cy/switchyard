@@ -51,6 +51,26 @@ func TestDescribeStatusReply(t *testing.T) {
 	}
 }
 
+// TestDescribeNotificationAndStaleTimer covers the switch's unsolicited
+// terminal StatusReply, an ignored stale deadline, and a genesis posting.
+func TestDescribeNotificationAndStaleTimer(t *testing.T) {
+	notify := core.Event{Seq: 4, Kind: core.EvSend, Node: core.NodeSwitch, Peer: core.NodePSP, Msg: core.MsgStatusReply,
+		Txn: 9, MsgID: core.MsgIDFor(9, core.StepNotify), StateTo: core.StateCode(core.StatusCompleted)}
+	stale := core.IgnoredTimer(core.NodeSwitch, core.Timer{Txn: 9, Kind: core.TimerCreditDeadline})
+	stale.Seq = 5
+	genesis := core.Event{Seq: 2, Kind: core.EvPosting, Node: core.BankNode(0), Amount: 100,
+		Account: core.NewAccountID(core.BankNode(0), core.AcctFunding), Account2: core.NewAccountID(core.BankNode(0), 16)}
+	for e, want := range map[*core.Event]string{
+		&genesis: "#2 0.000000s bank1 Posting txn 0 genesis 1.00 INR bank1/funding -> bank1/16",
+		&notify:  "#4 0.000000s switch Send StatusReply to psp, txn 9, status COMPLETED, unsolicited",
+		&stale:   "#5 0.000000s switch Ignored CreditDeadline timer, txn 9",
+	} {
+		if got := trace.Describe(e); got != want {
+			t.Errorf("got  %q\nwant %q", got, want)
+		}
+	}
+}
+
 func TestFormatTime(t *testing.T) {
 	cases := map[core.Time]string{
 		0: "0.000000s", 1500000: "0.001500s", 2_000_000_001: "2.000000s", -1: "-0.000000s",

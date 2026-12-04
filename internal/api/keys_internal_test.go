@@ -78,8 +78,8 @@ func TestLimiter(t *testing.T) {
 	if ok, _ := l.allow("c"); !ok {
 		t.Fatal("a new key was refused because the table is full")
 	}
-	if len(l.buckets) != 2 || l.buckets["a"] != nil {
-		t.Fatalf("limiter holds %d buckets, a kept: %v", len(l.buckets), l.buckets["a"] != nil)
+	if len(l.buckets.entries) != 2 || l.buckets.entries["a"] != nil {
+		t.Fatalf("limiter holds %d buckets, a kept: %v", len(l.buckets.entries), l.buckets.entries["a"] != nil)
 	}
 	// "b" was used more recently than "a", so it keeps its drained bucket.
 	l.allow("b")

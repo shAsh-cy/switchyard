@@ -53,6 +53,13 @@ func (t *paymentTiming) mark(name string, from time.Time) time.Time {
 	return now
 }
 
+// add records d under name.
+func (t *paymentTiming) add(name string, d time.Duration) {
+	if t != nil {
+		t.entries = append(t.entries, timingEntry{name: name, dur: d})
+	}
+}
+
 // now returns the current time, or the zero time when not timing.
 func (t *paymentTiming) now() time.Time {
 	if t == nil {

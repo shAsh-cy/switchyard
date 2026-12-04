@@ -243,9 +243,11 @@ func checkStep(t *testing.T, f *fixture, st, next core.SwitchState, in input) {
 		t.Fatalf("events = %+v", events)
 	}
 	if next.Terminal() {
-		if len(sent) != 0 {
+		// The only message is the notification to the PSP (ADR 0016).
+		if len(sent) != 1 {
 			t.Fatalf("terminal transition sent %+v", sent)
 		}
+		checkNotification(t, sent[0], next)
 		return
 	}
 	if len(sent) != 1 {
@@ -310,11 +312,14 @@ func TestPayValidation(t *testing.T) {
 			if err := f.s.Handle(&m); err != nil {
 				t.Fatal(err)
 			}
+			// The notification follows the commit; the reply to Pay
+			// follows the notification.
 			sent := f.rig.Net.Take()
-			if f.state() != core.SwitchFailed || len(sent) != 1 || sent[0].Kind != core.MsgStatusReply ||
-				sent[0].Status != core.StatusFailed || len(f.rig.Clock.Take()) != 0 {
+			if f.state() != core.SwitchFailed || len(sent) != 2 || sent[1].Kind != core.MsgStatusReply ||
+				sent[1].ID != m.ID || sent[1].Status != core.StatusFailed || len(f.rig.Clock.Take()) != 0 {
 				t.Fatalf("state %s sent %+v", f.state(), sent)
 			}
+			checkNotification(t, sent[0], core.SwitchFailed)
 		})
 	}
 	f := newFixture(t)

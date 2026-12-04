@@ -196,7 +196,13 @@ func testLostConnection(t *testing.T, f fault) {
 		t.Fatalf("Update with lost connection = %v, want ErrCrashed", err)
 	}
 
+	// The lost transaction may still be running on the server. Recovery
+	// fences before it reads (ADR 0015), so the write either lands before
+	// the read or never.
 	r := New(newPool(t), ns, core.FirstBank)
+	if err := r.Fence(); err != nil {
+		t.Fatal(err)
+	}
 	got := readAll(t, r)
 	applied := len(got.journal) == 2
 	t.Logf("fault %d: batch applied = %v", f, applied)
