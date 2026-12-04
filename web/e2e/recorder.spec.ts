@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
@@ -68,10 +68,22 @@ function pageNow(page: Page): Promise<number> {
 }
 
 /** Measurements of this run, written to e2e/report.json once every test has run. */
-const measurements: Record<string, { value: number; unit: string }> = {};
+type Measurements = Record<string, { value: number; unit: string }>;
+
+// Playwright starts a new worker after a failed test, which drops module
+// state, so measurements are kept in a file per run (keyed by the runner's
+// process id) until the report is written.
+const pending = new URL(`../test-results/measurements-${process.ppid}.json`, import.meta.url);
+
+function readPending(): Measurements {
+  return existsSync(pending) ? (JSON.parse(readFileSync(pending, "utf8")) as Measurements) : {};
+}
 
 function measure(name: string, value: number, unit: string): void {
-  measurements[name] = { value: Math.round(value * 100) / 100, unit };
+  const m = readPending();
+  m[name] = { value: Math.round(value * 100) / 100, unit };
+  mkdirSync(new URL(".", pending), { recursive: true });
+  writeFileSync(pending, JSON.stringify(m));
 }
 
 test.afterAll(({ browser }) => {
@@ -80,7 +92,7 @@ test.afterAll(({ browser }) => {
     measured_at: new Date().toISOString(),
     commit: head.status === 0 ? head.stdout.trim() : null,
     browser: `${browser.browserType().name()} ${browser.version()}`,
-    ...measurements,
+    ...readPending(),
   };
   writeFileSync(new URL("report.json", import.meta.url), `${JSON.stringify(report, null, 2)}\n`);
 });
