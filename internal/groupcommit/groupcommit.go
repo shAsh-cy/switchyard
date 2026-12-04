@@ -63,7 +63,7 @@ type Group[O, A any] struct {
 // New returns an empty group that commits to store. staged receives the
 // events each batch staged with Batch.Emit, in step order, when Update
 // merges the batch; when staged is nil the events are carried in the merged
-// batch instead. mut selects injected bugs.
+// batch instead. mut selects injected bugs (M17).
 func New[O, A any](store core.Storage, staged core.Observer, mut mutation.Set) *Group[O, A] {
 	return &Group[O, A]{real: store, staged: staged, mut: mut, step: -1}
 }
@@ -140,9 +140,13 @@ func (g *Group[O, A]) Pending() bool { return g.merged.Len() > 0 }
 // observations, then messages, then timers, each in step order. If Update
 // fails, every buffered effect is dropped and its error is returned
 // unwrapped, so that callers can test it with errors.Is. Either way the
-// group is empty afterwards.
+// group is empty afterwards. Mutation M17 sends the messages before the
+// write, so that a failed write no longer holds them back.
 func (g *Group[O, A]) Commit(r Releaser[O, A]) error {
 	defer g.reset()
+	if g.mut.Has(mutation.M17) {
+		g.releaseSends(r)
+	}
 	if g.merged.Len() > 0 {
 		if err := g.real.Update(&g.merged); err != nil {
 			return err

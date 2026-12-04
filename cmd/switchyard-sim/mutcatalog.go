@@ -162,6 +162,16 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"outcome to its client while the restarted switch is still in the previous state, " +
 			"which I5 reports when the client reply is sent.",
 	},
+	mutation.M17: {
+		title: "Group replies before its commit",
+		description: "Group commit sends a group's messages before the write that makes the group durable, " +
+			"so a crash in that write lets replies and requests escape for steps that never happened.",
+		expected: []string{"I3", "I5"},
+		notes: "The bug is in internal/groupcommit, which the runtime and the simulator share, so only " +
+			"runs whose profile groups can show it (the swarm profile groups on about half of its " +
+			"seeds; --group on forces it). It needs a storage crash inside a group's commit, after " +
+			"which another node acts on a message whose cause was lost.",
+	},
 }
 
 // writeChanges documents the workload and fault-profile changes made to

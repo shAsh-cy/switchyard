@@ -17,3 +17,4 @@
 9000000064   swarm M14:I10  # tenant ignored
 7000000050   swarm M15:I10  # conflicting opening accepted
 9000000066   swarm M16:I5  # terminal status pushed before durable commit
+2            swarm M17:I5 group=on  # group sends before its commit; not yet in the table
