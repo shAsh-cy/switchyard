@@ -17,11 +17,12 @@ type mutationInfo struct {
 var catalogue = [mutation.Count + 1]mutationInfo{
 	mutation.M01: {
 		title:       "Bank skips inbox dedup",
-		description: "A duplicated DebitReserve or Credit is applied again.",
+		description: "The bank decides a duplicated request again instead of replaying its recorded reply.",
 		expected:    []string{"I2"},
-		notes: "A DebitReserve or Credit bypasses both the inbox replay and the per-transaction " +
-			"state check, so any second copy (a network duplicate or a switch retry whose " +
-			"original was applied) posts again.",
+		notes: "Only the inbox replay is skipped. The per-transaction state table still refuses a " +
+			"second reserve, commit, void, or credit and answers a duplicate with the same result, " +
+			"so for safety as modelled the inbox is redundant with the state table and this bug " +
+			"may go undetected. M12 is the combined bug that also bypasses the state table.",
 	},
 	mutation.M02: {
 		title: "State and outbox in separate commits",
@@ -87,9 +88,10 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"as not detecting.",
 	},
 	mutation.M09: {
-		title:       "Torn WAL record accepted",
-		description: "Recovery accepts a torn write-ahead-log record instead of discarding it.",
-		expected:    []string{"I1"},
+		title: "Torn WAL record accepted",
+		description: "Recovery in the simulator's write-ahead-log store accepts a torn record instead of " +
+			"discarding it. This mutates the simulator's storage test double, not production storage.",
+		expected: []string{"I1"},
 		notes: "The accepted prefix of a torn batch holds only part of a step, for example a " +
 			"posting's balance updates without the transaction record that explains them. Which " +
 			"invariant fires first depends on which part survived.",
@@ -100,6 +102,36 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 		expected:    []string{"I8"},
 		notes: "Needs a switch restart with a non-terminal payment whose re-sent request or its " +
 			"answer is then lost.",
+	},
+	mutation.M11: {
+		title:       "Reversal reported as FAILED",
+		description: "The switch records a reversed payment as FAILED instead of REVERSED.",
+		expected:    []string{"I9"},
+		notes: "Money is conserved and the PSP copies the switch, so only the outcome check " +
+			"sees it: FAILED promises that nothing was ever reserved, but this payment's debit " +
+			"was reserved and then voided.",
+	},
+	mutation.M12: {
+		title: "Repeated reserve or credit decided as new",
+		description: "The bank skips the inbox for DebitReserve and Credit and decides them from an " +
+			"empty transaction record, so a duplicate is applied again.",
+		expected: []string{"I2"},
+		notes: "A DebitReserve or Credit bypasses both the inbox replay and the per-transaction " +
+			"state check, so any second copy (a network duplicate or a switch retry whose " +
+			"original was applied) posts again. This was M01 before M01 was reduced to the " +
+			"inbox alone.",
+	},
+	mutation.M13: {
+		title: "Write before recovery lands after it",
+		description: "The simulator's write-ahead-log store lets a write whose Update reported a crash land " +
+			"after the node has recovered, instead of fencing it. This mutates the simulator's storage " +
+			"test double; production stores must implement the same fence.",
+		expected: []string{"I2", "I3", "I5"},
+		notes: "Needs a late write (the crash family's storage faults) that lands after the node's " +
+			"restart. The rebuilt actor has already acted on state that the stale write then " +
+			"overwrites: a request applied again because its first application had not landed " +
+			"yet (I2), a credit applied after a void (I3), or a switch or PSP state that moves " +
+			"back from a terminal state (I5). Which invariant fires first depends on the write.",
 	},
 }
 

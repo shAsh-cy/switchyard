@@ -115,6 +115,9 @@ type Result struct {
 	ProfileDigest uint64
 	// ProfileSummary describes the fault profile in one line for humans.
 	ProfileSummary string
+	// InFlight is the number of messages to protocol nodes still queued
+	// when the run ended.
+	InFlight int
 }
 
 // ErrConfig reports an invalid Config.
@@ -161,6 +164,7 @@ func Run(cfg *Config) (Result, error) {
 	s.result.End = s.nowG
 	s.result.Payments = len(s.wl.reqs)
 	s.result.Violation = s.violation
+	s.result.InFlight = s.q.toNodes
 	return s.result, s.err
 }
 

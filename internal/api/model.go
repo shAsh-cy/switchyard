@@ -178,13 +178,53 @@ type IdempotencyRepo interface {
 	Release(ctx context.Context, keyID, key string) error
 }
 
+// ChangeKind says which part of the read model a Change updates.
+type ChangeKind uint8
+
+// Change kinds.
+const (
+	// ChangeDelta applies Delta to the balance and ledger of Account.
+	ChangeDelta ChangeKind = iota + 1
+	// ChangeTransition appends Transition to the trail of Txn.
+	ChangeTransition
+	// ChangeOutcome sets the terminal Status of Txn.
+	ChangeOutcome
+)
+
+// Change is one update of the read model, derived from one observation.
+// Only the fields of its Kind are used.
+type Change struct {
+	Kind       ChangeKind
+	Account    core.AccountID
+	Delta      Delta
+	Txn        core.TxnID
+	Transition runtime.Transition
+	Status     core.PaymentStatus
+}
+
+// DeltaChange returns the Change that applies d to acct.
+func DeltaChange(acct core.AccountID, d Delta) Change {
+	return Change{Kind: ChangeDelta, Account: acct, Delta: d, Txn: d.Txn}
+}
+
+// TransitionChange returns the Change that appends t to the trail of txn.
+func TransitionChange(txn core.TxnID, t runtime.Transition) Change {
+	return Change{Kind: ChangeTransition, Txn: txn, Transition: t}
+}
+
+// OutcomeChange returns the Change that sets the outcome of txn.
+func OutcomeChange(txn core.TxnID, st core.PaymentStatus) Change {
+	return Change{Kind: ChangeOutcome, Txn: txn, Status: st}
+}
+
 // ReadModel is written by the Projector from runtime observations. Every
-// method is independent of the order in which the API creates the records
+// change is independent of the order in which the API creates the records
 // it refers to.
 type ReadModel interface {
-	ApplyDelta(ctx context.Context, acct core.AccountID, d Delta) error
-	AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error
-	SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error
+	// Apply applies changes in order, all or none. The Projector passes
+	// every change it has queued at once, so that one durable write covers
+	// many observations.
+	Apply(ctx context.Context, changes []Change) error
 	// PayerOf returns the payer of a payment created through the API.
 	PayerOf(ctx context.Context, txn core.TxnID) (core.AccountID, error)
 }

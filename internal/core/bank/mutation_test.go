@@ -35,11 +35,34 @@ func postings(events []core.Event) int {
 	return n
 }
 
-// TestM01AppliesDuplicates shows that a duplicated DebitReserve or Credit,
-// same msg_id, posts a second time.
-func TestM01AppliesDuplicates(t *testing.T) {
-	for _, k := range []core.MsgKind{core.MsgDebitReserve, core.MsgCredit} {
+// TestM01SkipsReplay shows that a duplicated request, same msg_id, is decided
+// again by the state table instead of replayed from the inbox: it commits
+// again, but the state table still refuses a second posting.
+func TestM01SkipsReplay(t *testing.T) {
+	for _, k := range []core.MsgKind{core.MsgDebitReserve, core.MsgCredit, core.MsgDebitVoid} {
 		f := mutated(t, mutation.M01)
+		m := req(k, core.MsgIDFor(txn, stepOf(k)))
+		f.send(m)
+		updates := f.rig.Store.Updates
+		f.send(m)
+		if f.rig.Store.Updates == updates {
+			t.Fatalf("%s twice: the duplicate was replayed from the inbox", k)
+		}
+		if got := postings(f.rig.Obs.Take()); got > 1 {
+			t.Fatalf("%s twice: %d postings, want at most 1", k, got)
+		}
+		sent := f.rig.Net.Take()
+		if len(sent) != 2 || sent[0].Result != sent[1].Result {
+			t.Fatalf("%s twice: replies %+v, want two equal replies", k, sent)
+		}
+	}
+}
+
+// TestM12AppliesDuplicates shows that a duplicated DebitReserve or Credit,
+// same msg_id, posts a second time.
+func TestM12AppliesDuplicates(t *testing.T) {
+	for _, k := range []core.MsgKind{core.MsgDebitReserve, core.MsgCredit} {
+		f := mutated(t, mutation.M12)
 		m := req(k, core.MsgIDFor(txn, stepOf(k)))
 		f.send(m)
 		f.send(m)
@@ -51,7 +74,7 @@ func TestM01AppliesDuplicates(t *testing.T) {
 		}
 	}
 	// Other requests still go through the inbox.
-	f := mutated(t, mutation.M01)
+	f := mutated(t, mutation.M12)
 	void := req(core.MsgDebitVoid, core.MsgIDFor(txn, core.StepVoid))
 	f.send(void)
 	updates := f.rig.Store.Updates

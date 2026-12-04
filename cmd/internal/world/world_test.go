@@ -104,7 +104,7 @@ func TestReadCorpusErrors(t *testing.T) {
 		"too many fields":   "5 calm M04:I3 extra\n",
 		"bad seed":          "five\n",
 		"negative seed":     "-1\n",
-		"unknown mutation":  "5 M11:I3\n",
+		"unknown mutation":  "5 M99:I3\n",
 		"unknown invariant": "5 M04:I10\n",
 		"profile last":      "5 M04:I3 calm\n",
 	}
@@ -127,8 +127,8 @@ func TestParseMutations(t *testing.T) {
 	if err != nil || s.Bits() != 0 {
 		t.Fatalf("empty list: %v %v", s, err)
 	}
-	if _, err := world.ParseMutations("M11"); !errors.Is(err, mutation.ErrUnknown) {
-		t.Fatalf("M11: err = %v", err)
+	if _, err := world.ParseMutations("M99"); !errors.Is(err, mutation.ErrUnknown) {
+		t.Fatalf("M99: err = %v", err)
 	}
 	s, err = world.ParseMutations("M01, m04")
 	if !mutation.Enabled {
@@ -160,6 +160,25 @@ func TestRunRejectsInvalidOptions(t *testing.T) {
 	for _, o := range []world.Options{{Banks: 14}, {Banks: -1}, {Mode: 9}} {
 		if _, err := world.Run(o); !errors.Is(err, world.ErrOptions) {
 			t.Errorf("%+v: err = %v", o, err)
+		}
+	}
+}
+
+// TestRunsDrainBeforeAudit requires every run that reaches the audit phase to
+// have delivered every message to a protocol node first: a duplicate or
+// delayed message still queued at the audit could post after it.
+func TestRunsDrainBeforeAudit(t *testing.T) {
+	const seeds = 40
+	for seed := uint64(1); seed <= seeds; seed++ {
+		out, err := world.Run(world.Options{Seed: seed})
+		if err != nil {
+			t.Fatalf("seed %d: %v", seed, err)
+		}
+		if v := out.Result.Violation; v != nil {
+			t.Fatalf("seed %d: %s: %s", seed, v.Invariant, v.Detail)
+		}
+		if n := out.Result.InFlight; n != 0 {
+			t.Fatalf("seed %d: audited with %d messages to protocol nodes still queued", seed, n)
 		}
 	}
 }

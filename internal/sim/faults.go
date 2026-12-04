@@ -21,6 +21,8 @@ func (f *storageFaults) draw(recordLen int) walFault {
 		return walFault{mode: crashTorn, keep: int(f.r.Range(1, int64(recordLen-1)))}
 	case pick < f.p.TornPPM+f.p.BeforePPM:
 		return walFault{mode: crashBefore}
+	case pick < f.p.TornPPM+f.p.BeforePPM+f.p.LatePPM:
+		return walFault{mode: crashLate}
 	}
 	return walFault{mode: crashAfter}
 }

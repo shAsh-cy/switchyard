@@ -216,7 +216,8 @@ func (s *Switch) bankExists(b core.NodeID) bool {
 }
 
 // result handles a bank reply after fencing it. Mutation M04 accepts a late
-// RESERVED in REVERSAL_PENDING here, between fencing and onResult.
+// RESERVED in REVERSAL_PENDING here, between fencing and onResult, and
+// mutation M11 records a reversal as FAILED.
 func (s *Switch) result(m *core.Message) error {
 	t := s.txns[m.Txn]
 	if t == nil || fenced(t, m) {
@@ -234,6 +235,13 @@ func (s *Switch) result(m *core.Message) error {
 	if !ok {
 		s.ignore(m)
 		return nil
+	}
+	if s.env.Mut.Has(mutation.M11) {
+		// A reversed payment moved no money in the end, so report it as
+		// failed.
+		if next == core.SwitchReversed {
+			next = core.SwitchFailed
+		}
 	}
 	return s.move(m.Txn, t, next)
 }

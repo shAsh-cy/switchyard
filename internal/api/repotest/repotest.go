@@ -41,6 +41,7 @@ var cases = []struct {
 	{"SandboxLifecycle", testSandboxLifecycle},
 	{"SandboxConflicts", testSandboxConflicts},
 	{"Ledger", testLedger},
+	{"LedgerBatch", testLedgerBatch},
 	{"Payments", testPayments},
 	{"ReadModelBeforePayment", testReadModelBeforePayment},
 	{"Idempotency", testIdempotency},
@@ -162,19 +163,44 @@ func testSandboxConflicts(t *testing.T, r Repo) {
 	}
 }
 
+var ledgerDeltas = []api.Delta{
+	{Txn: 0, Step: api.StepOpening, Available: opening, At: t0},
+	{Txn: bigTxn, Step: api.StepReserve, Available: -reserved, Held: reserved, At: t0.Add(time.Second)},
+	{Txn: bigTxn, Step: api.StepCommit, Held: -reserved, At: t0.Add(2 * time.Second)},
+}
+
+// testLedger applies ledgerDeltas one Apply each.
 func testLedger(t *testing.T, r Repo) {
+	checkLedger(t, r, func(ctx context.Context) {
+		for _, d := range ledgerDeltas {
+			must(t, r.Apply(ctx, []api.Change{api.DeltaChange(acctA1, d)}))
+		}
+	})
+}
+
+// testLedgerBatch applies ledgerDeltas with one Apply, mixed with changes
+// to other records: later deltas of the batch must see earlier ones.
+func testLedgerBatch(t *testing.T, r Repo) {
+	checkLedger(t, r, func(ctx context.Context) {
+		changes := []api.Change{api.TransitionChange(bigTxn, runtime.Transition{State: core.SwitchInitiated, At: t0})}
+		for _, d := range ledgerDeltas {
+			changes = append(changes, api.DeltaChange(acctA1, d), api.DeltaChange(acctA2, d))
+		}
+		must(t, r.Apply(ctx, append(changes, api.OutcomeChange(bigTxn, core.StatusCompleted))))
+		es, err := r.Entries(ctx, acctA2, 0, 10)
+		must(t, err)
+		if len(es) != len(ledgerDeltas) || es[0].Seq != 3 || es[0].BalanceAfter != opening-reserved {
+			t.Fatalf("entries of the second account = %+v", es)
+		}
+	})
+}
+
+func checkLedger(t *testing.T, r Repo, apply func(ctx context.Context)) {
 	ctx := context.Background()
 	if b, err := r.Balance(ctx, acctA1); err != nil || b != (api.Balance{}) {
 		t.Fatalf("empty balance = %+v, %v", b, err)
 	}
-	deltas := []api.Delta{
-		{Txn: 0, Step: api.StepOpening, Available: opening, At: t0},
-		{Txn: bigTxn, Step: api.StepReserve, Available: -reserved, Held: reserved, At: t0.Add(time.Second)},
-		{Txn: bigTxn, Step: api.StepCommit, Held: -reserved, At: t0.Add(2 * time.Second)},
-	}
-	for _, d := range deltas {
-		must(t, r.ApplyDelta(ctx, acctA1, d))
-	}
+	apply(ctx)
 	b, err := r.Balance(ctx, acctA1)
 	must(t, err)
 	if b != (api.Balance{Available: opening - reserved}) {
@@ -235,7 +261,7 @@ func testPendingScenarios(t *testing.T, r Repo) {
 	settled := payment(payTxn+2, tenantA)
 	must(t, r.CreatePayment(ctx, plain))
 	must(t, r.CreatePayment(ctx, settled))
-	must(t, r.SetOutcome(ctx, settled.ID, core.StatusReversed))
+	must(t, r.Apply(ctx, []api.Change{api.OutcomeChange(settled.ID, core.StatusReversed)}))
 	got, err := r.PendingScenarios(ctx, scenarioLimit)
 	must(t, err)
 	if len(got) != 1 || got[payTxn] != runtime.ScenarioCreditTimeout {
@@ -250,9 +276,12 @@ func testReadModelBeforePayment(t *testing.T, r Repo) {
 	ctx := context.Background()
 	seed(t, r)
 	id := earlyTxn
-	must(t, r.AppendTransition(ctx, id, runtime.Transition{State: core.SwitchInitiated, At: t0, Cause: "Pay from psp"}))
-	must(t, r.AppendTransition(ctx, id, runtime.Transition{State: core.SwitchFailed, At: t0.Add(time.Millisecond), Cause: "ReserveReply DECLINED from bank1"}))
-	must(t, r.SetOutcome(ctx, id, core.StatusFailed))
+	must(t, r.Apply(ctx, []api.Change{
+		api.TransitionChange(id, runtime.Transition{State: core.SwitchInitiated, At: t0, Cause: "Pay from psp"}),
+		api.TransitionChange(id, runtime.Transition{State: core.SwitchFailed, At: t0.Add(time.Millisecond),
+			Cause: "ReserveReply DECLINED from bank1"}),
+		api.OutcomeChange(id, core.StatusFailed),
+	}))
 	must(t, r.CreatePayment(ctx, payment(id, tenantA)))
 	got, err := r.Payment(ctx, id)
 	must(t, err)
@@ -316,9 +345,9 @@ func testDeleteExpired(t *testing.T, r Repo) {
 	seed(t, r)
 	must(t, r.CreateSandbox(ctx, api.Sandbox{ID: tenantD, CreatedAt: t0, ExpiresAt: t0.Add(longLife), Origin: "o3"},
 		key("ffffffffffffffff", tenantD), []api.Account{{ID: acctD1, Sandbox: tenantD}}))
-	must(t, r.ApplyDelta(ctx, acctA1, api.Delta{Step: api.StepOpening, Available: stillOpen, At: t0}))
+	must(t, r.Apply(ctx, []api.Change{api.DeltaChange(acctA1, api.Delta{Step: api.StepOpening, Available: stillOpen, At: t0})}))
 	must(t, r.CreatePayment(ctx, payment(smallTxn, tenantA)))
-	must(t, r.AppendTransition(ctx, smallTxn, runtime.Transition{State: core.SwitchInitiated, At: t0}))
+	must(t, r.Apply(ctx, []api.Change{api.TransitionChange(smallTxn, runtime.Transition{State: core.SwitchInitiated, At: t0})}))
 	begin(t, r, idem("aaaaaaaaaaaaaaaa", "k", hashGone, 1, t0), t0, api.BeginAcquired)
 	n, err := r.DeleteExpired(ctx, t0.Add(time.Hour))
 	must(t, err)

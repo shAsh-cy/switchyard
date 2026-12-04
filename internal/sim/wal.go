@@ -40,6 +40,11 @@ const (
 	// crashAfter: the record is durable but the node dies before Update
 	// returns.
 	crashAfter
+	// crashLate: Update reports a crash with nothing durable yet, but the
+	// write is still on its way, like a statement on a lost database
+	// connection that the server finishes later. The record lands when the
+	// simulator calls land, possibly after the node has recovered.
+	crashLate
 )
 
 // walFault is one storage fault decision.
@@ -79,7 +84,27 @@ type walStore struct {
 	mut     mutation.Set
 	dead    bool      // crashed; Update fails until recover
 	crash   crashMode // last crash, consumed by takeCrash
+	// late holds the records of crashLate writes that have not landed, in
+	// write order.
+	late []lateRecord
+	// gen is the store's generation, incremented by every recover. A late
+	// write from an earlier generation is fenced: it never lands
+	// (docs/adr/0015-fence-writes-across-recovery.md).
+	gen uint64
 }
+
+// lateRecord is a write that is still on its way to the log.
+type lateRecord struct {
+	rec    []byte
+	events []core.Event
+	gen    uint64 // the store's generation when the write was made
+}
+
+// eventBuffer collects a batch's staged events.
+type eventBuffer struct{ events []core.Event }
+
+// Observe implements core.Observer.
+func (b *eventBuffer) Observe(e *core.Event) { b.events = append(b.events, *e) }
 
 // newWALStore returns an empty store. faults may be nil.
 // obs receives the staged events of every batch that becomes durable,
@@ -118,10 +143,51 @@ func (s *walStore) Update(b *core.Batch) error {
 			return err
 		}
 		s.publish(b)
+	case crashLate:
+		s.hold(b, start)
 	}
 	s.dead = true
 	s.crash = f.mode
 	return core.ErrCrashed
+}
+
+// hold moves the record at start out of the log into late, with b's staged
+// events, which are published if and when it lands.
+func (s *walStore) hold(b *core.Batch, start int) {
+	var evs eventBuffer
+	b.Publish(&evs)
+	s.late = append(s.late, lateRecord{rec: slices.Clone(s.log[start:]), events: evs.events, gen: s.gen})
+	s.log = s.log[:start]
+}
+
+// land makes the oldest held late write durable: its record is appended to
+// the log and applied, and its events are published. A write made before
+// the latest recover is discarded instead, because a batch written before
+// Recover must never become durable after Recover returns. Mutation M13
+// removes that fence here. land reports false if no write was held or the
+// write was fenced.
+func (s *walStore) land() (bool, error) {
+	if len(s.late) == 0 {
+		return false, nil
+	}
+	r := s.late[0]
+	s.late = s.late[1:]
+	if !s.mut.Has(mutation.M13) {
+		if r.gen != s.gen {
+			return false, nil
+		}
+	}
+	start := len(s.log)
+	s.log = append(s.log, r.rec...)
+	if err := s.apply(start); err != nil {
+		return true, err
+	}
+	if s.obs != nil {
+		for i := range r.events {
+			s.obs.Observe(&r.events[i])
+		}
+	}
+	return true, nil
 }
 
 // publish delivers b's staged events, if the store has an observer.
@@ -295,6 +361,7 @@ func (s *walStore) recover() error {
 	s.journal = s.journal[:0]
 	s.dead = false
 	s.crash = crashNone
+	s.gen++
 	pos := 0
 	for pos < len(s.log) {
 		n, ok := s.verified(pos)

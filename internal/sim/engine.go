@@ -117,6 +117,8 @@ func (s *engine) dispatch(it *item) {
 		s.wl.retry(int(it.aux2))
 	case itemPhase:
 		s.phaseEvent(core.Phase(it.aux))
+	case itemLateWrite:
+		s.landLate(it)
 	case itemNone:
 	}
 }
@@ -131,7 +133,7 @@ func newEngine(cfg *Config) (*engine, error) {
 	if cfg.StorageFaults == StorageFaultsBeforeCommit {
 		// Every storage fault becomes a crash before the write. The
 		// digest below covers the change, so a trace records it.
-		prof.TornPPM, prof.BeforePPM = 0, Million
+		prof.TornPPM, prof.BeforePPM, prof.LatePPM = 0, Million, 0
 	}
 	s.prof = prof
 	s.protocol = cfg.Protocol

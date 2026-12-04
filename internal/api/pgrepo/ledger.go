@@ -51,50 +51,74 @@ func (r *Repo) Entries(ctx context.Context, id core.AccountID, before uint64, li
 	return out, nil
 }
 
-// ApplyDelta implements api.ReadModel: it updates the balance and appends
-// the entry in one transaction.
-func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		var avail, seq int64
-		err := tx.QueryRow(ctx, `INSERT INTO api_balances (account_id, available, held, last_seq)
-			VALUES ($1, $2, $3, 1)
-			ON CONFLICT (account_id) DO UPDATE SET
-				available = api_balances.available + EXCLUDED.available,
-				held = api_balances.held + EXCLUDED.held,
-				last_seq = api_balances.last_seq + 1
-			RETURNING available, last_seq`, int64(acct), int64(d.Available), int64(d.Held)).Scan(&avail, &seq)
-		if err != nil {
+// applyDeltaSQL updates a balance and appends the entry that records it in
+// one statement: the entry's sequence number and balance come from the
+// updated balance row.
+const applyDeltaSQL = `WITH b AS (
+	INSERT INTO api_balances (account_id, available, held, last_seq)
+	VALUES ($1, $2, $3, 1)
+	ON CONFLICT (account_id) DO UPDATE SET
+		available = api_balances.available + EXCLUDED.available,
+		held = api_balances.held + EXCLUDED.held,
+		last_seq = api_balances.last_seq + 1
+	RETURNING available, last_seq
+)
+INSERT INTO api_entries (account_id, seq, txn_id, step, amount, balance_after, at)
+SELECT $1, b.last_seq, $4, $5, $2, b.available, $6 FROM b`
+
+const appendTransitionSQL = `INSERT INTO api_transitions (txn_id, state, at, cause) VALUES ($1, $2, $3, $4)`
+
+const setOutcomeSQL = `INSERT INTO api_outcomes (txn_id, status) VALUES ($1, $2)
+	ON CONFLICT (txn_id) DO UPDATE SET status = EXCLUDED.status`
+
+// Apply implements api.ReadModel. It sends every change as one pipelined
+// batch, which PostgreSQL runs as one implicit transaction: one round trip
+// and one commit for the whole batch.
+func (r *Repo) Apply(ctx context.Context, changes []api.Change) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	for i := range changes {
+		if err := queueChange(b, &changes[i]); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO api_entries (account_id, seq, txn_id, step, amount, balance_after, at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-			int64(acct), seq, int64(d.Txn), string(d.Step), int64(d.Available), avail, d.At)
-		return err
-	})
-	if err != nil {
-		return fmt.Errorf("pgrepo: apply delta: %w", err)
+	}
+	if err := r.pool.SendBatch(ctx, b).Close(); err != nil {
+		return fmt.Errorf("pgrepo: apply %d changes: %w", len(changes), err)
 	}
 	return nil
 }
 
-// AppendTransition implements api.ReadModel.
+func queueChange(b *pgx.Batch, c *api.Change) error {
+	switch c.Kind {
+	case api.ChangeDelta:
+		d := &c.Delta
+		b.Queue(applyDeltaSQL, int64(c.Account), int64(d.Available), int64(d.Held), int64(d.Txn), string(d.Step), d.At)
+	case api.ChangeTransition:
+		t := &c.Transition
+		b.Queue(appendTransitionSQL, int64(c.Txn), int16(t.State), t.At, t.Cause)
+	case api.ChangeOutcome:
+		b.Queue(setOutcomeSQL, int64(c.Txn), int16(c.Status))
+	default:
+		return fmt.Errorf("pgrepo: unknown change kind %d", c.Kind)
+	}
+	return nil
+}
+
+// ApplyDelta applies one delta, as Apply would.
+func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
+	return r.Apply(ctx, []api.Change{api.DeltaChange(acct, d)})
+}
+
+// AppendTransition appends one transition, as Apply would.
 func (r *Repo) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO api_transitions (txn_id, state, at, cause) VALUES ($1, $2, $3, $4)`,
-		int64(txn), int16(t.State), t.At, t.Cause)
-	if err != nil {
-		return fmt.Errorf("pgrepo: append transition: %w", err)
-	}
-	return nil
+	return r.Apply(ctx, []api.Change{api.TransitionChange(txn, t)})
 }
 
-// SetOutcome implements api.ReadModel.
+// SetOutcome sets one outcome, as Apply would.
 func (r *Repo) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO api_outcomes (txn_id, status) VALUES ($1, $2)
-		ON CONFLICT (txn_id) DO UPDATE SET status = EXCLUDED.status`, int64(txn), int16(st))
-	if err != nil {
-		return fmt.Errorf("pgrepo: set outcome: %w", err)
-	}
-	return nil
+	return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, st)})
 }
 
 // PayerOf implements api.ReadModel.

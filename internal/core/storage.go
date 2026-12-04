@@ -135,6 +135,12 @@ func (b *Batch) add(kind OpKind, k Key, v []byte) {
 //     not have been applied only if the error is ErrCrashed; the actor must
 //     then be discarded and rebuilt through Recover, which observes whichever
 //     outcome is durable.
+//   - A batch written before Recover must never become durable after
+//     Recover returns. An Update whose outcome is unknown (ErrCrashed) may
+//     still complete later, as a statement on a lost database connection
+//     does; the store must fence it, so that once the rebuilt actor has read
+//     the durable state, no older write can change it
+//     (docs/adr/0015-fence-writes-across-recovery.md).
 //   - Load visits every live key in ascending (Space, ID) order.
 //   - Journal visits every appended record in append order, numbered from 1.
 //

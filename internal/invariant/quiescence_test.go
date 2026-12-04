@@ -115,3 +115,30 @@ func TestI9ReversedWithCommit(t *testing.T) {
 	v := h.runFinal(outcomeAgreement{})
 	expectFrom(t, v, core.InvI9, "Txn 1 is REVERSED at the switch but the debit is DEBIT_COMMITTED")
 }
+
+func TestI9FailedAfterReserve(t *testing.T) {
+	h := newHarness(t)
+	h.genesis()
+	p := pay(1, 500_00)
+	h.submit(p)
+	h.reserve(p)
+	h.switchTo(p.txn, core.SwitchReversalPending)
+	rb := p.payer.Bank()
+	h.post(rb, p.txn, core.MsgDebitVoid, sys(rb, core.AcctHolds), p.payer, p.amount)
+	h.debits[p.txn] = debitRec{bank: rb, st: core.DebitVoided, amt: p.amount}
+	// The reversal is reported as FAILED: no money moved, but a hold was
+	// placed and released, which FAILED denies.
+	h.finish(p, core.SwitchFailed, core.PSPFailed)
+	h.audit()
+	h.expectNone()
+	h.final()
+	h.expect(core.InvI9, "Txn 1 is FAILED at the switch but the debit is DEBIT_VOIDED")
+}
+
+func TestI9FailedWithoutReserveHolds(t *testing.T) {
+	h := newHarness(t)
+	h.genesis()
+	h.fail(pay(1, 500_00))
+	h.final()
+	h.expectNone()
+}

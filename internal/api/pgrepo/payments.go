@@ -93,21 +93,22 @@ func (r *Repo) CountPayments(ctx context.Context, sandbox core.TenantID) (int, e
 	return n, nil
 }
 
-// Begin implements api.IdempotencyRepo.
+// Begin implements api.IdempotencyRepo. A new key, the common case, costs
+// one statement in its own implicit transaction; only a key that exists
+// needs the transaction that locks and inspects its row.
 func (r *Repo) Begin(ctx context.Context, rec api.IdemRecord, now time.Time) (api.IdemRecord, api.BeginOutcome, error) {
+	tag, err := r.pool.Exec(ctx, `INSERT INTO api_idempotency (key_id, key, hash, fingerprint, locked_until)
+		VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
+		rec.KeyID, rec.Key, int64(rec.Hash), rec.Fingerprint[:], rec.LockedUntil)
+	if err != nil {
+		return api.IdemRecord{}, 0, fmt.Errorf("pgrepo: begin idempotency: %w", err)
+	}
+	if tag.RowsAffected() == 1 {
+		return rec, api.BeginAcquired, nil
+	}
 	var out api.IdemRecord
 	var outcome api.BeginOutcome
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO api_idempotency (key_id, key, hash, fingerprint, locked_until)
-			VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
-			rec.KeyID, rec.Key, int64(rec.Hash), rec.Fingerprint[:], rec.LockedUntil)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 1 {
-			out, outcome = rec, api.BeginAcquired
-			return nil
-		}
+	err = pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
 		out, outcome, err = existing(ctx, tx, rec, now)
 		return err
 	})
