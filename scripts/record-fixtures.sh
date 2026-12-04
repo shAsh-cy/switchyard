@@ -13,20 +13,21 @@
 # trace SHA-256, and violation as the CLI reported them.
 #
 # Environment:
-#   MUTATION     mutation of the caught-bug story (default M09)
+#   MUTATION     mutation of the caught-bug story (default M05)
 #   BUG_PROFILE  fault profile of the caught-bug story (default swarm)
 #   MAX_SEED     last seed tried for each story (default 200)
 #
-# Example: MUTATION=M05 scripts/record-fixtures.sh. M09 is the default
-# because its first violating seed is short: with M05 the first violating
-# swarm seed is 16, a 95,914-event trace of about 6 MB.
+# Example: MUTATION=M09 scripts/record-fixtures.sh. M05 is the default
+# because its first violating swarm seed (2) fails on a single transaction
+# within about 6,300 events; M09's first (also 2) is caught only by the
+# final audit, with no focus transaction, after about 50,000 events.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
 GO="${GO:-go}"
 NODE="${NODE:-node}"
-MUTATION="${MUTATION:-M09}"
+MUTATION="${MUTATION:-M05}"
 BUG_PROFILE="${BUG_PROFILE:-swarm}"
 MAX_SEED="${MAX_SEED:-200}"
 out="web/src/fixtures"
