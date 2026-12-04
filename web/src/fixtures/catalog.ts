@@ -71,13 +71,13 @@ function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]
       };
     case "timeout":
       return {
-        title: "A timeout that reverses",
-        summary: `Every Credit for txn ${e.focusTxn} is lost. The switch's credit deadline fires, the credit is cancelled, the debit is voided, and the PSP reports REVERSED.`,
+        title: "A Credit that never arrives",
+        summary: `The Credit for txn ${e.focusTxn} is lost before it reaches the beneficiary bank. The switch's credit deadline fires and it cancels the credit; the bank confirms nothing was applied, the debit is voided, and the PSP reports REVERSED.`,
       };
     case "already-credited":
       return {
-        title: "A credit whose result is lost",
-        summary: `The bank applies the Credit for txn ${e.focusTxn}, but its reply is lost. The switch's credit deadline fires and it cancels; the bank answers ALREADY_CREDITED, so the switch commits the debit and the PSP reports COMPLETED.`,
+        title: "A Credit applied, its reply lost",
+        summary: `The beneficiary bank applies the Credit for txn ${e.focusTxn}, but its replies are lost. The credit deadline fires and the switch cancels; the bank answers ALREADY_CREDITED, so the switch commits the debit and the PSP reports COMPLETED.`,
       };
     case "recovery":
       return {
