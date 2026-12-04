@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantName } from "../../engine/model/describe.ts";
@@ -8,6 +8,7 @@ import { RATE_SAMPLES } from "../../engine/session/huntSession.ts";
 import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
 import { formatMs } from "../../engine/model/mutationFacets.ts";
+import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useEngineStatus, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
@@ -129,6 +130,15 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
               <Button type="submit" variant="primary" icon="hunt" data-testid="hunt">Hunt</Button>
             )}
           </form>
+          {row !== undefined && mutationTable.measured && row.detected === 0 && (
+            <p className="mt-2 max-w-prose text-sm" data-testid="hunt-undetected">
+              <Status tone="warning">Never detected</Status>{" "}
+              <span className="text-muted">
+                No invariant caught {row.id} in {row.searches} measured searches, so this hunt will most likely run until you cancel it
+                or it reaches {HUNT_MAX_SEEDS.toLocaleString("en-US")} seeds.
+              </span>
+            </p>
+          )}
           <p id="hunt-profile-help" className="mt-2 text-sm text-muted">{profileDescriptions[profile]}.</p>
           <p className="mt-1 text-sm text-muted" data-testid="hunt-workload">
             {workload === null
@@ -170,19 +180,24 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           <h2 id="hunt-progress-title" className="text-md font-semibold">Search</h2>
           <StateChip status={status} />
         </div>
-        <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto] lg:grid-cols-[repeat(3,minmax(0,10rem))_auto]" data-testid="hunt-progress">
+        <dl className="mt-3 grid grid-cols-2 items-end gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(0,9rem))_minmax(0,1fr)]" data-testid="hunt-progress">
           <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
           <Stat label="Workers" value={progress?.workers ?? 0} />
           <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
-          <div className="col-span-2 flex items-end gap-3 sm:col-span-1">
-            <Stat label="Seeds/s" value={(rates.at(-1) ?? progress?.seedsPerSecond ?? 0).toFixed(1)} />
+          <Stat label="Seeds/s" value={(rates.at(-1) ?? progress?.seedsPerSecond ?? 0).toFixed(1)} />
+          <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">
             <Sparkline values={rates} slots={RATE_SAMPLES} label="Seeds per second over the last samples" />
           </div>
         </dl>
         {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
         <div className="mt-3 min-h-[1.5rem]" role="status" data-testid="hunt-status">
           {status.kind === "idle" && <p className="text-muted">No hunt yet.</p>}
-          {status.kind === "running" && <p><Status tone="muted">Searching for {status.request.mutation}</Status></p>}
+          {status.kind === "running" && (
+            <p className="inline-flex items-center gap-2 font-semibold text-accent">
+              <RunningDot />
+              <span>Searching for {status.request.mutation}</span>
+            </p>
+          )}
           {status.kind === "found" && (
             <p>
               <Status tone="violation">
@@ -206,18 +221,30 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
 function StateChip({ status }: { readonly status: HuntStatus }) {
   switch (status.kind) {
     case "idle":
-      return <Chip shape>Idle</Chip>;
+      return <Chip>Idle</Chip>;
     case "running":
-      return <Chip tone="accent">Running</Chip>;
+      return <Chip tone="accent"><RunningDot />Running</Chip>;
     case "found":
       return <Chip tone="violation" shape>Violation</Chip>;
     case "not-found":
       return <Chip tone="warning" shape>None found</Chip>;
     case "cancelled":
-      return <Chip shape>Cancelled</Chip>;
+      return <Chip>Cancelled</Chip>;
     case "error":
       return <Chip tone="violation" shape>Failed</Chip>;
   }
+}
+
+/**
+ * A dot that pulses while a hunt runs, so running does not read as a
+ * checkbox; under reduced motion the global rule stops the pulse.
+ */
+function RunningDot() {
+  return (
+    <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true" className="inline-block shrink-0 animate-pulse">
+      <circle cx="4" cy="4" r="4" fill="currentColor" />
+    </svg>
+  );
 }
 
 function EngineNote({ state, kind, workers, bundled, profile }: { readonly state: string; readonly kind: string; readonly workers: number; readonly bundled: number; readonly profile: Profile }) {
@@ -251,31 +278,39 @@ function EngineNote({ state, kind, workers, bundled, profile }: { readonly state
 function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extract<HuntStatus, { kind: "found" }>; readonly pending: boolean; readonly onOpen: () => void; readonly onStay: () => void }) {
   const v = status.violation;
   const lane = status.progress.lanes?.findIndex((l) => l.found === v.seed) ?? -1;
+  const ref = useRef<HTMLDivElement>(null);
+  // On a phone the card starts below the fold, under the explanation: bring it into view once.
+  useEffect(() => {
+    const el = ref.current;
+    if (el !== null && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+  }, [status]);
   return (
-    <Card edge="violation" aria-labelledby="hunt-found-title" data-testid="hunt-found">
-      <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
-        <div className="min-w-0 flex-1">
-          <h2 id="hunt-found-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
-            <Status tone="violation">Violation found</Status>
-            <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
-          </h2>
-          <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-            <Stat label="Seed" value={v.seed.toString()} />
-            <Stat label="Invariant" value={v.invariant === null ? "unknown" : invariantName(v.invariant)} />
-            <Stat label="Found by" value={lane >= 0 ? `worker ${String(lane + 1)}` : "the search"} />
-            <Stat label="Seeds explored" value={status.progress.seedsExplored.toLocaleString("en-US")} />
-          </dl>
-        </div>
-        <div className="flex flex-col items-start gap-2">
-          <div className="flex flex-wrap gap-2">
-            <Button variant="primary" icon="recorder" onClick={onOpen} data-testid="hunt-open">Open in the recorder</Button>
-            {pending && <Button onClick={onStay} data-testid="hunt-stay">Stay here</Button>}
+    <div ref={ref} className="scroll-mt-4 scroll-mb-20">
+      <Card edge="violation" aria-labelledby="hunt-found-title" data-testid="hunt-found">
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+          <div className="min-w-0 flex-1">
+            <h2 id="hunt-found-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
+              <Status tone="violation">Violation found</Status>
+              <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
+            </h2>
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+              <Stat label="Seed" value={v.seed.toString()} />
+              <Stat label="Invariant" value={v.invariant === null ? "unknown" : invariantName(v.invariant)} />
+              <Stat label="Found by" value={lane >= 0 ? `worker ${String(lane + 1)}` : "the search"} />
+              <Stat label="Seeds explored" value={status.progress.seedsExplored.toLocaleString("en-US")} />
+            </dl>
           </div>
-          <p className="text-sm text-muted" data-testid="hunt-handoff">
-            {pending ? `Opening in the recorder in ${String(HANDOFF_MS / 1000)} s.` : "The run replays from the seed, frozen on the violation."}
-          </p>
+          <div className="flex flex-col items-start gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" icon="recorder" onClick={onOpen} data-testid="hunt-open">Open in the recorder</Button>
+              {pending && <Button onClick={onStay} data-testid="hunt-stay">Stay here</Button>}
+            </div>
+            <p className="text-sm text-muted" data-testid="hunt-handoff">
+              {pending ? `Opening in the recorder in ${String(HANDOFF_MS / 1000)} s.` : "The run replays from the seed, frozen on the violation."}
+            </p>
+          </div>
         </div>
-      </div>
-    </Card>
+      </Card>
+    </div>
   );
 }

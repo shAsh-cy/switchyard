@@ -60,6 +60,8 @@ describe("layoutBadges", () => {
       500,
     );
     expect(out.map((b) => b.n)).toEqual([5, 6, 7]);
+    // They read in order, left to right.
+    expect(out.map((b) => b.x)).toEqual(out.map((b) => b.x).sort((a, b) => a - b));
     for (let i = 0; i < out.length; i++) {
       const a = out[i];
       if (a === undefined) continue;

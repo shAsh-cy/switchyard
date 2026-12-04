@@ -6,6 +6,8 @@ export { Checkbox, Select, TextInput } from "./Field.tsx";
 export { Icon, ICON_NAMES, type IconName } from "./Icon.tsx";
 export { Kbd } from "./Kbd.tsx";
 export { Stat } from "./Stat.tsx";
+export { ScrollFade } from "./ScrollFade.tsx";
+export { Segmented, type SegmentedOption } from "./Segmented.tsx";
 export { Shape, Status, type Tone } from "./Status.tsx";
 export { Tabs, type TabItem } from "./Tabs.tsx";
 export { Tooltip } from "./Tooltip.tsx";

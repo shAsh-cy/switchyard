@@ -120,7 +120,7 @@ export interface Badge {
 
 /**
  * Places round badges of radius r at their points, in order, moving a badge
- * sideways along its lane (right, then left, further each time) until it
+ * sideways along its lane (rightwards, then leftwards near the edge) until it
  * clears every badge placed before it and every obstacle, and stays inside
  * [minX, maxX]. Badges of events at the same instant then sit side by side.
  */
@@ -132,7 +132,8 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
   for (const p of points) {
     let placed: Badge | null = null;
     for (let k = 0; k < 24 && placed === null; k++) {
-      const off = k === 0 ? 0 : (k % 2 === 1 ? 1 : -1) * Math.ceil(k / 2) * step;
+      // Rightwards first, so badges of one instant read in order; leftwards only at the right edge.
+      const off = (k < 12 ? k : 11 - k) * step;
       const x = p.x + off;
       if (x - r < minX || x + r > maxX) continue;
       if (clear(box(x, p.y))) placed = { x, y: p.y, n: p.n };

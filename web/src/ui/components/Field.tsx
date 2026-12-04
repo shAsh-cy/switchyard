@@ -13,7 +13,7 @@ function Labelled({ id, label, layout = "stacked", className, children }: Labell
   if (layout === "inline") {
     return (
       <span className={`inline-flex items-center gap-2 ${className ?? ""}`}>
-        <label htmlFor={id} className="text-muted">{label}</label>
+        <label htmlFor={id} className="shrink-0 whitespace-nowrap text-muted">{label}</label>
         {children}
       </span>
     );

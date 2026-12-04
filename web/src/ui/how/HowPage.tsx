@@ -11,6 +11,7 @@ import { useReducedMotion } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Card, Chip, Status } from "../components/index.ts";
 import { REPO } from "./links.ts";
+import { ChipKey } from "../bugs/ChipKey.tsx";
 import { SequenceDiagram } from "./SequenceDiagram.tsx";
 import { StateMachine } from "./StateMachine.tsx";
 
@@ -60,7 +61,7 @@ export function HowPage() {
 
   return (
     <div className="space-y-4">
-      <Card pad="lg" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+      <Card pad="lg" className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold">How it works</h1>
           <p className="mt-1 max-w-[72ch] text-muted">
@@ -77,7 +78,7 @@ export function HowPage() {
         </ul>
       </Card>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+      <div className="grid grid-cols-1 gap-4">
         <Card aria-labelledby="sm-title" className="min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 id="sm-title" className="text-md font-semibold">The switch state machine</h2>
@@ -92,7 +93,7 @@ export function HowPage() {
           <div className="mt-3">
             <StateMachine stories={stories} hrefFor={hrefFor} onPlay={play} />
           </div>
-          <ul className="mt-3 grid gap-x-6 gap-y-1 text-sm md:grid-cols-2" data-testid="transition-list">
+          <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2 xl:grid-cols-3" data-testid="transition-list">
             {diagramEdges.map((e) => {
               const key = transitionKey(e.from, e.to);
               const t = stories?.get(key);
@@ -120,16 +121,16 @@ export function HowPage() {
           </ul>
         </Card>
 
-        <Card aria-labelledby="seq-title" className="min-w-0">
-          <h2 id="seq-title" className="text-md font-semibold">A payment that completes</h2>
-          <p className="mt-1 max-w-prose text-sm text-muted">
-            Requests are solid, replies dashed. The switch answers Pay at once with PENDING; the PSP polls with Status until the
-            status is terminal.
-            {push !== null && " After the terminal commit the switch also pushes the status to the PSP, a best-effort hint; polling stays."}
-          </p>
-          <div className="mt-3">
-            <SequenceDiagram items={items} label="Happy-path sequence between the client, PSP, switch, remitter bank, and beneficiary bank" />
+        <Card aria-labelledby="seq-title" className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <h2 id="seq-title" className="text-md font-semibold">A payment that completes</h2>
+            <p className="mt-1 max-w-prose text-sm text-muted">
+              Requests are solid, replies dashed. The switch answers Pay at once with PENDING; the PSP polls with Status until the
+              status is terminal.
+              {push !== null && " After the terminal commit the switch also pushes the status to the PSP, a best-effort hint; polling stays."}
+            </p>
           </div>
+          <SequenceDiagram items={items} label="Happy-path sequence between the client, PSP, switch, remitter bank, and beneficiary bank" />
           <ol className="sr-only">
             {items.map((it, i) => (
               <li key={i}>{isNote(it) ? `${it.over} reaches ${it.label}` : `${it.from} to ${it.to}: ${it.label}`}</li>
@@ -143,9 +144,17 @@ export function HowPage() {
           <h2 id="inv-title" className="text-md font-semibold">The invariants, and the bugs that break them</h2>
           <p className="text-sm text-muted">Counts are searches, from the measured mutation table.</p>
         </div>
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          <Card as="li" pad="md" className="flex min-w-0 flex-col gap-2">
+            <h3 className="font-semibold">Reading the cards</h3>
+            <p className="text-sm text-muted">
+              Each card lists the injected bugs that broke the invariant. A chip counts the searches, out of the measured total, in
+              which this invariant was the first to fire.
+            </p>
+            <ChipKey expected column />
+          </Card>
           {cards.map((c) => (
-            <Card as="li" key={c.id} pad="md" className="flex flex-col gap-2" data-testid={`inv-${c.code}`}>
+            <Card as="li" key={c.id} pad="md" className="flex min-w-0 flex-col gap-2" data-testid={`inv-${c.code}`}>
               <h3 className="flex flex-wrap items-baseline gap-2 font-semibold">
                 <span className="num">{c.code}</span>
                 <span>{c.name.replace(/^I\d+\s*/, "")}</span>
@@ -179,7 +188,7 @@ export function HowPage() {
         </ul>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card aria-labelledby="dst-title">
           <h2 id="dst-title" className="text-md font-semibold">Deterministic simulation</h2>
           <p className="mt-1 text-sm text-muted">

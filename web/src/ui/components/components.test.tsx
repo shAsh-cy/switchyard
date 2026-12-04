@@ -2,7 +2,8 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { BottomSheet, Button, Card, Checkbox, Chip, Icon, ICON_NAMES, IconButton, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
+import { BottomSheet, Button, Card, Checkbox, Chip, Icon, ICON_NAMES, IconButton, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
+import { hasMoreBelow } from "./ScrollFade.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -421,5 +422,45 @@ describe("BottomSheet", () => {
     expect(onClose).not.toHaveBeenCalled();
     act(() => { dialog.click(); });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Segmented", () => {
+  it("presses exactly the current option and reports a change", () => {
+    const picked: string[] = [];
+    const el = render(
+      <Segmented
+        label="Traffic"
+        options={[
+          { id: "one", label: "Only txn 1" },
+          { id: "all", label: "All traffic" },
+        ]}
+        value="one"
+        onChange={(id) => picked.push(id)}
+        data-testid="seg"
+      />,
+    );
+    expect(q(el, "[role='group']").getAttribute("aria-label")).toBe("Traffic");
+    expect(q(el, "[data-testid='seg-one']").getAttribute("aria-pressed")).toBe("true");
+    expect(q(el, "[data-testid='seg-all']").getAttribute("aria-pressed")).toBe("false");
+    act(() => {
+      q(el, "[data-testid='seg-one']").click();
+      q(el, "[data-testid='seg-all']").click();
+    });
+    expect(picked).toEqual(["all"]);
+  });
+});
+
+describe("ScrollFade", () => {
+  it("knows when content continues below the visible part", () => {
+    expect(hasMoreBelow({ scrollTop: 0, clientHeight: 100, scrollHeight: 300 })).toBe(true);
+    expect(hasMoreBelow({ scrollTop: 200, clientHeight: 100, scrollHeight: 300 })).toBe(false);
+    expect(hasMoreBelow({ scrollTop: 0, clientHeight: 100, scrollHeight: 100.5 })).toBe(false);
+  });
+
+  it("hides its cue when everything fits", () => {
+    const el = render(<ScrollFade>short</ScrollFade>);
+    expect(q(el, "[data-testid='more-below']").hidden).toBe(true);
+    expect(el.textContent).toContain("short");
   });
 });

@@ -20,6 +20,10 @@ export function Legend({ id }: { readonly id?: string }) {
       {item(<path d="M14 0 21 7 14 14 7 7Z" fill="var(--tl-violation)" />, "violation")}
       {item(<><circle cx="14" cy="7" r="6.5" fill="var(--tl-highlight)" /><text x="14" y="10.5" textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--tl-bg)">1</text></>, "freeze-frame step")}
       {item(<rect x="1" y="2" width="26" height="10" fill="var(--tl-grid)" stroke="var(--text-muted)" strokeDasharray="3 3" />, "node down, partition")}
+      {item(<path d="M14 2.5 19 11.5H9Z" fill="var(--warning)" />, "story step: fault or retry")}
+      {item(<circle cx="14" cy="7" r="4.5" fill="var(--ok)" />, "story step: outcome")}
+      {item(<><rect x="6" y="4" width="3" height="10" fill="var(--lane-switch)" /><rect x="12" y="7" width="3" height="7" fill="var(--lane-switch)" /><rect x="18" y="0" width="3" height="3" fill="var(--tl-dropped)" /></>, "overview: payment's events, faults")}
+
     </ul>
   );
 }

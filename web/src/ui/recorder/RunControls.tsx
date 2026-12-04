@@ -66,8 +66,10 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
         id="mutation-select"
         label="Mutation"
         layout="inline"
-        className="max-w-[14rem]"
+        className="max-w-[20rem]"
+        title={mutation === "none" ? "No mutation" : `${mutation} ${titles.get(mutation) ?? ""}`}
         value={mutation}
+
         onChange={(e) => {
           const v = e.target.value;
           setMutation(isMutationName(v) ? v : "none");

@@ -7,7 +7,9 @@ import {
   FlagReordered,
   FlagTorn,
   MsgKind,
+  Result,
   Step,
+  SwitchState,
   eventKindNames,
   invariantNames,
   msgKindNames,
@@ -111,14 +113,20 @@ export function describeEvent(d: TraceDecoder, seq: number): string {
   const flags = flagNames(d.flags(seq));
   const suffix = flags.length > 0 ? ` (${flags.join(", ")})` : "";
   switch (d.kind(seq)) {
-    case EventKind.EvTransition:
-      return `${node} txn ${d.txn(seq)}: ${stateName(d.stateFrom(seq))} to ${stateName(d.stateTo(seq))}`;
+    case EventKind.EvTransition: {
+      // Every state machine's zero state means the node had no record of the payment yet.
+      const from = d.stateFrom(seq) === SwitchState.SwitchNone ? "(no state)" : stateName(d.stateFrom(seq));
+      return `${node} txn ${d.txn(seq)}: ${from} to ${stateName(d.stateTo(seq))}`;
+    }
     case EventKind.EvPosting: {
       const step = postingStep(d.msg(seq));
       return `${node} posts ${step} ${formatPaise(d.amount(seq))} INR from ${accountLabel(d.account(seq))} to ${accountLabel(d.account2(seq))}`;
     }
-    case EventKind.EvIgnored:
-      return `${node} ignores ${msgName(d.msg(seq))} ${resultNames[d.result(seq)] ?? ""} from ${peer}`.replace("  ", " ");
+    case EventKind.EvIgnored: {
+      const result = d.result(seq) === Result.ResultNone ? "" : (resultNames[d.result(seq)] ?? "");
+      return `${node} ignores ${msgName(d.msg(seq))} ${result} from ${peer}`.replace("  ", " ");
+    }
+
     case EventKind.EvSend:
       return `${node} sends ${messageLabel(d, seq)} to ${peer}`;
     case EventKind.EvDeliver:

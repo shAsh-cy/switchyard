@@ -6,7 +6,7 @@ import { InvariantID, MsgKind, Step, SwitchState } from "../../gen/constants.ts"
 import { RateHistory } from "../session/huntSession.ts";
 import type { HuntLane } from "../sim/engine.ts";
 import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
-import { Cell, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
+import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
 import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
@@ -40,6 +40,29 @@ describe("huntGrid", () => {
     expect(big.rows[0]?.cells).toHaveLength(100);
     expect(big.seedsPerCell).toBe(16384);
     expect(big.rows[0]?.cells.filter((c) => c === Cell.Fresh).length).toBe(Math.ceil(1_000_000 / 16384));
+  });
+
+  it("wraps a worker's row onto more lines, one seed per cell, before cells hold more seeds", () => {
+    expect(seedsPerCell([lane(30)], 10, 4)).toBe(1);
+    expect(seedsPerCell([lane(41)], 10, 4)).toBe(2);
+    const g = huntGrid([lane(23, 22), lane(5)], undefined, 10, 4);
+    expect(g.lines).toBe(3);
+    expect(g.seedsPerCell).toBe(1);
+    expect(g.rows[0]?.cells).toHaveLength(30);
+    // The violating seed is one cell: the 23rd seed, on the third line.
+    expect([...(g.rows[0]?.cells ?? [])].indexOf(Cell.Found)).toBe(22);
+    expect([...(g.rows[0]?.cells ?? [])].filter((c) => c === Cell.Found)).toHaveLength(1);
+    expect(huntGrid([lane(0)], undefined, 10, 4).lines).toBe(1);
+    const full = huntGrid([lane(100)], undefined, 10, 4);
+    expect(full.lines).toBe(3);
+    expect(full.seedsPerCell).toBe(4);
+  });
+
+  it("names the seeds a many-seed violating cell stands for", () => {
+    // Worker seeds 1, 5, 9, ...; the violating seed is index 6 (seed 25); cells of 4 seeds.
+    expect(foundCellSeeds(lane(8, 6), 4)).toEqual({ first: 17n, last: 29n });
+    expect(foundCellSeeds(lane(8, 6), 1)).toBeNull();
+    expect(foundCellSeeds(lane(8), 4)).toBeNull();
   });
 
   it("labels a worker's seeds and its next seed", () => {

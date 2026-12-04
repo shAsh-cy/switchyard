@@ -7,6 +7,8 @@ import { formatTimeNs } from "../../engine/model/units.ts";
 import { TextButton } from "../components/index.ts";
 
 const ROW = 28;
+/** On phones each row stacks time and node over the event text, which may take two lines. */
+const STACKED_ROW = 60;
 const DEFAULT_HEIGHT = 260;
 const OVERSCAN = 8;
 
@@ -18,13 +20,16 @@ export interface EventTableProps {
   readonly selectedTxn: bigint | null;
   /** Height of the scrolling region in CSS pixels. */
   readonly height?: number;
+  /** Stack each row (time and node over the event) for narrow screens. */
+  readonly stacked?: boolean;
 }
 
 /**
  * Text alternative to the timeline: every event as a table row. Only the rows
  * in view are in the DOM, so a 100,000-event trace stays cheap.
  */
-export function EventTable({ id, session, run, seq, selectedTxn, height: view = DEFAULT_HEIGHT }: EventTableProps) {
+export function EventTable({ id, session, run, seq, selectedTxn, height: view = DEFAULT_HEIGHT, stacked = false }: EventTableProps) {
+  const ROW_H = stacked ? STACKED_ROW : ROW;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const d = run.decoder;
@@ -34,15 +39,15 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
   useEffect(() => {
     const el = scrollRef.current;
     if (el === null || seq < 1) return;
-    const y = (seq - 1) * ROW;
-    if (y < el.scrollTop || y + ROW > el.scrollTop + view) {
+    const y = (seq - 1) * ROW_H;
+    if (y < el.scrollTop || y + ROW_H > el.scrollTop + view) {
       el.scrollTop = Math.max(0, y - view / 2);
       setTop(el.scrollTop);
     }
-  }, [seq, view]);
+  }, [seq, view, ROW_H]);
 
-  const first = Math.max(1, Math.floor(top / ROW) + 1 - OVERSCAN);
-  const last = Math.min(total, Math.ceil((top + view) / ROW) + OVERSCAN);
+  const first = Math.max(1, Math.floor(top / ROW_H) + 1 - OVERSCAN);
+  const last = Math.min(total, Math.ceil((top + view) / ROW_H) + OVERSCAN);
   const rows: number[] = [];
   for (let s = first; s <= last; s++) rows.push(s);
 
@@ -60,33 +65,48 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
     >
       <table className="num w-full table-fixed text-xs" aria-rowcount={total + 1}>
         <caption className="sr-only">Every event of the run, {total} rows. The current event is marked.</caption>
-        <colgroup>
-          <col style={{ width: "5.5rem" }} />
-          <col style={{ width: "7rem" }} />
-          <col style={{ width: "5rem" }} />
-          <col />
-        </colgroup>
+        {stacked ? (
+          <colgroup>
+            <col style={{ width: "3.5rem" }} />
+            <col />
+          </colgroup>
+        ) : (
+          <colgroup>
+            <col style={{ width: "5.5rem" }} />
+            <col style={{ width: "7rem" }} />
+            <col style={{ width: "5rem" }} />
+            <col />
+          </colgroup>
+        )}
         <thead className="sticky top-0 z-10 border-b border-border bg-surface">
           <tr aria-rowindex={1} className="text-left text-muted" style={{ height: ROW }}>
             <th scope="col" className="px-2 font-semibold">#</th>
-            <th scope="col" className="px-2 font-semibold">Time</th>
-            <th scope="col" className="px-2 font-semibold">Node</th>
-            <th scope="col" className="px-2 font-semibold">Event</th>
+            {stacked ? (
+              <th scope="col" className="px-2 font-semibold">Time, node, and event</th>
+            ) : (
+              <>
+                <th scope="col" className="px-2 font-semibold">Time</th>
+                <th scope="col" className="px-2 font-semibold">Node</th>
+                <th scope="col" className="px-2 font-semibold">Event</th>
+              </>
+            )}
           </tr>
         </thead>
         <tbody>
-          <tr aria-hidden="true" style={{ height: (first - 1) * ROW }} />
+          <tr aria-hidden="true" style={{ height: (first - 1) * ROW_H }} />
           {rows.map((s) => {
             const current = s === seq;
             const violation = d.kind(s) === EventKind.EvViolation;
             const dim = selectedTxn !== null && d.txn(s) !== selectedTxn;
+            const node = d.kind(s) === EventKind.EvPhase || d.kind(s) === EventKind.EvEnd ? "run" : nodeName(d.node(s));
+            const text = describeEvent(d, s);
             return (
               <tr
                 key={s}
                 aria-rowindex={s + 1}
                 aria-current={current ? "true" : undefined}
                 className={`${current ? "bg-accent-bg outline-1 -outline-offset-1 outline-accent" : ""} ${dim ? "text-muted" : ""}`}
-                style={{ height: ROW, color: violation ? "var(--violation)" : undefined }}
+                style={{ height: ROW_H, color: violation ? "var(--violation)" : undefined }}
               >
                 <td className="px-2">
                   <TextButton
@@ -99,16 +119,23 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
                     {s}
                   </TextButton>
                 </td>
-                <td className="truncate px-2">{formatTimeNs(d.timeNs(s))}</td>
-                <td className="truncate px-2">{d.kind(s) === EventKind.EvPhase || d.kind(s) === EventKind.EvEnd ? "run" : nodeName(d.node(s))}</td>
-                <td className="truncate px-2" title={describeEvent(d, s)}>
-                  {violation ? "VIOLATION: " : ""}
-                  {describeEvent(d, s)}
-                </td>
+                {stacked ? (
+                  <td className="px-2 py-1 align-top">
+                    <span className="block truncate text-muted">{formatTimeNs(d.timeNs(s))}, {node}</span>
+                    <span className="line-clamp-2 break-words" title={text}>{text}</span>
+                  </td>
+                ) : (
+                  <>
+                    <td className="truncate px-2">{formatTimeNs(d.timeNs(s))}</td>
+                    <td className="truncate px-2">{node}</td>
+                    <td className="truncate px-2" title={text}>{text}</td>
+                  </>
+                )}
               </tr>
             );
           })}
-          <tr aria-hidden="true" style={{ height: (total - last) * ROW }} />
+          <tr aria-hidden="true" style={{ height: (total - last) * ROW_H }} />
+
         </tbody>
       </table>
     </div>

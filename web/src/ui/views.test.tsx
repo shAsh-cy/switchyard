@@ -17,6 +17,8 @@ import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
 import { InvariantID } from "../gen/constants.ts";
+import { isMutationName } from "../engine/sim/params.ts";
+import { formatUtcDay } from "../engine/model/dates.ts";
 import { STORIES, type StoryInfo } from "../fixtures/catalog.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -87,8 +89,12 @@ describe("views", () => {
       for (const f of fired) expect(q("caught")).toContain(`${f.code} x${String(f.count)}`);
     }
     if (mutationTable.measured) {
-      expect(status).toContain(`Measured ${mutationTable.generated_at ?? ""} at commit ${(mutationTable.commit ?? "").slice(0, 12)}`);
-      expect(status).toContain(mutationTable.command ?? "");
+      expect(status).toContain(`Measured on ${formatUtcDay(mutationTable.generated_at ?? "")} at commit ${(mutationTable.commit ?? "").slice(0, 12)}`);
+      // The command is behind a disclosure.
+      act(() => {
+        el.querySelector<HTMLButtonElement>("[aria-controls='table-method']")?.click();
+      });
+      expect(el.querySelector("[data-testid='table-status']")?.textContent).toContain(mutationTable.command ?? "");
     } else {
       expect(status).toContain("Not yet measured");
     }
@@ -126,6 +132,9 @@ describe("views", () => {
     });
     expect(rows()).toBe(switchRows);
     expect(el.querySelector("[data-testid='actor-switch']")?.getAttribute("aria-pressed")).toBe("true");
+    // The undetected callout follows the filter.
+    const missedSwitch = mutationTable.measured ? mutationTable.mutations.filter((m) => m.detected === 0 && actorOf(m) === "switch").length : 0;
+    expect(el.querySelector("[data-testid='undetected']") === null).toBe(missedSwitch === 0);
     act(() => {
       el.querySelector<HTMLButtonElement>("[data-testid='actor-switch']")?.click();
     });
@@ -177,6 +186,19 @@ describe("views", () => {
       svc.hunt.status.set({ kind: "cancelled", request, progress: progress(500) });
     });
     expect(region?.textContent).toBe("Cancelled");
+  });
+
+  it("hunt warns before hunting a mutation no measured search detected", () => {
+    const missed = mutationTable.mutations.find((m) => m.detected === 0);
+    const caught = mutationTable.mutations.find((m) => m.detected > 0);
+    if (!mutationTable.measured || missed === undefined || caught === undefined || !isMutationName(missed.id) || !isMutationName(caught.id)) {
+      throw new Error("the measured table has a detected and an undetected mutation");
+    }
+    const warned = render(<HuntView preset={missed.id} />);
+    expect(warned.querySelector("[data-testid='hunt-undetected']")?.textContent).toContain(`No invariant caught ${missed.id} in ${String(missed.searches)} measured searches`);
+    warned.remove();
+    const quiet = render(<HuntView preset={caught.id} />);
+    expect(quiet.querySelector("[data-testid='hunt-undetected']")).toBeNull();
   });
 
   it("hunt draws one row per worker from the engine's lanes, with the violating seed", () => {
@@ -378,7 +400,8 @@ describe("views", () => {
     const states = [...el.querySelectorAll("[data-testid='status-timeline'] li[data-state]")];
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
     expect(states[1]?.textContent).toContain("+4 ms");
-    expect(states[2]?.textContent).toContain("+2.00 s on timer CreditDeadline");
+    expect(states[2]?.textContent).toContain("+2.00 s");
+    expect(states[2]?.textContent).toContain("timer CreditDeadline");
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
   });
 

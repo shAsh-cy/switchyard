@@ -3,7 +3,7 @@ import type { Cursor, LoadedRun } from "../../engine/session/recorderSession.ts"
 import type { Store } from "../../engine/session/store.ts";
 import { MAX_ZOOM, MIN_ZOOM, zoomStep } from "../../engine/timeline/viewport.ts";
 import { formatTimeNs } from "../../engine/model/units.ts";
-import { Button, IconButton, Select } from "../components/index.ts";
+import { IconButton, Segmented, Select } from "../components/index.ts";
 
 export interface TransportProps {
   readonly run: LoadedRun;
@@ -22,6 +22,8 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
   const length = run.decoder.length;
   const time = cursor.seq >= 1 ? formatTimeNs(run.decoder.timeNs(cursor.seq)) : "0 ns";
   const payment = cursor.selectedTxn !== null;
+  const selected = cursor.selectedTxn?.toString() ?? "";
+  const violated = run.payments.find((p) => p.txn === cursor.selectedTxn)?.violated === true;
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <div className="flex items-center gap-1" role="group" aria-label="Playback">
@@ -46,8 +48,9 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
       <Select
         label="Payment"
         layout="inline"
-        className="max-w-[10rem]"
-        value={cursor.selectedTxn?.toString() ?? ""}
+        className="max-w-[13rem]"
+        title={payment ? `txn ${selected}${violated ? " (violation)" : ""}` : "all payments"}
+        value={selected}
         onChange={(e) => { c.selectTxn(e.target.value === "" ? null : BigInt(e.target.value)); }}
       >
         <option value="">all payments</option>
@@ -57,24 +60,27 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
           </option>
         ))}
       </Select>
-      <Button
-        size="sm"
-        icon="filter"
-        aria-pressed={allTraffic || !payment}
-        disabled={!payment}
-        onClick={() => { onAllTraffic(!allTraffic); }}
-        data-testid="all-traffic"
-      >
-        All traffic
-      </Button>
+      {payment && (
+        <Segmented
+          label="Messages drawn"
+          options={[
+            { id: "only", label: `Only txn ${selected}`, icon: "filter" },
+            { id: "all", label: "All traffic" },
+          ]}
+          value={allTraffic ? "all" : "only"}
+          onChange={(id) => { onAllTraffic(id === "all"); }}
+          data-testid="traffic"
+        />
+      )}
       <div className="flex items-center gap-1" role="group" aria-label="Zoom">
         <IconButton variant="secondary" icon="zoom-out" label="Zoom out" shortcut={{ keys: "-", aria: "-" }} disabled={zoomValue <= MIN_ZOOM} onClick={() => { zoom.set(zoomStep(zoomValue, -1)); }} />
         <IconButton variant="secondary" icon="zoom-in" label="Zoom in" shortcut={{ keys: "+", aria: "+" }} disabled={zoomValue >= MAX_ZOOM} onClick={() => { zoom.set(zoomStep(zoomValue, 1)); }} />
         <IconButton variant="secondary" icon="zoom-fit" label={payment ? "Fit the payment" : "Fit the view"} onClick={onFit} data-testid="zoom-fit" />
       </div>
       <p className="num ml-auto text-xs text-muted" aria-live="off" data-testid="position">
-        event <span className="text-text">{cursor.seq}</span> / {length} at <span className="text-text">{time}</span>
+        event <span className="text-text">{cursor.seq}</span> / {length} recorded at <span className="text-text">{time}</span>
       </p>
+
     </div>
   );
 }
