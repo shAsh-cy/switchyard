@@ -200,10 +200,27 @@ func (n *node) recoverUntilReady(ctx context.Context) bool {
 	}
 }
 
-// rebuild constructs a fresh actor and runs Recover as one drain.
+// Fencer is implemented by a Storage whose commits can become durable after
+// its Update has returned an error, such as pgstore.Store after a lost
+// connection. Fence must make every batch written before it either durable
+// before it returns or never durable, so that the state Recover loads
+// afterwards cannot be overwritten by an earlier incarnation's write.
+type Fencer interface {
+	Fence() error
+}
+
+// rebuild fences the node's storage, constructs a fresh actor, and runs
+// Recover as one drain.
 func (n *node) rebuild() error {
 	n.cause = Cause{Kind: CauseRecover}
-	actor, err := n.spec.Factory(n.env())
+	var err error
+	if f, ok := n.spec.Store.(Fencer); ok {
+		err = f.Fence()
+	}
+	var actor core.Actor
+	if err == nil {
+		actor, err = n.spec.Factory(n.env())
+	}
 	if err == nil {
 		err = actor.Recover()
 	}
