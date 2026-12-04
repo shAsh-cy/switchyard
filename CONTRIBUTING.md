@@ -15,8 +15,12 @@ Reviewers enforce every rule below.
    invariant to get a green build. Every number in the docs is produced by a
    committed command. A missed target is published with its measured value and
    the reason in `docs/STATUS.md`.
-4. **Clocks affect liveness only.** Safety holds under arbitrary clock skew,
-   drift, and jumps.
+4. **Clocks affect liveness only.** No safety argument may depend on a
+   clock. The simulator tests clock offsets up to 10 s, drift up to 5,000 ppm
+   either way, and jumps of up to 5 s forwards or backwards (on average every
+   1 to 6 s), together with protocol timeouts scaled down to 0.25% of their
+   defaults (`internal/sim/profile.go`); larger skew, drift, and jumps are
+   not tested.
 5. **Plain public text.** README, docs, commit messages, code comments, and UI
    copy are plain and factual: no em dashes, no emojis, no marketing language.
    No credit to AI tools anywhere.

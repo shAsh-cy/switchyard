@@ -66,10 +66,17 @@ the same code under the same execution model. Four properties make that true:
 3. **Same storage contract.** Both the write-ahead-log store and
    `pgstore` implement `core.Storage` and pass the same conformance suite
    (`internal/storagetest`). The state hash covers storage contents, and a
-   corpus of seeds run with either backend produces the same hash.
+   corpus of seeds run with either backend produces the same hash. That
+   parity is measured only with storage faults restricted to crashes before
+   the write (`sim.StorageFaultsBeforeCommit`), because the simulator can
+   tear or delay only its own write-ahead log; torn, after-commit, and late
+   writes are exercised on the write-ahead log alone.
 4. **Faults are a superset.** The simulator injects loss, duplication,
-   reordering, partitions, crashes before, during, and after commits, torn
-   writes, and arbitrary clock behaviour. The runtime's real failure modes
+   reordering, partitions (which also lose messages in flight), crashes
+   before, during, and after commits, torn writes, late writes that land
+   after the node restarted (fenced as ADR 0015 requires of every store,
+   pgstore included), and clock offsets, drift, and jumps within the bounds
+   in CONTRIBUTING.md rule 4. The runtime's real failure modes
    (a lost connection mid-commit, a process restart, a slow clock) map onto
    these: a commit with an unknown outcome surfaces as `core.ErrCrashed`, and
    the actor is rebuilt from what is durable.
