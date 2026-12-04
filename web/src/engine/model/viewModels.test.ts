@@ -9,7 +9,7 @@ import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
 import { Cell, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
-import { actorOf, diffFiles, firedCounts, formatMs, matches, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
 import { happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
@@ -132,6 +132,12 @@ describe("mutationFacets", () => {
     const t = { ...mutationTable, max_seeds: 1000 };
     expect(undetectedReason(t, { ...row({}), notes: " Redundant with the state table. " } as MutationRow)).toBe("Redundant with the state table.");
     expect(undetectedReason(t, row({}))).toBe("No invariant fired in 20 searches of up to 1,000 seeds each; I2 was expected to.");
+    expect(mutationNotes(row({}))).toBeNull();
+    expect(mutationNotes({ ...row({}), notes: "  " } as MutationRow)).toBeNull();
+    // The generated table records M01's decision (ADR 0017).
+    const m01 = mutationTable.mutations.find((m) => m.id === "M01");
+    if (m01 === undefined) throw new Error("no M01");
+    expect(reasonParts(mutationNotes(m01) ?? "").some((p) => p.adr === "0017")).toBe(true);
   });
 
   it("splits out decision record references so the view can link them", () => {

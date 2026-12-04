@@ -103,6 +103,11 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   for (const m of missed) {
     await expect(page.getByTestId(`bug-${m.id}`)).toHaveAttribute("data-undetected", "true");
     await expect(page.getByTestId(`reason-${m.id}`)).not.toBeEmpty();
+    // A recorded decision is linked from the explanation.
+    const notes = (m as { notes?: string }).notes ?? "";
+    for (const [, id] of notes.matchAll(/ADR (\d{4})/g)) {
+      await expect(page.getByTestId(`reason-${m.id}`).locator(`a[data-adr="${id ?? ""}"]`)).toBeVisible();
+    }
   }
 
   // Filter by actor, then by invariant.

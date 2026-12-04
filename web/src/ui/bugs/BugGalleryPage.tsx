@@ -9,6 +9,7 @@ import {
   matches,
   tableInvariants,
   undetected,
+  mutationNotes,
   reasonParts,
   undetectedReason,
   type Actor,
@@ -262,6 +263,9 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <div className="space-y-2 text-sm">
             <p className="text-muted">{row.description}</p>
             {missed && <p data-testid={`detail-reason-${row.id}`}><Status tone="violation">Why it was missed</Status> <span className="text-muted"><Reason text={undetectedReason(table, row)} /></span></p>}
+            {!missed && mutationNotes(row) !== null && (
+              <p data-testid={`detail-notes-${row.id}`}><Status tone="muted">How it shows</Status> <span className="text-muted"><Reason text={mutationNotes(row) ?? ""} /></span></p>
+            )}
             <p className="text-muted">
               Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
             </p>
