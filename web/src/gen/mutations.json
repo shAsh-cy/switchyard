@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "measured": true,
-  "generated_at": "2026-12-04T14:48:00Z",
-  "commit": "7b1879343a2435beb6210948cf29ff0ce5d9355c",
+  "generated_at": "2026-12-04T20:34:28Z",
+  "commit": "d65dd0908a4baa77e7a91f448dc6f24d56c9b583-dirty",
   "command": "switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json",
   "searches": 20,
   "max_seeds": 200000,
@@ -13,7 +13,7 @@
       "title": "Bank skips inbox dedup",
       "description": "The bank decides a duplicated request again instead of replaying its recorded reply.",
       "expected": [
-        "I2"
+        "I11"
       ],
       "diff": "--- a/internal/core/bank/bank.go\n+++ b/internal/core/bank/bank.go (M01)\n@@ internal/core/bank/bank.go:246 func (b *Bank) request(m *core.Message, decide decider) error @@\n \t\t}\n \t}\n-\tif b.replay(m) {\n-\t\treturn nil\n-\t}\n \treturn b.decide(m, \u0026old, decide)\n }\n",
       "detected": 0,
@@ -30,15 +30,15 @@
       "expected": [
         "I8"
       ],
-      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M02)\n@@ internal/core/switching/switch.go:285 func (s *Switch) commit(id core.TxnID, t *txn) error @@\n \ts.buf = appendTxn(s.buf[:0], t)\n \ts.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(id)}, s.buf)\n+\t// Commit the state first; the outbox entry follows in its own batch.\n+\tif err := s.env.Store.Update(\u0026s.batch); err != nil {\n+\t\treturn err\n+\t}\n+\ts.batch.Reset()\n \toutbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}\n \tif t.state.Terminal() {\n",
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M02)\n@@ internal/core/switching/switch.go:318 func (s *Switch) commit(id core.TxnID, t *txn) error @@\n \ts.buf = appendTxn(s.buf[:0], t)\n \ts.batch.Put(core.Key{Space: core.SpaceTxn, ID: uint64(id)}, s.buf)\n+\t// Commit the state first; the outbox entry follows in its own batch.\n+\tif err := s.env.Store.Update(\u0026s.batch); err != nil {\n+\t\treturn err\n+\t}\n+\ts.batch.Reset()\n \toutbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}\n \tif t.state.Terminal() {\n",
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 85,
+      "median_ms": 86,
       "fired": {
         "I8": 20
       },
-      "example_seed": 19000000136
+      "example_seed": 11000000082
     },
     {
       "id": "M03",
@@ -51,7 +51,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 138,
+      "median_ms": 175,
       "fired": {
         "I7": 20
       },
@@ -67,12 +67,12 @@
       "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M04)\n@@ internal/core/switching/switch.go:231 func (s *Switch) result(m *core.Message) error @@\n \t\treturn nil\n \t}\n+\t// A late RESERVED means the debit went through after all, so the\n+\t// payment can resume instead of being reversed.\n+\tif t.state == core.SwitchReversalPending \u0026\u0026 m.Kind == core.MsgReserveReply \u0026\u0026 m.Result == core.ResultReserved {\n+\t\treturn s.move(m.Txn, t, core.SwitchDebitReserved)\n+\t}\n \tnext, ok := onResult(t.state, m)\n \tif !ok {\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 8,
-      "median_ms": 210,
+      "median_seeds": 6,
+      "median_ms": 274,
       "fired": {
         "I3": 20
       },
-      "example_seed": 4000000052
+      "example_seed": 19000000149
     },
     {
       "id": "M05",
@@ -84,12 +84,12 @@
       "diff": "--- a/internal/core/bank/tables.go\n+++ b/internal/core/bank/tables.go (M05)\n@@ internal/core/bank/tables.go:133 func (b *Bank) cancel(_ *core.Message, rec *txnRec) outcome @@\n \t\t// A cancel for an unseen transaction leaves a tombstone so that a late\n \t\t// Credit is refused. Mutation M05 skips the tombstone here.\n-\t\trec.credit = core.CreditCancelled\n \t\treturn answer(core.ResultCancelled, core.ReasonNone, 0)\n \tcase core.CreditApplied:\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 8,
-      "median_ms": 193,
+      "median_seeds": 10,
+      "median_ms": 539,
       "fired": {
         "I3": 20
       },
-      "example_seed": 2
+      "example_seed": 18000000148
     },
     {
       "id": "M06",
@@ -103,13 +103,13 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 46,
+      "median_ms": 54,
       "fired": {
-        "I3": 13,
+        "I3": 15,
         "I7": 3,
-        "I8": 4
+        "I8": 2
       },
-      "example_seed": 11000000082
+      "example_seed": 18000000129
     },
     {
       "id": "M07",
@@ -118,15 +118,15 @@
       "expected": [
         "I6"
       ],
-      "diff": "--- a/internal/core/psp/psp.go\n+++ b/internal/core/psp/psp.go (M07)\n@@ internal/core/psp/psp.go:196 func (p *PSP) clientPay(m *core.Message) error @@\n \t\treturn p.submit(m)\n \t}\n-\tif r.fp != m.Fingerprint {\n-\t\tp.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusRejected, core.ReasonIdemMismatch)\n-\t\treturn nil\n-\t}\n \tp.replyClient(m.ID, m.Key, r.fp, r.txn, status(r.state), core.ReasonNone)\n \treturn nil\n",
+      "diff": "--- a/internal/core/psp/psp.go\n+++ b/internal/core/psp/psp.go (M07)\n@@ internal/core/psp/psp.go:198 func (p *PSP) clientPay(m *core.Message) error @@\n \t\treturn p.submit(m)\n \t}\n-\tif r.fp != m.Fingerprint {\n-\t\tp.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusRejected, core.ReasonIdemMismatch)\n-\t\treturn nil\n-\t}\n \tp.replyClient(m.ID, m.Key, r.fp, r.txn, status(r.state), core.ReasonNone)\n \treturn nil\n",
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 2,
+      "median_ms": 3,
       "fired": {
         "I6": 20
       },
-      "example_seed": 17000000120
+      "example_seed": 13000000092
     },
     {
       "id": "M08",
@@ -135,15 +135,15 @@
       "expected": [
         "I2"
       ],
-      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M08)\n@@ internal/core/switching/switch.go:309 func (s *Switch) retry(id core.TxnID, t *txn) @@\n \t\treturn\n \t}\n+\t// Each attempt is a new request, so it gets a new msg_id.\n+\tt.req.ID = core.MsgID(s.env.Rand.Uint64())\n \ts.send(\u0026t.req)\n \tt.attempt++\n",
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M08)\n@@ internal/core/switching/switch.go:342 func (s *Switch) retry(id core.TxnID, t *txn) @@\n \t\treturn\n \t}\n+\t// Each attempt is a new request, so it gets a new msg_id.\n+\tt.req.ID = core.MsgID(s.env.Rand.Uint64())\n \ts.send(\u0026t.req)\n \tt.attempt++\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 2,
-      "median_ms": 119,
+      "median_seeds": 1,
+      "median_ms": 273,
       "fired": {
         "I8": 20
       },
-      "example_seed": 16000000115
+      "example_seed": 7000000051
     },
     {
       "id": "M09",
@@ -155,15 +155,15 @@
       "diff": "--- a/internal/sim/wal.go\n+++ b/internal/sim/wal.go (M09)\n@@ internal/sim/wal.go:400 func (s *walStore) recoverTail(pos int) error @@\n // as the end of the log.\n func (s *walStore) recoverTail(pos int) error {\n+\tif kept := s.wholeOps(pos); kept \u003e 0 {\n+\t\ts.log = s.log[:pos+walHeaderSize+kept]\n+\t\ts.seal(pos, kept)\n+\t\treturn s.apply(pos)\n+\t}\n \ts.log = s.log[:pos]\n \treturn nil\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 1,
-      "median_ms": 23,
+      "median_seeds": 2,
+      "median_ms": 45,
       "fired": {
         "I1": 9,
         "I3": 2,
-        "I4": 2,
-        "I5": 7
+        "I4": 3,
+        "I5": 6
       },
-      "example_seed": 14000000099
+      "example_seed": 6000000044
     },
     {
       "id": "M10",
@@ -175,12 +175,12 @@
       "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M10)\n@@ internal/core/switching/switch.go:102 func (s *Switch) Recover() error @@\n \t\t}\n \t\ts.send(\u0026t.req)\n-\t\ts.rearm(id, t)\n \t}\n \treturn nil\n",
       "detected": 20,
       "searches": 20,
-      "median_seeds": 7,
-      "median_ms": 193,
+      "median_seeds": 6,
+      "median_ms": 220,
       "fired": {
         "I8": 20
       },
-      "example_seed": 11000000082
+      "example_seed": 11000000094
     },
     {
       "id": "M11",
@@ -193,7 +193,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 27,
+      "median_ms": 30,
       "fired": {
         "I9": 20
       },
@@ -212,7 +212,8 @@
       "median_seeds": 1,
       "median_ms": 0,
       "fired": {
-        "I2": 20
+        "I11": 2,
+        "I2": 18
       },
       "example_seed": 1000000008
     },
@@ -230,15 +231,13 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 39,
+      "median_ms": 58,
       "fired": {
-        "I1": 2,
-        "I2": 8,
+        "I2": 10,
         "I3": 3,
-        "I5": 6,
-        "I8": 1
+        "I5": 7
       },
-      "example_seed": 3000000029
+      "example_seed": 4000000029
     },
     {
       "id": "M14",
@@ -251,7 +250,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 20,
+      "median_ms": 39,
       "fired": {
         "I10": 20
       },
@@ -268,11 +267,28 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 4,
+      "median_ms": 8,
       "fired": {
         "I10": 20
       },
       "example_seed": 7000000050
+    },
+    {
+      "id": "M16",
+      "title": "Terminal status pushed before durable commit",
+      "description": "The switch sends the PSP its terminal notification before the commit that makes the terminal state durable, so a crash in that commit leaves the PSP with an outcome the switch does not hold.",
+      "expected": [
+        "I5"
+      ],
+      "diff": "--- a/internal/core/switching/switch.go\n+++ b/internal/core/switching/switch.go (M16)\n@@ internal/core/switching/switch.go:281 func (s *Switch) settle(id core.TxnID) error @@\n // outcome that a crash could still undo. Mutation M16 notifies first.\n func (s *Switch) settle(id core.TxnID) error {\n-\tif err := s.commit(id, \u0026s.next); err != nil {\n-\t\treturn err\n-\t}\n-\ts.notify(id, s.next.state)\n-\treturn nil\n+\t// The outcome is decided, so tell the PSP while the commit is\n+\t// written.\n+\ts.notify(id, s.next.state)\n+\treturn s.commit(id, \u0026s.next)\n }\n \n",
+      "detected": 20,
+      "searches": 20,
+      "median_seeds": 2,
+      "median_ms": 37,
+      "fired": {
+        "I5": 20
+      },
+      "example_seed": 9000000066
     }
   ]
 }
