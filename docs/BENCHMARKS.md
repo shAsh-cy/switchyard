@@ -11,8 +11,8 @@ rerun the command. Numbers depend on the machine below.
 | Logical cores | 6 |
 | OS | Ubuntu 24.04.3 LTS, Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 |
 | Go | go1.27.4 |
-| Commit | `9f87f2973bbf209b0cbc0e4518b78adac5b04194` |
-| Date (UTC) | 2026-12-04T15:05:50Z |
+| Commit | `cbf4d4f7f509bd4c3084821859000bc5f770db17` |
+| Date (UTC) | 2026-12-04T20:18:07Z |
 
 ## Simulator throughput
 
@@ -20,17 +20,17 @@ Command: `switchyard-sim bench --json` (binary built with `-tags mutation`).
 
 | Field | Value |
 |---|---|
-| `events` | 78596389 |
-| `eventsPerSecond` | 7842306.517983083 |
+| `events` | 62552313 |
+| `eventsPerSecond` | 6239329.943987245 |
 | `mutations` |  |
 | `profile` | swarm |
-| `seeds` | 2098 |
-| `seedsPerSecond` | 209.33734086343978 |
-| `seedsPerSecondPerCore` | 34.889556810573296 |
+| `seeds` | 1678 |
+| `seedsPerSecond` | 167.3734374300531 |
+| `seedsPerSecondPerCore` | 27.895572905008848 |
 | `violations` | 0 |
-| `virtualSeconds` | 56033.694970969 |
-| `virtualSecondsPerWallSecond` | 5591.01272830112 |
-| `wallSeconds` | 10.022101128 |
+| `virtualSeconds` | 44834.051136389 |
+| `virtualSecondsPerWallSecond` | 4472.007897861862 |
+| `wallSeconds` | 10.025485679 |
 | `workers` | 6 |
 
 ## Simulator Go benchmarks
@@ -43,31 +43,68 @@ Command: `go test -run '^$' -bench . -benchmem -count 1 ./internal/sim/...`.
 
 | Package | Benchmark | Iterations | ns/op | B/op | allocs/op | events/s | sim-s/s | seeds/s |
 |---|---|---|---|---|---|---|---|---|
-| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkEventLoop-6` | 3400602 | 313.3 | 80 | 0 | 3191698 | 311.4 |  |
-| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkSeeds-6` | 100 | 12066110 | 2433534 | 4627 | 3029040 | 2878 | 82.88 |
+| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkEventLoop-6` | 4138454 | 279.1 | 78 | 0 | 3583569 | 349.7 |  |
+| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkSeeds-6` | 100 | 11079544 | 2433552 | 4627 | 3298756 | 3134 | 90.26 |
 
 ## Server benchmarks
 
-Not measured: internal/api and internal/runtime have no Go benchmarks yet.
+Command: `go test -tags pg -run '^$' -bench . -benchmem -count 1 ./internal/api/... ./internal/runtime/... ./internal/pgstore/...` against a throwaway PostgreSQL 16.
+
+- goos: linux
+- goarch: amd64
+- cpu: AMD Ryzen 7 7840HS w/ Radeon 780M Graphics
+
+| Package | Benchmark | Iterations | ns/op | B/op | allocs/op | ns/msg |
+|---|---|---|---|---|---|---|
+| `github.com/shAsh-cy/switchyard/internal/api` | `BenchmarkCreatePaymentOnPostgres-6` | 72 | 16212255 | 50908 | 613 |  |
+| `github.com/shAsh-cy/switchyard/internal/api` | `BenchmarkCreatePayment-6` | 7224 | 167125 | 40484 | 411 |  |
+| `github.com/shAsh-cy/switchyard/internal/api` | `BenchmarkProjectorApply-6` | 148726 | 10113 | 3105 | 9 |  |
+| `github.com/shAsh-cy/switchyard/internal/runtime` | `BenchmarkPaymentOnPostgres-6` | 28 | 41104664 | 6336724 | 61171 |  |
+| `github.com/shAsh-cy/switchyard/internal/runtime` | `BenchmarkStepOneAtATime-6` | 128401 | 8990 | 3171 | 37 |  |
+| `github.com/shAsh-cy/switchyard/internal/runtime` | `BenchmarkStepGroupCommit-6` | 2833 | 392401 | 199943 | 2368 | 6131 |
+| `github.com/shAsh-cy/switchyard/internal/pgstore` | `BenchmarkUpdate-6` | 244 | 4981028 | 8566 | 82 |  |
 
 ## Server load
 
-Setup: `scripts/with-postgres.sh switchyard-load -duration 10s`, with `switchyard-server`
+Setup: `scripts/with-postgres.sh switchyard-load -duration 5s`, with `switchyard-server`
 and `switchyard-load` built from the commit above, against a throwaway PostgreSQL 16 cluster on the
 same machine. scripts/with-postgres.sh leaves fsync and synchronous_commit at their defaults (on), and
 pgstore sets synchronous_commit = on for its sessions.
 
-Command: `switchyard-load -duration 10s -identities 256` against `switchyard-server serve`.
+Command: `switchyard-load -duration 5s -warmup 2s -runs 5 -identities 256` against `switchyard-server serve`.
 
-Each worker makes one payment at a time: `POST /v1/payments?wait=10` with scenario `none`, timed from sending the request to reading the response, which arrives once the payment is terminal. Payments per second counts completed payments over the level's wall time. Requests come from many loopback addresses, one sandbox each, each kept below the server's default per-address and per-key rate limits; "Paced" counts requests delayed because no client address was free to send.
+Each worker makes one payment at a time: `POST /v1/payments?wait=10` with scenario `none`, timed from sending the request to reading the response, which arrives once the payment is terminal. Each concurrency level starts with a warm-up run of 2s whose results are discarded, followed by 5 runs of 5s on the same server. The table shows the run with the median p99 among them, with the smallest and largest value of each column over the 5 runs in brackets. Payments per second counts completed payments over the run's wall time. Requests come from many loopback addresses, one sandbox each, each kept below the server's default per-address and per-key rate limits; "Paced" counts requests delayed because no client address was free to send. Completed, Failed, and Paced are totals over the measured runs.
 
-| Concurrency | Completed | Payments/s | p50 | p95 | p99 | Failed | Paced |
+| Concurrency | Completed | Payments/s | p50 (ms) | p95 (ms) | p99 (ms) | Failed | Paced |
 |---|---|---|---|---|---|---|---|
-| 1 | 121 | 12.1 | 69.2 ms | 114.8 ms | 159.3 ms | none | 0 |
-| 16 | 1536 | 152.3 | 97.1 ms | 139.5 ms | 205.2 ms | none | 0 |
-| 64 | 3414 | 336.0 | 165.4 ms | 322.4 ms | 438.1 ms | none | 0 |
+| 1 | 245 | 8.7 (8.4 to 11.2) | 96.5 (74.3 to 96.5) | 358.2 (120.9 to 358.2) | 442.7 (140.1 to 1103.3) | none | 0 |
+| 16 | 2439 | 101.2 (66.9 to 109.5) | 136.1 (128.4 to 172.4) | 281.4 (258.5 to 413.1) | 311.8 (303.9 to 1180.1) | none | 0 |
+| 64 | 6126 | 243.9 (196.6 to 256.0) | 235.8 (226.7 to 302.3) | 377.2 (371.1 to 481.2) | 443.5 (418.5 to 541.9) | none | 0 |
 
-Target p99 at concurrency 16: at most 50.0 ms. Measured: 205.2 ms (not met).
+## Stage breakdown
+
+The server measures each payment's stages with the monotonic clock and returns them in a `Server-Timing` header (`SWITCHYARD_STAGE_TIMING=1`, set by `switchyard-load` only). Percentiles are over every completed payment of the measured runs at each concurrency. API stages, in request order: `auth` (API key and account checks), `idem-begin` (idempotency record insert), `cap` (payments per sandbox), `submit` (from handing ClientPay to the PSP until its Pay leaves), `create` (payment row), `read-model` (waiting for the read model), `outcome` (waiting for the terminal status and building the response), `idem-complete` (storing the response). Actor stages are summed over the payment's steps: `<role>-queue` is the time its messages waited in that role's mailboxes, `<role>-commit` the time in durable commits that held one of its steps. `terminal-to-response` runs from the end of the switch's terminal commit to the response; `total` is the server's time for the request. The last two rows count the durable actor commits per payment and give the duration of each such commit.
+
+| Stage | c1 p50 | c1 p95 | c1 p99 | c16 p50 | c16 p95 | c16 p99 | c64 p50 | c64 p95 | c64 p99 |
+|---|---|---|---|---|---|---|---|---|---|
+| `auth` (ms) | 0.9 | 1.3 | 1.4 | 0.1 | 0.8 | 6.9 | 0.0 | 0.1 | 0.2 |
+| `idem-begin` (ms) | 3.8 | 5.0 | 34.5 | 6.2 | 12.7 | 27.8 | 30.4 | 57.5 | 84.3 |
+| `cap` (ms) | 0.3 | 0.5 | 0.6 | 0.4 | 2.6 | 7.5 | 23.3 | 47.4 | 68.7 |
+| `submit` (ms) | 4.9 | 6.0 | 22.5 | 12.3 | 17.9 | 23.0 | 12.7 | 22.8 | 43.4 |
+| `create` (ms) | 3.9 | 4.8 | 46.6 | 6.9 | 10.6 | 17.1 | 28.3 | 56.3 | 75.8 |
+| `outcome` (ms) | 56.0 | 114.6 | 481.3 | 109.8 | 258.1 | 324.0 | 105.1 | 260.4 | 311.6 |
+| `idem-complete` (ms) | 4.0 | 7.3 | 67.1 | 6.9 | 10.5 | 27.7 | 27.1 | 51.9 | 78.8 |
+| `read-model` (ms) | 7.4 | 11.0 | 82.8 | 7.6 | 15.3 | 48.4 | 36.7 | 71.1 | 98.9 |
+| `psp-queue` (ms) | 0.0 | 0.1 | 0.1 | 9.2 | 21.1 | 30.6 | 10.8 | 27.6 | 44.7 |
+| `psp-commit` (ms) | 9.8 | 27.1 | 84.5 | 27.3 | 46.2 | 105.1 | 30.6 | 67.8 | 115.7 |
+| `switch-queue` (ms) | 0.1 | 0.1 | 56.5 | 19.8 | 37.6 | 79.8 | 26.0 | 56.5 | 87.6 |
+| `switch-commit` (ms) | 21.9 | 28.1 | 210.4 | 49.8 | 75.7 | 171.5 | 63.0 | 118.9 | 157.3 |
+| `bank-queue` (ms) | 0.0 | 2.7 | 30.8 | 3.5 | 15.4 | 25.5 | 0.7 | 15.9 | 29.8 |
+| `bank-commit` (ms) | 15.7 | 22.1 | 120.5 | 29.6 | 44.9 | 85.5 | 27.3 | 58.8 | 119.4 |
+| `terminal-to-response` (ms) | 29.8 | 81.5 | 164.1 | 17.5 | 44.0 | 141.7 | 42.5 | 86.3 | 141.3 |
+| `total` (ms) | 79.2 | 139.4 | 628.3 | 145.6 | 298.5 | 394.3 | 242.8 | 409.5 | 477.5 |
+| actor commits per payment | 9 | 9 | 9 | 13 | 17 | 18 | 15 | 18 | 20 |
+| each actor commit (ms) | 5.0 | 8.1 | 35.7 | 7.3 | 11.6 | 31.3 | 7.3 | 14.9 | 37.8 |
 
 ## Database round trips per payment
 
@@ -75,7 +112,18 @@ Method: the server is restarted with its database URL pointing at a TCP proxy in
 
 | Payments completed | Failed | Round trips | Round trips per payment |
 |---|---|---|---|
-| 200 | none | 5625 | 28.1 |
+| 200 | none | 2871 | 14.4 |
+
+## Targets
+
+Commit floor at concurrency 1: 11 sequential durable commits (the median of 9 actor commits per payment, plus 2 of the API: the idempotency record before the payment and the stored response after it) times the median actor commit, 5.0 ms, measured in the same runs: 55.4 ms.
+
+| Target | Limit | Measured | Verdict |
+|---|---|---|---|
+| Switch terminal commit to response, p50 at concurrency 1 | 5.0 ms | 29.8 ms | not met |
+| p50 at concurrency 1 (median run) | commit floor + 10.0 ms = 65.4 ms | 96.5 ms | not met |
+| p99 at concurrency 16 (median run) | 100.0 ms | 311.8 ms | not met |
+| Database round trips per payment | 16 | 14.4 | met |
 
 ## Retry storm
 
@@ -83,8 +131,8 @@ Method: the server is restarted with its database URL pointing at a TCP proxy in
 
 | Idempotency keys | Payments | Requests | Sent twice | Timeouts | 409 | 429 | Other errors | Gave up | Debits | Duplicate debits | Never debited |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| a new key per request | 400 | 2531 | 531 | 2034 | 0 | 0 | 0 | 0 | 2391 | 1991 | 0 |
-| one key per payment | 400 | 1203 | 258 | 586 | 204 | 0 | 0 | 0 | 400 | 0 | 0 |
+| a new key per request | 400 | 2531 | 531 | 2034 | 0 | 0 | 0 | 0 | 2174 | 1774 | 0 |
+| one key per payment | 400 | 1544 | 317 | 922 | 202 | 0 | 0 | 0 | 400 | 0 | 0 |
 
 Without reused keys every retry is a new payment, so duplicate debits are expected. With one key per payment the server must debit each payment exactly once.
 
