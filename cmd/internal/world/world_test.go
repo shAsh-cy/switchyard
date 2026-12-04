@@ -80,7 +80,8 @@ func TestDeterminismCorpus(t *testing.T) {
 func TestReadCorpusFormat(t *testing.T) {
 	dir := t.TempDir()
 	body := "# comment\n\n5\n6 calm # six\n  18446744073709551615 crashy\n7 M04:I3\n8 lossy M10:I8 # m\n" +
-		"9 timeouts payments=2 accounts=1 banks=3 fault-phase=1500ms story=lost-credit txn=2\n"
+		"9 timeouts payments=2 accounts=1 banks=3 fault-phase=1500ms story=lost-credit txn=2\n" +
+		"10 calm group=on\n11 group=off\n"
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +93,8 @@ func TestReadCorpusFormat(t *testing.T) {
 		{Seed: 8, Profile: "lossy", Where: "a.txt:7", Mutation: "M10", Expect: "I8"},
 		{Seed: 9, Profile: "timeouts", Where: "a.txt:8", Size: world.Size{Payments: 2, AccountsPerBank: 1, Banks: 3},
 			FaultPhase: 1500 * core.Millisecond, Story: "lost-credit", Txn: 2},
+		{Seed: 10, Profile: "calm", Where: "a.txt:9", Group: sim.GroupOn},
+		{Seed: 11, Where: "a.txt:10", Group: sim.GroupOff},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("entries = %+v", got)
@@ -116,6 +119,9 @@ func TestReadCorpusErrors(t *testing.T) {
 		"zero payments":     "5 payments=0\n",
 		"repeated setting":  "5 banks=2 banks=3\n",
 		"bad duration":      "5 fault-phase=soon\n",
+		"unknown group":     "5 group=maybe\n",
+		"default group":     "5 group=profile\n",
+		"repeated group":    "5 group=on group=off\n",
 	}
 	for name, body := range cases {
 		dir := t.TempDir()

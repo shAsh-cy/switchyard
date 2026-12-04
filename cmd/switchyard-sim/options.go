@@ -9,6 +9,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/cmd/internal/world"
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/sim"
 )
 
 // defaultSeed is the seed of run and replay when --seed is not given.
@@ -21,6 +22,7 @@ type simFlags struct {
 	mutations  string
 	liveness   time.Duration
 	faultPhase time.Duration
+	group      string
 	size       world.Size
 }
 
@@ -34,6 +36,8 @@ func (s *simFlags) register(fs *flag.FlagSet) {
 	fs.IntVar(&s.size.Payments, "payments", 0, "cap on the workload's payment requests (0: no cap)")
 	fs.IntVar(&s.size.AccountsPerBank, "accounts", 0, "genesis customer accounts per bank (0: simulator default, 4)")
 	fs.IntVar(&s.size.Banks, "banks", 0, "number of banks (0: default, 2)")
+	fs.StringVar(&s.group, "group", world.GroupProfileName,
+		"run actors in groups committed together: `mode` profile (as the profile draws), on, or off")
 }
 
 // registerSeed adds --seed.
@@ -50,12 +54,17 @@ func (s *simFlags) options() (world.Options, error) {
 	if s.liveness < 0 || s.faultPhase < 0 {
 		return world.Options{}, fmt.Errorf("%w: durations must not be negative", errUsage)
 	}
+	group, err := world.ParseGroup(s.group)
+	if err != nil {
+		return world.Options{}, fmt.Errorf("%w: %w", errUsage, err)
+	}
 	o := world.Options{
 		Seed:       s.seed,
 		Profile:    s.profile,
 		Mutations:  set,
 		Liveness:   core.Duration(s.liveness.Nanoseconds()),
 		FaultPhase: core.Duration(s.faultPhase.Nanoseconds()),
+		Group:      group,
 	}
 	o.SetSize(s.size)
 	return o, nil
@@ -77,6 +86,9 @@ func repro(opts world.Options) string {
 	}
 	if opts.FaultPhase != 0 {
 		parts = append(parts, "--fault-phase", time.Duration(opts.FaultPhase).String())
+	}
+	if opts.Group != sim.GroupProfile {
+		parts = append(parts, "--group", world.GroupName(opts.Group))
 	}
 	for _, f := range []struct {
 		flag string

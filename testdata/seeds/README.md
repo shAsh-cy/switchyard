@@ -23,8 +23,9 @@ Every `*.txt` file in this directory is read. One seed per line:
 - Settings follow the positional fields, each at most once:
   `payments=N` (cap on the workload's payment requests), `accounts=N`
   (genesis accounts per bank), `banks=N`, and `fault-phase=D` (a Go
-  duration such as `1s`) select the run, as the `switchyard-sim` flags of
-  the same names do; `story=NAME` and `txn=N` name a focused story of the
+  duration such as `1s`), and `group=on` or `group=off` (run actors in
+  groups committed together, or never; omitted, the profile decides)
+  select the run, as the `switchyard-sim` flags of the same names do; `story=NAME` and `txn=N` name a focused story of the
   web recorder and the transaction that shows it, and do not change the
   run. Omitted settings take their defaults.
 - Everything after `#` is a comment. Blank lines and comment-only lines are
