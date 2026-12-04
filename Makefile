@@ -86,11 +86,11 @@ bench: ## regenerate docs/BENCHMARKS.md
 	./scripts/bench.sh
 
 mutation-table: ## full measurement, regenerates docs/MUTATIONS.md and web/src/gen/mutations.json
-	$(GO) run -tags mutation ./cmd/switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s \
+	$(GO) run -tags mutation ./cmd/switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 \
 		--markdown docs/MUTATIONS.md --json web/src/gen/mutations.json
 
 mutation-table-reduced: ## reduced mutation table, written under $TMPDIR
-	$(GO) run -tags mutation ./cmd/switchyard-sim mutation-table --searches 5 --max-seeds 200000 --timeout 20s \
+	$(GO) run -tags mutation ./cmd/switchyard-sim mutation-table --searches 5 --max-seeds 200000 --timeout 20s --min-detected 1 \
 		--markdown $${TMPDIR:-/tmp}/switchyard-mutations.md --json $${TMPDIR:-/tmp}/switchyard-mutations.json
 
 gen: ## regenerate TypeScript constants and API types

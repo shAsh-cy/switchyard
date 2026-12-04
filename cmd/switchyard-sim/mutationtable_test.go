@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+	"github.com/shAsh-cy/switchyard/tools/mutdiff"
 )
 
 const committedTable = "../../web/src/gen/mutations.json"
@@ -56,20 +57,21 @@ func TestLowerMedianAndFired(t *testing.T) {
 
 // keys returns the key set of every JSON object in a table file, top level
 // and per mutation.
-func keys(t *testing.T, b []byte) (top, row []string) {
+// rows is the number of mutations the file must list, or 0 for any number.
+func keys(t *testing.T, b []byte, rows int) (top, row []string) {
 	t.Helper()
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(b, &doc); err != nil {
 		t.Fatal(err)
 	}
-	var rows []map[string]json.RawMessage
-	if err := json.Unmarshal(doc["mutations"], &rows); err != nil || len(rows) != mutation.Count {
-		t.Fatalf("mutations: %v, %d rows", err, len(rows))
+	var list []map[string]json.RawMessage
+	if err := json.Unmarshal(doc["mutations"], &list); err != nil || len(list) == 0 || (rows != 0 && len(list) != rows) {
+		t.Fatalf("mutations: %v, %d rows", err, len(list))
 	}
 	for k := range doc {
 		top = append(top, k)
 	}
-	for _, r := range rows {
+	for _, r := range list {
 		var ks []string
 		for k := range r {
 			ks = append(ks, k)
@@ -108,8 +110,10 @@ func TestMutationTableSmall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gotTop, gotRow := keys(t, got)
-	wantTop, wantRow := keys(t, want)
+	gotTop, gotRow := keys(t, got, mutation.Count)
+	// The committed table may predate the current mutation set; only its
+	// schema is compared.
+	wantTop, wantRow := keys(t, want, 0)
 	if !slices.Equal(gotTop, wantTop) || !slices.Equal(gotRow, wantRow) {
 		t.Fatalf("keys %v %v, want %v %v", gotTop, gotRow, wantTop, wantRow)
 	}
@@ -121,5 +125,27 @@ func TestMutationTableSmall(t *testing.T) {
 		if !strings.Contains(string(text), "\n## "+id.Name()+" ") {
 			t.Errorf("markdown has no section for %s", id.Name())
 		}
+	}
+}
+
+func TestCheckDetected(t *testing.T) {
+	rows := []mutationRow{
+		{hook: mutdiff.Hook{ID: mutation.M01}, detected: 0},
+		{hook: mutdiff.Hook{ID: mutation.M02}, detected: 2},
+	}
+	if err := checkDetected(rows, 2); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if err := checkDetected(rows, 0); err != nil {
+		t.Fatalf("disabled check: err = %v", err)
+	}
+	err := checkDetected(rows, 3)
+	if err == nil || !strings.Contains(err.Error(), "M02 detected in 2 searches, want at least 3") {
+		t.Fatalf("err = %v", err)
+	}
+	rows[0].detected = 1
+	err = checkDetected(rows, 1)
+	if err == nil || !strings.Contains(err.Error(), "M01 is documented as undetected but was detected in 1 search") {
+		t.Fatalf("err = %v", err)
 	}
 }
