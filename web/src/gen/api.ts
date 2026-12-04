@@ -72,11 +72,13 @@ export interface paths {
         /**
          * Create a payment
          * @description Waits up to `wait` seconds (default 5, maximum 10) for a terminal
-         *     status. A replay with the same Idempotency-Key and body returns the
-         *     stored response with `Idempotent-Replayed: true`. The same key with a
-         *     different body returns 422. The same key while the first request is
-         *     in flight returns 409 with Retry-After. A scenario payment while too
-         *     many are in flight returns 503 with Retry-After.
+         *     status. A repeat with the same Idempotency-Key and body, including one
+         *     sent while the first request is in flight, returns the same payment
+         *     (same id, payer, payee, amount, and scenario) after waiting in the
+         *     same way; its status may have moved from PENDING to a terminal status
+         *     since the first response, and a terminal status never changes. The
+         *     same key with a different body returns 422. A scenario payment while
+         *     too many are in flight returns 503 with Retry-After.
          */
         post: operations["createPayment"];
         delete?: never;
@@ -230,24 +232,13 @@ export interface components {
             status: number;
             detail?: string;
             /** @enum {string} */
-            code: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "idempotency_key_in_use" | "idempotency_key_mismatch" | "payload_too_large" | "validation_failed" | "rate_limited" | "sandbox_limit" | "overloaded" | "unavailable" | "internal";
+            code: "bad_request" | "unauthorized" | "forbidden" | "not_found" | "idempotency_key_mismatch" | "payload_too_large" | "validation_failed" | "rate_limited" | "sandbox_limit" | "overloaded" | "unavailable" | "internal";
         };
     };
     responses: {
         /** @description An error. */
         Problem: {
             headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/problem+json": components["schemas"]["Problem"];
-            };
-        };
-        /** @description The same idempotency key is in flight. */
-        Conflict: {
-            headers: {
-                /** @description Seconds to wait before retrying. */
-                "Retry-After"?: number;
                 [name: string]: unknown;
             };
             content: {
@@ -350,7 +341,7 @@ export interface operations {
             /** @description Payment settled or still pending after the wait window. */
             200: {
                 headers: {
-                    /** @description Present with value "true" when this is a stored response. */
+                    /** @description Present with value "true" when the payment already existed for this Idempotency-Key. A repeat sent while the first request is still being accepted may answer without it. */
                     "Idempotent-Replayed"?: "true";
                     [name: string]: unknown;
                 };
@@ -361,7 +352,6 @@ export interface operations {
             400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
-            409: components["responses"]["Conflict"];
             413: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
