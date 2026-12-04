@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
+import { isNotification } from "../model/describe.ts";
 import { EventKind, MsgKind } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story, timeoutStory } from "../fixtures/stories.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
@@ -118,5 +122,49 @@ describe("freezeSteps", () => {
     const steps = freezeSteps(d, narrate(d, index, 1n), index.causalChain(seq), [seq], 3);
     expect(steps).toHaveLength(3);
     expect(steps.at(-1)?.seq).toBe(seq);
+  });
+});
+
+const bundled = (story: StoryInfo) => load(new Uint8Array(readFileSync(fileURLToPath(storyUrl(story)))).buffer);
+
+describe("narrate over the bundled stories", () => {
+  for (const story of STORIES) {
+    it(`tells the ${story.id} story in order, one caption per narrated event`, () => {
+      const { d, index } = bundled(story);
+      const captions = narrate(d, index, story.focusTxn);
+      expect(captions.length).toBeGreaterThan(5);
+      for (let i = 1; i < captions.length; i++) expect(captions[i]?.seq ?? 0).toBeGreaterThan(captions[i - 1]?.seq ?? 0);
+      for (const c of captions) {
+        expect(c.text).not.toMatch(/undefined|NaN|UNKNOWN|—/);
+        expect(c.text).toMatch(/\.$/);
+      }
+      // The switch's terminal push to the PSP reads as a notification, not as a poll answer.
+      for (const c of captions) {
+        if (d.kind(c.seq) === EventKind.EvSend && isNotification(d, c.seq)) {
+          expect(c.text).toMatch(/^The switch notifies the PSP without being asked: the payment is [A-Z_]+ \(StatusReply notification\)\.$/);
+        }
+      }
+      if (story.recorded.violation !== null) expect(captions.at(-1)?.tone).toBe("violation");
+    });
+  }
+
+  it("narrates the terminal notification in the clean story", () => {
+    const clean = STORIES.find((s) => s.id === "clean");
+    if (clean === undefined) throw new Error("clean story missing");
+    const { d, index } = bundled(clean);
+    const texts = narrate(d, index, clean.focusTxn).map((c) => c.text);
+    expect(texts.some((t) => t.startsWith("The switch notifies the PSP without being asked"))).toBe(true);
+  });
+
+  it("marks the first message the switch sends after it restarts in the recovery story", () => {
+    const recovery = STORIES.find((s) => s.id === "recovery");
+    if (recovery === undefined) throw new Error("recovery story missing");
+    const { d, index } = bundled(recovery);
+    const captions = narrate(d, index, recovery.focusTxn);
+    const restart = captions.findIndex((c) => d.kind(c.seq) === EventKind.EvRestart);
+    expect(restart).toBeGreaterThan(0);
+    const next = captions.slice(restart + 1).find((c) => d.kind(c.seq) === EventKind.EvSend && d.node(c.seq) === d.node(captions[restart]?.seq ?? 0));
+    expect(next?.text).toMatch(/^After restarting, the switch /);
+    expect(captions.filter((c) => c.text.startsWith("After restarting, the switch ") && !c.text.includes("again"))).toHaveLength(1);
   });
 });

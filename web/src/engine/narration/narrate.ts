@@ -17,7 +17,7 @@ import {
   statusNames,
   timerNames,
 } from "../../gen/constants.ts";
-import { invariantName, isReply, msgName, stateName } from "../model/describe.ts";
+import { invariantName, isNotification, isReply, msgName, stateName } from "../model/describe.ts";
 import { accountBank, accountKind, accountLabel, nodeName, postingStep } from "../model/ids.ts";
 import { formatPaise } from "../model/units.ts";
 import { upperBound, type TraceIndex } from "../state/traceIndex.ts";
@@ -201,7 +201,7 @@ class Narrator {
     const d = this.d;
     switch (d.kind(s)) {
       case EventKind.EvSend:
-        return this.send(s);
+        return this.resumed(s, this.send(s));
       case EventKind.EvDeliver:
         return this.deliver(s);
       case EventKind.EvDrop:
@@ -251,6 +251,25 @@ class Narrator {
     return this.restarts.some((r) => r > prev && r < s && d.node(r) === d.node(s));
   }
 
+  /**
+   * Marks the first message a node sends for the payment after it restarts,
+   * so the story shows the payment picking up where the crash left it.
+   */
+  private resumed(s: number, c: Caption): Caption {
+    const d = this.d;
+    const from = d.node(s);
+    const lead = actor(from);
+    if (this.f === null || !c.text.startsWith(`${lead} `)) return c;
+    const restart = this.restarts.filter((r) => r < s && d.node(r) === from).at(-1);
+    if (restart === undefined) return c;
+    const events = this.index.eventsOf(this.f.txn);
+    for (let i = upperBound(events, restart); i < events.length && (events[i] ?? s) < s; i++) {
+      const e = events[i] ?? s;
+      if (d.kind(e) === EventKind.EvSend && d.node(e) === from) return c;
+    }
+    return { ...c, text: `After restarting, ${object(from)}${c.text.slice(lead.length)}` };
+  }
+
   private send(s: number): Caption {
     const d = this.d;
     const msg = d.msg(s);
@@ -289,6 +308,9 @@ class Narrator {
     const msg = d.msg(s);
     const from = actor(d.node(s));
     const to = object(d.peer(s));
+    if (isNotification(d, s)) {
+      return `${from} notifies ${to} without being asked: the payment is ${statusNames[d.stateTo(s)] ?? "UNKNOWN"} (StatusReply notification).`;
+    }
     if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) {
       return `${from} tells ${to} the payment is ${statusNames[d.stateTo(s)] ?? "UNKNOWN"} (${msgName(msg)}).`;
     }

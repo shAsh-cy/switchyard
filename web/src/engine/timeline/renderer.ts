@@ -1,5 +1,5 @@
 import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState, TimerKind } from "../../gen/constants.ts";
-import { invariantName, isReply, messageOutcome, msgName, stateName } from "../model/describe.ts";
+import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
 import { formatAxisTime, timeTicks } from "./axis.ts";
 import { LabelPlacer, clampInto, type Box } from "./labels.ts";
@@ -662,10 +662,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.globalAlpha = 1;
     const name = msgName(d.msg(send));
     const outcome = reply ? messageOutcome(d, send) : null;
+    // The switch's terminal push to the PSP reads apart from an answer to a poll.
+    const notice = isNotification(d, send);
     const suffix = faultSuffix[status];
     return {
-      full: `${name}${outcome === null ? "" : ` ${outcome}`}${suffix}`,
-      short: `${name}${suffix}`,
+      full: notice ? `notify ${outcome ?? ""}${suffix}` : `${name}${outcome === null ? "" : ` ${outcome}`}${suffix}`,
+      short: notice ? `notify${suffix}` : `${name}${suffix}`,
       color: status === FlightStatus.Delivered ? p.text : color,
       alpha: Math.max(alpha, 0.6),
       x0,
