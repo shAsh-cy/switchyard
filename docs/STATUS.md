@@ -3,6 +3,41 @@
 A later session must be able to resume from this file alone. Update it at
 every gate.
 
+## Iteration 1
+
+Goal: a UI that reads like a finished product, terminal status push to the
+PSP, server latency targets stated against the cost of a durable commit, and
+the remaining evidence gaps. Priorities: P0 UI overhaul, status push, focused
+story runs; P1 server latency and benchmark method, evidence gaps, coverage
+and duplication gates; P2 simulating group commit and the idempotency layer.
+
+### Baseline (commit `13d0060`, `make check` passed)
+
+| What | Baseline | Command |
+|---|---|---|
+| API p50 / p99, concurrency 1 | 69.2 / 159.3 ms | `make bench` (one 10 s run) |
+| API p50 / p99, concurrency 16 | 97.1 / 205.2 ms | `make bench` (one 10 s run) |
+| API p50 / p99, concurrency 64 | 165.4 / 438.1 ms | `make bench` (one 10 s run) |
+| API throughput, concurrency 1 / 16 / 64 | 12.1 / 152.3 / 336.0 payments/s | `make bench` |
+| Database round trips per payment | 28.1 | `make bench` |
+| Mutation table | 14 of 15 detected in 20 of 20 searches; M01 0 of 20 | `make mutation-table` |
+| Initial JavaScript | 107.8 KB gzip | `cd web && npm run build && npm run size` |
+| WASM module | 730.3 KB brotli | same |
+| First playing frame | 762 ms | `make e2e` |
+| Bundled story length | 17,289 and 34,554 events to show one payment | `web/src/fixtures` |
+
+### Progress
+
+| Item | Tier | State |
+|---|---|---|
+| Terminal status push (section 2) | P0 | not started |
+| Focused story runs (4.1) | P0 | not started |
+| UI overhaul (section 5) | P0 | not started |
+| Server latency and benchmark method (section 3) | P1 | not started |
+| Evidence gaps (4.2 to 4.4) | P1 | not started |
+| Coverage and duplication gates (section 6) | P1 | not started |
+| Group commit and idempotency in simulation (4.5) | P2 | not started |
+
 ## Environment
 
 | Item | Value |
