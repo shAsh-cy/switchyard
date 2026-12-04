@@ -26,7 +26,9 @@ free-tier service, and not becoming a tool for attacking others.
 4. Actors to each other over the in-process transport. Authenticated per
    link with HMAC-SHA-256, so a bug that injects a forged message is
    detected even though the transport is in-process.
-5. Server to PostgreSQL (Neon). TLS; credentials from the environment.
+5. Server to PostgreSQL (Neon). TLS with `sslmode=verify-full`, which
+   checks the server's certificate and host name; credentials from the
+   environment.
 6. Developer machine and CI to the dependency registries (Go proxy, npm,
    GitHub Actions).
 
@@ -48,21 +50,21 @@ physical attacks.
 | Threat | Mitigation |
 |---|---|
 | Key theft from the database | Keys are 256-bit random secrets stored as key id plus HMAC-SHA-256 under a pepper held only in the environment (ADR 0010). Constant-time comparison. Keys are shown once. |
-| Brute-forcing keys | 256-bit secrets; per-IP rate limits on authentication failures. |
+| Brute-forcing keys | 256-bit secrets. Each failed authentication takes a token from a per-address bucket (10 per minute, burst 20); an address with an empty bucket gets 429 before its key is checked. |
 | Cross-tenant access | Every row is scoped by sandbox id. The API authorises that both accounts belong to the caller's sandbox, and the bank refuses a reserve or credit whose tenant differs from the account's. |
 | Double spend through retries | Idempotency keys are scoped to the API key, stored with a SHA-256 fingerprint of the canonical body; same key and body replays, different body is 422, in-flight is 409. The protocol itself is idempotent end to end (I2, I6). |
 | Forged or tampered actor messages | Per-link HMAC-SHA-256 via the `Authenticator` interface; failures are dropped and observed. No timestamp window, because replays are harmless (every handler is idempotent) and a window would make liveness depend on clocks. |
-| Ledger tampering after the fact | The journal is append-only and hash-chained per bank. A trigger rejects UPDATE and DELETE on journal tables and the application role is granted INSERT and SELECT only. `switchyard-server audit` verifies the chain. |
+| Ledger tampering after the fact | Each bank's journal is a SHA-256 hash chain: every record names the hash of the one before, and the bank's stored head names the last. A trigger rejects UPDATE, DELETE, and TRUNCATE on the journal. Deployed as in docs/DEPLOY.md, the server runs as a role that owns no table and holds only SELECT and INSERT on the journal (`deploy/app-role.sql`); migrations run as the owner. `switchyard-server audit` checks, in one database snapshot, that each chain is intact, that the head names its last record, and that every stored balance equals what the journal's postings give. What this does not prove: the chain is not keyed and its head is not anchored outside the database, so anyone who can write the database as the application role can append correctly chained postings with matching balances, and the owner can drop the trigger and rewrite the whole chain consistently. The audit detects corruption and edits that do not recompute the chain, not a forgery by a party with write access. |
 | SQL injection | Parameterised SQL only; no string-built queries. |
 | Malformed or hostile input | Strict JSON decoding that rejects unknown fields, body size caps, bounded amounts and string lengths, validated identifier formats. |
-| Resource exhaustion | Token-bucket rate limits per IP and per key; caps on sandboxes per IP and on accounts and payments per sandbox; sandbox expiry with a cleanup task; statement timeouts; server read, write, and idle timeouts; bounded actor mailboxes that answer 429 instead of queueing. |
+| Resource exhaustion | Token-bucket rate limits per client address (an IPv4 address or IPv6 /64, taken from X-Forwarded-For only behind the configured number of trusted proxies) and per key; caps on sandboxes per address and on accounts and payments per sandbox; `/readyz` reuses its database ping for a second; sandbox expiry with a cleanup task; statement timeouts; server read, write, and idle timeouts; bounded actor mailboxes that answer 429 instead of queueing. |
 | SSRF | The server makes no outbound requests to user-supplied URLs. Webhooks are deliberately not implemented. |
 | XSS and script injection in the web app | React escapes rendered values; no inline scripts; a strict Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval'`), no third-party origins. |
 | Clickjacking | `frame-ancestors 'none'`. |
 | Cross-origin abuse of the API | CORS limited to the configured web origin. API keys are bearer tokens, not cookies, so CSRF does not apply. |
 | Secrets in the repository | Secrets come only from environment variables; `.env.example` holds no real values; gitleaks runs in CI. Logs are structured and never contain keys or the pepper. |
 | Supply chain | Lockfiles; exact version pins; GitHub Actions pinned by commit SHA with least-privilege permissions; govulncheck and npm audit in CI; Dependabot. |
-| Container escape impact | Static binary on a distroless base, non-root user, read-only root filesystem, no shell. |
+| Container escape impact | Static binary on a distroless base, non-root user (UID 65532), no shell. The process writes nothing to disk, so it runs with `docker run --read-only` (docs/DEPLOY.md), but `deploy/render.yaml` sets no read-only root filesystem, so on Render it is writable. |
 
 ## Retention of actor state
 
@@ -89,8 +91,9 @@ need an archival protocol, which this one does not have.
 
 ## Residual risks
 
-- A determined attacker with many IPs can exhaust the free-tier service.
-  Rate limits bound the cost per IP, not in total. Accepted for a demo.
+- A determined attacker with many addresses can exhaust the free-tier
+  service. Rate limits bound the cost per address, not in total. Accepted
+  for a demo.
 - Free-tier cold starts let an attacker keep the service awake. Accepted.
 - The in-process HMAC protects against bugs, not against an attacker who
   can execute code inside the server process.
