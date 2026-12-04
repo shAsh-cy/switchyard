@@ -42,7 +42,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
   const toggle = payment === null ? null : otherAccountsLabel(rest.length, showAll);
   return (
     <div className="space-y-4">
-      <Conservation state={state} />
+      <Conservation state={state} selectedTxn={selectedTxn} />
       {payment !== null && selectedTxn !== null && (
         <table className="num w-full text-sm" data-testid="payment-ledger">
           <caption className="mb-1 text-left font-sans text-sm font-semibold">
@@ -104,15 +104,17 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
 }
 
 /** The conservation meter. An imbalance turns the whole block into a violation callout. */
-function Conservation({ state }: { readonly state: ReplayState }) {
+function Conservation({ state, selectedTxn }: { readonly state: ReplayState; readonly selectedTxn: bigint | null }) {
   const c = conservation(state);
   const s = c.summary;
   const [tone, label] = meterText[c.status] ?? ["muted", c.status];
   const bad = c.status === "unbalanced";
-  // The meter spans plus or minus the largest payment amount seen, so one
-  // payment's worth of drift fills one side of it.
-  let ref = 0n;
-  for (const t of state.txns.values()) if (t.amount > ref) ref = t.amount;
+  // The meter spans plus or minus one payment's amount: the selected
+  // payment's, or else the largest seen. A drift of that payment's worth
+  // fills one side.
+  let ref = selectedTxn === null ? 0n : (state.txns.get(selectedTxn)?.amount ?? 0n);
+  if (ref === 0n) for (const t of state.txns.values()) if (t.amount > ref) ref = t.amount;
+
   const scale = meterFraction(s.customerDrift, ref);
   const span = ref > 0n ? ref : s.customerDrift < 0n ? -s.customerDrift : s.customerDrift;
   const broken = state.violations.at(-1);
