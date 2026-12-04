@@ -7,9 +7,10 @@ every gate.
 
 | Item | Value |
 |---|---|
+| Machine | AMD Ryzen 7 7840HS, 6 logical CPUs given to WSL2, Linux 6.6 |
 | Go | 1.27.4 (`~/.local/go`) |
 | Node / npm | 26.14.0 / 11.21.3 (nvm) |
-| Docker | not available. PostgreSQL 16.15 runs instead from user-local binaries in `~/.cache/switchyard/pg` (`scripts/install-local-postgres.sh`, no root); `scripts/with-postgres.sh` starts a throwaway cluster per test run |
+| Docker | not available. PostgreSQL 16.15 runs from user-local binaries in `~/.cache/switchyard/pg` (`scripts/install-local-postgres.sh`, no root); `scripts/with-postgres.sh` starts a throwaway cluster per run |
 | Playwright system libraries | libnspr4, libnss3, libasound2t64 were missing; unpacked without root into `~/.cache/ms-playwright/syslibs`. `make e2e` adds them to `LD_LIBRARY_PATH` when present |
 | Pinned Go tools | `~/.cache/switchyard/bin` (`make tools`) |
 
@@ -18,142 +19,173 @@ every gate.
 | Phase | State |
 |---|---|
 | 0 Contracts | done |
-| 1 Parallel build (A to G) | done: all seven merged; gate `make check` passed on main (2 min 39 s, smoke 10,551 seeds, no violation) |
-| 2 Integration (H, I, J) | done: all merged; gate `make full` passed (exit 0) |
-| 3 Hardening | not started |
+| 1 Parallel build (A to G) | done; gate `make check` passed |
+| 2 Integration (H, I, J) | done; gate `make full` passed |
+| 3 Hardening | done: performance pass, four independent reviews and their fixes, mutation table on current main, soak, docs. Final gate: FINAL_GATE |
 
-## Done
+## Completion by priority
 
-- Phase 0: module, layout, core contracts, mutation set, reference Storage
-  and conformance suite entry point, normative docs, ADRs 0001 to 0012,
-  Makefile, lint configuration, web dependency lock.
+| Tier | Item | State |
+|---|---|---|
+| P0 | core protocol, simulator, invariants, CLI | done |
+| P0 | mutation suite | done: 15 mutations, 14 detected in 20 of 20 searches, M01 undetected and explained |
+| P0 | recorder UI on WASM | done |
+| P1 | PostgreSQL storage, with fencing across recovery | done |
+| P1 | sandbox API and UI | done |
+| P1 | native and WASM parity | done |
+| P1 | CI, deploy configuration, end-to-end tests | done; CI and deploy files are not exercised here (no remote, no Docker) |
+| P2 | browser worker pool | done |
+| P2 | Lighthouse | not done |
+| P2 | scheduled long simulation | `.github/workflows/nightly.yml` runs scripts/soak.sh; not run here (no remote) |
 
-- Phase 1 merged: A core protocol (ledger, bank, switch, PSP, coretest
-  harness), B simulator, D PostgreSQL storage, G tooling (detlint rules,
-  gents check, CI, deploy, DEPLOY.md).
-- F sandbox server merged: runtime with group commit and per-link HMAC,
-  API on memory and PostgreSQL repositories, scenario payees, audit command,
-  read-your-writes fix (Projector.Sync).
-- C invariants, trace, CLI and E web UI (on the fixture engine) merged.
-- Simulator: tight-timeouts fault family added (swarm, and a `timeouts`
-  profile), because no seed previously reached CREDIT_UNCERTAIN, tombstones,
-  cancels, or ALREADY_CREDITED.
-- Contract fix: events are published with the batch that makes them durable
-  (ADR 0013). `core.Backoff` moved into core.
+## Evidence
 
-- H mutation suite merged: hooks M01 to M10, tools/mutdiff, the
-  mutation-table command, docs/MUTATIONS.md and web/src/gen/mutations.json
-  from a real full run (20 searches, 200,000 seeds or 60 s each). Every
-  mutation detected in 20 of 20 searches except M08 (19 of 20).
+| What | Result | Command |
+|---|---|---|
+| Soak, unmutated production build | 1,000,000 seeds, no violation; 37,923,021,424 events, 26,762,238 virtual seconds, 1 h 21 min on 6 workers | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` (built without tags, commit `ad8d5f2`) |
+| Smoke search, production build | 12,388 seeds in 60 s, no violation | `make smoke` |
+| Mutation table | 14 of 15 detected in 20 of 20 searches; M01 0 of 20 | `make mutation-table`, docs/MUTATIONS.md |
+| Simulator-found bug | late writes after recovery; fixed (ADR 0015) | docs/FOUND_BUGS.md |
+| Native and WASM parity | identical state hash, trace SHA-256, violating seed | `make wasm-parity` |
+| Storage parity | WAL, memstore, pgstore identical under crash-before-commit faults | `make pg-parity` |
+| Golden runs | event counts, trace SHA-256 and state hashes pinned | `go test -tags mutation ./cmd/internal/world -run TestGolden` |
 
-- I WASM and web integration merged: cmd/switchyard-wasm (glue over
-  world.Hunt and world replay), a worker pool of up to 4 sharing one compiled
-  module, a fallback engine on bundled traces, and real recorded fixtures from
-  scripts/record-fixtures.sh.
+## Measured numbers
 
-- J merged: pluggable simulator storage (`sim.Config.Storage`), storage
-  parity (WAL, memstore and pgstore give identical traces under
-  crash-before-commit faults), the full sandbox flow on PostgreSQL, EXPLAIN
-  checks on every hot API statement, and cmd/switchyard-load.
+From `make bench` at commit `ad8d5f2` (docs/BENCHMARKS.md) unless stated.
+
+| What | Value | Command |
+|---|---|---|
+| Simulator, real actors, swarm | 209.3 seeds/s, 7.84M events/s on 6 workers | `make bench` |
+| Simulator event loop, fake actors | 3,191,698 events/s, 0 allocs/op | `make bench` (`BenchmarkEventLoop`) |
+| API load, concurrency 1 / 16 / 64 | 12.1 / 152.3 / 336.0 payments/s; p99 159.3 / 205.2 / 438.1 ms | `make bench` |
+| Database round trips per payment | 28.1 | `make bench` (TCP proxy count) |
+| Retry storm, 400 payments | 1,991 duplicate debits with a new key per request, 0 with one key per payment | `make bench` |
+| pgstore Update latency, fsync on | about 4.4 ms/op | `./scripts/with-postgres.sh go test -tags pg -run '^$' -bench Update -benchtime 3000x ./internal/pgstore/` |
+| Web initial JavaScript | 106.9 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
+| WASM module | 718.2 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
+| Time to first playing frame | 762 ms (WASM ready at 890 ms) | `make e2e` |
+| Browser hunt throughput, M09, calm | 93.9 seeds/s on 4 workers | `make e2e` |
+| Timeline frame cost, 106,459 events | about 3 ms mean, 5 ms p95 | `make e2e` (`?bench=timeline`) |
+
+The last three rows are printed by `make e2e` (run at commit `fc27f24`; the
+timeline cost at the WASM integration merge); they are not written to a
+committed file. An earlier run gave 541 ms to the first playing frame.
+
+### API load varies between runs on this machine
+
+On WSL2 the p99 at concurrency 16 ranged from 138.6 ms to 834.7 ms across
+`make bench` runs of nearly identical code. To rule out a regression from
+the security and fencing pass, the server and load client were built at
+`a34ff89` (end of the performance pass) and at current main and run
+alternately, four runs of 10 s at concurrency 16:
+
+```sh
+./scripts/with-postgres.sh switchyard-load -server switchyard-server -duration 10s -concurrency 16
+```
+
+p99 old 275.6 and 276.4 ms, new 284.0 and 158.5 ms: no regression, and a
+spread larger than the difference. The committed docs/BENCHMARKS.md is one
+run; treat its latencies as indicative within that spread.
 
 ### Missed target: API latency
 
-The build brief asks for p99 at most 50 ms at concurrency 16. Still not met.
-Measured by `make bench` (docs/BENCHMARKS.md), before and after the phase 3
-performance pass:
+The build brief asks for p99 at most 50 ms at concurrency 16. Not met:
+205.2 ms in the committed run (138.6 ms in the best run).
 
-| Concurrency | Before: payments/s, p99 | After: payments/s, p99 |
-|---|---|---|
-| 1 | 12.7, 115.9 ms | 12.6, 116.7 ms |
-| 16 | 40.1, 508.6 ms | 163.8, 138.6 ms |
-| 64 | 28.8, 3035.5 ms | 384.8, 323.5 ms |
+The performance pass found the serialisation point: the read-model projector
+wrote each observation in its own fsync'd transaction (about 5 ms, nine
+observations per payment), capping the server near 40 payments/s. It now
+writes everything queued in one batch; throughput at concurrency 16 went from
+40.1 to between 106 and 164 payments/s, and round trips per payment from 39.1
+to 28.1.
 
-Database round trips per payment went from 39.1 to 28.1.
+Why 50 ms is still out of reach: the happy path is seven durable commits in
+sequence (about 4.4 ms each), and the PSP learns the outcome only at its next
+Status poll, whose first poll fires 50 to 100 ms after Pay (ADR 0006). Polling
+sooner helped at concurrency 16 but raised p99 at 64 to 1112 ms, so it was
+not adopted. Reaching 50 ms needs the switch to report terminal status to the
+PSP (a protocol change) or storage with faster durable commits.
 
-The serialisation point was the read-model projector: one goroutine wrote
-each observation in its own fsync'd transaction (about 5 ms, nine
-observations per payment), so it capped the server near 40 payments/s, and
-the API's waiters woke only after its backlog. It was found with temporary
-timing spans and pprof block profiles (not committed): `Projector.Sync` and
-the tracker wait dominated blocked time while the CPU was mostly idle. The
-projector now writes everything queued with one batched `ReadModel.Apply`.
+## Review fixes (phase 3)
 
-Why 50 ms is still out of reach on this machine: the happy path is seven
-durable commits in sequence (switch, bank, switch, bank, switch, bank,
-switch), each about one pgstore Update (4.4 ms, see Measured numbers), and
-the PSP learns the outcome only at its next Status poll; its first poll
-fires 50 to 100 ms after Pay (`PollBase` 100 ms, floor `PollBase`/2), so no
-payment can complete in under 50 ms with the default configuration. The API
-adds the idempotency Begin, the PSP's submit commit, the read-model batch,
-and Complete. Lowering `PollBase` in the server trades latency at
-concurrency 16 against throughput at 64, because the extra polls queue at
-the switch; it was tried and not adopted. Reaching 50 ms needs a protocol
-change (for example the switch reporting a terminal status to the PSP
-instead of the PSP polling, see ADR 0006) or storage with faster durable
-commits.
+Four independent read-only reviews (protocol, simulation evidence, security,
+docs and web) reported 47 findings. Fixed:
 
-### Fixed: idempotency key held after a cancelled request
-
-A cancelled request could leave its key locked for 21 s: Begin ran under the
-request context, so a commit cut short left the record stored but reported an
-error. Begin now ignores the client's cancellation, and a request whose client
-has gone releases its key instead of storing a response nobody read. The lock
-also used to end (21 s) before the handler's worst case (about 33 s), which
-let a retry run the payment concurrently; it now lasts `Config.LockTimeout`,
-which counts every bounded step the handler takes while holding the key, and
-the handler's execution runs under a matching deadline. Tests:
-`TestCancelledRequestReleasesKey`, `TestRetryDoesNotTakeOverRunningRequest`.
-
-## Make targets
-
-`make help` lists every target. `make gen-check` (part of `make check`)
-fails when generated TypeScript is stale.
+- Protocol: late writes after recovery (high; fenced in the simulator and in
+  pgstore by a per-node generation, ADR 0015); I7 counted any funding posting
+  as issued money; conflicting OpenAccount repeats were answered OPENED;
+  txn 0 could be stored; stale deadlines were not traced; I9 accepted a
+  FAILED payment that had reserved.
+- Simulation evidence: runs ended with messages in flight (now drained
+  before the audit); M01 bundled two bugs (now split: M01 and M12); no
+  mutation exercised I9 (M11); the mutation table could not fail (now
+  `--min-detected`); account opening and tenants never ran (workload and I10);
+  no recovered-versus-live check; no golden hashes; partitions did not drop
+  messages in flight; detlint scope; smoke used the mutation build.
+- Security: client address behind a proxy (`SWITCHYARD_TRUSTED_PROXY_HOPS`,
+  IPv6 by /64, LRU eviction); scenario registry leak; `/readyz` cost; JSON
+  errors exposed Go types; sandbox creation orphaned accounts; idempotency
+  lock shorter than the handler; audit without a snapshot; `sslmode`
+  `verify-full`; separate migration role (deploy/app-role.sql); failed-auth
+  limiter; threat model corrected.
+- Docs and web: scenario descriptions, measured invariants in the bug
+  gallery, contrast, live regions, sandbox wake-up retries, stale docs, the
+  commit-msg hook is now tracked (`make hooks`).
 
 ## Known issues
 
-- `compose.yaml` and `deploy/Dockerfile` have not been exercised: Docker is
-  not installed on the build machine.
+- API p99 latency target missed (above).
+- M01 (bank skips inbox dedup alone) is not detected: the per-transaction
+  state table refuses a second apply, so inbox dedup is redundant for safety
+  as modelled. It stays in the table as measured and is the declared
+  exception to `--min-detected`.
+- Actor state (bank transactions, inbox, ledger accounts; PSP and switch
+  records) is never pruned and is reloaded on every start; expired sandboxes
+  remove only API rows. Retention is documented in docs/THREAT_MODEL.md and
+  docs/DEPLOY.md.
 - The sandbox read model is asynchronous: observations still queued when the
-  process stops, or from a commit whose outcome is unknown, are lost from the
-  read model (documented on internal/runtime Projector). The journal remains
-  the record of truth and `switchyard-server audit` verifies it.
-- M08 (fresh msg_id per retry) is caught by I8, not by the expected I2: the
-  bank's per-transaction state table refuses the second apply even when the
-  inbox does not recognise the retry, so the bug stalls payments instead of
-  double-applying. Under M08 the WAL view grows by sorted insert and long runs
-  slow down; one of 20 searches hit the 5,000,000-event limit. Phase 3
-  performance pass should make the WAL view cheaper.
-- So far no simulator run has found a violation in unmutated code. The one
-  protocol flaw found during the build (ADR 0013) was found by a randomised
-  unit test in internal/core, not by the simulator, so docs/FOUND_BUGS.md has
-  no entries yet.
+  process stops, or from a commit whose outcome is unknown, can be missing
+  from it. The journal is the record of truth and `switchyard-server audit`
+  verifies it.
+- Render's `X-Forwarded-For` handling is assumed from its documentation and
+  not observed; docs/DEPLOY.md says how to check it.
+- `compose.yaml`, `deploy/Dockerfile`, CI workflows, and deploy configuration
+  have not been exercised: no Docker, no remote.
+- Commit subjects `cc07aa5`, `2220952` (73 characters) and `9232c98` (74)
+  exceed the 72-character limit; they predate the tracked hook and `main` is
+  never rewritten.
+- Commit `6d0a93a` (mutation table regeneration) fails `make check`: two web
+  tests counted 10 mutations. Fixed in the next commit, `9f87f29`.
+- The browser numbers in Measured numbers are not in a committed report file.
+
+## Follow-ups
+
+1. Switch reports terminal status to the PSP (removes the poll delay; the
+   main obstacle to the 50 ms target).
+2. Prune settled actor state with a retention window, and simulate it.
+3. Run the CI workflows and the nightly soak on a real remote.
+4. Exercise the Docker image and compose file; confirm Render's forwarding
+   headers in a deployment.
+5. Lighthouse budget in CI (P2, not done).
+6. Write browser measurements (first frame, hunt throughput) to a committed
+   report from `make e2e`.
+7. Golden traces across Go versions and platforms in CI, not only native
+   versus WASM on one machine.
+8. Simulate the API idempotency lease layer and the runtime's group commit,
+   which only run in production today.
+9. A mutation that only inbox dedup can catch (for example replies that
+   differ between first delivery and replay), to give M01 a detector.
+10. Reduce durable commits on the happy path (for example combine the
+    switch's final transition with the PSP notification).
+
+## Make targets
+
+`make help` lists every target. `make check-fast` runs on every commit,
+`make check` is the merge gate, `make full` the main-branch gate.
 
 ## detlint exceptions
 
 | Location | Rule | Reason |
 |---|---|---|
 | `internal/core/ordered/ordered.go` | maprange | collects keys that are sorted before use |
-
-## Measured numbers
-
-Preliminary component measurements reported by workstreams; not yet in
-docs/BENCHMARKS.md, which `make bench` will generate.
-
-| What | Value | Command |
-|---|---|---|
-| pgstore Update latency, WSL2, fsync on | about 4.4 ms/op | `./scripts/with-postgres.sh go test -tags pg -run '^$' -bench Update -benchtime 3000x ./internal/pgstore/` |
-| Simulator loop with ping-pong fake actors | about 3.0M to 3.3M events/s, 0 allocs/op | `go test -run xxx -bench . -benchmem ./internal/sim/` |
-| Simulator allocation budget with fake actors | 0.000086 allocs/event | `go test -run AllocationBudget -v ./internal/sim/` |
-| Unmutated search, swarm, real actors | 11,044 seeds in 60 s on 6 workers, no violation | `switchyard-sim search --duration 60s --start 1 --profile swarm` |
-| Unmutated search, timeouts profile | 9,051 seeds in 40 s on 6 workers, no violation | `switchyard-sim search --duration 40s --start 1 --profile timeouts` |
-| Web initial JavaScript | 101.7 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
-| Timeline frame cost, 106,459 events | about 3 ms mean, 5 ms p95 | `make e2e` (`?bench=timeline`) |
-| WASM module size | 3,485,499 B raw, 733,507 B brotli (budget 1.5 MB brotli) | `make wasm` then `cd web && npm run size` |
-| Web initial JavaScript after WASM integration | 106.3 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
-| Time to first playing frame (bundled trace) | 541 ms | `make e2e` |
-| Time to WASM ready | 644 ms | `make e2e` |
-| Browser hunt throughput, M09, calm profile | 93.9 seeds/s on 4 workers | `make e2e` |
-| API load, concurrency 1 / 16 / 64 | 12.6 / 163.8 / 384.8 payments/s; p99 116.7 / 138.6 / 323.5 ms | `make bench` |
-| Database round trips per payment | 28.1 | `make bench` (TCP proxy count) |
-| Retry storm, 400 payments | 1975 duplicate debits with a new key per retry, 0 with reused keys | `make bench` |
-| Native and WASM parity | 26 cases identical (state hash, trace SHA-256, violating seed) | `make wasm-parity` |
