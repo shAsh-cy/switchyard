@@ -1,0 +1,129 @@
+# Switchyard
+
+Switchyard is a real-time payment switch in the style of UPI (India's Unified
+Payments Interface), with fake money, whose correctness is shown by
+deterministic simulation testing. A payment service provider (PSP), a switch,
+and several banks exchange messages to move money between accounts. The same
+Go code runs in three places:
+
+- a deterministic simulator that injects network, storage, crash, and clock
+  faults, checks ten invariants on every run, and replays any run exactly
+  from its seed;
+- a sandbox server with a public API, backed by PostgreSQL;
+- the browser, compiled to WebAssembly, where you can replay seeds, hunt for
+  injected bugs, and step through the moment an invariant breaks.
+
+![Recorder view](docs/images/recorder-desktop.png)
+
+## What the evidence is
+
+| Claim | Evidence | Command |
+|---|---|---|
+| Ten invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (37.9 billion events, about 310 simulated days) | `switchyard-sim search --count 1000000 --start 100000000001` |
+| The checkers catch realistic bugs | 14 of 15 injected bugs detected in 20 of 20 searches; the one undetected bug is explained | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
+| The simulator finds real bugs | a late-write bug in the storage contract, found and fixed | [docs/FOUND_BUGS.md](docs/FOUND_BUGS.md) |
+| Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and pinned golden hashes | `make determinism`, `make wasm-parity` |
+| Production storage behaves like the simulated one | identical traces with the simulator's log, an in-memory store, and PostgreSQL under crash-before-commit faults | `make pg-parity` |
+| Performance | measured, including a missed latency target | [docs/BENCHMARKS.md](docs/BENCHMARKS.md), [docs/STATUS.md](docs/STATUS.md) |
+
+Every number in the docs is produced by a committed command, recorded next to
+it. [docs/STATUS.md](docs/STATUS.md) lists what is done, what is missing, and
+targets that were not met.
+
+## Quick start
+
+Requirements: Go 1.27, Node 26 with npm, and optionally PostgreSQL 16
+(`scripts/install-local-postgres.sh` installs it under your home directory
+without root; Docker also works).
+
+```sh
+make tools          # pinned linters and scanners
+make web-install    # web dependencies from the lockfile
+make hooks          # commit-msg hook
+make check-fast     # format, vet, build
+```
+
+Run the simulator:
+
+```sh
+make sim SEED=42                                      # one seed, every invariant checked
+go run ./cmd/switchyard-sim search --duration 60s     # many seeds in parallel
+go run -tags mutation ./cmd/switchyard-sim run --seed 2 --mutations M05   # an injected bug
+go run ./cmd/switchyard-sim replay --seed 42          # the timeline of a seed
+```
+
+Run the web app (recorder, hunt, bug gallery, sandbox):
+
+```sh
+make wasm           # build the simulator for the browser
+cd web && npm run dev
+```
+
+Run the sandbox server and the web app together, with a throwaway PostgreSQL
+cluster:
+
+```sh
+make dev
+```
+
+Or the server alone (in-memory storage without `SWITCHYARD_DATABASE_URL`;
+see `.env.example` for every setting):
+
+```sh
+go run ./cmd/switchyard-server serve -dev
+go run ./cmd/switchyard-server audit      # verify every bank's journal chain
+```
+
+## How it works
+
+A payment moves through three kinds of actors. The PSP accepts a client's
+payment with an idempotency key. The switch reserves the amount at the
+payer's bank, credits the payee's bank, then commits the debit, or voids it
+if the credit fails. Banks keep a double-entry ledger with a hash-chained
+journal. Every actor is a serial state machine that writes its state, outbox,
+inbox, and ledger postings in one atomic batch, so a crash at any point
+leaves either all of a step or none of it. Messages carry derived ids, so
+retries are deduplicated; tombstones make late requests harmless.
+
+The simulator runs all actors on one thread with a seeded random source,
+a virtual clock, a lossy and reordering network, and a write-ahead log that
+can crash before, during, or after a write, or let a write land after the
+node restarted. A run goes through fault, heal, drain, and audit phases.
+Invariant checkers watch every event; full-scan auditors check the final
+state, including state rebuilt from storage.
+
+Read [docs/PROTOCOL.md](docs/PROTOCOL.md) for the protocol,
+[docs/INVARIANTS.md](docs/INVARIANTS.md) for the invariants,
+[docs/DESIGN.md](docs/DESIGN.md) for why simulation results transfer to
+production, and [docs/adr/](docs/adr/) for the decisions.
+
+| Bug gallery | Violation freeze-frame |
+|---|---|
+| ![Bug gallery](docs/images/bugs-desktop.png) | ![Freeze-frame](docs/images/freeze-frame-desktop.png) |
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `internal/core` | protocol actors (psp, switching, bank, ledger) and their contracts |
+| `internal/sim` | the deterministic simulator |
+| `internal/invariant` | invariant checkers and auditors |
+| `internal/trace` | the binary trace format |
+| `internal/runtime`, `internal/pgstore`, `internal/api` | production runtime, PostgreSQL storage, sandbox API |
+| `cmd/switchyard-sim` | simulator CLI |
+| `cmd/switchyard-server` | sandbox server |
+| `cmd/switchyard-wasm` | WebAssembly entry point for the browser |
+| `cmd/switchyard-load` | load and retry-storm benchmark client |
+| `web/` | React web app |
+| `api/openapi.yaml` | sandbox API contract |
+| `docs/` | specifications, evidence, decisions |
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md). `make check` is the merge gate and
+`make full` the main-branch gate. Security reports: see
+[SECURITY.md](SECURITY.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
