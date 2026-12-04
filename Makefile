@@ -71,11 +71,12 @@ test: ## all Go tests, with and without the mutation tag
 	$(GO) test -count=1 ./...
 	$(GO) test -count=1 -tags mutation ./...
 
-determinism: ## byte-identical traces and state hashes across runs
+determinism: ## byte-identical traces and state hashes across runs, with and without the mutation tag
+	$(GO) test -count=1 -run 'Determinism' ./cmd/... ./internal/sim/...
 	$(GO) test -count=1 -tags mutation -run 'Determinism' ./cmd/... ./internal/sim/...
 
-smoke: ## short simulator search that must find no violation
-	$(GO) run -tags mutation ./cmd/switchyard-sim search --duration $(SMOKE_SECS)s --start 1
+smoke: ## short simulator search on the production build that must find no violation
+	$(GO) run ./cmd/switchyard-sim search --duration $(SMOKE_SECS)s --start 1
 
 soak: ## long search that keeps a failing seed and its trace: make soak SOAK_SECS=3600
 	./scripts/soak.sh $(SOAK_SECS)
