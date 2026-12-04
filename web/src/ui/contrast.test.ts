@@ -1,13 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
+const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 
-/** The hex tokens declared in the first rule whose selector contains selector. */
-function tokens(selector: string): Map<string, string> {
-  const start = css.indexOf(selector);
-  const body = css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
-  return new Map([...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)].map((m) => [m[1] ?? "", m[2] ?? ""]));
+/** The colour tokens declared in the rule whose selector list contains selector. */
+function block(selector: string): string {
+  const start = css.includes(`${selector} {`) ? css.indexOf(`${selector} {`) : css.indexOf(`${selector},`);
+  if (start < 0) throw new Error(`no rule for ${selector}`);
+  return css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+}
+
+function hexTokens(selector: string): Map<string, string> {
+  return new Map([...block(selector).matchAll(/--([\w-]+):\s*(#[0-9a-f]{6});/gi)].map((m) => [m[1] ?? "", (m[2] ?? "").toLowerCase()]));
+}
+
+function allColourTokens(selector: string): string[] {
+  return [...block(selector).matchAll(/--([\w-]+):\s*(#|rgba\()/gi)].map((m) => m[1] ?? "");
 }
 
 /** WCAG 2 relative luminance of a #rrggbb colour. */
@@ -24,17 +32,94 @@ function ratio(a: string, b: string): number {
   return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 }
 
-describe("theme contrast", () => {
-  for (const theme of ['[data-theme="dark"]', '[data-theme="light"]']) {
-    it(`control borders reach 3:1 on every surface in ${theme}`, () => {
-      const t = tokens(theme);
-      const border = t.get("control-border");
-      expect(border).toBeDefined();
-      for (const surface of ["bg", "surface", "surface-2"]) {
-        const s = t.get(surface);
-        expect(s).toBeDefined();
-        expect(ratio(border ?? "", s ?? ""), surface).toBeGreaterThanOrEqual(3);
+const TEXT = 4.5;
+const UI = 3;
+
+const SURFACES = ["bg", "surface", "surface-2", "surface-3"];
+const TL_SURFACES = ["tl-bg", "tl-lane", "tl-lane-alt"];
+const TONES = ["ok", "warning", "violation", "muted"];
+const LANES = ["lane-psp", "lane-switch", "lane-bank1", "lane-bank2", "lane-bank-extra"];
+
+interface Pair {
+  readonly fg: string;
+  readonly bg: string;
+  readonly min: number;
+  readonly what: string;
+}
+
+const each = (fgs: readonly string[], bgs: readonly string[], min: number, what: string): Pair[] =>
+  fgs.flatMap((fg) => bgs.map((bg) => ({ fg, bg, min, what })));
+
+/** Every foreground and background pair the interface draws, with the WCAG AA minimum it must meet. */
+const PAIRS: readonly Pair[] = [
+  // Body text, muted text, links, and status text (Status) on every surface.
+  ...each(["text", "text-muted", "accent", ...TONES], SURFACES, TEXT, "text on surface"),
+  // Primary button label; pressed buttons and the current navigation tab.
+  { fg: "accent-text", bg: "accent", min: TEXT, what: "primary button label" },
+  { fg: "text", bg: "accent-bg", min: TEXT, what: "pressed button and current tab label" },
+  { fg: "accent", bg: "accent-bg", min: UI, what: "pressed button border" },
+  // Chips: the tone's text and border on the tone's background.
+  ...TONES.map((t) => ({ fg: t, bg: `${t}-bg`, min: TEXT, what: "chip text and border" })),
+  { fg: "accent", bg: "accent-bg", min: TEXT, what: "accent chip text and border" },
+  // Text field and select contents sit on --bg; tooltips and sheets on raised surfaces.
+  { fg: "text", bg: "bg", min: TEXT, what: "field text" },
+  // Component boundaries: fields, secondary buttons, keys, the focus ring, primary buttons.
+  ...each(["control-border", "focus", "accent", "violation"], SURFACES, UI, "component boundary"),
+  // Timeline canvas: labels, lane accents, and event marks on the lane backgrounds.
+  ...each(["text", "text-muted"], TL_SURFACES, TEXT, "timeline label"),
+  ...each(LANES, TL_SURFACES, UI, "lane accent on lane background"),
+  ...each(["tl-delivered", "tl-dropped", "tl-duplicate", "tl-delayed", "tl-violation", "tl-highlight", "tl-playhead"], TL_SURFACES, UI, "timeline mark"),
+  // The scrubber draws violations and the playhead on the lane background.
+  ...each(["tl-violation", "tl-playhead"], ["tl-lane"], UI, "scrubber mark"),
+];
+
+/** Colour tokens that carry no information and are exempt, with the reason. */
+const DECORATIVE: Readonly<Record<string, string>> = {
+  border: "separates panels and rows that carry no state",
+  "tl-grid": "ruler grid lines and the density histogram behind the scrubber",
+  "tl-partition": "band fill; the band also has a dashed outline and a label",
+  "tl-crash": "band fill; the band also has a dashed outline and a label",
+  "elev-1": "shadow",
+  "elev-2": "shadow",
+  "elev-3": "shadow",
+  scrim: "backdrop behind a modal sheet",
+};
+
+const THEMES = ['[data-theme="dark"]', '[data-theme="light"]'] as const;
+
+describe("theme contrast (WCAG AA)", () => {
+  it("both themes define the same colour tokens", () => {
+    expect(allColourTokens(THEMES[1]).sort()).toEqual(allColourTokens(THEMES[0]).sort());
+  });
+
+  it("every colour token is in a tested pair or listed as decorative", () => {
+    const tested = new Set(PAIRS.flatMap((p) => [p.fg, p.bg]));
+    for (const name of allColourTokens(THEMES[0])) {
+      expect(tested.has(name) || name in DECORATIVE, `--${name} is neither tested nor decorative`).toBe(true);
+    }
+  });
+
+  for (const theme of THEMES) {
+    it(`every pair in use meets its minimum in ${theme}`, () => {
+      const t = hexTokens(theme);
+      const failures: string[] = [];
+      for (const p of PAIRS) {
+        const fg = t.get(p.fg);
+        const bg = t.get(p.bg);
+        expect(fg, `--${p.fg}`).toBeDefined();
+        expect(bg, `--${p.bg}`).toBeDefined();
+        const r = ratio(fg ?? "", bg ?? "");
+        if (r < p.min) failures.push(`${p.what}: --${p.fg} on --${p.bg} is ${r.toFixed(2)}:1, needs ${p.min}:1`);
       }
+      expect(failures).toEqual([]);
     });
   }
+
+  it("lane accents are distinct from each other in each theme", () => {
+    for (const theme of THEMES) {
+      const t = hexTokens(theme);
+      const colours = LANES.map((l) => t.get(l));
+      expect(new Set(colours).size, theme).toBe(LANES.length);
+    }
+  });
 });

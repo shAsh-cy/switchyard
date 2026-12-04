@@ -4,6 +4,7 @@ import { diagramEdges, diagramNodes } from "../../engine/model/stateDiagram.ts";
 import { stateName } from "../../engine/model/describe.ts";
 import { accountLabel, nodeName } from "../../engine/model/ids.ts";
 import { formatPaise, formatTimeNs } from "../../engine/model/units.ts";
+import { TextButton } from "../components/index.ts";
 
 export interface TransactionTabProps {
   readonly run: LoadedRun;
@@ -23,11 +24,11 @@ function pos(state: number): { x: number; y: number } {
 
 export function TransactionTab({ run, state, txn }: TransactionTabProps) {
   if (txn === null) {
-    return <p className="text-dim">Select a payment in the transport bar to see its state machine.</p>;
+    return <p className="text-muted">Select a payment in the transport bar to see its state machine.</p>;
   }
   const t = state.txns.get(txn);
   if (t === undefined) {
-    return <p className="text-dim">Txn {txn.toString()} has not appeared yet at this point in the run.</p>;
+    return <p className="text-muted">Txn {txn.toString()} has not appeared yet at this point in the run.</p>;
   }
   const d = run.decoder;
   const visited = new Set(t.transitions.map((s) => d.stateTo(s)));
@@ -35,21 +36,21 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
   return (
     <div className="space-y-3">
       <dl className="num grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
-        <dt className="text-dim">Txn</dt>
+        <dt className="text-muted">Txn</dt>
         <dd>{txn.toString()}</dd>
-        <dt className="text-dim">Amount</dt>
+        <dt className="text-muted">Amount</dt>
         <dd>{formatPaise(t.amount)} INR</dd>
-        <dt className="text-dim">Payer</dt>
+        <dt className="text-muted">Payer</dt>
         <dd>{t.payer === 0n ? "unknown" : accountLabel(t.payer)}</dd>
-        <dt className="text-dim">Payee</dt>
+        <dt className="text-muted">Payee</dt>
         <dd>{t.payee === 0n ? "unknown" : accountLabel(t.payee)}</dd>
-        <dt className="text-dim">Switch</dt>
+        <dt className="text-muted">Switch</dt>
         <dd data-testid="switch-state">{stateName(t.switchState)}</dd>
-        <dt className="text-dim">Debit side ({t.remitter === 0 ? "remitter" : nodeName(t.remitter)})</dt>
+        <dt className="text-muted">Debit side ({t.remitter === 0 ? "remitter" : nodeName(t.remitter)})</dt>
         <dd>{stateName(t.debitState)}</dd>
-        <dt className="text-dim">Credit side ({t.beneficiary === 0 ? "beneficiary" : nodeName(t.beneficiary)})</dt>
+        <dt className="text-muted">Credit side ({t.beneficiary === 0 ? "beneficiary" : nodeName(t.beneficiary)})</dt>
         <dd>{stateName(t.creditState)}</dd>
-        <dt className="text-dim">PSP</dt>
+        <dt className="text-muted">PSP</dt>
         <dd>{stateName(t.pspState)}</dd>
       </dl>
       <div className="overflow-x-auto">
@@ -61,7 +62,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
         >
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 10 5 0 10Z" fill="var(--text-dim)" />
+              <path d="M0 0 10 5 0 10Z" fill="var(--text-muted)" />
             </marker>
             <marker id="arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0 0 10 5 0 10Z" fill="var(--accent)" />
@@ -86,7 +87,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
                 y1={y1 + dy * k}
                 x2={x2 - dx * k}
                 y2={y2 - dy * k}
-                stroke={on ? "var(--accent)" : "var(--border)"}
+                stroke={on ? "var(--accent)" : "var(--control-border)"}
                 strokeWidth={on ? 2.5 : 1.5}
                 markerEnd={on ? "url(#arrow-on)" : "url(#arrow)"}
               >
@@ -116,9 +117,9 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
                   y={p.y + H / 2 + 4}
                   textAnchor="middle"
                   fontSize="11"
-                  fontFamily="var(--font-mono)"
+                  fontFamily="var(--font-code)"
                   fontWeight={current ? 700 : 500}
-                  fill={current ? "var(--accent-text)" : seen ? "var(--text)" : "var(--text-dim)"}
+                  fill={current ? "var(--accent-text)" : seen ? "var(--text)" : "var(--text-muted)"}
                 >
                   {stateName(n.state)}
                 </text>
@@ -130,16 +131,14 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
       <ol className="num space-y-0.5 text-xs">
         {t.transitions.map((s) => (
           <li key={s}>
-            <button
-              type="button"
-              className="underline decoration-dotted"
+            <TextButton
               onClick={() => {
                 run.controller.seek(s);
               }}
             >
               #{s}
-            </button>{" "}
-            <span className="text-dim">{formatTimeNs(d.timeNs(s))}</span> {stateName(d.stateFrom(s))} to {stateName(d.stateTo(s))}
+            </TextButton>{" "}
+            <span className="text-muted">{formatTimeNs(d.timeNs(s))}</span> {stateName(d.stateFrom(s))} to {stateName(d.stateTo(s))}
           </li>
         ))}
       </ol>

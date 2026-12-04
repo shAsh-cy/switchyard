@@ -1,233 +1,94 @@
 @import "tailwindcss";
+@import "./ui/tokens.css";
+@import "./ui/components/components.css";
 
-/* Design tokens. Dark is the default; [data-theme="light"] overrides. Text
-   colours meet WCAG AA (4.5:1) on their surfaces. --control-border outlines
-   buttons and form fields and meets WCAG 1.4.11 (3:1) against --bg,
-   --surface, and --surface-2: at least 3.38:1 dark, 3.19:1 light.
-   --border only separates panels and rows, which carry no state, and stays
-   low contrast (1.3 to 1.5:1). */
-:root,
-[data-theme="dark"] {
-  --bg: #0b0e12;
-  --surface: #12161c;
-  --surface-2: #191f27;
-  --border: #2b333e;
-  --control-border: #66727f;
-  --text: #e7eaee;
-  --text-dim: #a3adba;
-  --accent: #5ec8ff;
-  --accent-text: #04121c;
-  --focus: #ffd166;
-  --ok: #4fd18b;
-  --warn: #ffb454;
-  --bad: #ff6b7f;
-  --lane-psp: #7aa2ff;
-  --lane-switch: #c792ea;
-  --lane-remitter: #f2b84b;
-  --lane-beneficiary: #4fd1c5;
-  --tl-bg: #0b0e12;
-  --tl-lane: #10151b;
-  --tl-lane-alt: #0d1116;
-  --tl-grid: #222a34;
-  --tl-delivered: #d5dbe3;
-  --tl-dropped: #ff6b6b;
-  --tl-duplicate: #ffb454;
-  --tl-delayed: #6cb6ff;
-  --tl-violation: #ff4d6d;
-  --tl-highlight: #ffd166;
-  --tl-playhead: #e7eaee;
-  --tl-partition: rgba(108, 182, 255, 0.12);
-  --tl-crash: rgba(255, 107, 107, 0.14);
-  color-scheme: dark;
-}
-
-[data-theme="light"] {
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #eef0f3;
-  --border: #ccd2da;
-  --control-border: #7d8794;
-  --text: #12161b;
-  --text-dim: #4a5361;
-  --accent: #0a5f9e;
-  --accent-text: #ffffff;
-  --focus: #b45309;
-  --ok: #17733f;
-  --warn: #9a4d00;
-  --bad: #b4233a;
-  --lane-psp: #2f5bd3;
-  --lane-switch: #8a3fb8;
-  --lane-remitter: #9a6200;
-  --lane-beneficiary: #08776b;
-  --tl-bg: #ffffff;
-  --tl-lane: #f7f8fa;
-  --tl-lane-alt: #eff1f4;
-  --tl-grid: #d7dce3;
-  --tl-delivered: #2a313b;
-  --tl-dropped: #c92a2a;
-  --tl-duplicate: #b35900;
-  --tl-delayed: #1c64c8;
-  --tl-violation: #c2185b;
-  --tl-highlight: #c47f00;
-  --tl-playhead: #12161b;
-  --tl-partition: rgba(28, 100, 200, 0.1);
-  --tl-crash: rgba(201, 42, 42, 0.1);
-  color-scheme: light;
-}
-
+/* Tailwind reads the design tokens; utilities never hold raw colours. */
 @theme inline {
+  --color-*: initial;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
   --color-border: var(--border);
+  --color-control-border: var(--control-border);
   --color-text: var(--text);
-  --color-dim: var(--text-dim);
+  --color-muted: var(--text-muted);
   --color-accent: var(--accent);
   --color-accent-text: var(--accent-text);
+  --color-accent-bg: var(--accent-bg);
   --color-ok: var(--ok);
-  --color-warn: var(--warn);
-  --color-bad: var(--bad);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --color-warning: var(--warning);
+  --color-violation: var(--violation);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --shadow-1: var(--elev-1);
+  --shadow-2: var(--elev-2);
+  --shadow-3: var(--elev-3);
 }
 
-html {
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.45;
-  -webkit-text-size-adjust: 100%;
+/* Type scale (rem, so it follows the reader's font size; 1rem = 16 px).
+   Line heights sit on the 4 px half step of the spacing grid. */
+@theme {
+  --spacing: 0.25rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-md: 1rem;
+  --text-md--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 2.5rem;
 }
 
-body {
-  margin: 0;
-  min-width: 320px;
-}
-
-.num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-a {
-  color: var(--accent);
-  text-underline-offset: 2px;
-}
-
-@layer components {
-  .panel {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-  }
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.35rem;
-    min-height: 32px;
-    padding: 0 0.7rem;
-    border-radius: 4px;
-    border: 1px solid var(--control-border);
-    background: var(--surface-2);
-    color: var(--text);
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .btn:hover:not(:disabled) {
-    border-color: var(--text-dim);
-  }
-  .btn:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-  }
-  .btn-primary {
-    background: var(--accent);
-    color: var(--accent-text);
-    border-color: var(--accent);
-  }
-  .btn-icon {
-    min-width: 32px;
-    padding: 0 0.4rem;
-    font-family: var(--font-mono);
-  }
-  .field {
-    min-height: 32px;
-    padding: 0 0.5rem;
-    border-radius: 4px;
-    border: 1px solid var(--control-border);
+/* Base element styles sit in the base layer, so component classes override them. */
+@layer base {
+  html {
     background: var(--bg);
     color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
   }
-  .label {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text-dim);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    margin-bottom: 0.2rem;
-  }
-  .tab {
-    padding: 0.4rem 0.75rem;
-    border-bottom: 2px solid transparent;
-    color: var(--text-dim);
-    font-weight: 600;
-    cursor: pointer;
-    background: none;
-  }
-  .tab[aria-selected="true"] {
-    color: var(--text);
-    border-bottom-color: var(--accent);
-  }
-  .navlink {
-    padding: 0.35rem 0.6rem;
-    border-radius: 4px;
-    color: var(--text-dim);
-    font-weight: 600;
-    text-decoration: none;
-  }
-  .navlink[aria-current="page"] {
-    color: var(--text);
-    background: var(--surface-2);
-    box-shadow: inset 0 -2px 0 var(--accent);
-  }
-  .kbd {
-    font-family: var(--font-mono);
-    border: 1px solid var(--border);
-    border-bottom-width: 2px;
-    border-radius: 3px;
-    padding: 0 0.35rem;
-    background: var(--surface-2);
-  }
-  .skeleton {
-    background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%);
-    background-size: 200% 100%;
-    animation: shimmer 1.4s linear infinite;
-  }
-  .sr-only-focusable:not(:focus) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
 
-@keyframes shimmer {
-  from {
-    background-position: 200% 0;
+  body {
+    margin: 0;
+    min-width: 320px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
   }
-  to {
-    background-position: -200% 0;
+
+  code,
+  pre,
+  kbd,
+  .num {
+    font-family: var(--font-code);
+    font-variant-numeric: tabular-nums slashed-zero;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  a {
+    color: var(--accent);
+    text-underline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--accent-text);
   }
 }
 
@@ -240,39 +101,4 @@ a {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-input[type="range"].scrub {
-  appearance: none;
-  background: transparent;
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  cursor: pointer;
-}
-input[type="range"].scrub::-webkit-slider-runnable-track {
-  height: 44px;
-  background: transparent;
-}
-input[type="range"].scrub::-moz-range-track {
-  height: 44px;
-  background: transparent;
-}
-input[type="range"].scrub::-webkit-slider-thumb {
-  appearance: none;
-  width: 4px;
-  height: 44px;
-  background: var(--tl-playhead);
-  border-radius: 1px;
-}
-input[type="range"].scrub::-moz-range-thumb {
-  width: 4px;
-  height: 44px;
-  border: 0;
-  background: var(--tl-playhead);
-  border-radius: 1px;
-}
-
-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.55);
 }

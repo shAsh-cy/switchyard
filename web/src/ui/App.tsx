@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MAX_PX_PER_EVENT, MIN_PX_PER_EVENT } from "../engine/timeline/renderer.ts";
 import { formatUrlState, type View } from "../engine/url/urlState.ts";
 import { BugGallery } from "./bugs/BugGallery.tsx";
@@ -10,14 +10,15 @@ import { RecorderView } from "./recorder/RecorderView.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
 import { useServices } from "./services.ts";
 import { SHORTCUTS, shortcutFor } from "./shortcuts.ts";
-import { Status } from "./common/Status.tsx";
+import { BottomSheet, Chip, Icon, IconButton, Kbd, type IconName } from "./components/index.ts";
 
-const NAV: readonly { view: View; label: string }[] = [
-  { view: "recorder", label: "Recorder" },
-  { view: "hunt", label: "Hunt" },
-  { view: "bugs", label: "Bug gallery" },
-  { view: "sandbox", label: "Sandbox" },
-  { view: "how", label: "How it works" },
+/** Short labels below 1024 px; below 768 px the links become a bottom tab bar that fits one line from 360 px. */
+const NAV: readonly { view: View; label: string; short: string; icon: IconName }[] = [
+  { view: "recorder", label: "Recorder", short: "Recorder", icon: "recorder" },
+  { view: "hunt", label: "Hunt", short: "Hunt", icon: "hunt" },
+  { view: "bugs", label: "Bug gallery", short: "Bugs", icon: "bugs" },
+  { view: "sandbox", label: "Sandbox", short: "Sandbox", icon: "sandbox" },
+  { view: "how", label: "How it works", short: "How", icon: "how" },
 ];
 
 export function App() {
@@ -25,7 +26,7 @@ export function App() {
   const route = useStore(svc.nav.route);
   const theme = useStore(svc.theme.theme);
   const announcement = useStore(svc.announcer);
-  const sheetRef = useRef<HTMLDialogElement>(null);
+  const [help, setHelp] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -34,8 +35,7 @@ export function App() {
       if (action === null) return;
       if (action === "help") {
         e.preventDefault();
-        const d = sheetRef.current;
-        if (d !== null && !d.open) d.showModal();
+        setHelp(true);
         return;
       }
       if (svc.nav.route.get().view !== "recorder") return;
@@ -83,56 +83,54 @@ export function App() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <a href="#main" className="sr-only-focusable btn absolute left-2 top-2 z-50">Skip to content</a>
+    <div className="ui-has-bottom-nav flex min-h-screen flex-col">
+      <a href="#main" className="sr-only-focusable ui-btn ui-btn-secondary absolute top-2 left-2 z-50">Skip to content</a>
       <header className="border-b border-border bg-surface">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-4 gap-y-2 px-3 py-2">
-          <p className="flex items-baseline gap-2">
-            <span className="text-base font-bold tracking-tight">Switchyard</span>
-            <span className="hidden text-xs text-dim sm:inline">flight recorder for a payment switch</span>
+        <div className="mx-auto flex h-12 max-w-[1440px] items-center gap-4 px-4">
+          <p className="flex min-w-0 items-center gap-2">
+            <Logo />
+            <span className="text-md font-bold tracking-tight">Switchyard</span>
+            <span className="hidden truncate text-xs text-muted xl:inline">flight recorder for a payment switch</span>
           </p>
-          <nav aria-label="Views" className="order-3 w-full overflow-x-auto sm:order-none sm:w-auto">
-            <ul className="flex gap-1">
+          <nav aria-label="Views" className="ui-bottom-nav md:flex-1">
+            <ul className="ui-nav-list">
               {NAV.map((n) => (
                 <li key={n.view}>
                   <a
-                    className="navlink"
+                    className="ui-navlink"
                     href={formatUrlState({ ...route, view: n.view }) || "?"}
                     aria-current={route.view === n.view ? "page" : undefined}
                     onClick={go(n.view)}
                   >
-                    {n.label}
+                    <Icon name={n.icon} />
+                    <span className="lg:hidden">{n.short}</span>
+                    <span className="hidden lg:inline">{n.label}</span>
                   </a>
                 </li>
               ))}
             </ul>
           </nav>
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              type="button"
-              className="btn"
+          <div className="ml-auto flex items-center gap-1">
+            <IconButton
+              icon="help"
+              label="Keyboard shortcuts"
+              shortcut={{ keys: "?", aria: "?" }}
               onClick={() => {
-                sheetRef.current?.showModal();
+                setHelp(true);
               }}
-              aria-label="Keyboard shortcuts"
-            >
-              <span className="kbd">?</span>
-            </button>
-            <button
-              type="button"
-              className="btn"
+            />
+            <IconButton
+              icon="theme"
+              label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
               onClick={() => {
                 svc.theme.toggle();
               }}
-              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            >
-              {theme === "dark" ? "Light" : "Dark"}
-            </button>
+            />
           </div>
         </div>
       </header>
       <EngineBanner />
-      <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-3 outline-none">
+      <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-4 outline-none sm:px-4">
         {route.view === "recorder" && <RecorderView />}
         {route.view === "hunt" && <HuntView preset={route.mutations[0] ?? null} />}
         {route.view === "bugs" && <BugGallery />}
@@ -140,35 +138,43 @@ export function App() {
         {route.view === "how" && <HowItWorks />}
       </main>
       <footer className="border-t border-border bg-surface">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap gap-x-4 gap-y-1 px-3 py-3 text-xs text-dim">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-xs text-muted">
           <p data-testid="footer">All money is fake. Not NPCI-compliant and not affiliated with NPCI.</p>
           <p className="ml-auto"><a href={REPO}>Source and docs</a></p>
         </div>
       </footer>
       <div role="status" aria-live="polite" className="sr-only" data-testid="live-region">{announcement}</div>
-      <dialog
-        ref={sheetRef}
-        aria-labelledby="shortcuts-title"
-        className="panel m-auto max-w-md p-0 text-text"
+      <BottomSheet
+        open={help}
+        onClose={() => {
+          setHelp(false);
+        }}
+        title="Keyboard shortcuts"
       >
-        <div className="p-4">
-          <h2 id="shortcuts-title" className="text-base font-semibold">Keyboard shortcuts</h2>
-          <table className="mt-2 w-full text-sm">
-            <tbody>
-              {SHORTCUTS.map((s) => (
-                <tr key={s.keys}>
-                  <th scope="row" className="py-1 pr-4 text-left font-normal"><span className="kbd">{s.keys}</span></th>
-                  <td className="py-1 text-dim">{s.does}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <form method="dialog" className="mt-3 text-right">
-            <button type="submit" className="btn">Close</button>
-          </form>
-        </div>
-      </dialog>
+        <table className="w-full">
+          <tbody>
+            {SHORTCUTS.map((s) => (
+              <tr key={s.keys} className="border-b border-border last:border-0">
+                <th scope="row" className="py-2 pr-4 text-left font-normal whitespace-nowrap"><Kbd>{s.keys}</Kbd></th>
+                <td className="py-2 text-muted">{s.does}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </BottomSheet>
     </div>
+  );
+}
+
+/** The mark from the favicon: three lanes and a message crossing them. */
+function Logo() {
+  return (
+    <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
+      <rect width="32" height="32" rx="6" fill="var(--surface-3)" />
+      <path d="M5 10h22M5 16h22M5 22h22" stroke="var(--control-border)" strokeWidth="2" />
+      <path d="M8 10l8 6 8 6" stroke="var(--accent)" strokeWidth="2.5" fill="none" />
+      <circle cx="24" cy="22" r="3" fill="var(--focus)" />
+    </svg>
   );
 }
 
@@ -177,24 +183,24 @@ function EngineBanner() {
   const s = useEngineStatus(engine);
   return (
     <div className="border-b border-border bg-surface-2" data-testid="engine-status" data-state={s.state}>
-      <p className="mx-auto max-w-[1440px] px-3 py-1.5 text-xs">
+      <p className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1 text-xs">
         {s.state === "wasm-failed" ? (
           <>
-            <Status tone="bad">WASM failed to load</Status>{" "}
-            <span className="text-dim">{s.error}. Showing the bundled recorded traces instead; replaying other seeds and hunting are unavailable.</span>
+            <Chip tone="violation" shape>WASM failed to load</Chip>
+            <span className="text-muted">{s.error}. Showing the bundled recorded traces instead; replaying other seeds and hunting are unavailable.</span>
           </>
         ) : s.state === "fixture-only" ? (
           <>
-            <Status tone="warn">Fixture engine</Status> <span className="text-dim">{s.detail}</span>
+            <Chip tone="warning" shape>Fixture engine</Chip> <span className="text-muted">{s.detail}</span>
           </>
         ) : s.state === "loading" ? (
           <>
-            <Status tone="neutral">Loading the simulator</Status>{" "}
-            <span className="text-dim">The bundled recorded traces play while the WebAssembly simulator loads.</span>
+            <Chip tone="muted" shape>Loading the simulator</Chip>
+            <span className="text-muted">The bundled recorded traces play while the WebAssembly simulator loads.</span>
           </>
         ) : (
           <>
-            <Status tone="ok">Simulator ready</Status> <span className="text-dim">{s.detail}</span>
+            <Chip tone="ok" shape>Simulator ready</Chip> <span className="text-muted">{s.detail}</span>
           </>
         )}
       </p>

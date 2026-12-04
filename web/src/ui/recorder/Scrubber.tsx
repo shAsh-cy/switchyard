@@ -5,6 +5,7 @@ import { density } from "../../engine/timeline/minimap.ts";
 import { formatTimeNs } from "../../engine/model/units.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
+import { ViolationMarker } from "../components/index.ts";
 
 export interface ScrubberProps {
   readonly run: LoadedRun;
@@ -67,7 +68,7 @@ export function Scrubber({ run, seq, selectedTxn, theme }: ScrubberProps) {
   const time = seq >= 1 ? formatTimeNs(run.decoder.timeNs(seq)) : "start";
   return (
     <div className="relative" style={{ height: HEIGHT }}>
-      <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 h-full w-full rounded" />
+      <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 h-full w-full rounded-sm" />
       <input
         type="range"
         className="scrub absolute inset-0"
@@ -82,13 +83,10 @@ export function Scrubber({ run, seq, selectedTxn, theme }: ScrubberProps) {
         }}
       />
       {run.index.violations.slice(0, 20).map((v) => (
-        <button
+        <ViolationMarker
           key={v}
-          type="button"
-          className="absolute -top-1 h-3 w-3 -translate-x-1/2 rotate-45 border border-[var(--bg)] bg-[var(--tl-violation)]"
-          style={{ left: `${(v / Math.max(1, length)) * 100}%` }}
-          title={`Violation at event ${v}`}
-          aria-label={`Jump to the violation at event ${v}`}
+          left={`${(v / Math.max(1, length)) * 100}%`}
+          label={`Jump to the violation at event ${v}`}
           onClick={() => {
             run.controller.seek(v);
           }}

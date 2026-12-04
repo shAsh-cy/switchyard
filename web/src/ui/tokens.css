@@ -1,0 +1,187 @@
+/* Switchyard design tokens. See src/ui/DESIGN.md for how to use them.
+
+   Colour. Dark is the default; [data-theme="light"] overrides. Every pair in
+   use is checked by src/ui/contrast.test.ts against WCAG AA: 4.5:1 for text,
+   3:1 for component boundaries, focus rings, and timeline marks. --border
+   only separates panels and rows, which carry no state, and stays low
+   contrast on purpose. Colours are #rrggbb so the test can read them; only
+   the timeline band fills are rgba.
+
+   Lanes. One accent per lane, by node: psp, switch, bank1, bank2, and one
+   shared accent for any further bank. Lane accents mark lanes and their
+   events; they never carry status. Status uses the semantic colours ok,
+   warning, violation, and muted, always with a shape or a word as well.
+
+   Motion rules.
+   1. Durations are --dur-fast (150 ms), --dur-base (200 ms), and --dur-slow
+      (250 ms). Nothing in the interface animates for longer.
+   2. Motion explains cause and effect: a control answering a press, a sheet
+      arriving from the edge it belongs to, a tooltip tied to its trigger, a
+      tab indicator moving to the tab that was chosen. No decorative loops
+      except the loading skeleton.
+   3. Animate opacity and transform only, with --ease-out on entry.
+   4. Under prefers-reduced-motion: reduce every duration is 0 ms, CSS
+      animations stop, and JavaScript must not animate either (use
+      useReducedMotion from src/ui/hooks.ts; the recorder then opens runs on
+      their last frame instead of autoplaying). */
+
+@font-face {
+  font-family: "Inter";
+  src: url("../assets/fonts/inter-var.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/jetbrains-mono-var.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Type. Body copy is --text-base; data tables use --text-sm. */
+  --font-ui: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-code: "JetBrains Mono", "Inter", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Spacing: an 8 px grid with a 4 px half step (Tailwind --spacing is 4 px). */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Control heights and radii. */
+  --control-h: 32px;
+  --control-h-sm: 28px;
+  --touch: 44px;
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+
+  /* Motion. */
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-slow: 250ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}
+
+:root,
+[data-theme="dark"] {
+  /* Surfaces, from the page up: elevation 0 to 3. */
+  --bg: #0b0e12;
+  --surface: #12161c;
+  --surface-2: #191f27;
+  --surface-3: #212833;
+  --border: #2b333e;
+  --control-border: #66727f;
+
+  --text: #e7eaee;
+  --text-muted: #a3adba;
+  --accent: #5ec8ff;
+  --accent-text: #04121c;
+  --accent-bg: #0d2636;
+  --focus: #ffd166;
+
+  /* Semantic: text and shapes in the tone, on the surfaces or on the tone's own background. */
+  --ok: #4fd18b;
+  --ok-bg: #0f2519;
+  --warning: #ffb454;
+  --warning-bg: #2b2112;
+  --violation: #ff6b7f;
+  --violation-bg: #321419;
+  --muted: #a3adba;
+  --muted-bg: #1c222b;
+
+  /* Lanes. */
+  --lane-psp: #7aa2ff;
+  --lane-switch: #c792ea;
+  --lane-bank1: #4fd1c5;
+  --lane-bank2: #f08cc0;
+  --lane-bank-extra: #cdb77e;
+
+  /* Elevation shadows. */
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --elev-3: 0 12px 32px rgba(0, 0, 0, 0.6);
+  --scrim: rgba(0, 0, 0, 0.6);
+
+  /* Timeline canvas. */
+  --tl-bg: #0b0e12;
+  --tl-lane: #10151b;
+  --tl-lane-alt: #0d1116;
+  --tl-grid: #222a34;
+  --tl-delivered: #d5dbe3;
+  --tl-dropped: #ff6b6b;
+  --tl-duplicate: #ffb454;
+  --tl-delayed: #6cb6ff;
+  --tl-violation: #ff4d6d;
+  --tl-highlight: #ffd166;
+  --tl-playhead: #e7eaee;
+  --tl-partition: rgba(108, 182, 255, 0.12);
+  --tl-crash: rgba(255, 107, 107, 0.14);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #eef0f3;
+  --surface-3: #ffffff;
+  --border: #d3d8df;
+  --control-border: #7d8794;
+
+  --text: #12161b;
+  --text-muted: #4a5361;
+  --accent: #0a5f9e;
+  --accent-text: #ffffff;
+  --accent-bg: #e1eefa;
+  --focus: #b45309;
+
+  --ok: #17733f;
+  --ok-bg: #e2f3e9;
+  --warning: #9a4d00;
+  --warning-bg: #fbefdd;
+  --violation: #b4233a;
+  --violation-bg: #fbe5e8;
+  --muted: #4a5361;
+  --muted-bg: #eceff3;
+
+  --lane-psp: #2f5bd3;
+  --lane-switch: #8a3fb8;
+  --lane-bank1: #08776b;
+  --lane-bank2: #b02d74;
+  --lane-bank-extra: #7a6420;
+
+  --elev-1: 0 1px 2px rgba(16, 24, 40, 0.08);
+  --elev-2: 0 4px 12px rgba(16, 24, 40, 0.12);
+  --elev-3: 0 12px 32px rgba(16, 24, 40, 0.18);
+  --scrim: rgba(16, 22, 27, 0.45);
+
+  --tl-bg: #ffffff;
+  --tl-lane: #f7f8fa;
+  --tl-lane-alt: #eff1f4;
+  --tl-grid: #d7dce3;
+  --tl-delivered: #2a313b;
+  --tl-dropped: #c92a2a;
+  --tl-duplicate: #b35900;
+  --tl-delayed: #1c64c8;
+  --tl-violation: #c2185b;
+  --tl-highlight: #a66a00;
+  --tl-playhead: #12161b;
+  --tl-partition: rgba(28, 100, 200, 0.1);
+  --tl-crash: rgba(201, 42, 42, 0.1);
+  color-scheme: light;
+}

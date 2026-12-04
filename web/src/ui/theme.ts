@@ -27,7 +27,7 @@ export class ThemeController {
   }
 }
 
-/** Reads timeline colours from the CSS design tokens of the active theme. */
+/** Reads timeline colours and the mono face from the design tokens of the active theme (src/ui/tokens.css). */
 export function readPalette(el: Element = document.documentElement): TimelinePalette {
   const css = getComputedStyle(el);
   const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
@@ -37,8 +37,14 @@ export function readPalette(el: Element = document.documentElement): TimelinePal
     laneBgAlt: v("--tl-lane-alt", "#0d1116"),
     grid: v("--tl-grid", "#222a34"),
     text: v("--text", "#e7eaee"),
-    textDim: v("--text-dim", "#a3adba"),
-    lanes: [v("--lane-psp", "#7aa2ff"), v("--lane-switch", "#c792ea"), v("--lane-remitter", "#f2b84b"), v("--lane-beneficiary", "#4fd1c5")],
+    textDim: v("--text-muted", "#a3adba"),
+    lanes: [
+      v("--lane-psp", "#7aa2ff"),
+      v("--lane-switch", "#c792ea"),
+      v("--lane-bank1", "#4fd1c5"),
+      v("--lane-bank2", "#f08cc0"),
+      v("--lane-bank-extra", "#cdb77e"),
+    ],
     delivered: v("--tl-delivered", "#d5dbe3"),
     dropped: v("--tl-dropped", "#ff6b6b"),
     duplicate: v("--tl-duplicate", "#ffb454"),
@@ -48,6 +54,6 @@ export function readPalette(el: Element = document.documentElement): TimelinePal
     playhead: v("--tl-playhead", "#e7eaee"),
     partition: v("--tl-partition", "rgba(108,182,255,0.12)"),
     crash: v("--tl-crash", "rgba(255,107,107,0.14)"),
-    font: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+    font: v("--font-code", "ui-monospace, monospace"),
   };
 }

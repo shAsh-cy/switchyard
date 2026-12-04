@@ -9,7 +9,7 @@ import { BinaryTraceDecoder } from "../../engine/trace/decoder.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Status } from "../common/Status.tsx";
+import { Button, Card, Chip, Select, Status, TextInput } from "../components/index.ts";
 import { Timeline } from "../recorder/Timeline.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
@@ -33,10 +33,10 @@ export function SandboxView() {
   if (base === null) return <Unconfigured />;
 
   return (
-    <div className="space-y-3">
-      <section className="panel p-4">
+    <div className="space-y-4">
+      <Card>
         <h1 className="text-lg font-semibold">Sandbox API</h1>
-        <p className="max-w-prose text-dim">
+        <p className="mt-1 max-w-prose text-muted">
           The same protocol code runs behind an HTTP API. The server stores state in PostgreSQL when it has a database URL
           and in memory otherwise. Create a throwaway sandbox, send payments
           between its accounts, and pick a scenario to force a specific protocol path. Every action shows its curl command.
@@ -44,36 +44,35 @@ export function SandboxView() {
         <p className="mt-2 text-sm" data-testid="connection">
           <ConnectionLine base={base} />
         </p>
-      </section>
+      </Card>
       {s.error !== null && (
-        <p className="panel p-3 text-sm" role="alert"><Status tone="bad">Request failed</Status> <span className="text-dim">{s.error}</span></p>
+        <Card as="div" pad="sm" edge="violation" className="text-sm" role="alert"><Status tone="violation">Request failed</Status> <span className="text-muted">{s.error}</span></Card>
       )}
       {s.sandbox === null ? (
-        <section className="panel p-4">
-          <button
-            type="button"
-            className="btn btn-primary"
+        <Card>
+          <Button
+            variant="primary"
             disabled={s.busy !== null || s.connection.kind === "checking"}
             onClick={() => void svc.sandbox.createSandbox()}
           >
             {s.busy === "creating" ? "Creating" : "Create a sandbox"}
-          </button>
-        </section>
+          </Button>
+        </Card>
       ) : (
         <>
-          <section className="panel p-4">
-            <h2 className="font-semibold">Sandbox <span className="num">{s.sandbox.sandbox_id}</span></h2>
-            <p className="text-sm text-dim">
+          <Card>
+            <h2 className="text-md font-semibold">Sandbox <span className="num">{s.sandbox.sandbox_id}</span></h2>
+            <p className="text-sm text-muted">
               Expires {new Date(s.sandbox.expires_at).toLocaleString()}. API key (shown once, store it now):{" "}
               <code className="num break-all text-text">{s.sandbox.api_key}</code>
             </p>
             <div className="mt-3 flex items-center justify-between">
               <h3 className="text-sm font-semibold">Accounts</h3>
-              <button type="button" className="btn" disabled={s.busy !== null} onClick={() => void svc.sandbox.refreshAccounts()}>Refresh</button>
+              <Button size="sm" disabled={s.busy !== null} onClick={() => void svc.sandbox.refreshAccounts()}>Refresh</Button>
             </div>
             <table className="num mt-1 w-full text-sm">
               <thead>
-                <tr className="text-left text-dim">
+                <tr className="text-left text-muted">
                   <th scope="col" className="font-semibold">Account</th>
                   <th scope="col" className="font-semibold">Bank</th>
                   <th scope="col" className="font-semibold">Label</th>
@@ -91,23 +90,23 @@ export function SandboxView() {
                 ))}
               </tbody>
             </table>
-          </section>
+          </Card>
           <PaymentForm />
           {s.payment !== null && <PaymentResult payment={s.payment} polling={s.busy === "polling"} />}
         </>
       )}
       {s.calls.length > 0 && (
-        <section className="panel p-4" aria-labelledby="curl-title">
+        <Card aria-labelledby="curl-title">
           <h2 id="curl-title" className="text-sm font-semibold">Equivalent curl commands</h2>
-          <p className="text-xs text-dim">Set SWITCHYARD_API_KEY to the sandbox key first.</p>
+          <p className="text-xs text-muted">Set SWITCHYARD_API_KEY to the sandbox key first.</p>
           <ol className="mt-2 space-y-2">
             {s.calls.map((c, i) => (
               <li key={i}>
-                <pre className="num overflow-x-auto rounded bg-bg p-2 text-xs">{curlFor(c)}</pre>
+                <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-2 text-xs">{curlFor(c)}</pre>
               </li>
             ))}
           </ol>
-        </section>
+        </Card>
       )}
     </div>
   );
@@ -119,12 +118,12 @@ function ConnectionLine({ base }: { readonly base: string }) {
   switch (c.kind) {
     case "idle":
     case "checking":
-      return <Status tone="neutral">Checking {base}</Status>;
+      return <Status tone="muted">Checking {base}</Status>;
     case "waking":
       return (
         <>
-          <Status tone="warn">Waking the sandbox</Status>{" "}
-          <span className="text-dim">The free-tier server sleeps when idle and takes up to a minute to start. Checking again with increasing delays. The simulator views work meanwhile.</span>
+          <Status tone="warning">Waking the sandbox</Status>{" "}
+          <span className="text-muted">The free-tier server sleeps when idle and takes up to a minute to start. Checking again with increasing delays. The simulator views work meanwhile.</span>
         </>
       );
     case "online":
@@ -132,8 +131,8 @@ function ConnectionLine({ base }: { readonly base: string }) {
     case "offline":
       return (
         <>
-          <Status tone="bad">Unreachable</Status> <span className="text-dim">{c.message}</span>{" "}
-          <button type="button" className="btn ml-1" onClick={() => void sandbox.connect()}>Retry</button>
+          <Status tone="violation">Unreachable</Status> <span className="text-muted">{c.message}</span>{" "}
+          <Button size="sm" className="ml-1" onClick={() => void sandbox.connect()}>Retry</Button>
         </>
       );
     case "unconfigured":
@@ -162,34 +161,22 @@ function PaymentForm() {
   ));
 
   return (
-    <section className="panel p-4">
-      <h2 className="font-semibold">Send a payment</h2>
+    <Card>
+      <h2 className="text-md font-semibold">Send a payment</h2>
       <form className="mt-2 flex flex-wrap items-end gap-3" onSubmit={submit}>
-        <div>
-          <label className="label" htmlFor="pay-payer">Payer</label>
-          <select id="pay-payer" className="field" value={payer} onChange={(e) => { setPayer(e.target.value); }}>{accountOptions}</select>
-        </div>
-        <div>
-          <label className="label" htmlFor="pay-payee">Payee</label>
-          <select id="pay-payee" className="field" value={payee} onChange={(e) => { setPayee(e.target.value); }}>{accountOptions}</select>
-        </div>
-        <div>
-          <label className="label" htmlFor="pay-amount">Amount (INR)</label>
-          <input id="pay-amount" className="field num w-32" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); }} aria-describedby="amount-help" />
-        </div>
-        <div>
-          <label className="label" htmlFor="pay-scenario">Scenario</label>
-          <select id="pay-scenario" className="field" value={scenario} onChange={(e) => { setScenario(e.target.value as Scenario); }} aria-describedby="scenario-help">
-            {SCENARIOS.map((x) => <option key={x} value={x}>{x}</option>)}
-          </select>
-        </div>
-        <button type="submit" className="btn btn-primary" disabled={paise === null || paise < 1 || s.busy !== null}>
+        <Select id="pay-payer" label="Payer" value={payer} onChange={(e) => { setPayer(e.target.value); }}>{accountOptions}</Select>
+        <Select id="pay-payee" label="Payee" value={payee} onChange={(e) => { setPayee(e.target.value); }}>{accountOptions}</Select>
+        <TextInput id="pay-amount" label="Amount (INR)" mono className="w-32" inputMode="decimal" value={amount} onChange={(e) => { setAmount(e.target.value); }} aria-describedby="amount-help" />
+        <Select id="pay-scenario" label="Scenario" value={scenario} onChange={(e) => { setScenario(e.target.value as Scenario); }} aria-describedby="scenario-help">
+          {SCENARIOS.map((x) => <option key={x} value={x}>{x}</option>)}
+        </Select>
+        <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || s.busy !== null}>
           {s.busy === "paying" || s.busy === "polling" ? "Sending" : "Send"}
-        </button>
+        </Button>
       </form>
-      <p id="scenario-help" className="mt-2 text-sm text-dim">{scenarioHelp[scenario]}</p>
-      <p id="amount-help" className="text-sm text-dim">For insufficient funds, send more than the payer&apos;s available balance; the payment ends FAILED.</p>
-    </section>
+      <p id="scenario-help" className="mt-2 text-sm text-muted">{scenarioHelp[scenario]}</p>
+      <p id="amount-help" className="text-sm text-muted">For insufficient funds, send more than the payer&apos;s available balance; the payment ends FAILED.</p>
+    </Card>
   );
 }
 
@@ -206,12 +193,12 @@ function PaymentResult({ payment, polling }: { readonly payment: Payment; readon
   useEffect(() => () => {
     view.controller.dispose();
   }, [view]);
-  const tone = payment.status === "COMPLETED" ? "ok" : payment.status === "PENDING" ? "neutral" : "warn";
+  const tone = payment.status === "COMPLETED" ? "ok" : payment.status === "PENDING" ? "muted" : "warning";
   return (
-    <section className="panel space-y-2 p-4" aria-live="polite">
-      <h2 className="font-semibold">
-        Payment <span className="num">{payment.id}</span> <Status tone={tone}>{payment.status}</Status>
-        {polling && <span className="ml-2 text-sm text-dim">waiting for a terminal status (long poll)</span>}
+    <Card className="space-y-2" aria-live="polite">
+      <h2 className="flex flex-wrap items-center gap-2 text-md font-semibold">
+        Payment <span className="num">{payment.id}</span> <Chip tone={tone} shape>{payment.status}</Chip>
+        {polling && <span className="ml-2 text-sm text-muted">waiting for a terminal status (long poll)</span>}
       </h2>
       <Timeline
         model={view.model}
@@ -229,36 +216,36 @@ function PaymentResult({ payment, polling }: { readonly payment: Payment; readon
       <ol className="num text-sm">
         {payment.transitions.map((t, i) => (
           <li key={i}>
-            <span className="text-dim">{new Date(t.at).toISOString().slice(11, 23)}</span> {t.state}
-            {t.cause !== undefined && <span className="text-dim"> ({t.cause})</span>}
+            <span className="text-muted">{new Date(t.at).toISOString().slice(11, 23)}</span> {t.state}
+            {t.cause !== undefined && <span className="text-muted"> ({t.cause})</span>}
           </li>
         ))}
       </ol>
-    </section>
+    </Card>
   );
 }
 
 function Unconfigured() {
   return (
-    <section className="panel space-y-2 p-4" data-testid="sandbox-unconfigured">
+    <Card className="space-y-2" data-testid="sandbox-unconfigured">
       <h1 className="text-lg font-semibold">Sandbox API</h1>
-      <p className="max-w-prose text-dim">
+      <p className="max-w-prose text-muted">
         This build has no sandbox server configured. Build the web app with <code className="num">VITE_API_URL</code> set to
         the server&apos;s base URL, or run the server locally:
       </p>
-      <pre className="num overflow-x-auto rounded bg-bg p-3 text-xs">{`# from the repository root
+      <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs">{`# from the repository root
 make dev
 
 # or, by hand: copy .env.example to .env, fill in the keys, then
 set -a; . ./.env; set +a
 go run ./cmd/switchyard-server
 VITE_API_URL=http://localhost:8080 npm --prefix web run dev`}</pre>
-      <p className="text-sm text-dim">
+      <p className="text-sm text-muted">
         The server needs SWITCHYARD_KEY_PEPPER and SWITCHYARD_LINK_KEY, or the -dev flag to generate them for one
         process. SWITCHYARD_WEB_ORIGIN must name this app&apos;s origin for the browser to call it. Without
         SWITCHYARD_DATABASE_URL it keeps state in memory, lost when it exits; SWITCHYARD_ADDR defaults to :8080 (see
         .env.example). The recorder, hunt, and bug gallery work without the server.
       </p>
-    </section>
+    </Card>
   );
 }
