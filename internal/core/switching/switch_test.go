@@ -229,12 +229,12 @@ func checkStep(t *testing.T, f *fixture, st, next core.SwitchState, in input) {
 		if len(sent) != 0 {
 			t.Fatalf("ignored input sent %+v", sent)
 		}
-		wantEvents := 1
-		if in.timer != core.TimerNone {
-			wantEvents = 0
-		}
-		if len(events) != wantEvents || (wantEvents == 1 && events[0].Kind != core.EvIgnored) {
+		// A dash cell, a stale deadline included, is an Ignored event.
+		if len(events) != 1 || events[0].Kind != core.EvIgnored {
 			t.Fatalf("events = %+v", events)
+		}
+		if in.timer != core.TimerNone && (events[0].Msg != core.MsgNone || events[0].Result != core.Result(in.timer)) {
+			t.Fatalf("stale deadline event = %+v", events[0])
 		}
 		return
 	}

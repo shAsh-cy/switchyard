@@ -163,17 +163,21 @@ func (s *Switch) Handle(m *core.Message) error {
 }
 
 // Fire implements core.Actor.
+// A deadline that no longer applies is ignored with an Ignored event.
 func (s *Switch) Fire(tm core.Timer) error {
 	t := s.txns[tm.Txn]
-	if t == nil {
-		return nil
-	}
-	if tm.Kind == core.TimerRetry {
+	if t != nil && tm.Kind == core.TimerRetry {
 		s.retry(tm.Txn, t)
 		return nil
 	}
-	if next, ok := onDeadline(t.state, tm.Kind); ok {
-		return s.move(tm.Txn, t, next)
+	if t != nil {
+		if next, ok := onDeadline(t.state, tm.Kind); ok {
+			return s.move(tm.Txn, t, next)
+		}
+	}
+	if tm.Kind != core.TimerRetry {
+		s.ev = core.IgnoredTimer(s.env.Node, tm)
+		s.env.Observer.Observe(&s.ev)
 	}
 	return nil
 }
