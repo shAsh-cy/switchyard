@@ -9,7 +9,11 @@ they disagree, that is itself reported as a violation of the invariant
 concerned.
 
 I7 to I9 are checked at quiescence: after the heal phase, once every payment
-is terminal or the liveness bound has elapsed.
+is terminal and the run has drained (no message to a protocol node, no timer,
+no client retry, and no restart is still queued), or once the liveness bound
+has elapsed. Draining first matters: a duplicated, delayed, or reordered
+message still in flight when the payments settle can still post, and the
+audit must see its effect.
 
 `internal/invariant` implements them. Each invariant has a unit test that
 feeds a hand-built event sequence that violates it.

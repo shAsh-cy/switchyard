@@ -38,6 +38,31 @@ type item struct {
 	flags uint8
 }
 
+// pending reports whether it can still make a protocol node act: a message
+// to a protocol node, a timer, a client retry, or a restart. Stale timers and
+// retries of answered requests count too; they leave the queue when due.
+func (a *item) pending() bool {
+	switch a.kind {
+	case itemDeliver:
+		return a.node != core.NodeClient
+	case itemTimer, itemClientRetry, itemRestart:
+		return true
+	case itemNone, itemCrash, itemPartition, itemHeal, itemClockJump, itemWorkload, itemPhase:
+	}
+	return false
+}
+
+// count adds d to the counters that it belongs to.
+func (q *queue) count(it *item, d int) {
+	if !it.pending() {
+		return
+	}
+	q.pending += d
+	if it.kind == itemDeliver {
+		q.toNodes += d
+	}
+}
+
 // before orders items by (time, scheduling order), a total order.
 func (a *item) before(b *item) bool {
 	if a.at != b.at {
@@ -51,6 +76,10 @@ func (a *item) before(b *item) bool {
 type queue struct {
 	items []item
 	next  uint64
+	// pending counts queued items that can still make a protocol node act
+	// (see item.pending), and toNodes the deliveries among them.
+	pending int
+	toNodes int
 }
 
 // newQueue returns a queue with room for capacity items.
@@ -65,6 +94,7 @@ func (q *queue) Len() int { return len(q.items) }
 func (q *queue) push(it *item) {
 	q.next++
 	it.order = q.next
+	q.count(it, 1)
 	q.items = append(q.items, *it)
 	q.up(len(q.items) - 1)
 }
@@ -76,6 +106,7 @@ func (q *queue) pop(dst *item) bool {
 		return false
 	}
 	*dst = q.items[0]
+	q.count(dst, -1)
 	q.items[0] = q.items[n]
 	q.items = q.items[:n]
 	if n > 0 {

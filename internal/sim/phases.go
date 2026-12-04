@@ -47,7 +47,7 @@ func (s *engine) phaseEvent(p core.Phase) {
 // heal ends the fault phase: partitions heal, down nodes restart, and loss,
 // crashes, storage faults, and clock jumps stop. Delay, reordering, and
 // duplication stay on. The quiesce phase follows at once and lasts until
-// the monitor reports the run settled or Liveness elapses.
+// the run has drained (see drained) or Liveness elapses.
 func (s *engine) heal() {
 	s.emitPhase(core.PhaseHeal)
 	s.faultsOn = false
@@ -95,7 +95,7 @@ func (s *engine) afterDispatch() {
 			return
 		}
 	}
-	if s.phase == core.PhaseQuiesce && s.cfg.Monitor.Settled() {
+	if s.phase == core.PhaseQuiesce && s.drained() {
 		s.finish()
 		return
 	}
@@ -103,6 +103,14 @@ func (s *engine) afterDispatch() {
 		s.err = ErrMaxEvents
 		s.end()
 	}
+}
+
+// drained reports whether the quiesce phase may end before the liveness
+// bound: every payment is settled and nothing queued can make a protocol
+// node act, so no duplicate, delayed, or reordered message and no timer is
+// still to come. Auditing earlier would miss the effects of those messages.
+func (s *engine) drained() bool {
+	return s.q.pending == 0 && s.cfg.Monitor.Settled()
 }
 
 // checkViolation ends the run at the monitor's first violation.

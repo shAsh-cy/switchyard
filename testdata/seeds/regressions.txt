@@ -1,0 +1,5 @@
+# Seeds that once exposed a gap in the simulator. Format: see README.md.
+# Before the quiesce phase drained in-flight messages, these runs settled and
+# were audited while a late Credit was still queued, so M05 went unnoticed.
+203 swarm M05:I3   # cancel without tombstone, caught after the drain
+245 swarm M05:I3   # cancel without tombstone, caught after the drain

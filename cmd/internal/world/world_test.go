@@ -163,3 +163,22 @@ func TestRunRejectsInvalidOptions(t *testing.T) {
 		}
 	}
 }
+
+// TestRunsDrainBeforeAudit requires every run that reaches the audit phase to
+// have delivered every message to a protocol node first: a duplicate or
+// delayed message still queued at the audit could post after it.
+func TestRunsDrainBeforeAudit(t *testing.T) {
+	const seeds = 40
+	for seed := uint64(1); seed <= seeds; seed++ {
+		out, err := world.Run(world.Options{Seed: seed})
+		if err != nil {
+			t.Fatalf("seed %d: %v", seed, err)
+		}
+		if v := out.Result.Violation; v != nil {
+			t.Fatalf("seed %d: %s: %s", seed, v.Invariant, v.Detail)
+		}
+		if n := out.Result.InFlight; n != 0 {
+			t.Fatalf("seed %d: audited with %d messages to protocol nodes still queued", seed, n)
+		}
+	}
+}

@@ -242,7 +242,7 @@ func (p *Profile) drawClocks(r *Rand) {
 }
 
 // profileVersion is the first byte of an encoded profile.
-const profileVersion = 2
+const profileVersion = 3
 
 // fields lists the profile values in encoding order.
 func (p *Profile) fields() []int64 {
