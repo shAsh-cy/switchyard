@@ -15,7 +15,7 @@ Every `*.txt` file in this directory is read. One seed per line:
 
 - `seed` is a decimal `uint64`.
 - `profile` is optional and names a fault profile (`swarm`, `calm`, `lossy`,
-  `partitions`, `crashy`, `clocks`). It defaults to `swarm`.
+  `partitions`, `crashy`, `clocks`, `timeouts`). It defaults to `swarm`.
 - `<mutation>:<invariant>`, for example `M04:I3`, makes the line a mutation
   seed: the run enables that mutation, and `TestMutationCorpus` requires that
   invariant to be the first one violated. Mutation seeds run only in builds
