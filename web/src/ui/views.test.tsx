@@ -17,6 +17,7 @@ import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
 import { InvariantID } from "../gen/constants.ts";
+import { isMutationName } from "../engine/sim/params.ts";
 import { STORIES, type StoryInfo } from "../fixtures/catalog.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -177,6 +178,19 @@ describe("views", () => {
       svc.hunt.status.set({ kind: "cancelled", request, progress: progress(500) });
     });
     expect(region?.textContent).toBe("Cancelled");
+  });
+
+  it("hunt warns before hunting a mutation no measured search detected", () => {
+    const missed = mutationTable.mutations.find((m) => m.detected === 0);
+    const caught = mutationTable.mutations.find((m) => m.detected > 0);
+    if (!mutationTable.measured || missed === undefined || caught === undefined || !isMutationName(missed.id) || !isMutationName(caught.id)) {
+      throw new Error("the measured table has a detected and an undetected mutation");
+    }
+    const warned = render(<HuntView preset={missed.id} />);
+    expect(warned.querySelector("[data-testid='hunt-undetected']")?.textContent).toContain(`No invariant caught ${missed.id} in ${String(missed.searches)} measured searches`);
+    warned.remove();
+    const quiet = render(<HuntView preset={caught.id} />);
+    expect(quiet.querySelector("[data-testid='hunt-undetected']")).toBeNull();
   });
 
   it("hunt draws one row per worker from the engine's lanes, with the violating seed", () => {
