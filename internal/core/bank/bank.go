@@ -226,35 +226,60 @@ func answer(r core.Result, why core.Reason, amount core.Paise) outcome {
 type decider func(b *Bank, m *core.Message, rec *txnRec) outcome
 
 // request runs one switch request through the inbox and the state table.
-// Mutation M01 skips the inbox here and decides a duplicate from an empty
-// transaction record.
+// Mutation M01 skips the inbox replay here, leaving duplicates to the state
+// table. Mutation M12 skips the inbox for a DebitReserve or Credit and
+// decides it from an empty record, so neither the inbox nor the state table
+// refuses a second one.
 func (b *Bank) request(m *core.Message, decide decider) error {
 	if m.From != core.NodeSwitch {
 		b.ignore(m)
 		return nil
 	}
 	old := b.txns[m.Txn]
-	if b.env.Mut.Has(mutation.M01) {
+	if b.env.Mut.Has(mutation.M12) {
 		// DebitReserve and Credit open their side of a transaction, so
-		// they are decided as new requests.
-		switch {
-		case m.Kind == core.MsgDebitReserve:
-			old.debit = core.DebitNone
-		case m.Kind == core.MsgCredit:
-			old.credit = core.CreditNone
-		case b.replay(m):
+		// they are decided as new requests, without the inbox.
+		if forget(m.Kind, &old) {
+			return b.decide(m, &old, decide)
+		}
+	}
+	if !b.env.Mut.Has(mutation.M01) {
+		if b.replay(m) {
 			return nil
 		}
-	} else if b.replay(m) {
-		return nil
 	}
-	next := old
+	return b.decide(m, &old, decide)
+}
+
+// forget clears the side of old that a request of kind k opens and reports
+// whether k opens one. Only mutation M12 calls it.
+func forget(k core.MsgKind, old *txnRec) bool {
+	switch k {
+	case core.MsgDebitReserve:
+		old.debit = core.DebitNone
+		return true
+	case core.MsgCredit:
+		old.credit = core.CreditNone
+		return true
+	case core.MsgNone, core.MsgClientPay, core.MsgClientStatus, core.MsgClientReply,
+		core.MsgPay, core.MsgStatus, core.MsgStatusReply,
+		core.MsgDebitCommit, core.MsgDebitVoid, core.MsgCreditCancel, core.MsgOpenAccount,
+		core.MsgReserveReply, core.MsgCommitReply, core.MsgVoidReply,
+		core.MsgCreditReply, core.MsgCancelReply, core.MsgOpenReply:
+	}
+	return false
+}
+
+// decide applies the state table to a request that the inbox did not
+// answer and commits the outcome.
+func (b *Bank) decide(m *core.Message, old *txnRec, decide decider) error {
+	next := *old
 	o := decide(b, m, &next)
 	if o.ignore {
 		b.ignore(m)
 		return nil
 	}
-	return b.commitStep(m, &old, &next, &o)
+	return b.commitStep(m, old, &next, &o)
 }
 
 // replay re-sends the recorded reply of a request that was already applied.

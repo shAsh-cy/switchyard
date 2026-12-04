@@ -34,7 +34,7 @@ func TestReplayRejectsBadArguments(t *testing.T) {
 		{"18446744073709551616", "calm", ""},
 		{"x", "calm", ""},
 		{"1", "nope", ""},
-		{"1", "calm", "M11"},
+		{"1", "calm", "M99"},
 	}
 	for _, c := range cases {
 		if _, err := replay(c.seed, c.profile, c.mutations); err == nil {

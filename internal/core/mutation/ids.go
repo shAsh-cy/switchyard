@@ -16,7 +16,7 @@ import (
 // ID names one injected bug.
 type ID uint8
 
-// The ten mutations. See docs/MUTATIONS.md for each bug and its catcher.
+// The mutations. See docs/MUTATIONS.md for each bug and its catcher.
 const (
 	M01 ID = 1  // bank skips inbox dedup
 	M02 ID = 2  // switch commits state and outbox separately
@@ -28,25 +28,27 @@ const (
 	M08 ID = 8  // switch derives a fresh msg_id on every retry
 	M09 ID = 9  // recovery accepts a torn WAL record
 	M10 ID = 10 // switch does not re-arm timers after a restart
+	M11 ID = 11 // switch records a reversed payment as FAILED
+	M12 ID = 12 // bank decides a repeated DebitReserve or Credit as new
 	// Count is the number of mutations.
-	Count = 10
+	Count = 12
 )
 
 // ErrDisabled reports a request to enable mutations in a binary built
 // without the mutation build tag.
 var ErrDisabled = errors.New("mutation: mutations are not compiled into this binary")
 
-// ErrUnknown reports a mutation name that is not M01..M10.
+// ErrUnknown reports a mutation name that is not M01 to M12.
 var ErrUnknown = errors.New("mutation: unknown mutation")
 
-// Name returns "M01".."M10".
+// Name returns "M01", "M02", and so on.
 func (id ID) Name() string {
 	const width = 2
 	s := strconv.Itoa(int(id))
 	return "M" + strings.Repeat("0", width-len(s)) + s
 }
 
-// ParseID parses "M01".."M10" (case-insensitive).
+// ParseID parses a mutation name such as "M01" (case-insensitive).
 func ParseID(s string) (ID, error) {
 	if len(s) != 3 || (s[0] != 'M' && s[0] != 'm') {
 		return 0, ErrUnknown

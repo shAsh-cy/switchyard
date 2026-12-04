@@ -112,3 +112,14 @@ func TestM10RecoverArmsNoTimers(t *testing.T) {
 		t.Fatalf("recover armed %+v, want nothing", armed)
 	}
 }
+
+// TestM11ReversalReportedFailed shows that a VOIDED result moves the switch
+// to FAILED instead of REVERSED.
+func TestM11ReversalReportedFailed(t *testing.T) {
+	f := mutated(t, mutation.M11)
+	f.drive(core.SwitchReversalPending)
+	f.apply(inVoided)
+	if f.state() != core.SwitchFailed {
+		t.Fatalf("state %s, want FAILED", f.state())
+	}
+}

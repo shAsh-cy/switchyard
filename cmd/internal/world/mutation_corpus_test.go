@@ -25,7 +25,8 @@ func mutationEntries(t *testing.T) []world.CorpusEntry {
 }
 
 // TestMutationCorpus replays every mutation seed with its mutation and
-// requires the expected invariant to fire. Every mutation has a seed.
+// requires the expected invariant to fire. Every mutation has a seed, except
+// those documented as undetected (world.Undetected).
 func TestMutationCorpus(t *testing.T) {
 	if !mutation.Enabled {
 		t.Skip("needs -tags mutation")
@@ -45,7 +46,7 @@ func TestMutationCorpus(t *testing.T) {
 		})
 	}
 	for _, id := range mutation.All() {
-		if !covered[id.Name()] {
+		if !covered[id.Name()] && !world.Undetected(id) {
 			t.Errorf("no corpus seed for %s", id.Name())
 		}
 	}
@@ -71,6 +72,12 @@ func TestMutationCorpusHasTableExamples(t *testing.T) {
 	}
 	if !table.Measured {
 		t.Skip("the table has not been measured")
+	}
+	if len(table.Mutations) != mutation.Count {
+		// The examples were measured for another mutation set, so they
+		// cannot be checked until make mutation-table runs again.
+		t.Skipf("the table lists %d mutations but there are %d: run make mutation-table",
+			len(table.Mutations), mutation.Count)
 	}
 	entries := mutationEntries(t)
 	for _, row := range table.Mutations {

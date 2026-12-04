@@ -1,6 +1,7 @@
 # Mutation seeds: the example seed of each mutation in docs/MUTATIONS.md,
 # found by make mutation-table. Format: see README.md in this directory.
-14000000099 swarm M01:I2   # bank skips inbox dedup
+# M01 (inbox replay only) is documented as undetected; seed 14000000099 was
+# its example when M01 also bypassed the state table, which is now M12.
 10000000071 swarm M02:I8   # state and outbox in separate commits
 13000000121 swarm M03:I7   # void without tombstone
 1000000040  swarm M04:I3   # late RESERVED accepted
@@ -10,3 +11,5 @@
 3000000022  swarm M08:I8   # fresh msg_id per retry
 4000000029  swarm M09:I3   # torn WAL record accepted
 12000000101 swarm M10:I8   # timers not re-armed
+1           swarm M11:I9   # reversal reported as FAILED
+14000000099 swarm M12:I2   # repeated reserve or credit decided as new

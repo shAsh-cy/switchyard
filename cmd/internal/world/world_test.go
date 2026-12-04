@@ -104,7 +104,7 @@ func TestReadCorpusErrors(t *testing.T) {
 		"too many fields":   "5 calm M04:I3 extra\n",
 		"bad seed":          "five\n",
 		"negative seed":     "-1\n",
-		"unknown mutation":  "5 M11:I3\n",
+		"unknown mutation":  "5 M99:I3\n",
 		"unknown invariant": "5 M04:I10\n",
 		"profile last":      "5 M04:I3 calm\n",
 	}
@@ -127,8 +127,8 @@ func TestParseMutations(t *testing.T) {
 	if err != nil || s.Bits() != 0 {
 		t.Fatalf("empty list: %v %v", s, err)
 	}
-	if _, err := world.ParseMutations("M11"); !errors.Is(err, mutation.ErrUnknown) {
-		t.Fatalf("M11: err = %v", err)
+	if _, err := world.ParseMutations("M99"); !errors.Is(err, mutation.ErrUnknown) {
+		t.Fatalf("M99: err = %v", err)
 	}
 	s, err = world.ParseMutations("M01, m04")
 	if !mutation.Enabled {
