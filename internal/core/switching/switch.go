@@ -258,7 +258,7 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 	s.next.state = next
 	s.next.req = request(id, t, next)
 	s.ev = core.Event{Kind: core.EvTransition, Node: s.env.Node, Txn: id, StateFrom: t.state.Code(), StateTo: next.Code()}
-	if err := s.commit(id, &s.next); err != nil {
+	if err := s.settle(id); err != nil {
 		return fmt.Errorf("switch: txn %d to %s: %w", id, next, err)
 	}
 	*t = s.next
@@ -272,6 +272,33 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 		s.armRetry(id, t)
 	}
 	return nil
+}
+
+// settle commits s.next and then, if it is terminal, notifies the PSP. The
+// notification is sent only after the commit, so the PSP never learns an
+// outcome that a crash could still undo.
+func (s *Switch) settle(id core.TxnID) error {
+	if err := s.commit(id, &s.next); err != nil {
+		return err
+	}
+	s.notify(id, s.next.state)
+	return nil
+}
+
+// notify sends the PSP an unsolicited StatusReply for a terminal state
+// (ADR 0016). It is a hint: it has no outbox entry, is never re-sent, and
+// is not recovered. The PSP's Status polling remains the mechanism that
+// guarantees it learns the outcome.
+func (s *Switch) notify(id core.TxnID, st core.SwitchState) {
+	if !st.Terminal() {
+		return
+	}
+	s.out = core.Message{
+		ID: core.MsgIDFor(id, core.StepNotify), Txn: id, Kind: core.MsgStatusReply,
+		From: s.env.Node, To: core.NodePSP, Status: st.Status(),
+	}
+	s.env.Auth.Seal(&s.out)
+	s.env.Net.Send(&s.out)
 }
 
 // commit writes the transaction record, its outbox entry, and the staged

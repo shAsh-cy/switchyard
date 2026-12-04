@@ -4,8 +4,10 @@
 //
 // The PSP persists one record per idempotency key before it sends Pay. It
 // re-sends Pay with backoff until any StatusReply acknowledges it, then polls
-// Status with backoff until it holds a terminal status. It only ever reports
-// a terminal status copied from a StatusReply.
+// Status with backoff until it holds a terminal status. The switch also
+// notifies it of a terminal status without being asked (ADR 0016), which
+// usually ends the polling early. It only ever reports a terminal status
+// copied from a StatusReply.
 //
 // # Persisted encodings
 //
@@ -227,12 +229,14 @@ func (p *PSP) submit(m *core.Message) error {
 	return nil
 }
 
-// statusReply handles the switch's answer to Pay or Status. Terminal
-// statuses are copied, never inferred.
+// statusReply handles the switch's answer to Pay or Status, and its
+// unsolicited terminal notification (ADR 0016). Terminal statuses are
+// copied, never inferred. A terminal status is a stable fact (I5), so it is
+// accepted whether or not the PSP asked for it; a notification that is not
+// terminal is ignored.
 func (p *PSP) statusReply(m *core.Message) error {
 	r := p.byTxn[m.Txn]
-	if r == nil || r.state.Terminal() ||
-		(m.ID != core.MsgIDFor(m.Txn, core.StepPay) && m.ID != core.MsgIDFor(m.Txn, core.StepStatus)) {
+	if r == nil || r.state.Terminal() || !answers(m) {
 		p.ignore(m)
 		return nil
 	}
@@ -257,6 +261,18 @@ func (p *PSP) statusReply(m *core.Message) error {
 	}
 	p.ignore(m)
 	return nil
+}
+
+// answers reports whether m is a StatusReply the PSP acts on: the answer to
+// its Pay or Status, or a terminal notification from the switch.
+func answers(m *core.Message) bool {
+	switch m.ID {
+	case core.MsgIDFor(m.Txn, core.StepPay), core.MsgIDFor(m.Txn, core.StepStatus):
+		return true
+	case core.MsgIDFor(m.Txn, core.StepNotify):
+		return m.Status.Terminal()
+	}
+	return false
 }
 
 // clientStatus answers a ClientStatus with the current status of the key,

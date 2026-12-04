@@ -126,6 +126,9 @@ func describeSend(e *core.Event) string {
 	if statusKinds[e.Msg] {
 		b.WriteString(", status " + core.PaymentStatus(e.StateTo).String())
 	}
+	if e.Msg == core.MsgStatusReply && e.MsgID.Step() == core.StepNotify {
+		b.WriteString(", unsolicited")
+	}
 	if reason := core.Reason(e.StateFrom); reason != core.ReasonNone {
 		b.WriteString(", reason " + reason.String())
 	}
