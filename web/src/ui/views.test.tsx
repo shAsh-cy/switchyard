@@ -400,7 +400,8 @@ describe("views", () => {
     const states = [...el.querySelectorAll("[data-testid='status-timeline'] li[data-state]")];
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
     expect(states[1]?.textContent).toContain("+4 ms");
-    expect(states[2]?.textContent).toContain("+2.00 s on timer CreditDeadline");
+    expect(states[2]?.textContent).toContain("+2.00 s");
+    expect(states[2]?.textContent).toContain("timer CreditDeadline");
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
   });
 

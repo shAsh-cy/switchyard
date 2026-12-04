@@ -1,0 +1,113 @@
+import { curlFor, type AccountSummary, type ApiCall, type Payment, type SwitchStateName } from "../api/sandbox.ts";
+import { formatPaise } from "./units.ts";
+
+/**
+ * View models of the sandbox page: the payment's exchange as a time-ordered
+ * sequence, the curl log, and account labels. The API returns, per payment,
+ * the switch's transitions with their time and cause (the message or timer
+ * that caused each); it returns no record of the requests the switch sent,
+ * so the sequence shows only what the switch received.
+ */
+
+/** What caused a transition, parsed from its cause text ("ReserveReply RESERVED from bank1", "timer CreditDeadline"). */
+export type Cause =
+  | { readonly kind: "message"; readonly label: string; readonly from: string }
+  | { readonly kind: "timer"; readonly label: string }
+  | { readonly kind: "other"; readonly label: string };
+
+export function parseCause(cause: string | undefined): Cause | null {
+  if (cause === undefined || cause.trim() === "") return null;
+  const text = cause.trim();
+  const timer = /^timer\s+(.+)$/.exec(text);
+  if (timer !== null) return { kind: "timer", label: timer[1] ?? text };
+  const msg = /^(.+?)\s+from\s+([a-z][a-z0-9]*)$/.exec(text);
+  if (msg !== null) return { kind: "message", label: msg[1] ?? text, from: msg[2] ?? "" };
+  return { kind: "other", label: text };
+}
+
+export interface SequenceRow {
+  readonly state: SwitchStateName;
+  /** Milliseconds since the payment was created. */
+  readonly ms: number;
+  readonly cause: Cause | null;
+}
+
+export interface PaymentSequence {
+  /** psp, switch, then the banks in name order. */
+  readonly lanes: readonly string[];
+  readonly rows: readonly SequenceRow[];
+}
+
+const bankOf = (accounts: readonly AccountSummary[], id: string) => accounts.find((a) => a.id === id)?.bank;
+
+/** The payment's transitions in time order, with the lanes they involve: the PSP, the switch, the payer's and payee's banks, and any other sender. */
+export function paymentSequence(p: Payment, accounts: readonly AccountSummary[]): PaymentSequence {
+  const created = Date.parse(p.created_at);
+  const rows = p.transitions
+    .map((t, i) => ({ i, row: { state: t.state, ms: Math.max(0, Date.parse(t.at) - created), cause: parseCause(t.cause) } }))
+    .sort((a, b) => a.row.ms - b.row.ms || a.i - b.i)
+    .map((x) => x.row);
+  const banks = new Set<string>();
+  for (const id of [p.payer, p.payee]) {
+    const b = bankOf(accounts, id);
+    if (b !== undefined) banks.add(b);
+  }
+  for (const r of rows) {
+    if (r.cause?.kind === "message" && r.cause.from !== "psp" && r.cause.from !== "switch") banks.add(r.cause.from);
+  }
+  return { lanes: ["psp", "switch", ...[...banks].sort()], rows };
+}
+
+/** "+0 ms", "+12 ms", "+2.00 s". */
+export function formatOffset(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 1) return "+0 ms";
+  return ms < 1000 ? `+${String(Math.round(ms))} ms` : `+${(ms / 1000).toFixed(2)} s`;
+}
+
+export interface CurlEntry {
+  readonly command: string;
+  /** Consecutive identical calls shown once. */
+  readonly count: number;
+  /** The latest payment request, shown first whatever came after it. */
+  readonly pinned: boolean;
+}
+
+/**
+ * The curl log, newest first, with runs of identical commands collapsed and
+ * the latest payment POST moved to the top, since it is the request the
+ * reader just made; the account reads that follow it would push it away.
+ */
+export function curlLog(calls: readonly ApiCall[]): CurlEntry[] {
+  const newest = [...calls].reverse();
+  const pinIndex = newest.findIndex((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/v1/payments"));
+  const pinned = pinIndex < 0 ? null : newest[pinIndex];
+  const rest = pinIndex < 0 ? newest : newest.filter((_, i) => i !== pinIndex);
+  const out: CurlEntry[] = pinned === null || pinned === undefined ? [] : [{ command: curlFor(pinned), count: 1, pinned: true }];
+  for (const c of rest) {
+    const command = curlFor(c);
+    const last = out.at(-1);
+    if (last !== undefined && !last.pinned && last.command === command) out[out.length - 1] = { ...last, count: last.count + 1 };
+    else out.push({ command, count: 1, pinned: false });
+  }
+  return out;
+}
+
+/** "bank1 savings (9,500.00)": the label, with the bank only when the label does not already name it. */
+export function accountOption(a: AccountSummary): string {
+  const name = a.label.startsWith(a.bank) ? a.label : `${a.bank} ${a.label}`;
+  return `${name} (${formatPaise(BigInt(a.available))})`;
+}
+
+/** The first account in another bank than the payer's, so the default payment crosses banks. */
+export function defaultPayee(accounts: readonly AccountSummary[], payer: string): string {
+  const bank = bankOf(accounts, payer);
+  return (accounts.find((a) => a.id !== payer && a.bank !== bank) ?? accounts.find((a) => a.id !== payer))?.id ?? "";
+}
+
+/** A server message as a sentence: capitalised, ending in a full stop. */
+export function sentence(text: string): string {
+  const t = text.trim();
+  if (t === "") return t;
+  const s = t.charAt(0).toUpperCase() + t.slice(1);
+  return /[.!?]$/.test(s) ? s : `${s}.`;
+}

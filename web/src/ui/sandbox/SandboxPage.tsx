@@ -1,11 +1,13 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
-import { SCENARIOS, curlFor, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
+import { SCENARIOS, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
+import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
+import { accountOption, curlLog, defaultPayee, sentence } from "../../engine/model/sandboxView.ts";
 import type { SandboxError, SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Select, Stat, Status, TextInput, type ChipTone } from "../components/index.ts";
-import { StatusTimeline } from "./StatusTimeline.tsx";
+import { PaymentSequence } from "./PaymentSequence.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
   none: "A normal payment: reserve, credit, commit; ends COMPLETED.",
@@ -53,7 +55,7 @@ export function SandboxPage() {
           <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} />
         </div>
       )}
-      {s.payment !== null && <PaymentResult payment={s.payment} polling={s.busy === "polling"} />}
+      {s.payment !== null && <PaymentResult payment={s.payment} accounts={s.accounts} polling={s.busy === "polling"} />}
       {s.calls.length > 0 && <Calls state={s} />}
     </div>
   );
@@ -108,10 +110,11 @@ function ErrorCard({ error }: { readonly error: SandboxError }) {
         {error.status !== null && <Chip><span className="num">HTTP {error.status}</span></Chip>}
         {error.code !== null && <Chip><span className="num">{error.code}</span></Chip>}
       </p>
-      <p className="mt-1 text-sm">{error.detail}</p>
+      <p className="mt-1 text-sm">{sentence(error.detail)}</p>
       {error.retryAfter !== null && (
         <p className="mt-1 text-sm text-muted" data-testid="retry-after">
-          The server asks to wait {error.retryAfter} {error.retryAfter === 1 ? "second" : "seconds"} before trying again.
+          The server asks to wait {error.retryAfter < 60 ? "" : `${formatSeconds(error.retryAfter)} (`}
+          {error.retryAfter} {error.retryAfter === 1 ? "second" : "seconds"}{error.retryAfter < 60 ? "" : ")"} before trying again.
         </p>
       )}
     </Card>
@@ -120,23 +123,24 @@ function ErrorCard({ error }: { readonly error: SandboxError }) {
 
 function CreateCard({ state }: { readonly state: SandboxState }) {
   const svc = useServices();
+  const ready = state.connection.kind === "online";
   return (
     <Card className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-testid="sandbox-create">
       <div>
         <h2 className="text-md font-semibold">Create a sandbox</h2>
         <p className="mt-1 max-w-prose text-sm text-muted">
-          A sandbox is a tenant of its own with seeded accounts in two banks, an API key that is shown once, and an
-          expiry. Nothing is shared with other sandboxes, and all money is fake.
+          A sandbox is a tenant of its own with two seeded accounts in each of three banks, an API key that is shown once,
+          and an expiry. Nothing is shared with other sandboxes, and all money is fake.
         </p>
       </div>
       <Button
         variant="primary"
         icon="sandbox"
-        disabled={state.busy !== null || state.connection.kind === "checking"}
+        disabled={state.busy !== null || !ready}
         onClick={() => void svc.sandbox.createSandbox()}
         data-testid="create-sandbox"
       >
-        {state.busy === "creating" ? "Creating" : "Create a sandbox"}
+        {state.busy === "creating" ? "Creating" : ready ? "Create a sandbox" : "Waiting for the server"}
       </Button>
     </Card>
   );
@@ -153,7 +157,9 @@ function SandboxCard({ state }: { readonly state: SandboxState }) {
         <h2 id="sandbox-title" className="text-md font-semibold">Sandbox <span className="num">{sb.sandbox_id}</span></h2>
         <Button size="sm" disabled={state.busy !== null} onClick={() => void svc.sandbox.createSandbox()} data-testid="new-sandbox">New sandbox</Button>
       </div>
-      <p className="mt-1 text-sm text-muted">Expires {new Date(sb.expires_at).toLocaleString("en-GB", { timeZone: "UTC" })} UTC.</p>
+      <p className="mt-1 text-sm text-muted" data-testid="expires">
+        Expires <time dateTime={sb.expires_at}>{formatUtc(sb.expires_at)}</time> ({formatUntil(sb.expires_at, Date.now())}).
+      </p>
       <div className="mt-3">
         <p className="ui-label">API key, shown once</p>
         <div className="flex min-w-0 items-center gap-2">
@@ -200,7 +206,7 @@ function SandboxCard({ state }: { readonly state: SandboxState }) {
 function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSummary[]; readonly busy: SandboxState["busy"] }) {
   const svc = useServices();
   const [payer, setPayer] = useState(accounts[0]?.id ?? "");
-  const [payee, setPayee] = useState(accounts[1]?.id ?? "");
+  const [payee, setPayee] = useState(defaultPayee(accounts, accounts[0]?.id ?? ""));
   const [amount, setAmount] = useState("500.00");
   const [scenario, setScenario] = useState<Scenario>("none");
   const paise = /^\d{1,9}(\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
@@ -213,7 +219,7 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
   };
 
   const accountOptions = accounts.map((a) => (
-    <option key={a.id} value={a.id}>{a.bank} {a.label} ({formatPaise(BigInt(a.available))})</option>
+    <option key={a.id} value={a.id}>{accountOption(a)}</option>
   ));
 
   return (
@@ -261,7 +267,7 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
   );
 }
 
-function PaymentResult({ payment, polling }: { readonly payment: Payment; readonly polling: boolean }) {
+function PaymentResult({ payment, accounts, polling }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[]; readonly polling: boolean }) {
   return (
     <Card aria-labelledby="payment-title" className="space-y-4" data-testid="payment-result" data-status={payment.status}>
       <div className="flex flex-wrap items-center gap-2">
@@ -276,8 +282,12 @@ function PaymentResult({ payment, polling }: { readonly payment: Payment; readon
         <Stat label="Payee" value={<span className="num block truncate text-sm" title={payment.payee}>{payment.payee}</span>} />
       </dl>
       <div>
-        <h3 className="ui-label">Switch states</h3>
-        <StatusTimeline payment={payment} pending={!isTerminal(payment)} />
+        <h3 className="text-sm font-semibold">Timeline</h3>
+        <p className="mb-3 max-w-prose text-xs text-muted">
+          Each row is a state change at the switch, at its time since the payment was created, with the message or timer
+          that caused it. The API reports what the switch received; it does not report the requests the switch sent.
+        </p>
+        <PaymentSequence payment={payment} accounts={accounts} pending={!isTerminal(payment)} />
       </div>
     </Card>
   );
@@ -287,26 +297,45 @@ function PaymentResult({ payment, polling }: { readonly payment: Payment; readon
 const RECENT_CALLS = 4;
 
 function Calls({ state }: { readonly state: SandboxState }) {
+  const svc = useServices();
   const [all, setAll] = useState(false);
-  const newest = state.calls.map((c, i) => ({ c, i })).reverse();
-  const shown = all ? newest : newest.slice(0, RECENT_CALLS);
+  const [copied, setCopied] = useState<string | null>(null);
+  const log = curlLog(state.calls);
+  const shown = all ? log : log.slice(0, RECENT_CALLS);
   return (
     <Card aria-labelledby="curl-title" data-testid="curl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 id="curl-title" className="text-sm font-semibold">Equivalent curl commands</h2>
-          <p className="text-xs text-muted">Set SWITCHYARD_API_KEY to the sandbox key first. Newest first.</p>
+          <p className="text-xs text-muted">
+            Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. The latest payment first, then the
+            rest newest first; repeats are counted.
+          </p>
         </div>
-        {newest.length > RECENT_CALLS && (
+        {log.length > RECENT_CALLS && (
           <Button size="sm" aria-expanded={all} onClick={() => { setAll(!all); }}>
-            {all ? "Show the newest" : `Show all ${String(newest.length)}`}
+            {all ? "Show the newest" : `Show all ${String(log.length)}`}
           </Button>
         )}
       </div>
       <ol className="mt-2 space-y-2">
-        {shown.map(({ c, i }) => (
-          <li key={i}>
-            <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-2 text-xs">{curlFor(c)}</pre>
+        {shown.map((e, i) => (
+          <li key={i} className="flex min-w-0 items-start gap-2" data-testid="curl-entry" data-pinned={e.pinned ? "true" : undefined}>
+            <pre className="min-w-0 flex-1 rounded-sm border border-border bg-bg p-2 text-xs break-all whitespace-pre-wrap">{e.command}</pre>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <Button
+                size="sm"
+                icon="copy"
+                aria-label={`Copy command ${String(i + 1)}`}
+                onClick={() => {
+                  void svc.copy(e.command).then((ok) => { setCopied(ok ? e.command : null); });
+                }}
+              >
+                {copied === e.command ? "Copied" : "Copy"}
+              </Button>
+              {e.count > 1 && <Chip><span className="num">x{e.count}</span></Chip>}
+              {e.pinned && <Chip tone="accent">latest payment</Chip>}
+            </div>
           </li>
         ))}
       </ol>
@@ -315,26 +344,39 @@ function Calls({ state }: { readonly state: SandboxState }) {
 }
 
 function Unconfigured() {
+  const [setup, setSetup] = useState(false);
   return (
-    <Card className="space-y-2" data-testid="sandbox-unconfigured">
+    <Card className="space-y-3" data-testid="sandbox-unconfigured">
       <h1 className="text-lg font-semibold">Sandbox API</h1>
-      <p className="max-w-prose text-muted">
-        This build has no sandbox server configured. Build the web app with <code className="num">VITE_API_URL</code> set to
-        the server&apos;s base URL, or run the server locally:
+      <p className="max-w-prose">
+        This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
+        browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
       </p>
-      <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs">{`# from the repository root
+      <p className="max-w-prose text-sm text-muted">
+        To run the sandbox yourself, start it locally with <code className="num">make dev</code> from the repository root.
+      </p>
+      <Button size="sm" variant="ghost" icon={setup ? "chevron-up" : "chevron-down"} aria-expanded={setup} aria-controls="sandbox-setup" onClick={() => { setSetup(!setup); }}>
+        Setup details
+      </Button>
+      {setup && (
+        <div id="sandbox-setup" className="space-y-2">
+          <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs">{`# from the repository root
 make dev
 
 # or, by hand: copy .env.example to .env, fill in the keys, then
 set -a; . ./.env; set +a
 go run ./cmd/switchyard-server
 VITE_API_URL=http://localhost:8080 npm --prefix web run dev`}</pre>
-      <p className="text-sm text-muted">
-        The server needs SWITCHYARD_KEY_PEPPER and SWITCHYARD_LINK_KEY, or the -dev flag to generate them for one
-        process. SWITCHYARD_WEB_ORIGIN must name this app&apos;s origin for the browser to call it. Without
-        SWITCHYARD_DATABASE_URL it keeps state in memory, lost when it exits; SWITCHYARD_ADDR defaults to :8080 (see
-        .env.example). The recorder, hunt, and bug gallery work without the server.
-      </p>
+          <p className="max-w-prose text-sm text-muted">
+            Build the web app with <code className="num">VITE_API_URL</code> set to the server&apos;s base URL. The server needs{" "}
+            <code className="num">SWITCHYARD_KEY_PEPPER</code> and <code className="num">SWITCHYARD_LINK_KEY</code>, or the{" "}
+            <code className="num">-dev</code> flag to generate them for one process. <code className="num">SWITCHYARD_WEB_ORIGIN</code>{" "}
+            must name this app&apos;s origin for the browser to call it. Without <code className="num">SWITCHYARD_DATABASE_URL</code>{" "}
+            it keeps state in memory, lost when it exits; <code className="num">SWITCHYARD_ADDR</code> defaults to :8080 (see
+            .env.example).
+          </p>
+        </div>
+      )}
     </Card>
   );
 }
