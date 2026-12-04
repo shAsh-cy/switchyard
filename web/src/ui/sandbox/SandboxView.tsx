@@ -114,7 +114,8 @@ export function SandboxView() {
 }
 
 function ConnectionLine({ base }: { readonly base: string }) {
-  const c = useStore(useServices().sandbox.state).connection;
+  const sandbox = useServices().sandbox;
+  const c = useStore(sandbox.state).connection;
   switch (c.kind) {
     case "idle":
     case "checking":
@@ -123,13 +124,18 @@ function ConnectionLine({ base }: { readonly base: string }) {
       return (
         <>
           <Status tone="warn">Waking the sandbox</Status>{" "}
-          <span className="text-dim">The free-tier server sleeps when idle and takes up to a minute to start. The simulator views work meanwhile.</span>
+          <span className="text-dim">The free-tier server sleeps when idle and takes up to a minute to start. Checking again with increasing delays. The simulator views work meanwhile.</span>
         </>
       );
     case "online":
       return <Status tone="ok">Connected to {base}</Status>;
     case "offline":
-      return <><Status tone="bad">Unreachable</Status> <span className="text-dim">{c.message}</span></>;
+      return (
+        <>
+          <Status tone="bad">Unreachable</Status> <span className="text-dim">{c.message}</span>{" "}
+          <button type="button" className="btn ml-1" onClick={() => void sandbox.connect()}>Retry</button>
+        </>
+      );
     case "unconfigured":
       return null;
   }

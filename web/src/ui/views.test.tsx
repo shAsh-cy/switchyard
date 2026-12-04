@@ -132,6 +132,39 @@ describe("views", () => {
     expect(el.querySelector("[data-testid='sandbox-unconfigured']")?.textContent).toContain("make dev");
   });
 
+  it("sandbox offers a retry when the server is unreachable", async () => {
+    let up = false;
+    const sandbox = new SandboxSession({
+      baseUrl: "http://x",
+      fetch: () => (up ? Promise.resolve(new Response("{}", { status: 200 })) : Promise.reject(new TypeError("Failed to fetch"))),
+      wakeWindowMs: 0,
+    });
+    /** Runs action, then waits until the connection reaches kind. */
+    const until = (kind: string, action: () => void = () => undefined) =>
+      act(async () => {
+        const reached = new Promise<void>((resolve) => {
+          const check = () => {
+            if (sandbox.state.get().connection.kind !== kind) return;
+            off();
+            resolve();
+          };
+          const off = sandbox.state.subscribe(check);
+          check();
+        });
+        action();
+        await reached;
+      });
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    await until("offline");
+    const connection = () => el.querySelector("[data-testid='connection']")?.textContent ?? "";
+    expect(connection()).toContain("Unreachable");
+    const retry = [...el.querySelectorAll("button")].find((b) => b.textContent === "Retry");
+    expect(retry).toBeDefined();
+    up = true;
+    await until("online", () => retry?.click());
+    expect(connection()).toContain("Connected to http://x");
+  });
+
   it("theme controller toggles the document theme", () => {
     const t = new ThemeController(null);
     expect(document.documentElement.dataset.theme).toBe("dark");

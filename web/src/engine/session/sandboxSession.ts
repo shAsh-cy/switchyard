@@ -33,12 +33,34 @@ export interface SandboxState {
 
 /** How long a health check may take before the UI says the server is waking. */
 export const WAKING_AFTER_MS = 1500;
+/**
+ * How long failed health checks are retried before the server is reported
+ * unreachable. A free-tier host refuses connections or answers with an
+ * error for up to about a minute while it starts the server.
+ */
+export const WAKE_WINDOW_MS = 75_000;
+/** The first retry delay; each later delay doubles, up to MAX_RETRY_MS. */
+export const FIRST_RETRY_MS = 2000;
+export const MAX_RETRY_MS = 15_000;
+
+/** Time source for health check retries, replaceable in tests. */
+export interface RetryClock {
+  now(): number;
+  wait(ms: number): Promise<void>;
+}
+
+const realClock: RetryClock = {
+  now: () => Date.now(),
+  wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+};
 
 export interface SandboxSessionOptions {
   readonly baseUrl: string | undefined;
   readonly fetch: FetchFn;
   readonly newKey?: () => string;
   readonly wakingAfterMs?: number;
+  readonly wakeWindowMs?: number;
+  readonly clock?: RetryClock;
 }
 
 /**
@@ -50,6 +72,8 @@ export class SandboxSession {
   private readonly api: SandboxApi | null;
   private readonly newKey: () => string;
   private readonly wakingAfterMs: number;
+  private readonly wakeWindowMs: number;
+  private readonly clock: RetryClock;
   private abort: AbortController | null = null;
 
   constructor(opts: SandboxSessionOptions) {
@@ -59,6 +83,8 @@ export class SandboxSession {
     });
     this.newKey = opts.newKey ?? (() => crypto.randomUUID());
     this.wakingAfterMs = opts.wakingAfterMs ?? WAKING_AFTER_MS;
+    this.wakeWindowMs = opts.wakeWindowMs ?? WAKE_WINDOW_MS;
+    this.clock = opts.clock ?? realClock;
     this.state = new Store<SandboxState>({
       connection: this.api === null ? { kind: "unconfigured" } : { kind: "idle" },
       sandbox: null,
@@ -78,7 +104,12 @@ export class SandboxSession {
     this.state.set({ ...this.state.get(), ...p });
   }
 
-  /** Checks /healthz once. Safe to call repeatedly; only one check runs. */
+  /**
+   * Checks /healthz until it answers, retrying failures with doubling delays
+   * for at most the wake window, during which the connection is "waking".
+   * Safe to call repeatedly; only one check runs. Call it again after
+   * "offline" to retry.
+   */
   async connect(): Promise<void> {
     const api = this.api;
     const c = this.state.get().connection.kind;
@@ -87,10 +118,20 @@ export class SandboxSession {
     const timer = setTimeout(() => {
       if (this.state.get().connection.kind === "checking") this.patch({ connection: { kind: "waking" } });
     }, this.wakingAfterMs);
-    const ok = await api.health();
+    const start = this.clock.now();
+    let delay = FIRST_RETRY_MS;
+    let ok = await api.health();
+    while (!ok && this.clock.now() - start + delay <= this.wakeWindowMs) {
+      this.patch({ connection: { kind: "waking" } });
+      await this.clock.wait(delay);
+      delay = Math.min(delay * 2, MAX_RETRY_MS);
+      // Another request (creating a sandbox) may have reached the server meanwhile.
+      ok = this.state.get().connection.kind === "online" || (await api.health());
+    }
     clearTimeout(timer);
+    const waited = Math.round((this.clock.now() - start) / 1000);
     this.patch({
-      connection: ok ? { kind: "online" } : { kind: "offline", message: `No answer from ${api.baseUrl}/healthz.` },
+      connection: ok ? { kind: "online" } : { kind: "offline", message: `No answer from ${api.baseUrl}/healthz after ${String(waited)} s.` },
     });
   }
 

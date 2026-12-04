@@ -112,6 +112,65 @@ describe("SandboxSession", () => {
     expect(s.state.get().connection.kind).toBe("online");
   });
 
+  /** A clock whose waits resolve at once and advance time by the delay. */
+  function fakeClock() {
+    let t = 0;
+    const waits: number[] = [];
+    return {
+      waits,
+      clock: {
+        now: () => t,
+        wait: (ms: number) => {
+          waits.push(ms);
+          t += ms;
+          return Promise.resolve();
+        },
+      },
+    };
+  }
+
+  /** Records every connection state the session passes through. */
+  function kinds(s: SandboxSession): string[] {
+    const seen: string[] = [];
+    s.state.subscribe(() => {
+      const k = s.state.get().connection.kind;
+      if (seen.at(-1) !== k) seen.push(k);
+    });
+    return seen;
+  }
+
+  const ok = () => Promise.resolve(new Response('{"status":"ok"}', { status: 200 }));
+  const refused = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  it("retries a refused health check with backoff while the server wakes", async () => {
+    let failures = 3;
+    const fetchFn: FetchFn = () => (failures-- > 0 ? refused() : ok());
+    const { clock, waits } = fakeClock();
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, clock, wakeWindowMs: 60_000 });
+    const seen = kinds(s);
+    await s.connect();
+    expect(seen).toEqual(["checking", "waking", "online"]);
+    expect(waits).toEqual([2000, 4000, 8000]);
+  });
+
+  it("reports unreachable once the wake window has passed, and retries on request", async () => {
+    let up = false;
+    const fetchFn: FetchFn = () => (up ? ok() : refused());
+    const { clock, waits } = fakeClock();
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, clock, wakeWindowMs: 60_000 });
+    const seen = kinds(s);
+    await s.connect();
+    expect(seen).toEqual(["checking", "waking", "offline"]);
+    expect(waits).toEqual([2000, 4000, 8000, 15_000, 15_000, 15_000]);
+    expect(waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(60_000);
+    const c = s.state.get().connection;
+    expect(c.kind === "offline" ? c.message : "").toBe("No answer from http://x/healthz after 59 s.");
+
+    up = true;
+    await s.connect();
+    expect(seen).toEqual(["checking", "waking", "offline", "checking", "online"]);
+  });
+
   it("creates a sandbox, pays, long-polls to terminal, and logs every call", async () => {
     const pending: Payment = {
       id: "txn_0000000000000001", status: "PENDING", payer: "acc_a", payee: "acc_b", amount: 100,
