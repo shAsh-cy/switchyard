@@ -35,7 +35,7 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 | UI overhaul (section 5) | P0 | not started |
 | Server latency and benchmark method (section 3) | P1 | not started |
 | Evidence gaps (4.2 to 4.4) | P1 | not started |
-| Coverage and duplication gates (section 6) | P1 | not started |
+| Coverage and duplication gates (section 6) | P1 | gates in `make coverage`, part of `make full`; first figures: Go 92.1% of statements in internal/ (only `internal/api/apitest` below 80%, at 78.6%), web engine 90.22% of lines, duplication Go 0.64% and TypeScript 0.19% (docs/QUALITY.md). Lighthouse median performance 93, accessibility 97 (budget 95, CI job added; not met yet) |
 | Group commit and idempotency in simulation (4.5) | P2 | not started |
 
 ## Environment
