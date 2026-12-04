@@ -137,7 +137,7 @@ func detectClean(f *traceFacts) (core.TxnID, bool) {
 		return 0, false
 	}
 	return f.first(func(t *txnFacts) bool {
-		return t.payer != t.payee && t.psp == core.PSPCompleted &&
+		return t.crossBank() && t.psp == core.PSPCompleted &&
 			t.path(core.SwitchInitiated, core.SwitchDebitReserved, core.SwitchCreditPosted, core.SwitchCompleted)
 	})
 }
@@ -147,7 +147,7 @@ func detectClean(f *traceFacts) (core.TxnID, bool) {
 // voided.
 func detectLostCredit(f *traceFacts) (core.TxnID, bool) {
 	return f.first(func(t *txnFacts) bool {
-		return t.dropped[core.MsgCredit] > 0 && t.posted[core.MsgCredit] == 0 && t.creditCancelled &&
+		return t.crossBank() && t.dropped[core.MsgCredit] > 0 && t.posted[core.MsgCredit] == 0 && t.creditCancelled &&
 			t.psp == core.PSPReversed &&
 			t.path(core.SwitchInitiated, core.SwitchDebitReserved, core.SwitchCreditUncertain,
 				core.SwitchReversalPending, core.SwitchReversed)
@@ -159,7 +159,7 @@ func detectLostCredit(f *traceFacts) (core.TxnID, bool) {
 // answered ALREADY_CREDITED, and the payment completed.
 func detectAlreadyCredited(f *traceFacts) (core.TxnID, bool) {
 	return f.first(func(t *txnFacts) bool {
-		return t.dropped[core.MsgCreditReply] > 0 && t.posted[core.MsgCredit] == 1 && t.alreadyCredited &&
+		return t.crossBank() && t.dropped[core.MsgCreditReply] > 0 && t.posted[core.MsgCredit] == 1 && t.alreadyCredited &&
 			t.psp == core.PSPCompleted &&
 			t.path(core.SwitchInitiated, core.SwitchDebitReserved, core.SwitchCreditUncertain,
 				core.SwitchCreditPosted, core.SwitchCompleted)
@@ -180,7 +180,7 @@ func detectRecoveredSend(f *traceFacts) (core.TxnID, bool) {
 		if !ok || !f.resent(i, txn) {
 			continue
 		}
-		if t := f.txn(txn); t.psp == core.PSPCompleted || t.psp == core.PSPReversed {
+		if t := f.txn(txn); t.crossBank() && (t.psp == core.PSPCompleted || t.psp == core.PSPReversed) {
 			return txn, true
 		}
 	}
@@ -231,11 +231,18 @@ func (f *traceFacts) resent(i int, txn core.TxnID) bool {
 func detectMoneyCreated(f *traceFacts) (core.TxnID, bool) {
 	for i := range f.events {
 		e := &f.events[i]
-		if e.Kind == core.EvViolation && core.InvariantID(e.Result) == core.InvI3 && e.Amount > 0 {
+		if e.Kind == core.EvViolation && core.InvariantID(e.Result) == core.InvI3 && e.Amount > 0 && f.txn(e.Txn).crossBank() {
 			return e.Txn, true
 		}
 	}
 	return 0, false
+}
+
+// crossBank reports whether the payment moves money between two banks. A
+// story about a payment within one bank draws both ends of every message on
+// one lane, which is hard to follow.
+func (t *txnFacts) crossBank() bool {
+	return t.payer >= core.FirstBank && t.payee >= core.FirstBank && t.payer != t.payee
 }
 
 // first returns the lowest transaction for which match holds.

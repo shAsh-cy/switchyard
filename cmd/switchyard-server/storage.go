@@ -79,7 +79,6 @@ type repository interface {
 	api.KeyRepo
 	api.AccountRepo
 	api.PaymentRepo
-	api.IdempotencyRepo
 	api.ReadModel
 	api.Pinger
 	runtime.EpochSource

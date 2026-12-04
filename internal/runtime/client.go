@@ -9,6 +9,11 @@ import (
 // KeyEvent tells a waiter what the protocol did with a client request.
 type KeyEvent struct {
 	Txn core.TxnID
+	// Fingerprint is the one the message carries: in a Pay and in an
+	// answer about an existing record, the record's; in a REJECTED reply
+	// or an UNKNOWN status, the request's. Requests with one key and
+	// different bodies tell their events apart by it.
+	Fingerprint core.Fingerprint
 	// Status is set when the PSP replied to the client; it is StatusUnknown
 	// when the event is the PSP's Pay to the switch.
 	Status core.PaymentStatus
@@ -27,28 +32,39 @@ const waiterBuffer = 4
 // from the PSP's ClientReply when the key was already known.
 type Client struct {
 	mu      sync.Mutex
-	keys    map[core.IdemKey][]chan KeyEvent
+	keys    map[keyed][]chan KeyEvent
 	replies map[core.MsgID][]chan core.Message
+}
+
+// keyed identifies the waiters of one client request body: its key and
+// fingerprint.
+type keyed struct {
+	key core.IdemKey
+	fp  core.Fingerprint
 }
 
 // NewClient returns an empty Client.
 func NewClient() *Client {
-	return &Client{keys: map[core.IdemKey][]chan KeyEvent{}, replies: map[core.MsgID][]chan core.Message{}}
+	return &Client{keys: map[keyed][]chan KeyEvent{}, replies: map[core.MsgID][]chan core.Message{}}
 }
 
 // WatchKey returns a channel that receives events for the client request
-// with key, and a function that stops watching.
-func (c *Client) WatchKey(key core.IdemKey) (<-chan KeyEvent, func()) {
+// with key and fingerprint fp, and a function that stops watching. Events
+// that carry another fingerprint, which concern a request with the same
+// key and another body, are not sent, so that they cannot fill the
+// channel before this request's own event arrives.
+func (c *Client) WatchKey(key core.IdemKey, fp core.Fingerprint) (<-chan KeyEvent, func()) {
 	ch := make(chan KeyEvent, waiterBuffer)
+	k := keyed{key, fp}
 	c.mu.Lock()
-	c.keys[key] = append(c.keys[key], ch)
+	c.keys[k] = append(c.keys[k], ch)
 	c.mu.Unlock()
 	return ch, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.keys[key] = remove(c.keys[key], ch)
-		if len(c.keys[key]) == 0 {
-			delete(c.keys, key)
+		c.keys[k] = remove(c.keys[k], ch)
+		if len(c.keys[k]) == 0 {
+			delete(c.keys, k)
 		}
 	}
 }
@@ -74,7 +90,7 @@ func (c *Client) WatchReply(id core.MsgID) (<-chan core.Message, func()) {
 // reports each Pay to the waiters of its key.
 func (c *Client) Intercept(m core.Message, out []core.Message) []core.Message {
 	if m.Kind == core.MsgPay && m.Key != 0 {
-		c.notifyKey(m.Key, KeyEvent{Txn: m.Txn})
+		c.notifyKey(m.Key, KeyEvent{Txn: m.Txn, Fingerprint: m.Fingerprint})
 	}
 	return append(out, m)
 }
@@ -82,7 +98,7 @@ func (c *Client) Intercept(m core.Message, out []core.Message) []core.Message {
 // Deliver implements ClientHandler.
 func (c *Client) Deliver(m *core.Message) {
 	if m.Kind == core.MsgClientReply {
-		c.notifyKey(m.Key, KeyEvent{Txn: m.Txn, Status: m.Status, Replied: true})
+		c.notifyKey(m.Key, KeyEvent{Txn: m.Txn, Fingerprint: m.Fingerprint, Status: m.Status, Replied: true})
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -97,7 +113,7 @@ func (c *Client) Deliver(m *core.Message) {
 func (c *Client) notifyKey(key core.IdemKey, ev KeyEvent) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, ch := range c.keys[key] {
+	for _, ch := range c.keys[keyed{key, ev.Fingerprint}] {
 		select {
 		case ch <- ev:
 		default:

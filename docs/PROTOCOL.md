@@ -258,6 +258,34 @@ own, with any other `msg_id`, or in a terminal state is ignored.
 The PSP never reports a terminal status it has not received from the switch.
 A `REJECTED` reply creates no transaction.
 
+### The HTTP API
+
+In the server, the client is the HTTP API, and this record is its only
+idempotency layer (ADR 0019): the API keeps no idempotency state of its
+own. `POST /v1/payments` maps the API key and the `Idempotency-Key` header
+to the 64-bit key with an HMAC under the server's secret, takes the
+fingerprint from the canonical request body, and sends `ClientPay` for
+every request, repeats included. The PSP's answer decides the response:
+
+- A `Pay` for the request's fingerprint means the PSP started the payment:
+  the API answers with it as a new payment.
+- A reply with a `TxnID` means the key already had a record with this
+  fingerprint: the API answers with that payment and
+  `Idempotent-Replayed: true`. Its status may have moved from `PENDING` to
+  a terminal status since an earlier answer; a terminal status never
+  changes.
+- `REJECTED` (`IDEMPOTENCY_MISMATCH`) is 422 `idempotency_key_mismatch`.
+
+Requests with one key may run at the same time; the PSP handles their
+`ClientPay` one after another, so they all wait on the same transaction.
+A request only acts on messages that carry its own fingerprint, so a
+concurrent request with another body neither answers with the payment nor
+makes it fail. A request lost after the API accepted it, before or after
+the PSP committed it, leaves at most the PSP's record; a retry with the
+same key finds it or starts the payment, never a second one. The sandbox's
+payment cap is checked only for a key the PSP does not know
+(`ClientStatus` answers `UNKNOWN`), so a repeat is answered at the cap.
+
 ## 7. Rules that make it safe
 
 - **Tombstones.** `DebitVoid` for an unseen transaction records a tombstone,

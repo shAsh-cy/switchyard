@@ -87,7 +87,10 @@ to 64 events for an actor, merges their `Storage.Update` batches into one
 PostgreSQL transaction, and holds every message and event produced by those
 steps until the transaction commits. If it fails, the held effects are
 dropped and the actor is rebuilt. The batching is the deterministic package
-`internal/groupcommit`, and the simulator runs it too: the swarm profile
+`internal/groupcommit`: each runtime drain is one of its groups, with the
+node releasing the committed effects to the transport, the observers, and
+the wall-clock timers, so only the mailbox and the timers are specific to
+the runtime. The simulator runs the same package: the swarm profile
 groups on about half of its seeds (`--group on` forces it), with up to 64
 inputs per group, every storage fault applying to the group's one record,
 and a crash dropping the whole group (ADR 0018). Mutation M17, which
@@ -120,6 +123,15 @@ holds a terminal status; that is what guarantees it learns the outcome. The
 switch also sends the terminal status once, after the commit that makes it
 durable, without an outbox entry. Rejected: a reliable push, which would add
 a second outstanding request per transaction and another state to fence.
+
+### One idempotency layer, the one the simulator checks
+
+The HTTP API keeps no idempotency state. Every payment request, repeats
+included, goes to the PSP, whose per-key record (PROTOCOL.md §6) decides
+whether it starts a payment, answers with an existing one, or is refused.
+See ADR 0019. Rejected: a lease per key in the API's database, which the
+simulator could not run, whose takeover depended on a wall clock, and which
+the PSP record already had to back up for safety.
 
 ### Deadlines lead only to tombstone-protected paths
 

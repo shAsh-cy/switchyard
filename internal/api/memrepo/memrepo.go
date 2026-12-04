@@ -16,8 +16,6 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
-type idemID struct{ keyID, key string }
-
 type ledger struct {
 	bal     api.Balance
 	entries []api.Entry
@@ -35,8 +33,6 @@ type Repo struct {
 	counts      map[core.TenantID]int
 	transitions map[core.TxnID][]runtime.Transition
 	outcomes    map[core.TxnID]core.PaymentStatus
-	idem        map[idemID]api.IdemRecord
-	hashes      map[core.IdemKey]idemID
 }
 
 // New returns an empty Repo.
@@ -46,7 +42,6 @@ func New() *Repo {
 		accounts: map[core.AccountID]api.Account{}, ledgers: map[core.AccountID]*ledger{},
 		payments: map[core.TxnID]api.Payment{}, counts: map[core.TenantID]int{},
 		transitions: map[core.TxnID][]runtime.Transition{}, outcomes: map[core.TxnID]core.PaymentStatus{},
-		idem: map[idemID]api.IdemRecord{}, hashes: map[core.IdemKey]idemID{},
 	}
 }
 
@@ -110,7 +105,6 @@ func (r *Repo) deleteSandbox(id core.TenantID) {
 	for k, key := range r.keys {
 		if key.Sandbox == id {
 			delete(r.keys, k)
-			r.deleteIdem(k)
 		}
 	}
 	for a, acct := range r.accounts {
@@ -124,15 +118,6 @@ func (r *Repo) deleteSandbox(id core.TenantID) {
 			delete(r.payments, t)
 			delete(r.transitions, t)
 			delete(r.outcomes, t)
-		}
-	}
-}
-
-func (r *Repo) deleteIdem(keyID string) {
-	for id, rec := range r.idem {
-		if id.keyID == keyID {
-			delete(r.idem, id)
-			delete(r.hashes, rec.Hash)
 		}
 	}
 }
@@ -303,58 +288,4 @@ func (r *Repo) CountPayments(_ context.Context, sandbox core.TenantID) (int, err
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.counts[sandbox], nil
-}
-
-// Begin implements api.IdempotencyRepo.
-func (r *Repo) Begin(_ context.Context, rec api.IdemRecord, now time.Time) (api.IdemRecord, api.BeginOutcome, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id := idemID{rec.KeyID, rec.Key}
-	old, ok := r.idem[id]
-	if !ok {
-		if other, taken := r.hashes[rec.Hash]; taken && other != id {
-			return api.IdemRecord{}, api.BeginCollision, nil
-		}
-		r.idem[id] = rec
-		r.hashes[rec.Hash] = id
-		return rec, api.BeginAcquired, nil
-	}
-	switch {
-	case old.Fingerprint != rec.Fingerprint:
-		return old, api.BeginMismatch, nil
-	case old.Response != nil:
-		return old, api.BeginReplay, nil
-	case now.Before(old.LockedUntil):
-		return old, api.BeginInFlight, nil
-	}
-	old.LockedUntil = rec.LockedUntil
-	r.idem[id] = old
-	return old, api.BeginAcquired, nil
-}
-
-// Complete implements api.IdempotencyRepo.
-func (r *Repo) Complete(_ context.Context, keyID, key string, resp api.StoredResponse) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id := idemID{keyID, key}
-	rec, ok := r.idem[id]
-	if !ok {
-		return api.ErrNotFound
-	}
-	resp.Body = slices.Clone(resp.Body)
-	rec.Response = &resp
-	r.idem[id] = rec
-	return nil
-}
-
-// Release implements api.IdempotencyRepo.
-func (r *Repo) Release(_ context.Context, keyID, key string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	id := idemID{keyID, key}
-	if rec, ok := r.idem[id]; ok {
-		delete(r.idem, id)
-		delete(r.hashes, rec.Hash)
-	}
-	return nil
 }

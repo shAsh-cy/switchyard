@@ -75,14 +75,11 @@ func (s Sinks) Record(o *Observation) {
 	}
 }
 
-// bufferedObserver is the core.Observer of an actor. It copies each event
-// into the drain's effects with the current wall time and cause.
-type bufferedObserver struct {
-	time  Timebase
-	fx    *effects
-	cause *Cause
-}
+// bufferedObserver is the core.Observer of an actor, and the staged
+// observer of its group. It buffers each event in the drain's group with
+// the current wall time and cause.
+type bufferedObserver struct{ n *node }
 
-func (b *bufferedObserver) Observe(e *core.Event) {
-	b.fx.events = append(b.fx.events, Observation{Event: *e, At: b.time.Now(), Cause: *b.cause})
+func (b bufferedObserver) Observe(e *core.Event) {
+	b.n.group.Observe(Observation{Event: *e, At: b.n.rt.deps.Time.Now(), Cause: b.n.cause})
 }

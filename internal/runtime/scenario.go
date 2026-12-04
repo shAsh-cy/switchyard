@@ -66,47 +66,82 @@ func UnknownPayee(bank core.NodeID) core.AccountID {
 
 // Scenarios is the transport Interceptor that implements scenario payees.
 // The API registers the scenario of a client request by its idempotency key
-// before submitting it; the PSP copies that key into Pay, which binds the
-// scenario to the transaction. Protocol code never sees the scenario.
+// and fingerprint before submitting it; the PSP copies both into Pay, which
+// binds the scenario to the transaction. Protocol code never sees the
+// scenario.
+//
+// The fingerprint is part of the registration because requests with one
+// key may run at the same time (ADR 0019): only the request whose body the
+// PSP's record holds can bind its scenario, so a concurrent request with
+// another body cannot give the payment its scenario.
 type Scenarios struct {
 	mu    sync.Mutex
 	limit int
-	byKey map[core.IdemKey]Scenario
+	byKey map[request]pending
 	byTxn map[core.TxnID]Scenario
 	held  map[core.TxnID]core.Message
+}
+
+// request identifies a client request: its idempotency key and fingerprint.
+type request struct {
+	key core.IdemKey
+	fp  core.Fingerprint
+}
+
+// pending is a registered scenario and the number of requests that
+// registered it and have not forgotten it.
+type pending struct {
+	sc    Scenario
+	count int
 }
 
 // NewScenarios returns an interceptor that tracks at most limit scenario
 // payments, counting requests not yet bound to a transaction and bound
 // transactions not yet settled together.
 func NewScenarios(limit int) *Scenarios {
-	return &Scenarios{limit: limit, byKey: map[core.IdemKey]Scenario{},
+	return &Scenarios{limit: limit, byKey: map[request]pending{},
 		byTxn: map[core.TxnID]Scenario{}, held: map[core.TxnID]core.Message{}}
 }
 
-// Expect registers the scenario of the client request with key. A normal
-// payment needs no registration.
-func (s *Scenarios) Expect(key core.IdemKey, sc Scenario) error {
+// Expect registers the scenario of the client request with key and
+// fingerprint fp. A normal payment needs no registration. Every Expect
+// is matched by a Forget once the request knows its transaction or gives
+// up; requests with the same key and fingerprint share the registration.
+func (s *Scenarios) Expect(key core.IdemKey, fp core.Fingerprint, sc Scenario) error {
 	if sc == ScenarioNone {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	r := request{key, fp}
+	p, ok := s.byKey[r]
 	// Pending requests and bound transactions share the limit, so a
 	// registered request can always be bound when its Pay passes.
-	if _, ok := s.byKey[key]; !ok && len(s.byKey)+len(s.byTxn) >= s.limit {
+	if !ok && len(s.byKey)+len(s.byTxn) >= s.limit {
 		return ErrScenarioCapacity
 	}
-	s.byKey[key] = sc
+	s.byKey[r] = pending{sc: sc, count: p.count + 1}
 	return nil
 }
 
-// Forget drops the registration of key, for a request that was never
-// submitted.
-func (s *Scenarios) Forget(key core.IdemKey) {
+// Forget drops one request's registration for key and fp; the scenario
+// stays registered while another request with them still waits. A
+// registration already bound to its transaction is gone, and Forget does
+// nothing.
+func (s *Scenarios) Forget(key core.IdemKey, fp core.Fingerprint) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.byKey, key)
+	r := request{key, fp}
+	p, ok := s.byKey[r]
+	if !ok {
+		return
+	}
+	if p.count <= 1 {
+		delete(s.byKey, r)
+		return
+	}
+	p.count--
+	s.byKey[r] = p
 }
 
 // Restore binds sc to txn directly, for payments still in flight when the
@@ -170,15 +205,16 @@ func settles(m *core.Message) bool {
 		(m.Kind == core.MsgStatusReply && m.Status.Terminal())
 }
 
-// bind moves the scenario registered for the Pay's key to its transaction.
-// Expect reserved room for it.
+// bind moves the scenario registered for the Pay's key and fingerprint to
+// its transaction. Expect reserved room for it.
 func (s *Scenarios) bind(m *core.Message) {
-	sc, ok := s.byKey[m.Key]
+	r := request{m.Key, m.Fingerprint}
+	p, ok := s.byKey[r]
 	if !ok {
 		return
 	}
-	delete(s.byKey, m.Key)
-	s.byTxn[m.Txn] = sc
+	delete(s.byKey, r)
+	s.byTxn[m.Txn] = p.sc
 }
 
 // Pending returns the number of scenario payments tracked.

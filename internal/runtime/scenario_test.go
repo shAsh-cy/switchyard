@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	scKey core.IdemKey = 77
-	scTxn core.TxnID   = 5
+	scKey core.IdemKey     = 77
+	scFP  core.Fingerprint = 78
+	scTxn core.TxnID       = 5
 )
 
 var (
@@ -21,7 +22,7 @@ var (
 )
 
 func pay() core.Message {
-	return core.Message{Kind: core.MsgPay, Txn: scTxn, Key: scKey, From: core.NodePSP, To: core.NodeSwitch,
+	return core.Message{Kind: core.MsgPay, Txn: scTxn, Key: scKey, Fingerprint: scFP, From: core.NodePSP, To: core.NodeSwitch,
 		Payer: scPayer, Payee: scPayee, Amount: 100}
 }
 
@@ -32,7 +33,7 @@ func msg(kind core.MsgKind, from, to core.NodeID) core.Message {
 func bound(t *testing.T, sc runtime.Scenario) *runtime.Scenarios {
 	t.Helper()
 	s := runtime.NewScenarios(16)
-	if err := s.Expect(scKey, sc); err != nil {
+	if err := s.Expect(scKey, scFP, sc); err != nil {
 		t.Fatal(err)
 	}
 	if out := s.Intercept(pay(), nil); len(out) != 1 || out[0] != pay() {
@@ -135,15 +136,15 @@ func TestScenarioEndsOnEveryOutcome(t *testing.T) {
 // without it.
 func TestScenarioCapacityCountsBoundPayments(t *testing.T) {
 	s := runtime.NewScenarios(1)
-	if err := s.Expect(scKey, runtime.ScenarioCreditResultLost); err != nil {
+	if err := s.Expect(scKey, scFP, runtime.ScenarioCreditResultLost); err != nil {
 		t.Fatal(err)
 	}
 	s.Intercept(pay(), nil)
-	if err := s.Expect(scKey+1, runtime.ScenarioCreditResultLost); !errors.Is(err, runtime.ErrScenarioCapacity) {
+	if err := s.Expect(scKey+1, scFP, runtime.ScenarioCreditResultLost); !errors.Is(err, runtime.ErrScenarioCapacity) {
 		t.Fatalf("Expect with a bound payment filling the registry = %v, want ErrScenarioCapacity", err)
 	}
 	s.Intercept(msg(core.MsgCommitReply, core.BankNode(0), core.NodeSwitch), nil)
-	if err := s.Expect(scKey+1, runtime.ScenarioCreditResultLost); err != nil {
+	if err := s.Expect(scKey+1, scFP, runtime.ScenarioCreditResultLost); err != nil {
 		t.Fatalf("Expect after the payment settled = %v", err)
 	}
 }
@@ -157,16 +158,51 @@ func TestScenarioOtherPaymentsUntouched(t *testing.T) {
 	}
 }
 
-func TestScenarioCapacityAndParse(t *testing.T) {
-	s := runtime.NewScenarios(1)
-	if err := s.Expect(1, runtime.ScenarioCreditTimeout); err != nil {
+// TestScenarioBindsOnlyMatchingFingerprint checks that a request with the
+// same key and another body cannot give the PSP's payment its scenario,
+// and that requests with the same key and body share one registration
+// until the last of them forgets it.
+func TestScenarioBindsOnlyMatchingFingerprint(t *testing.T) {
+	s := runtime.NewScenarios(16)
+	if err := s.Expect(scKey, scFP+1, runtime.ScenarioCreditResultLost); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Expect(2, runtime.ScenarioCreditTimeout); !errors.Is(err, runtime.ErrScenarioCapacity) {
+	s.Intercept(pay(), nil)
+	lost := msg(core.MsgCreditReply, core.BankNode(1), core.NodeSwitch)
+	if out := s.Intercept(lost, nil); len(out) != 1 {
+		t.Fatalf("a scenario registered with another fingerprint was bound: %+v", out)
+	}
+	s.Forget(scKey, scFP+1)
+
+	for range 2 {
+		if err := s.Expect(scKey, scFP, runtime.ScenarioCreditResultLost); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Forget(scKey, scFP)
+	if s.Pending() != 1 {
+		t.Fatalf("pending = %d after one of two requests forgot, want 1", s.Pending())
+	}
+	s.Intercept(pay(), nil)
+	if out := s.Intercept(lost, nil); len(out) != 0 {
+		t.Fatalf("the shared registration was not bound: %+v", out)
+	}
+	s.Forget(scKey, scFP)
+	if s.Pending() != 1 {
+		t.Fatalf("pending = %d, want only the bound payment", s.Pending())
+	}
+}
+
+func TestScenarioCapacityAndParse(t *testing.T) {
+	s := runtime.NewScenarios(1)
+	if err := s.Expect(1, scFP, runtime.ScenarioCreditTimeout); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Expect(2, scFP, runtime.ScenarioCreditTimeout); !errors.Is(err, runtime.ErrScenarioCapacity) {
 		t.Fatalf("err = %v", err)
 	}
-	s.Forget(1)
-	if err := s.Expect(2, runtime.ScenarioCreditTimeout); err != nil {
+	s.Forget(1, scFP)
+	if err := s.Expect(2, scFP, runtime.ScenarioCreditTimeout); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"none", "beneficiary_declines", "credit_timeout", "credit_result_lost"} {
@@ -190,13 +226,16 @@ func TestScenarioRestoreBindsTxn(t *testing.T) {
 
 func TestClientCorrelatesKeyWithTxn(t *testing.T) {
 	c := runtime.NewClient()
-	ch, stop := c.WatchKey(scKey)
+	ch, stop := c.WatchKey(scKey, scFP)
 	defer stop()
+	// A refusal of a request with the same key and another body is not
+	// this request's event.
+	c.Deliver(&core.Message{Kind: core.MsgClientReply, Key: scKey, Fingerprint: scFP + 1, Status: core.StatusRejected})
 	c.Intercept(pay(), nil)
-	if ev := <-ch; ev.Txn != scTxn || ev.Replied {
+	if ev := <-ch; ev.Txn != scTxn || ev.Replied || ev.Fingerprint != scFP {
 		t.Fatalf("event = %+v", ev)
 	}
-	c.Deliver(&core.Message{Kind: core.MsgClientReply, Key: scKey, Txn: scTxn, Status: core.StatusCompleted})
+	c.Deliver(&core.Message{Kind: core.MsgClientReply, Key: scKey, Fingerprint: scFP, Txn: scTxn, Status: core.StatusCompleted})
 	if ev := <-ch; !ev.Replied || ev.Status != core.StatusCompleted {
 		t.Fatalf("event = %+v", ev)
 	}

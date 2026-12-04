@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/groupcommit"
 )
 
 // armed is a timer requested during a drain.
@@ -12,75 +13,53 @@ type armed struct {
 	timer core.Timer
 }
 
-// effects buffers everything an actor emits during one drain. Nothing in it
-// leaves the actor until the drain's merged batch is durable.
-type effects struct {
-	sends  []core.Message
-	arms   []armed
-	events []Observation
-}
+// group is the group commit of one drain (internal/groupcommit): the
+// actor's Storage and Network, and the buffer of its observations and
+// timers.
+type group = groupcommit.Group[Observation, armed]
 
-func (fx *effects) reset() {
-	fx.sends = fx.sends[:0]
-	fx.arms = fx.arms[:0]
-	fx.events = fx.events[:0]
-}
+// groupNet is the core.Network of an actor. It notes the transaction of
+// every message for stage timings and buffers the message in the group.
+type groupNet struct{ n *node }
 
-// bufferedNet is the core.Network of an actor: it copies each message into
-// the drain's effects.
-type bufferedNet struct{ fx *effects }
-
-func (n *bufferedNet) Send(m *core.Message) { n.fx.sends = append(n.fx.sends, *m) }
-
-// groupStore is the core.Storage an actor sees. Update appends the batch to
-// the drain's merged batch instead of writing it; flush writes the merged
-// batch with one Update on the real store. Load and Journal read the real
-// store, which is only done by Recover at the start of a drain, when the
-// merged batch is empty.
-type groupStore struct {
-	real   core.Storage
-	merged core.Batch
-	// staged receives the events each batch staged with Batch.Emit. It is
-	// the drain's buffered observer, so the events are released after the
-	// merged commit and dropped with the drain if the commit fails
-	// (ADR 0013).
-	staged core.Observer
-}
-
-// Update merges b into the pending batch and moves its staged events into
-// the drain's buffered effects, in step order. It never fails: failure is
-// reported by flush, for the whole drain.
-func (g *groupStore) Update(b *core.Batch) error {
-	b.Publish(g.staged)
-	for i := 0; i < b.Len(); i++ {
-		op := b.Op(i)
-		switch op.Kind {
-		case core.OpPut:
-			g.merged.Put(op.Key, op.Value)
-		case core.OpDelete:
-			g.merged.Delete(op.Key)
-		case core.OpAppend:
-			g.merged.Append(op.Value)
-		}
+func (g groupNet) Send(m *core.Message) {
+	if g.n.rt.deps.Timings != nil {
+		g.n.sent = append(g.n.sent, m.Txn)
 	}
+	g.n.group.Send(m)
+}
+
+// commitStore is the real Storage as the group sees it. It times the
+// group's one write and, once the write has succeeded, records the drain's
+// stage timings, before the group releases any effect, so that a reader
+// woken by a released observation finds them.
+type commitStore struct {
+	core.Storage
+	n *node
+}
+
+func (s commitStore) Update(b *core.Batch) error {
+	start := time.Now()
+	if err := s.Storage.Update(b); err != nil {
+		return err
+	}
+	end := time.Now()
+	s.n.recordStages(end.Sub(start), end)
 	return nil
 }
 
-func (g *groupStore) Load(visit func(k core.Key, v []byte) error) error {
-	return g.real.Load(visit)
-}
+// Observe implements groupcommit.Releaser: it records a committed
+// observation.
+func (n *node) Observe(_ int, o *Observation) { n.rt.record(o) }
 
-func (g *groupStore) Journal(visit func(seq uint64, rec []byte) error) error {
-	return g.real.Journal(visit)
-}
+// Send implements groupcommit.Releaser: it hands a committed message to the
+// transport.
+func (n *node) Send(_ int, m *core.Message) { n.rt.transport.send(m) }
 
-// flush writes the merged batch, if any, and empties it.
-func (g *groupStore) flush() error {
-	defer g.merged.Reset()
-	if g.merged.Len() == 0 {
-		return nil
-	}
-	return g.real.Update(&g.merged)
+// Arm implements groupcommit.Releaser: it schedules a committed timer for
+// the current incarnation of the actor.
+func (n *node) Arm(_ int, a *armed) {
+	gen := n.box.generation()
+	t := a.timer
+	n.rt.deps.Time.AfterFunc(a.after, func() { n.postTimer(gen, t) })
 }
-
-func (g *groupStore) discard() { g.merged.Reset() }

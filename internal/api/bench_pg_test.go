@@ -10,6 +10,5 @@ import (
 
 // BenchmarkCreatePaymentOnPostgres measures POST /v1/payments with pgrepo
 // and the fake actors on memstore: the API's own database work per
-// payment (idempotency record, cap, payment row, read model, stored
-// response), without the actors' commits.
+// payment (cap, payment row, read model), without the actors' commits.
 func BenchmarkCreatePaymentOnPostgres(b *testing.B) { benchPayments(b, pgrepotest.Open(b)) }

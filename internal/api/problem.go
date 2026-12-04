@@ -17,7 +17,6 @@ const (
 	CodeUnauthorized     Code = "unauthorized"
 	CodeForbidden        Code = "forbidden"
 	CodeNotFound         Code = "not_found"
-	CodeIdemInUse        Code = "idempotency_key_in_use"
 	CodeIdemMismatch     Code = "idempotency_key_mismatch"
 	CodePayloadTooLarge  Code = "payload_too_large"
 	CodeValidationFailed Code = "validation_failed"

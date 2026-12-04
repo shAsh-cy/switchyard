@@ -98,43 +98,6 @@ type Payment struct {
 	Transitions []runtime.Transition
 }
 
-// IdemRecord is an idempotency record: a client's Idempotency-Key scoped to
-// its API key, the SHA-256 fingerprint of the canonical request body, and
-// the stored response once the request has finished.
-type IdemRecord struct {
-	KeyID       string
-	Key         string
-	Hash        core.IdemKey
-	Fingerprint [32]byte
-	LockedUntil time.Time
-	Response    *StoredResponse
-}
-
-// StoredResponse is the response replayed for a repeated request.
-type StoredResponse struct {
-	Status int
-	Body   []byte
-}
-
-// BeginOutcome says what Begin found.
-type BeginOutcome uint8
-
-// Begin outcomes.
-const (
-	// BeginAcquired: the caller holds the record and must Complete or
-	// Release it.
-	BeginAcquired BeginOutcome = iota + 1
-	// BeginReplay: the request finished; the record holds its response.
-	BeginReplay
-	// BeginMismatch: the key was used with a different body.
-	BeginMismatch
-	// BeginInFlight: another request with the key holds the record until
-	// its LockedUntil.
-	BeginInFlight
-	// BeginCollision: another API key's request has the same 64-bit hash.
-	BeginCollision
-)
-
 // SandboxRepo stores sandboxes with their key and accounts.
 type SandboxRepo interface {
 	CreateSandbox(ctx context.Context, s Sandbox, k KeyRecord, accts []Account) error
@@ -166,16 +129,6 @@ type PaymentRepo interface {
 	// PendingScenarios returns up to limit payments that have a scenario
 	// and no outcome yet, oldest first, mapped to their scenario.
 	PendingScenarios(ctx context.Context, limit int) (map[core.TxnID]runtime.Scenario, error)
-}
-
-// IdempotencyRepo stores idempotency records.
-type IdempotencyRepo interface {
-	// Begin returns BeginAcquired after inserting rec, or after taking over
-	// a record without a response whose lock has expired; otherwise it
-	// returns the existing record and why it cannot be acquired.
-	Begin(ctx context.Context, rec IdemRecord, now time.Time) (IdemRecord, BeginOutcome, error)
-	Complete(ctx context.Context, keyID, key string, resp StoredResponse) error
-	Release(ctx context.Context, keyID, key string) error
 }
 
 // ChangeKind says which part of the read model a Change updates.

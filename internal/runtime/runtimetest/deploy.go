@@ -148,7 +148,7 @@ func (d *Deployment) OpenAccount(t testing.TB, acct core.AccountID, opening core
 // Pay submits a client payment and returns the TxnID the PSP allocated.
 func (d *Deployment) Pay(t testing.TB, m core.Message) core.TxnID {
 	t.Helper()
-	events, stop := d.Client.WatchKey(m.Key)
+	events, stop := d.Client.WatchKey(m.Key, m.Fingerprint)
 	defer stop()
 	m.ID, m.Kind, m.To = core.MsgID(m.Key), core.MsgClientPay, core.NodePSP
 	if err := d.Admit(&m); err != nil {

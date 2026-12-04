@@ -1,6 +1,6 @@
 # 0019 The PSP record is the only idempotency layer
 
-Status: accepted. The API change follows in `internal/api`.
+Status: accepted; implemented in the server (`internal/api`; pgrepo migration 002 drops `api_idempotency`).
 
 Context: a payment request is made idempotent twice.
 
@@ -85,3 +85,17 @@ Costs:
   (429 when its mailbox is at the limit), where a stored replay was one
   database read.
 - Two database writes per payment fewer (`Begin` and `Complete`).
+
+Implementation notes:
+
+- Requests with one key can now run at the same time, so the runtime's
+  `Client` hands a request only the `Pay` and replies that carry its own
+  fingerprint, and scenario payees are registered by key and fingerprint
+  with a count of the requests waiting on them. A concurrent request with
+  another body can neither answer with the payment nor give it its
+  scenario.
+- A repeat that reaches the API while the PSP is still committing the
+  first request sees the same `Pay` as the first request and may answer
+  without `Idempotent-Replayed`; it answers with the same payment.
+- The cap check asks the PSP with `ClientStatus` only when the sandbox is
+  at its cap.

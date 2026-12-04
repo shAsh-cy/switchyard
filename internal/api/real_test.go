@@ -78,7 +78,7 @@ func TestScenarioRegistryFreedAndBounded(t *testing.T) {
 		t.Fatalf("%d scenario payments still registered after the payment failed", n)
 	}
 	filled := 0
-	for e.d.Scenarios.Expect(core.IdemKey(1_000_000+filled), runtime.ScenarioCreditTimeout) == nil {
+	for e.d.Scenarios.Expect(core.IdemKey(1_000_000+filled), 0, runtime.ScenarioCreditTimeout) == nil {
 		filled++
 	}
 	rec = pay("full", 100, "credit_timeout")
