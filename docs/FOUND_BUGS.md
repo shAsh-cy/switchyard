@@ -5,7 +5,7 @@ exposed each one, its symptom, its root cause, and the fixing commit. Every
 seed listed here is in the regression corpus (`testdata/seeds/`) and is
 replayed by the determinism and corpus tests.
 
-Injected bugs (mutations M01 to M10) are not listed here; see
+Injected bugs (mutations M01 to M15) are not listed here; see
 [MUTATIONS.md](MUTATIONS.md).
 
 ## Found by the simulator
