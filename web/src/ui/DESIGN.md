@@ -96,7 +96,8 @@ sheets.
 
 | Component | Notes |
 |---|---|
-| `Button` | `variant` primary (one main action per card), secondary (default), ghost (low emphasis); `size` sm or md; optional `icon`; `aria-pressed` styles a toggle. |
+| `Button` | `variant` primary (one main action per card), secondary (default), ghost (low emphasis); `size` sm or md; optional `icon`; `aria-pressed` styles a toggle with the accent background and a 2 px accent outline. |
+| `Segmented` | Joined buttons, exactly one pressed, for a choice between a few modes that names every side ("Only txn 4" / "All traffic"). |
 | `IconButton` | Icon only. `label` is the accessible name and the tooltip; `shortcut` shows in the tooltip and sets `aria-keyshortcuts`. |
 | `TextButton` | Inline button that reads as text, for "go to event #n" in lists and tables. |
 | `Icon` | 16 px inline SVG in `currentColor`, `aria-hidden`. Names in `ICON_NAMES`. Add icons there, on the 16 px grid, 1.5 px strokes. |
@@ -107,6 +108,8 @@ sheets.
 | `Chip` | Tone ok, warning, violation, muted, or accent; `shape` adds the status shape. |
 | `Status` | Inline shape and coloured text for a status inside a sentence. |
 | `Tooltip` | Hover (400 ms) or keyboard focus; Escape dismisses; describes its trigger. Never put essential information only in a tooltip. |
+| `ScrollFade` | A scrolling box that fades its bottom edge and shows "More below" while content continues, so a cut-off line never reads as the end. Set `--fade-bg` when it sits on a surface other than `--surface`. |
+
 | `BottomSheet` | Modal `<dialog>`: from the bottom edge below 640 px, centred above. Escape, the close button, or the scrim close it. |
 | `ViolationMarker` | Diamond button on a track (the scrubber). |
 | `Kbd` | A key. |
