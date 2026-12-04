@@ -12,6 +12,8 @@ export interface ViolationExplanation {
   readonly detail: string;
   /** The rule that should have prevented it, from docs/INVARIANTS.md. */
   readonly rule: string;
+  /** Events the detail refers to, in seq order: the steps of the freeze-frame. */
+  readonly cites: readonly number[];
 }
 
 const rules: Record<number, string> = {
@@ -40,14 +42,21 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
     headline: `${invariantName(v.invariant)} violated at ${where}${v.amount !== 0n ? `: ${amount}` : ""} (${tag})`,
     detail: `The checker for ${invariantName(v.invariant)} stopped the run at event ${v.seq}.`,
     rule,
+    cites: [v.seq],
   };
   switch (v.invariant) {
     case InvariantID.InvI3: {
       if (t !== undefined && t.postings.void > 0 && t.postings.credit > t.postings.void) {
+        const cancel = cancelWithoutTombstone(index, v.txn);
+        const earlier =
+          cancel === null
+            ? ""
+            : ` Earlier, at event ${cancel}, ${nodeName(index.decoder.node(cancel))} answered CreditCancel with CANCELLED without recording a CREDIT_CANCELLED tombstone, so nothing refused the late Credit.`;
         return {
           headline: `Credit applied after the debit was voided: ${amount} created (${tag})`,
-          detail: `The switch voided the reserved debit at event ${t.postings.void}, returning the money to the payer. At event ${t.postings.credit} ${nodeName(t.beneficiary)} applied a late Credit for the same payment, so the payee was paid with money the payer still holds. ${cancelWithoutTombstone(index, v.txn) ?? ""}`.trim(),
+          detail: `The switch voided the reserved debit at event ${t.postings.void}, returning the money to the payer. At event ${t.postings.credit} ${nodeName(t.beneficiary)} applied a late Credit for the same payment, so the payee was paid with money the payer still holds.${earlier}`,
           rule,
+          cites: sorted([cancel ?? 0, t.postings.void, t.postings.credit, v.seq]),
         };
       }
       if (t !== undefined && t.postings.credit > 0 && t.postings.void > t.postings.credit) {
@@ -55,12 +64,14 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
           headline: `Debit voided after the credit was applied: ${amount} created (${tag})`,
           detail: `${nodeName(t.beneficiary)} applied the credit at event ${t.postings.credit}, and the remitter voided the debit at event ${t.postings.void}.`,
           rule,
+          cites: sorted([t.postings.credit, t.postings.void, v.seq]),
         };
       }
       return {
         headline: `Debit committed without an applied credit (${tag})`,
         detail: `Transaction ${v.txn} committed its debit before any credit posting was recorded.`,
         rule,
+        cites: sorted([t?.postings.commit ?? 0, v.seq]),
       };
     }
     case InvariantID.InvI2: {
@@ -69,6 +80,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
         headline: `${steps[0] ?? "A step"} applied twice for txn ${v.txn}: ${amount} moved again (${tag})`,
         detail: `A second posting for the same transaction and step was recorded at ${where}.`,
         rule,
+        cites: [v.seq],
       };
     }
     case InvariantID.InvI4: {
@@ -80,6 +92,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
         headline: `${step} drove a balance negative: ${amount} at ${where} (${tag})`,
         detail: `At event ${cause} ${nodeName(v.node)} posted ${step} for ${amount}, moving money from ${accountLabel(d.account(cause))} to ${accountLabel(d.account2(cause))}, and left ${accountLabel(d.account(cause))} below zero.`,
         rule,
+        cites: sorted([cause, v.seq]),
       };
     }
     case InvariantID.InvI7: {
@@ -88,6 +101,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
         headline: `Money not conserved at quiescence: ${formatPaise(l.customerDrift)} INR unaccounted for (${tag})`,
         detail: `Customer money plus holds differs from the initial total by ${formatPaise(l.customerDrift)} INR; holds total ${formatPaise(l.holds)} INR.`,
         rule,
+        cites: [v.seq],
       };
     }
     case InvariantID.InvI8:
@@ -95,14 +109,20 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
         headline: `Payment ${v.txn} never reached a terminal state (${tag})`,
         detail: `After faults stopped, txn ${v.txn} was still not terminal when the liveness bound elapsed.`,
         rule,
+        cites: [v.seq],
       };
     default:
       return generic;
   }
 }
 
+/** Distinct positive seqs in ascending order. */
+function sorted(seqs: readonly number[]): number[] {
+  return [...new Set(seqs.filter((s) => s > 0))].sort((a, b) => a - b);
+}
+
 /** Finds a CANCELLED reply from a bank that recorded no tombstone first. */
-function cancelWithoutTombstone(index: TraceIndex, txn: bigint): string | null {
+function cancelWithoutTombstone(index: TraceIndex, txn: bigint): number | null {
   const d = index.decoder;
   let tombstone = false;
   for (const s of index.eventsOf(txn)) {
@@ -113,7 +133,7 @@ function cancelWithoutTombstone(index: TraceIndex, txn: bigint): string | null {
       d.result(s) === Result.ResultCancelled &&
       !tombstone
     ) {
-      return `Earlier, at event ${s}, ${nodeName(d.node(s))} answered CreditCancel with CANCELLED without recording a CREDIT_CANCELLED tombstone, so nothing refused the late Credit.`;
+      return s;
     }
   }
   return null;

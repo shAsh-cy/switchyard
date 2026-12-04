@@ -68,6 +68,11 @@ const replyKinds = new Set<number>([
 ]);
 const statusKinds = new Set<number>([MsgKind.MsgStatusReply, MsgKind.MsgClientReply]);
 
+/** Whether a message kind answers a request: a bank reply or a status reply. */
+export function isReply(msg: number): boolean {
+  return replyKinds.has(msg) || statusKinds.has(msg);
+}
+
 /** The result or status a message carries, for labels: "RESERVED", "PENDING". */
 export function messageOutcome(d: TraceDecoder, seq: number): string | null {
   const msg = d.msg(seq);
