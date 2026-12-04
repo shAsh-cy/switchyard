@@ -18,11 +18,12 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 	mutation.M01: {
 		title:       "Bank skips inbox dedup",
 		description: "The bank decides a duplicated request again instead of replaying its recorded reply.",
-		expected:    []string{"I2"},
+		expected:    []string{"I11"},
 		notes: "Only the inbox replay is skipped. The per-transaction state table still refuses a " +
-			"second reserve, commit, void, or credit and answers a duplicate with the same result, " +
-			"so for safety as modelled the inbox is redundant with the state table and this bug " +
-			"may go undetected. M12 is the combined bug that also bypasses the state table.",
+			"second reserve, commit, void, or credit and answers every duplicate with the reply the " +
+			"inbox would replay, so no message or posting changes: this is an equivalent mutation, " +
+			"kept and documented in ADR 0017. I11 (reply stability) checks the property the inbox " +
+			"provides and does not fire. M12 is the combined bug that also bypasses the state table.",
 	},
 	mutation.M02: {
 		title: "State and outbox in separate commits",

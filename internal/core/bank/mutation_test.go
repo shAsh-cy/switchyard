@@ -58,6 +58,55 @@ func TestM01SkipsReplay(t *testing.T) {
 	}
 }
 
+// TestM01RepliesEqualInboxReplies is the unit-level reason M01 is not
+// detected (ADR 0017): for every sequence of up to four switch requests of
+// one transaction, each step's request with its own fixed msg_id, and for
+// payers and payees that succeed or are refused, a bank without the inbox
+// replay sends exactly the messages, and posts exactly the postings, that a
+// bank with it sends. The state table alone answers every duplicate the way
+// the inbox would.
+func TestM01RepliesEqualInboxReplies(t *testing.T) {
+	kinds := []core.MsgKind{core.MsgDebitReserve, core.MsgDebitCommit, core.MsgDebitVoid, core.MsgCredit, core.MsgCreditCancel}
+	parties := [][2]core.AccountID{{payer, payee}, {poor, payee}, {payer, foreign}, {poor, foreign}}
+	const maxLen = 4
+	var seqs [][]core.MsgKind
+	var grow func(prefix []core.MsgKind)
+	grow = func(prefix []core.MsgKind) {
+		if len(prefix) > 0 {
+			seqs = append(seqs, prefix)
+		}
+		if len(prefix) == maxLen {
+			return
+		}
+		for _, k := range kinds {
+			grow(append(append([]core.MsgKind(nil), prefix...), k))
+		}
+	}
+	grow(nil)
+	for _, p := range parties {
+		for _, seq := range seqs {
+			plain, m01 := newFixture(t), mutated(t, mutation.M01)
+			plain.rig.Reset()
+			for _, k := range seq {
+				m := req(k, core.MsgIDFor(txn, stepOf(k)))
+				m.Payer, m.Payee = p[0], p[1]
+				plain.send(m)
+				m01.send(m)
+				a, b := plain.rig.Net.Take(), m01.rig.Net.Take()
+				pa, pb := postings(plain.rig.Obs.Take()), postings(m01.rig.Obs.Take())
+				if len(a) != len(b) || pa != pb {
+					t.Fatalf("%v %v: %d and %d replies, %d and %d postings", p, seq, len(a), len(b), pa, pb)
+				}
+				for i := range a {
+					if a[i] != b[i] {
+						t.Fatalf("%v %v: reply %+v without the inbox, %+v with it", p, seq, b[i], a[i])
+					}
+				}
+			}
+		}
+	}
+}
+
 // TestM12AppliesDuplicates shows that a duplicated DebitReserve or Credit,
 // same msg_id, posts a second time.
 func TestM12AppliesDuplicates(t *testing.T) {
