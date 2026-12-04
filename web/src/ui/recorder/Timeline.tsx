@@ -76,6 +76,13 @@ export function Timeline(props: TimelineProps) {
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
     resize();
+    // Labels are drawn in the self-hosted mono face; redraw once it has loaded.
+    let live = true;
+    if ("fonts" in document) {
+      void document.fonts.ready.then(() => {
+        if (live) schedule();
+      });
+    }
     const offs = [
       controller.subscribe(schedule),
       focus.subscribe(schedule),
@@ -87,6 +94,7 @@ export function Timeline(props: TimelineProps) {
       }),
     ];
     return () => {
+      live = false;
       ro.disconnect();
       if (pending !== 0) cancelAnimationFrame(pending);
       for (const off of offs) off();
@@ -104,9 +112,9 @@ export function Timeline(props: TimelineProps) {
   };
 
   return (
-    <div ref={wrapRef} className="relative w-full overflow-hidden rounded border border-border" style={{ height }}>
+    <div ref={wrapRef} className="relative w-full overflow-hidden rounded-sm border border-border" style={{ height }}>
       {unsupported ? (
-        <p className="p-4 text-dim">This browser cannot draw the timeline. Use the event table below.</p>
+        <p className="p-4 text-muted">This browser cannot draw the timeline. Use the event table below.</p>
       ) : (
         // The canvas is a picture of the trace; the event table is its text alternative.
         <canvas

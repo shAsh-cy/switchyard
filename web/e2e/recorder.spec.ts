@@ -238,6 +238,43 @@ test("no horizontal overflow at 360 px", async ({ page }) => {
   }
 });
 
+for (const width of [360, 390]) {
+  test(`navigation fits one line at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    for (const url of ["/", "/?view=hunt", "/?view=how"]) {
+      await page.goto(url);
+      const nav = page.getByRole("navigation", { name: "Views" });
+      const links = nav.getByRole("link");
+      await expect(links).toHaveCount(5);
+      const boxes = await links.evaluateAll((els) =>
+        els.map((el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, clipped: el.scrollWidth > el.clientWidth };
+        }),
+      );
+      const first = boxes[0];
+      if (first === undefined) throw new Error("no links");
+      for (const b of boxes) {
+        expect(b.top, url).toBe(first.top);
+        expect(b.bottom, url).toBe(first.bottom);
+        expect(b.left, url).toBeGreaterThanOrEqual(0);
+        expect(b.right, url).toBeLessThanOrEqual(width);
+        expect(b.clipped, url).toBe(false);
+      }
+      // Every label stays on one line.
+      const lines = await links.evaluateAll((els) => els.map((el) => {
+        const label = [...el.querySelectorAll("span")].find((s) => s.offsetParent !== null);
+        if (label === undefined) return 0;
+        return Math.round(label.getBoundingClientRect().height / parseFloat(getComputedStyle(label).lineHeight));
+      }));
+      expect(lines, url).toEqual([1, 1, 1, 1, 1]);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, url).toBeLessThanOrEqual(0);
+      await expect(nav.getByRole("link", { name: "Hunt" })).toBeVisible();
+    }
+  });
+}
+
 test("timeline renders a 100,000-event trace at 60 fps while scrubbing", async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.goto("/?bench=timeline");

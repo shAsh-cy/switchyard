@@ -55,6 +55,11 @@ type Deps struct {
 	// asynchronously. Leave it nil when the read model is written
 	// synchronously.
 	Projection Projection
+	// Stages, if set, is asked for each payment's stage timings inside the
+	// actors, and POST /v1/payments answers with a Server-Timing header
+	// that breaks the request down by stage. Leave it nil in production:
+	// the header tells clients how long internal steps take.
+	Stages StageSource
 	// Pepper keys every stored API key digest. At least MinPepperSize bytes.
 	Pepper []byte
 	// Random is the source of key secrets and identifiers (crypto/rand).

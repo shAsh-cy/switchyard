@@ -4,6 +4,7 @@ import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSe
 import { describeEvent } from "../../engine/model/describe.ts";
 import { nodeName } from "../../engine/model/ids.ts";
 import { formatTimeNs } from "../../engine/model/units.ts";
+import { TextButton } from "../components/index.ts";
 
 const ROW = 28;
 const VIEW = 260;
@@ -47,7 +48,7 @@ export function EventTable({ id, session, run, seq, selectedTxn }: EventTablePro
     <div
       id={id}
       ref={scrollRef}
-      className="panel overflow-auto"
+      className="ui-card overflow-auto"
       style={{ height: VIEW }}
       onScroll={(e) => {
         setTop(e.currentTarget.scrollTop);
@@ -63,8 +64,8 @@ export function EventTable({ id, session, run, seq, selectedTxn }: EventTablePro
           <col style={{ width: "5rem" }} />
           <col />
         </colgroup>
-        <thead className="sticky top-0 z-10 bg-surface">
-          <tr aria-rowindex={1} className="text-left text-dim" style={{ height: ROW }}>
+        <thead className="sticky top-0 z-10 border-b border-border bg-surface">
+          <tr aria-rowindex={1} className="text-left text-muted" style={{ height: ROW }}>
             <th scope="col" className="px-2 font-semibold">#</th>
             <th scope="col" className="px-2 font-semibold">Time</th>
             <th scope="col" className="px-2 font-semibold">Node</th>
@@ -82,13 +83,11 @@ export function EventTable({ id, session, run, seq, selectedTxn }: EventTablePro
                 key={s}
                 aria-rowindex={s + 1}
                 aria-current={current ? "true" : undefined}
-                className={`${current ? "bg-surface-2 outline outline-1 outline-[var(--accent)]" : ""} ${dim ? "text-dim" : ""}`}
-                style={{ height: ROW, color: violation ? "var(--bad)" : undefined }}
+                className={`${current ? "bg-accent-bg outline-1 -outline-offset-1 outline-accent" : ""} ${dim ? "text-muted" : ""}`}
+                style={{ height: ROW, color: violation ? "var(--violation)" : undefined }}
               >
                 <td className="px-2">
-                  <button
-                    type="button"
-                    className="underline decoration-dotted"
+                  <TextButton
                     aria-label={`Go to event ${s}`}
                     onClick={() => {
                       run.controller.seek(s);
@@ -96,7 +95,7 @@ export function EventTable({ id, session, run, seq, selectedTxn }: EventTablePro
                     }}
                   >
                     {s}
-                  </button>
+                  </TextButton>
                 </td>
                 <td className="truncate px-2">{formatTimeNs(d.timeNs(s))}</td>
                 <td className="truncate px-2">{d.kind(s) === EventKind.EvPhase || d.kind(s) === EventKind.EvEnd ? "run" : nodeName(d.node(s))}</td>

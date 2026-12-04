@@ -10,6 +10,7 @@ export interface TimelinePalette {
   readonly grid: string;
   readonly text: string;
   readonly textDim: string;
+  /** Lane accents by node: psp, switch, bank1, bank2, then one for every further bank. */
   readonly lanes: readonly string[];
   readonly delivered: string;
   readonly dropped: string;
@@ -50,6 +51,12 @@ export interface TimelineRenderer {
   render(v: TimelineViewState): RenderStats;
   /** The event drawn nearest to a point in CSS pixels, or null. */
   hitTest(x: number, y: number, v: TimelineViewState): number | null;
+}
+
+/** The accent of a lane, chosen by its node so a bank keeps its colour whatever its position. */
+export function laneColor(p: TimelinePalette, lane: Lane | undefined): string {
+  const i = Math.max(0, (lane?.nodes[0] ?? NodeID.NodePSP) - NodeID.NodePSP);
+  return p.lanes[Math.min(i, p.lanes.length - 1)] ?? p.text;
 }
 
 export const MIN_PX_PER_EVENT = 2;
@@ -179,7 +186,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.textAlign = "left";
     v.lanes.forEach((lane, i) => {
       const y = this.laneY(g, i);
-      ctx.fillStyle = p.lanes[i % p.lanes.length] ?? p.text;
+      ctx.fillStyle = laneColor(p, lane);
       ctx.fillRect(6, y - 8, 4, 16);
       ctx.fillStyle = p.text;
       ctx.fillText(lane.label, 16, y - 6);
@@ -395,12 +402,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const y = this.laneY(g, lane);
       const inTxn = v.selectedTxn !== null && d.txn(s) === v.selectedTxn;
       ctx.globalAlpha = this.alphaFor(s, v, inTxn);
-      const laneColor = p.lanes[lane % p.lanes.length] ?? p.text;
+      const accent = laneColor(p, v.lanes[lane]);
       count++;
       switch (kind) {
         case EventKind.EvTransition: {
           const terminal = d.stateTo(s) >= SwitchState.SwitchCompleted && d.stateTo(s) <= SwitchState.SwitchReversed && d.node(s) === NodeID.NodeSwitch;
-          ctx.fillStyle = laneColor;
+          ctx.fillStyle = accent;
           ctx.fillRect(x - 4, y - 4, 8, 8);
           if (terminal) {
             ctx.strokeStyle = p.text;
@@ -419,7 +426,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           break;
         }
         case EventKind.EvPosting:
-          ctx.fillStyle = laneColor;
+          ctx.fillStyle = accent;
           ctx.beginPath();
           ctx.arc(x, y, 4.5, 0, Math.PI * 2);
           ctx.fill();
@@ -431,7 +438,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           ctx.stroke();
           break;
         case EventKind.EvTimer:
-          ctx.strokeStyle = laneColor;
+          ctx.strokeStyle = accent;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.arc(x, y, 4.5, 0, Math.PI * 2);
@@ -476,7 +483,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         case EventKind.EvSend:
         case EventKind.EvDeliver:
         case EventKind.EvDrop:
-          ctx.fillStyle = laneColor;
+          ctx.fillStyle = accent;
           ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
           break;
         default:

@@ -3,7 +3,7 @@ import type { LoadedRun } from "../../engine/session/recorderSession.ts";
 import { conservation, ledgerRows } from "../../engine/state/ledgerView.ts";
 import type { ReplayState } from "../../engine/state/replay.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
-import { Status, type Tone } from "../common/Status.tsx";
+import { Status, type Tone } from "../components/index.ts";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -14,15 +14,15 @@ export interface LedgerTabProps {
 
 const meterText: Record<string, [Tone, string]> = {
   balanced: ["ok", "Balanced"],
-  "in-flight": ["warn", "Payments in flight"],
-  unbalanced: ["bad", "Money not conserved"],
+  "in-flight": ["warning", "Payments in flight"],
+  unbalanced: ["violation", "Money not conserved"],
 };
 
 export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
   const rows = ledgerRows(state, run.decoder, seq, selectedTxn);
   const c = conservation(state);
   const s = c.summary;
-  const [tone, label] = meterText[c.status] ?? ["neutral", c.status];
+  const [tone, label] = meterText[c.status] ?? ["muted", c.status];
   // The meter spans plus or minus the largest payment amount seen, so one
   // payment's worth of drift fills half of it.
   let ref = 0n;
@@ -34,7 +34,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
         <h3 className="mb-1 text-sm font-semibold">Conservation</h3>
         <p data-testid="conservation">
           <Status tone={tone}>{label}</Status>
-          {c.openPayments > 0 && <span className="ml-2 text-dim">{c.openPayments} open</span>}
+          {c.openPayments > 0 && <span className="ml-2 text-muted">{c.openPayments} open</span>}
         </p>
         <div
           className="relative mt-2 h-2 rounded bg-surface-2"
@@ -45,32 +45,32 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
           aria-valuenow={Math.round(scale * 100)}
           aria-valuetext={`${formatDelta(s.customerDrift)} INR`}
         >
-          <div className="absolute inset-y-0 left-1/2 w-px bg-[var(--text-dim)]" />
+          <div className="absolute inset-y-0 left-1/2 w-px bg-muted" />
           <div
             className="absolute inset-y-0 rounded"
             style={{
-              background: tone === "bad" ? "var(--bad)" : tone === "warn" ? "var(--warn)" : "var(--ok)",
+              background: `var(--${tone})`,
               left: s.customerDrift < 0n ? `${50 - Math.min(50, Math.abs(scale) * 50 + 1)}%` : "50%",
               width: `${Math.min(50, Math.abs(scale) * 50 + 1)}%`,
             }}
           />
         </div>
         <dl className="num mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
-          <dt className="text-dim">Initial total</dt>
+          <dt className="text-muted">Initial total</dt>
           <dd className="text-right">{formatPaise(s.initial)}</dd>
-          <dt className="text-dim">Customer money + holds, minus initial</dt>
+          <dt className="text-muted">Customer money + holds, minus initial</dt>
           <dd className="text-right">{formatDelta(s.customerDrift)}</dd>
-          <dt className="text-dim">Payables + receivables</dt>
+          <dt className="text-muted">Payables + receivables</dt>
           <dd className="text-right">{formatDelta(s.settlementGap)}</dd>
-          <dt className="text-dim">Trial balance, all banks (I1)</dt>
+          <dt className="text-muted">Trial balance, all banks (I1)</dt>
           <dd className="text-right">{formatPaise(s.trialBalance)}</dd>
         </dl>
-        <p className="mt-1 text-xs text-dim">Both differences return to zero once every payment is terminal (I7).</p>
+        <p className="mt-1 text-xs text-muted">Both differences return to zero once every payment is terminal (I7).</p>
       </div>
       <table className="num w-full text-xs">
         <caption className="sr-only">Balances after event {seq}, in INR</caption>
         <thead>
-          <tr className="text-left text-dim">
+          <tr className="text-left text-muted">
             <th scope="col" className="py-1 font-semibold">Account</th>
             <th scope="col" className="py-1 text-right font-semibold">Balance</th>
             <th scope="col" className="py-1 text-right font-semibold">Change</th>
@@ -79,12 +79,12 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.account.toString()} className={r.delta !== 0n ? "bg-surface-2" : ""}>
-              <th scope="row" className={`py-0.5 text-left font-normal ${r.inTxn ? "text-text" : "text-dim"}`}>
+              <th scope="row" className={`py-0.5 text-left font-normal ${r.inTxn ? "text-text" : "text-muted"}`}>
                 {r.label}
                 {r.kind !== AccountKind.KindCustomer && <span className="sr-only"> (internal)</span>}
               </th>
               <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-              <td className="py-0.5 text-right" style={{ color: r.delta > 0n ? "var(--ok)" : r.delta < 0n ? "var(--bad)" : undefined }}>
+              <td className="py-0.5 text-right" style={{ color: r.delta > 0n ? "var(--ok)" : r.delta < 0n ? "var(--violation)" : undefined }}>
                 {r.delta === 0n ? "" : formatDelta(r.delta)}
               </td>
             </tr>

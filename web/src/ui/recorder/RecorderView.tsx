@@ -13,6 +13,7 @@ import { StoryPicker } from "./StoryPicker.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
+import { Button, Card } from "../components/index.ts";
 
 const TABLE_ID = "event-table";
 
@@ -60,9 +61,9 @@ export function RecorderView() {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} />
-      <section className="panel p-3">
+      <Card>
         <RunControls
           key={request === null ? "none" : `${request.seed}-${request.profile}-${request.mutations.join()}`}
           initial={request}
@@ -74,26 +75,26 @@ export function RecorderView() {
           shareLink={share?.link ?? null}
           copied={share?.copied ?? false}
         />
-      </section>
+      </Card>
       {status.kind === "ready" ? (
         <ReadyRecorder run={status.run} onShareLink={shareLink} copied={share?.copied ?? false} />
       ) : status.kind === "error" ? (
-        <section className="panel flex min-h-[420px] flex-col items-start justify-center gap-2 p-6" role="alert" data-testid="run-error">
-          <h2 className="text-base font-semibold">This run cannot be shown</h2>
-          <p className="max-w-prose text-dim">{status.message}</p>
+        <Card pad="lg" edge="warning" className="flex min-h-[420px] flex-col items-start justify-center gap-2" role="alert" data-testid="run-error">
+          <h2 className="text-md font-semibold">This run cannot be shown</h2>
+          <p className="max-w-prose text-muted">{status.message}</p>
           <div className="flex flex-wrap gap-2">
             {stories.map((s) => (
-              <button key={s.id} type="button" className="btn" onClick={() => { pickStory(s); }}>
+              <Button key={s.id} icon="play" onClick={() => { pickStory(s); }}>
                 Play: {s.title}
-              </button>
+              </Button>
             ))}
           </div>
-        </section>
+        </Card>
       ) : (
-        <section className="panel min-h-[420px] p-3" aria-busy="true" aria-label="Loading the run">
-          <p className="mb-2 text-dim">{status.kind === "loading" ? `Loading seed ${status.request.seed.toString()}` : "Preparing the recorder"}</p>
+        <Card className="min-h-[420px]" aria-busy="true" aria-label="Loading the run">
+          <p className="mb-2 text-muted">{status.kind === "loading" ? `Loading seed ${status.request.seed.toString()}` : "Preparing the recorder"}</p>
           <div className="skeleton h-[320px] w-full rounded" />
-        </section>
+        </Card>
       )}
     </div>
   );
@@ -143,7 +144,7 @@ function ReadyRecorder({ run, onShareLink, copied }: { readonly run: LoadedRun; 
           copied={copied}
         />
       )}
-      <section className="panel space-y-2 p-3" aria-label="Timeline">
+      <Card className="space-y-2" aria-label="Timeline">
         <Timeline
           model={run.model}
           index={run.index}
@@ -164,8 +165,8 @@ function ReadyRecorder({ run, onShareLink, copied }: { readonly run: LoadedRun; 
         <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} />
         <Transport run={run} cursor={cursor} zoom={recorder.zoom} zoomValue={zoom} />
         <Legend />
-      </section>
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      </Card>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />
         <section aria-labelledby="events-title" className="space-y-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>

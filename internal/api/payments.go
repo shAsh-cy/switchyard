@@ -128,6 +128,8 @@ func validIdemKey(k string) bool {
 
 // createPayment handles POST /v1/payments.
 func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
+	t := s.newTiming()
+	at := t.now()
 	c, err := s.authenticate(r)
 	if err != nil {
 		return err
@@ -152,10 +154,11 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 	if err := s.authorize(r.Context(), c, req.payer, req.payee); err != nil {
 		return err
 	}
+	t.mark("auth", at)
 	rec := IdemRecord{KeyID: c.key.ID, Key: idemKey, Hash: s.secrets.idemHash(c.key.ID, idemKey),
 		Fingerprint: req.fingerprint(), LockedUntil: s.deps.Now().Add(s.cfg.LockTimeout())}
-	return s.idempotent(w, r, rec, func(ctx context.Context) (StoredResponse, error) {
-		return s.executePayment(ctx, c, rec, req, wait)
+	return s.idempotent(w, r, rec, t, func(ctx context.Context) (StoredResponse, error) {
+		return s.executePayment(ctx, c, rec, req, wait, t)
 	})
 }
 
@@ -192,10 +195,12 @@ var errClientGone = retryLater(http.StatusServiceUnavailable, CodeUnavailable,
 // locked with an unknown outcome. If the client goes away, the record is
 // released instead of completed, so that its retry runs the payment again
 // at once (the PSP deduplicates it by key) instead of waiting for the lock.
-func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord,
+func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord, t *paymentTiming,
 	exec func(ctx context.Context) (StoredResponse, error)) error {
 	ctx, cancel := s.storeCtx(context.WithoutCancel(r.Context()))
+	at := t.now()
 	got, outcome, err := s.deps.Idempotency.Begin(ctx, rec, s.deps.Now())
+	t.mark("idem-begin", at)
 	cancel()
 	if err != nil {
 		return fmt.Errorf("api: idempotency: %w", err)
@@ -226,9 +231,12 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemReco
 	}
 	ctx, cancel = s.storeCtx(context.WithoutCancel(r.Context()))
 	defer cancel()
+	at = t.now()
 	if err := s.deps.Idempotency.Complete(ctx, rec.KeyID, rec.Key, resp); err != nil {
 		return fmt.Errorf("api: store response: %w", err)
 	}
+	t.mark("idem-complete", at)
+	t.writeHeader(w.Header(), s.deps.Stages)
 	writeJSON(w, resp.Status, resp.Body)
 	return nil
 }
@@ -243,14 +251,19 @@ func (s *Server) release(rec IdemRecord) {
 
 // executePayment submits the payment to the PSP, records it, and waits up
 // to wait for a terminal status.
-func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, req paymentRequest, wait time.Duration) (StoredResponse, error) {
+func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, req paymentRequest, wait time.Duration,
+	t *paymentTiming) (StoredResponse, error) {
+	at := t.now()
 	if err := s.checkPaymentCap(ctx, c.sandbox.ID); err != nil {
 		return StoredResponse{}, err
 	}
+	at = t.mark("cap", at)
 	txn, err := s.submit(ctx, c, rec, req)
 	if err != nil {
 		return StoredResponse{}, err
 	}
+	at = t.mark("submit", at)
+	t.setTxn(txn)
 	p := Payment{ID: txn, Sandbox: c.sandbox.ID, Payer: req.payer, Payee: req.payee, Amount: req.amount,
 		Scenario: req.scenario, CreatedAt: s.deps.Now()}
 	sctx, cancel := s.storeCtx(ctx)
@@ -259,6 +272,7 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 	if err != nil {
 		return StoredResponse{}, fmt.Errorf("api: create payment: %w", err)
 	}
+	at = t.mark("create", at)
 	// What the PSP has told us was observed before it was sent; make it
 	// readable before answering. The payment exists either way, so a slow
 	// read model only makes the answer less current.
@@ -269,10 +283,12 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 		}
 		cancel()
 	}
+	at = t.mark("read-model", at)
 	body, err := s.awaitPayment(ctx, c, txn, wait)
 	if err != nil {
 		return StoredResponse{}, err
 	}
+	t.mark("outcome", at)
 	return StoredResponse{Status: http.StatusOK, Body: body}, nil
 }
 

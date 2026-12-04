@@ -108,8 +108,10 @@ func newEnvOn(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Ro
 	return newEnvStores(t, cfg, repo, roles, runtimetest.MemStores())
 }
 
-// newEnvStores is newEnvOn with the given actor storage.
-func newEnvStores(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles, stores runtime.StoreFor) *env {
+// newEnvStores is newEnvOn with the given actor storage. Each of opts may
+// change the API's dependencies before the server is built.
+func newEnvStores(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtime.Roles, stores runtime.StoreFor,
+	opts ...func(*api.Deps)) *env {
 	t.Helper()
 	proj := api.NewProjector(repo, nil, time.Second)
 	d := runtimetest.DeployOn(t, roles, proj, stores)
@@ -121,11 +123,15 @@ func newEnvStores(t *testing.T, cfg api.Config, repo repotest.Repo, roles runtim
 	if cfg.WebOrigin == "" {
 		cfg.WebOrigin = testOrigin
 	}
-	srv, err := api.New(cfg, api.Deps{
+	deps := api.Deps{
 		Protocol: p, Correlator: d.Client, Trails: d.Tracker, Scenarios: d.Scenarios,
 		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo, Projection: proj,
 		Pepper: testPepper, Random: rand.Reader, Now: c.Now,
-	})
+	}
+	for _, o := range opts {
+		o(&deps)
+	}
+	srv, err := api.New(cfg, deps)
 	if err != nil {
 		t.Fatal(err)
 	}

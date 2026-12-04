@@ -172,4 +172,13 @@ describe("views", () => {
     t.toggle();
     expect(document.documentElement.dataset.theme).toBe("light");
   });
+
+  it("theme subscribers see the new theme already applied to the document", () => {
+    const t = new ThemeController(null);
+    const seen: (string | undefined)[] = [];
+    t.theme.subscribe(() => seen.push(document.documentElement.dataset.theme));
+    t.toggle();
+    t.toggle();
+    expect(seen).toEqual(["light", "dark"]);
+  });
 });
