@@ -1,5 +1,6 @@
 // Package detlint is a go/analysis analyzer that enforces the determinism
-// rules for internal/core and internal/sim listed in CONTRIBUTING.md.
+// rules listed in CONTRIBUTING.md for internal/core, internal/sim,
+// internal/invariant, and internal/trace.
 //
 // Each finding belongs to one rule. A line that must break a rule carries a
 // directive comment on the same line or alone on the preceding line:
@@ -40,7 +41,7 @@ var Rules = []string{RuleImport, RuleGoroutine, RuleChannel, RuleSelect, RuleFlo
 // Analyzer reports constructs that break determinism.
 var Analyzer = &analysis.Analyzer{
 	Name: "detlint",
-	Doc:  "enforce determinism rules in internal/core and internal/sim",
+	Doc:  "enforce determinism rules in internal/core, internal/sim, internal/invariant, and internal/trace",
 	Run:  run,
 }
 

@@ -20,7 +20,7 @@ HAVE_LOCALPG := $(shell test -x $(HOME)/.cache/switchyard/pg/usr/lib/postgresql/
 HAVE_PG := $(if $(or $(HAVE_DOCKER),$(HAVE_LOCALPG),$(SWITCHYARD_TEST_DATABASE_URL)),yes,)
 # Set REQUIRE_PG=1 (CI does) to fail instead of skipping when PostgreSQL is absent.
 REQUIRE_PG  ?=
-DET_PKGS    := ./internal/core/... ./internal/sim/...
+DET_PKGS    := ./internal/core/... ./internal/sim/... ./internal/invariant/... ./internal/trace/...
 SMOKE_SECS  ?= 60
 SOAK_SECS   ?= 3600
 SEED        ?= 1
@@ -63,8 +63,9 @@ lint: ## golangci-lint (pinned), with and without the mutation tag
 	$(GOLANGCI) run ./...
 	$(GOLANGCI) run --build-tags mutation ./...
 
-detlint: ## determinism analyzer on internal/core and internal/sim
+detlint: ## determinism analyzer on core, sim, invariant, and trace, with and without the mutation tag
 	$(GO) run ./tools/detlint/cmd/detlint -test=false $(DET_PKGS)
+	GOFLAGS=-tags=mutation $(GO) run ./tools/detlint/cmd/detlint -test=false $(DET_PKGS)
 
 test: ## all Go tests, with and without the mutation tag
 	$(GO) test -count=1 ./...

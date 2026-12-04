@@ -48,7 +48,7 @@ web/                     React application
 - Composition happens only under `cmd/`. Concrete types are injected through
   constructors.
 
-## Determinism rules (`internal/core/**`, `internal/sim/**`)
+## Determinism rules (`internal/core/**`, `internal/sim/**`, `internal/invariant/**`, `internal/trace/**`)
 
 Forbidden in non-test files: goroutines, channels, `select`, the packages
 `sync`, `time`, `math/rand`, `crypto/rand`, `os`, `net`, `unsafe`,
