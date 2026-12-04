@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/ledger"
+	"github.com/shAsh-cy/switchyard/internal/pgstore"
 )
 
 // Audit errors.
@@ -27,12 +30,38 @@ func audit(ctx context.Context, getenv func(string) string, out io.Writer) error
 	if cfg.DatabaseURL == "" {
 		return errAuditNeedsDatabase
 	}
-	stores, err := openActorStorage(ctx, cfg)
+	stores, err := openSnapshotStorage(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer stores.close()
 	return auditBanks(stores, ledger.VerifyJournal, out)
+}
+
+// openSnapshotStorage returns read-only stores of the deployment that all
+// read one PostgreSQL snapshot, so a bank's journal and its balances are
+// compared as of the same instant while the server keeps writing. It does
+// not migrate: the audit only reads.
+func openSnapshotStorage(ctx context.Context, url string) (actorStorage, error) {
+	pcfg, err := pgstore.ParsePoolConfig(url)
+	if err != nil {
+		return actorStorage{}, fmt.Errorf("open audit snapshot: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		return actorStorage{}, fmt.Errorf("open audit snapshot: %w", err)
+	}
+	snap, err := pgstore.BeginSnapshot(ctx, pool)
+	if err != nil {
+		pool.Close()
+		return actorStorage{}, fmt.Errorf("open audit snapshot: %w", err)
+	}
+	storeFor := func(n core.NodeID) (core.Storage, error) { return snap.Store(deploymentNamespace, n), nil }
+	closeAll := func() {
+		_ = snap.Close(context.WithoutCancel(ctx))
+		pool.Close()
+	}
+	return actorStorage{storeFor: storeFor, close: closeAll}, nil
 }
 
 // auditBanks runs verify on each bank's storage.
