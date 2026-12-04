@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/shAsh-cy/switchyard/cmd/internal/world"
+	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/sim"
 	"github.com/shAsh-cy/switchyard/internal/trace"
@@ -15,7 +16,7 @@ import (
 // TestReplayMatchesWorld checks that the browser entry point records the
 // same trace as the CLI's composition.
 func TestReplayMatchesWorld(t *testing.T) {
-	got, err := replay("7", "calm", "")
+	got, err := replay("7", "calm", "", workload{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,6 +29,35 @@ func TestReplayMatchesWorld(t *testing.T) {
 	}
 }
 
+// TestReplayWorkload checks that the workload argument reaches the world:
+// the trace equals the CLI's for the same options, and a negative value is
+// refused.
+func TestReplayWorkload(t *testing.T) {
+	w := workload{payments: 2, accounts: 1, banks: 3, faultPhaseMs: 500}
+	got, err := replay("7", "lossy", "", w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := world.Options{Seed: 7, Profile: "lossy", Mode: sim.ModeRecord, FaultPhase: 500 * core.Millisecond}
+	opts.SetSize(world.Size{Payments: 2, AccountsPerBank: 1, Banks: 3})
+	want, err := world.Run(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got.Trace, want.Trace) || got.Result.Payments != 2 {
+		t.Fatalf("replay with a workload differs from world.Run: %d payments", got.Result.Payments)
+	}
+	for _, bad := range []workload{{payments: -1}, {accounts: -1}, {banks: 14}, {faultPhaseMs: -1}} {
+		if _, err := replay("7", "calm", "", bad); err == nil {
+			t.Errorf("replay accepted %+v", bad)
+		}
+	}
+	r, err := hunt(huntArgs{start: "1", step: "1", maxMillis: 1, profile: "calm", workload: w, now: time.Now})
+	if err != nil || r.SeedsTried < 1 {
+		t.Fatalf("hunt with a workload: %+v, %v", r, err)
+	}
+}
+
 func TestReplayRejectsBadArguments(t *testing.T) {
 	cases := []struct{ seed, profile, mutations string }{
 		{"-1", "calm", ""},
@@ -37,7 +67,7 @@ func TestReplayRejectsBadArguments(t *testing.T) {
 		{"1", "calm", "M99"},
 	}
 	for _, c := range cases {
-		if _, err := replay(c.seed, c.profile, c.mutations); err == nil {
+		if _, err := replay(c.seed, c.profile, c.mutations, workload{}); err == nil {
 			t.Errorf("replay(%q, %q, %q) succeeded", c.seed, c.profile, c.mutations)
 		}
 	}

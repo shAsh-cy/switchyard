@@ -8,11 +8,30 @@ import (
 	"time"
 )
 
-// Argument counts of the exported functions.
+// Argument counts of the exported functions, without the optional
+// workload object that may follow.
 const (
 	replayArgs = 3
 	huntArgc   = 5
 )
+
+// workloadArg reads the optional workload object at args[i].
+func workloadArg(args []js.Value, i int) workload {
+	if len(args) <= i || args[i].Type() != js.TypeObject {
+		return workload{}
+	}
+	field := func(name string) int {
+		v := args[i].Get(name)
+		if v.Type() != js.TypeNumber {
+			return 0
+		}
+		return v.Int()
+	}
+	return workload{
+		payments: field("payments"), accounts: field("accounts"), banks: field("banks"),
+		faultPhaseMs: field("faultPhaseMs"),
+	}
+}
 
 func main() {
 	api := js.Global().Get("Object").New()
@@ -37,14 +56,15 @@ func failure(err error) js.Value {
 }
 
 func usage(name string, want int) js.Value {
-	return object(map[string]any{"error": name + " takes " + strconv.Itoa(want) + " arguments"})
+	return object(map[string]any{"error": name + " takes " + strconv.Itoa(want) +
+		" arguments and an optional workload object"})
 }
 
 func jsReplay(_ js.Value, args []js.Value) any {
-	if len(args) != replayArgs {
+	if len(args) != replayArgs && len(args) != replayArgs+1 {
 		return usage("replay", replayArgs)
 	}
-	out, err := replay(args[0].String(), args[1].String(), args[2].String())
+	out, err := replay(args[0].String(), args[1].String(), args[2].String(), workloadArg(args, replayArgs))
 	if err != nil {
 		return failure(err)
 	}
@@ -58,12 +78,13 @@ func jsReplay(_ js.Value, args []js.Value) any {
 }
 
 func jsHunt(_ js.Value, args []js.Value) any {
-	if len(args) != huntArgc {
+	if len(args) != huntArgc && len(args) != huntArgc+1 {
 		return usage("hunt", huntArgc)
 	}
 	r, err := hunt(huntArgs{
 		start: args[0].String(), step: args[1].String(), maxMillis: args[2].Int(),
-		profile: args[3].String(), mutations: args[4].String(), now: time.Now,
+		profile: args[3].String(), mutations: args[4].String(), workload: workloadArg(args, huntArgc),
+		now: time.Now,
 	})
 	if err != nil {
 		return failure(err)

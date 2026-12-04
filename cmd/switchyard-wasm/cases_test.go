@@ -71,7 +71,7 @@ func parityLines(t *testing.T) []string {
 	t.Helper()
 	var lines []string
 	for _, c := range parityCases(t) {
-		out, err := replay(strconv.FormatUint(c.seed, 10), c.profile, c.mutations)
+		out, err := replay(strconv.FormatUint(c.seed, 10), c.profile, c.mutations, workload{})
 		if err != nil {
 			t.Fatalf("%s: %v", c.name(), err)
 		}
