@@ -78,6 +78,11 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	a.projector = api.NewProjector(repo, a.log, statementTimeout)
 	deps := runtime.Deps{Time: runtime.SystemTime{}, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth,
 		Sink: a.projector, Log: a.log}
+	var stages api.StageSource
+	if cfg.StageTiming {
+		deps.Timings = runtime.NewTimings(trailLimit)
+		stages = deps.Timings
+	}
 	rcfg := runtime.Config{Protocol: core.DefaultConfig(), Banks: sandboxBanks}
 	a.sandbox, err = runtime.NewSandbox(rcfg, deps, roles, stores.storeFor,
 		runtime.SandboxLimits{Trails: trailLimit, Scenarios: scenarioLimit})
@@ -92,7 +97,7 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	a.api, err = api.New(api.Config{WebOrigin: cfg.WebOrigin, TrustedProxyHops: cfg.ProxyHops}, api.Deps{
 		Protocol: a.sandbox, Correlator: a.sandbox.Client, Trails: a.sandbox.Tracker, Scenarios: a.sandbox.Scenarios,
 		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo, Projection: a.projector,
-		Pepper: cfg.Pepper, Random: rand.Reader, Now: time.Now, Log: a.log,
+		Stages: stages, Pepper: cfg.Pepper, Random: rand.Reader, Now: time.Now, Log: a.log,
 	})
 	if err != nil {
 		return err

@@ -21,6 +21,7 @@ const (
 	envAddr        = "SWITCHYARD_ADDR"
 	envWebOrigin   = "SWITCHYARD_WEB_ORIGIN"
 	envProxyHops   = "SWITCHYARD_TRUSTED_PROXY_HOPS"
+	envStageTiming = "SWITCHYARD_STAGE_TIMING"
 	defaultAddr    = ":8080"
 	// maxProxyHops bounds SWITCHYARD_TRUSTED_PROXY_HOPS; no deployment
 	// puts more reverse proxies in front of the server.
@@ -57,6 +58,10 @@ type config struct {
 	ProxyHops int
 	Pepper    []byte
 	LinkKey   []byte
+	// StageTiming makes POST /v1/payments answer with a Server-Timing
+	// header that breaks the request down by stage (switchyard-load sets
+	// it). Off unless SWITCHYARD_STAGE_TIMING is 1.
+	StageTiming bool
 	// Dev reports that the -dev flag was given, so missing secrets were
 	// generated for this process.
 	Dev bool
@@ -71,6 +76,7 @@ func loadConfig(getenv func(string) string, mode secretMode) (config, error) {
 		DatabaseURL: getenv(envDatabaseURL),
 		MigrateURL:  getenv(envMigrateURL),
 		WebOrigin:   getenv(envWebOrigin),
+		StageTiming: strings.TrimSpace(getenv(envStageTiming)) == "1",
 	}
 	if c.Addr == "" {
 		c.Addr = defaultAddr
