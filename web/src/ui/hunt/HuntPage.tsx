@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
@@ -51,7 +52,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
     const req = s.replay.request;
     setHandoff(null);
     svc.recorder.show(s.replay, { atFirstViolation: true });
-    svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null }, "push");
+    svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null, ...workloadRoute(req.workload) }, "push");
   };
 
   useEffect(() => {

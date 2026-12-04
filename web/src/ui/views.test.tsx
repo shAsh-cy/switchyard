@@ -17,7 +17,7 @@ import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
 import { InvariantID } from "../gen/constants.ts";
-import type { StoryInfo } from "../fixtures/catalog.ts";
+import { STORIES, type StoryInfo } from "../fixtures/catalog.ts";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ServicesContext, type Services } from "./services.ts";
@@ -404,6 +404,12 @@ describe("views", () => {
     const link = el.querySelector<SVGAElement>("[data-testid='state-machine'] a[data-transition]");
     if (link === null) throw new Error("no transition link");
     expect(link.getAttribute("href")).toMatch(/seed=\d+.*txn=\d+/);
+    // A story link carries the story's workload, so it replays the bundled trace.
+    const params = new URLSearchParams(link.getAttribute("href") ?? "");
+    const story = STORIES.find((s) => s.seed === BigInt(params.get("seed") ?? "0"));
+    if (story === undefined) throw new Error("transition link names no bundled story");
+    expect(params.get("payments")).toBe(String(story.workload.payments));
+    expect(params.get("faultPhaseMs")).toBe(String(story.workload.faultPhaseMs));
     act(() => {
       link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
     });

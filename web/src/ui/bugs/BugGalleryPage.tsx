@@ -16,7 +16,7 @@ import {
 } from "../../engine/model/mutationFacets.ts";
 import { mutationTable, type MutationRow, type MutationTable } from "../../engine/model/mutationTable.ts";
 import { isMutationName } from "../../engine/sim/params.ts";
-import { formatUrlState } from "../../engine/url/urlState.ts";
+import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -189,7 +189,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
   const mutation = isMutationName(row.id) ? row.id : null;
   const exampleRoute = example === null || mutation === null
     ? null
-    : { view: "recorder" as const, seed: example, profile: "swarm" as const, mutations: [mutation], at: null, txn: null };
+    : { ...defaultUrlState, view: "recorder" as const, seed: example, profile: "swarm" as const, mutations: [mutation] };
 
   return (
     <li

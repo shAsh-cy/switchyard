@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { stateNames } from "../../gen/constants.ts";
 import { checkedWhenText, invariantCards } from "../../engine/model/invariantCards.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
@@ -17,7 +18,7 @@ const doc = (path: string) => `${REPO}/blob/main/${path}`;
 
 function route(t: TransitionStory): UrlState {
   const s = t.story;
-  return { view: "recorder", seed: s.seed, profile: s.profile, mutations: s.mutations, at: t.from, txn: t.txn };
+  return { view: "recorder", seed: s.seed, profile: s.profile, mutations: s.mutations, at: t.from, txn: t.txn, ...workloadRoute(s.workload) };
 }
 
 /** Finds the bundled story that takes each switch transition, from the recorded traces. */
