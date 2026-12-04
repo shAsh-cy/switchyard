@@ -3,7 +3,9 @@
 Status: accepted
 
 Decision: `tools/detlint` and the depguard import allowlist check the
-non-test files of `internal/core/**` and `internal/sim/**`. `tools/detlint`
+non-test files of `internal/core/**`, `internal/sim/**`, and
+`internal/groupcommit/**` (added by ADR 0018: the simulator runs it, so it
+is held to the simulator's rules). `tools/detlint`
 also checks `internal/invariant/**` and `internal/trace/**`, which consume
 the simulator's events and produce the trace and state hash, and it runs
 with and without the `mutation` build tag. Test files may use
