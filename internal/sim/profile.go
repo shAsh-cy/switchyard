@@ -58,10 +58,10 @@ type Profile struct {
 	DriftMaxPPM int64
 	JumpEvery   core.Duration
 	JumpMax     core.Duration
-	// TimeoutScalePPM scales every protocol timeout (deadlines, retry and
-	// poll intervals, the client deadline) to this fraction of its default,
-	// in parts per million, so that deadlines fire while messages are still
-	// in flight. Zero keeps the configured timeouts. Timeouts affect liveness
+	// TimeoutScalePPM scales the protocol timeouts (deadlines, the first
+	// retry and poll intervals, the client deadline; see Timeouts) to this
+	// fraction of their defaults, in parts per million, so that deadlines
+	// fire while messages are still in flight. Zero keeps the configured timeouts. Timeouts affect liveness
 	// only, so tightening them is a fault like any other.
 	TimeoutScalePPM PPM
 }
@@ -197,8 +197,18 @@ func (p *Profile) drawTimeouts(r *Rand) {
 	p.TimeoutScalePPM = r.PPMRange(timeoutScaleLo, timeoutScaleHi)
 }
 
-// Timeouts returns c with every timeout scaled by TimeoutScalePPM, or c
-// unchanged when the family is off.
+// Timeouts returns c with its deadlines, client deadline, and first retry
+// and poll intervals scaled by TimeoutScalePPM, or c unchanged when the
+// family is off.
+//
+// The retry and poll caps keep their configured values. Scaling them too
+// made every payment that cannot settle (the point of several mutations)
+// re-send every few milliseconds until the liveness bound: in
+// `switchyard-sim run --seed 2 --mutations M08` about a hundred stuck
+// payments re-sent at a cap of 2.5 ms and the run reached the simulator's
+// event limit at 122 s of virtual time, without a verdict. Unscaled caps
+// still let deadlines fire while messages are in flight, which is what the
+// family is for, because the deadlines and the first intervals are scaled.
 func (p *Profile) Timeouts(c core.Config) core.Config {
 	if p.TimeoutScalePPM == 0 {
 		return c
@@ -210,10 +220,10 @@ func (p *Profile) Timeouts(c core.Config) core.Config {
 		ReserveDeadline: scale(c.ReserveDeadline),
 		CreditDeadline:  scale(c.CreditDeadline),
 		RetryBase:       scale(c.RetryBase),
-		RetryCap:        scale(c.RetryCap),
+		RetryCap:        c.RetryCap,
 		ClientDeadline:  scale(c.ClientDeadline),
 		PollBase:        scale(c.PollBase),
-		PollCap:         scale(c.PollCap),
+		PollCap:         c.PollCap,
 	}
 }
 

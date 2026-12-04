@@ -84,9 +84,7 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"The bank answers the retry with its new msg_id, which the switch fences, so a " +
 			"payment whose original request or answer was lost never moves on (I8). Every such " +
 			"payment re-sends until the liveness bound and the bank records an inbox entry per " +
-			"re-send, so some runs are long. A run that reaches the simulator's event limit " +
-			"(sim.DefaultMaxEvents) before the liveness bound ends without a verdict and counts " +
-			"as not detecting.",
+			"re-send.",
 	},
 	mutation.M09: {
 		title: "Torn WAL record accepted",
@@ -169,15 +167,14 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 // detect the mutations.
 func writeChanges(w *textWriter) {
 	w.printf("## Workload and profile changes\n\n")
-	w.printf("None. The workload and the fault profiles are those used by every search; the\n")
+	w.printf("The workload and the fault profiles are those used by every search; the\n")
 	w.printf("tight-timeouts family of the swarm profile already makes deadlines fire while\n")
 	w.printf("messages are in flight (M03, M04, M05), and the crash family's storage faults\n")
 	w.printf("crash inside commits often enough for M02, M06, and M10.\n\n")
-	w.printf("One change was tried and reverted. A full run missed M08 in one search because\n")
-	w.printf("a run reached the simulator's event limit before the liveness bound. A floor of\n")
-	w.printf("20 ms on the scaled retry and poll caps of the tight-timeouts family did not\n")
-	w.printf("bring that run under the limit: its events come from the number of stuck\n")
-	w.printf("payments, not from fast retries. Raising the event limit or making the\n")
-	w.printf("simulator's storage view cheaper to grow is outside this table's scope; see the\n")
-	w.printf("M08 section.\n\n")
+	w.printf("One change to the tight-timeouts family: it scales the deadlines and the first\n")
+	w.printf("retry and poll intervals but no longer the retry and poll caps. With scaled caps,\n")
+	w.printf("payments that a mutation leaves stuck re-sent every few milliseconds until the\n")
+	w.printf("liveness bound, and some M08 and M10 runs reached the simulator's event limit\n")
+	w.printf("without a verdict (M08 seed 2: 5,000,001 events at 122 s; now 137,616 events and\n")
+	w.printf("an I8 verdict at 140 s).\n\n")
 }
