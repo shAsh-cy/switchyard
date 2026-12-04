@@ -389,6 +389,27 @@ func checkCleanupDeletesExpiredSandboxes(t *testing.T, e *env) {
 	}
 }
 
+// TestFailedAuthenticationIsRateLimited checks that an address that keeps
+// presenting bad keys is refused with 429 before its key is checked, and
+// that the refusal ends once its bucket refills.
+func TestFailedAuthenticationIsRateLimited(t *testing.T) {
+	e := newEnv(t, api.Config{AuthFailRate: api.Rate{PerSecond: 1, Burst: 3}})
+	sb := e.sandbox()
+	bad := bearer("sk_sbx_0000000000000000_" + strings.Repeat("0", 64))
+	get := func(h map[string]string) *httptest.ResponseRecorder {
+		return e.do(request{method: http.MethodGet, path: "/v1/accounts/" + sb.Accounts[0].ID, header: h})
+	}
+	for range 3 {
+		expect(t, get(bad), http.StatusUnauthorized, "unauthorized")
+	}
+	expect(t, get(bad), http.StatusTooManyRequests, "rate_limited")
+	expect(t, get(bearer(sb.APIKey)), http.StatusTooManyRequests, "rate_limited")
+	e.clock.advance(time.Second)
+	expect(t, get(bearer(sb.APIKey)), http.StatusOK, "")
+	e.ip = "192.0.2.99" // another address is not affected
+	expect(t, get(bad), http.StatusUnauthorized, "unauthorized")
+}
+
 func mustAccount(t *testing.T, s string) core.AccountID {
 	t.Helper()
 	a, ok := api.ParseAccount(s)

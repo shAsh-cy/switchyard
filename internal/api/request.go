@@ -20,8 +20,30 @@ type caller struct {
 	sandbox Sandbox
 }
 
-// authenticate checks the Bearer API key and the per-key rate limit.
+// authenticate checks the Bearer API key and the per-key rate limit. A
+// client address whose failed-authentication bucket is empty is refused
+// with 429 before its key is checked; every failure takes a token.
 func (s *Server) authenticate(r *http.Request) (caller, error) {
+	addr := s.clientAddr(r)
+	if ok, after := s.authFail.available(addr); !ok {
+		return caller{}, retryLater(http.StatusTooManyRequests, CodeRateLimited,
+			"too many failed authentications from this address", after)
+	}
+	c, err := s.checkKey(r)
+	if errors.Is(err, errUnauthorized) {
+		s.authFail.allow(addr)
+	}
+	if err != nil {
+		return caller{}, err
+	}
+	if ok, after := s.perKey.allow(c.key.ID); !ok {
+		return caller{}, retryLater(http.StatusTooManyRequests, CodeRateLimited, "too many requests for this API key", after)
+	}
+	return c, nil
+}
+
+// checkKey verifies the Bearer API key and its sandbox's expiry.
+func (s *Server) checkKey(r *http.Request) (caller, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok {
 		return caller{}, errUnauthorized
@@ -41,9 +63,6 @@ func (s *Server) authenticate(r *http.Request) (caller, error) {
 	}
 	if !s.secrets.verify(key, secret) || !s.deps.Now().Before(sb.ExpiresAt) {
 		return caller{}, errUnauthorized
-	}
-	if ok, after := s.perKey.allow(key.ID); !ok {
-		return caller{}, retryLater(http.StatusTooManyRequests, CodeRateLimited, "too many requests for this API key", after)
 	}
 	return caller{key: key, sandbox: sb}, nil
 }

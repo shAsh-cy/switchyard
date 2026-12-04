@@ -51,6 +51,9 @@ type Config struct {
 	IPRate Rate
 	// KeyRate limits authenticated requests per API key.
 	KeyRate Rate
+	// AuthFailRate limits failed authentications per client address; an
+	// address that exhausts it is refused before its key is checked.
+	AuthFailRate Rate
 	// LimiterKeys caps the buckets of each rate limiter.
 	LimiterKeys int
 	// CleanupInterval is the period of the expiry cleanup task.
@@ -79,7 +82,8 @@ const (
 
 // Default rate parameters: sandbox creation 10 per hour with a burst of 5,
 // any request 20 per second per IP with a burst of 40, authenticated
-// requests 10 per second per key with a burst of 20.
+// requests 10 per second per key with a burst of 20, failed
+// authentications 10 per minute per address with a burst of 20.
 const (
 	createPerHour  = 10
 	createBurst    = 5
@@ -87,6 +91,9 @@ const (
 	ipBurst        = 40
 	keyPerSecond   = 10
 	keyBurst       = 20
+	authFailPerMin = 10
+	authFailBurst  = 20
+	secondsPerMin  = 60
 	secondsPerHour = 3600
 )
 
@@ -95,6 +102,8 @@ var (
 	DefaultCreateRate = Rate{PerSecond: float64(createPerHour) / secondsPerHour, Burst: createBurst}
 	DefaultIPRate     = Rate{PerSecond: ipPerSecond, Burst: ipBurst}
 	DefaultKeyRate    = Rate{PerSecond: keyPerSecond, Burst: keyBurst}
+	// DefaultAuthFailRate is the default Config.AuthFailRate.
+	DefaultAuthFailRate = Rate{PerSecond: float64(authFailPerMin) / secondsPerMin, Burst: authFailBurst}
 )
 
 // DefaultSeed returns two accounts in each of the three banks.
@@ -127,6 +136,7 @@ func (c Config) withDefaults() (Config, error) {
 	setRate(&c.CreateRate, DefaultCreateRate)
 	setRate(&c.IPRate, DefaultIPRate)
 	setRate(&c.KeyRate, DefaultKeyRate)
+	setRate(&c.AuthFailRate, DefaultAuthFailRate)
 	if c.Seed == nil {
 		c.Seed = DefaultSeed()
 	}
