@@ -45,6 +45,9 @@ type app struct {
 // (epoch allocation); the actors start with start.
 func newApp(ctx context.Context, cfg config, roles runtime.Roles, log *slog.Logger) (*app, error) {
 	a := &app{log: log}
+	if err := migrateSchema(ctx, cfg); err != nil {
+		return nil, err
+	}
 	repo, closeRepo, err := openRepository(ctx, cfg, pgrepo.Options{StatementTimeout: statementTimeout})
 	if err != nil {
 		return nil, err

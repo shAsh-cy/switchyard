@@ -15,6 +15,7 @@ import (
 // Environment variables (see .env.example).
 const (
 	envDatabaseURL = "SWITCHYARD_DATABASE_URL"
+	envMigrateURL  = "SWITCHYARD_MIGRATE_DATABASE_URL"
 	envPepper      = "SWITCHYARD_KEY_PEPPER"
 	envLinkKey     = "SWITCHYARD_LINK_KEY"
 	envAddr        = "SWITCHYARD_ADDR"
@@ -46,7 +47,12 @@ var errMissingSecret = errors.New("required secret not set")
 type config struct {
 	Addr        string
 	DatabaseURL string
-	WebOrigin   string
+	// MigrateURL, if set, connects as the schema owner to apply the
+	// migrations at start; DatabaseURL then connects as an application
+	// role that need not own the tables (docs/DEPLOY.md). If empty,
+	// DatabaseURL applies them.
+	MigrateURL string
+	WebOrigin  string
 	// ProxyHops is api.Config.TrustedProxyHops.
 	ProxyHops int
 	Pepper    []byte
@@ -63,6 +69,7 @@ func loadConfig(getenv func(string) string, mode secretMode) (config, error) {
 	c := config{
 		Addr:        getenv(envAddr),
 		DatabaseURL: getenv(envDatabaseURL),
+		MigrateURL:  getenv(envMigrateURL),
 		WebOrigin:   getenv(envWebOrigin),
 	}
 	if c.Addr == "" {

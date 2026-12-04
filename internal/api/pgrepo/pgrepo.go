@@ -38,6 +38,10 @@ type Options struct {
 	// Schema, if set, is created if missing and used as the search path.
 	// Tests use it to isolate runs in one database.
 	Schema string
+	// SkipMigrate opens the Repo without applying migrations, for an
+	// application role that may not change the schema; the migrations
+	// must have been applied by the schema owner first.
+	SkipMigrate bool
 }
 
 // Repo implements every repository interface of package api.
@@ -45,7 +49,8 @@ type Repo struct {
 	pool *pgxpool.Pool
 }
 
-// Open connects to url, applies pending migrations, and returns a Repo.
+// Open connects to url, applies pending migrations unless
+// opt.SkipMigrate is set, and returns a Repo.
 func Open(ctx context.Context, url string, opt Options) (*Repo, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -65,6 +70,9 @@ func Open(ctx context.Context, url string, opt Options) (*Repo, error) {
 		return nil, fmt.Errorf("pgrepo: connect: %w", err)
 	}
 	r := &Repo{pool: pool}
+	if opt.SkipMigrate {
+		return r, nil
+	}
 	if err := r.Migrate(ctx); err != nil {
 		pool.Close()
 		return nil, err
