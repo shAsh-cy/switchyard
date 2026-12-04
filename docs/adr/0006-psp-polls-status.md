@@ -1,6 +1,8 @@
 # 0006 The PSP learns outcomes by polling, not by push
 
-Status: accepted
+Status: superseded by 0016. The PSP still polls, and polling remains the
+liveness mechanism, but the switch now also notifies the PSP of a terminal
+status as a best-effort hint.
 
 Decision: the switch answers `Pay` and `Status` with the current status and
 never sends unsolicited messages to the PSP. After its `Pay` is acknowledged

@@ -109,10 +109,13 @@ See ADR 0004. Rejected: a closure-based transaction API (allocates, invites
 reads inside transactions) and a relational schema in the core contract
 (leaks layout into the protocol).
 
-### The PSP polls instead of the switch pushing
+### The PSP polls, and the switch pushes a hint
 
-See ADR 0006. Rejected: a push from the switch, which would add a second
-outstanding request per transaction and another state to fence.
+See ADR 0016, which supersedes ADR 0006. The PSP polls `Status` until it
+holds a terminal status; that is what guarantees it learns the outcome. The
+switch also sends the terminal status once, after the commit that makes it
+durable, without an outbox entry. Rejected: a reliable push, which would add
+a second outstanding request per transaction and another state to fence.
 
 ### Deadlines lead only to tombstone-protected paths
 

@@ -68,6 +68,7 @@ carries the `msg_id` of its request.
 | client to PSP | `ClientStatus` | | `ClientReply` | status |
 | PSP to switch | `Pay` | 1 | `StatusReply` | current status: terminal, or `PENDING` |
 | PSP to switch | `Status` | 7 | `StatusReply` | current status, `UNKNOWN` if never seen |
+| switch to PSP | (none) | 8 | `StatusReply` | terminal status, unsolicited (see below) |
 | switch to remitter | `DebitReserve` | 2 | `ReserveReply` | `RESERVED`, `DECLINED` |
 | switch to beneficiary | `Credit` | 3 | `CreditReply` | `CREDITED`, `DECLINED` |
 | switch to remitter | `DebitCommit` | 4 | `CommitReply` | `COMMITTED` |
@@ -78,6 +79,16 @@ carries the `msg_id` of its request.
 
 Client messages use the client's request id as `msg_id`; they are not part of
 the inter-actor protocol and carry `Key` (idempotency key) and `Fingerprint`.
+
+### Terminal notification
+
+When a transaction becomes terminal, the switch sends the PSP a
+`StatusReply` carrying the terminal status and `msg_id`
+`MsgIDFor(txn, StepNotify)`, after the commit that makes the terminal state
+durable (ADR 0016). It answers no request and nothing answers it. It has no
+outbox entry, is sent once, is never re-sent, and is not recovered after a
+restart. It is a hint that saves the PSP a poll interval: the PSP's
+`Status` polling (§6) still guarantees that the PSP learns the outcome.
 
 ### Message schema
 
@@ -117,7 +128,9 @@ CREDIT_POSTED     --COMMITTED-->                         COMPLETED
 REVERSAL_PENDING  --VOIDED-->                            REVERSED
 ```
 
-Terminal states: `COMPLETED`, `FAILED`, `REVERSED`.
+Terminal states: `COMPLETED`, `FAILED`, `REVERSED`. Every transition into a
+terminal state is followed, after its commit, by the terminal notification
+to the PSP (§3).
 
 ### State table
 
@@ -224,12 +237,21 @@ guarantees that a duplicate gets a byte-identical reply.
 The PSP keeps one record per client idempotency key: the request fingerprint,
 the payment details, the `TxnID` it allocated, and the PSP state.
 
-| State | `ClientPay` same key, same fingerprint | `ClientPay` same key, other fingerprint | `StatusReply` PENDING | `StatusReply` terminal | `StatusReply` UNKNOWN | client deadline | retry / poll timer |
-|---|---|---|---|---|---|---|---|
-| (none) | allocate TxnID, PSP_SUBMITTED, send `Pay`, arm client deadline and retry | n/a | - | - | - | - | - |
-| PSP_SUBMITTED | reply `PENDING` | reply `REJECTED` | mark acknowledged, poll `Status` | PSP_COMPLETED/FAILED/REVERSED, reply terminal status | resend `Pay` | PSP_PENDING, reply `PENDING` | resend `Pay` if unacknowledged, else send `Status` |
-| PSP_PENDING | reply `PENDING` | reply `REJECTED` | keep polling | terminal state, reply terminal status | resend `Pay` | - | as above |
-| terminal | reply the terminal status | reply `REJECTED` | - | - | - | - | - |
+| State | `ClientPay` same key, same fingerprint | `ClientPay` same key, other fingerprint | `StatusReply` PENDING | `StatusReply` terminal, answer or notification | `StatusReply` UNKNOWN | notification, not terminal | client deadline | retry / poll timer |
+|---|---|---|---|---|---|---|---|---|
+| (none) | allocate TxnID, PSP_SUBMITTED, send `Pay`, arm client deadline and retry | n/a | - | - | - | - | - | - |
+| PSP_SUBMITTED | reply `PENDING` | reply `REJECTED` | mark acknowledged, poll `Status` | PSP_COMPLETED/FAILED/REVERSED, reply terminal status | resend `Pay` | - | PSP_PENDING, reply `PENDING` | resend `Pay` if unacknowledged, else send `Status` |
+| PSP_PENDING | reply `PENDING` | reply `REJECTED` | keep polling | terminal state, reply terminal status | resend `Pay` | - | - | as above |
+| terminal | reply the terminal status | reply `REJECTED` | - | - | - | - | - | - |
+
+The `StatusReply` columns other than the notification ones apply to a reply
+whose `msg_id` is that of the PSP's `Pay` or `Status`. A terminal
+notification (`msg_id` `MsgIDFor(txn, StepNotify)`) is accepted like a
+terminal answer, whether or not the PSP has a poll outstanding and whether
+or not its `Pay` was acknowledged: a terminal status never changes (I5), so
+a copy that is duplicated, delayed, or reordered behind a poll answer says
+the same as that answer. A `StatusReply` for a transaction the PSP does not
+own, with any other `msg_id`, or in a terminal state is ignored.
 
 The PSP never reports a terminal status it has not received from the switch.
 A `REJECTED` reply creates no transaction.
@@ -249,12 +271,16 @@ A `REJECTED` reply creates no transaction.
   until answered; reserve and credit until their deadline moves the state on.
 - **Inbox dedup.** See §5.
 - **Effects after commit.** An actor step reads state, decides, commits state
-  plus outbox atomically, and only then sends messages. A crash before the
+  plus outbox atomically, and only then sends messages. This includes the
+  terminal notification to the PSP. A crash before the
   commit leaves no effect. A crash after the commit is repaired by `Recover`,
   which re-sends every outbox entry.
 - **Timers are re-armed on restart** and are never trusted for safety. A
   deadline only ever moves a transaction onto a path that tombstones protect.
 - **PSP idempotency.** See §6.
+- **Terminal statuses are stable facts.** The PSP may act on a terminal
+  status from any `StatusReply` of the switch for its transaction, asked
+  for or not, because the switch never leaves a terminal state.
 
 ## 8. Timeouts
 
@@ -298,7 +324,21 @@ sequenceDiagram
     B-->>S: CREDITED
     S->>R: DebitCommit
     R-->>S: COMMITTED
-    Note over S: COMPLETED
+    Note over S: commit COMPLETED
+    S-->>P: StatusReply(COMPLETED), unsolicited
+    P-->>C: ClientReply(COMPLETED)
+```
+
+If the notification is lost, the PSP's next `Status` poll gets the same
+answer:
+
+```mermaid
+sequenceDiagram
+    participant C as client
+    participant P as PSP
+    participant S as switch
+    Note over S: commit COMPLETED
+    S--xP: StatusReply(COMPLETED), unsolicited (lost)
     P->>S: Status
     S-->>P: StatusReply(COMPLETED)
     P-->>C: ClientReply(COMPLETED)
@@ -315,8 +355,7 @@ sequenceDiagram
     S->>R: DebitReserve
     R-->>S: DECLINED (INSUFFICIENT_FUNDS)
     Note over S: FAILED
-    P->>S: Status
-    S-->>P: StatusReply(FAILED)
+    S-->>P: StatusReply(FAILED), unsolicited
 ```
 
 ### Beneficiary declines
@@ -407,8 +446,8 @@ sequenceDiagram
         P->>S: Status
         S-->>P: StatusReply(PENDING)
     end
-    P->>S: Status
-    S-->>P: StatusReply(REVERSED)
+    Note over S: REVERSED
+    S-->>P: StatusReply(REVERSED), unsolicited
     P-->>C: ClientReply(REVERSED)
 ```
 
