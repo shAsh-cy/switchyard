@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STORIES } from "../../fixtures/catalog.ts";
-import { EngineError, type HuntProgress } from "../sim/engine.ts";
+import { EngineError, type HuntProgress, type Workload } from "../sim/engine.ts";
 import { SimWorkerClient, type WorkerPort } from "./client.ts";
 import type { GoSimApi, SliceReply, VersionInfo, WorkerRequest, WorkerResponse } from "./protocol.ts";
 import { poolSize, startWasmEngine, WasmSimEngine } from "./wasmEngine.ts";
@@ -17,6 +17,8 @@ const version: VersionInfo = { traceVersion: 1, mutations: true, go: "go-test" }
 class FakeApi implements GoSimApi {
   readonly slices: { start: bigint; step: bigint }[] = [];
   readonly replays: string[] = [];
+  /** The workload argument of every call, "none" when it was absent. */
+  readonly workloads: string[] = [];
   readonly violating: Set<bigint>;
   readonly seedsPerSlice: number;
   failWith: string | null = null;
@@ -26,13 +28,15 @@ class FakeApi implements GoSimApi {
     this.seedsPerSlice = seedsPerSlice;
   }
 
-  replay(seed: string, profile: string, mutations: string) {
+  replay(seed: string, profile: string, mutations: string, ...rest: [Workload?]) {
     this.replays.push(`${seed} ${profile} ${mutations}`);
+    this.workloads.push(rest.length === 0 ? "none" : JSON.stringify(rest[0]));
     return { trace: new Uint8Array([1, 2, 3, Number(BigInt(seed) % 256n)]), stateHash: "0x1", events: 4 };
   }
 
-  hunt(start: string, step: string): { error: string } | SliceReply {
+  hunt(start: string, step: string, _ms: number, _profile: string, _mutations: string, ...rest: [Workload?]): { error: string } | SliceReply {
     if (this.failWith !== null) return { error: this.failWith };
+    this.workloads.push(rest.length === 0 ? "none" : JSON.stringify(rest[0]));
     const s0 = BigInt(start);
     const d = BigInt(step);
     this.slices.push({ start: s0, step: d });
@@ -137,6 +141,28 @@ describe("WasmSimEngine", () => {
     expect(r.progress.workers).toBe(3);
     expect(r.progress.seedsExplored).toBe(3 + 2 + 3);
     expect(seen[0]?.seedsExplored).toBe(0);
+    expect(r.violation).toEqual({ seed: 5n, invariant: 4 });
+    // Each worker reports its own stride and progress; the lanes add up to the total.
+    expect(r.progress.lanes).toEqual([
+      { first: 1n, step: 3n, explored: 3, found: 7n, foundIndex: 2, done: true },
+      { first: 2n, step: 3n, explored: 2, found: 5n, foundIndex: 1, done: true },
+      { first: 3n, step: 3n, explored: 3, found: null, foundIndex: null, done: true },
+    ]);
+    expect(seen[0]?.lanes?.map((l) => l.explored)).toEqual([0, 0, 0]);
+  });
+
+  it("passes a request's workload to every replay and hunt slice, and none when absent", async () => {
+    const workload: Workload = { payments: 5, accounts: 1, banks: 2, faultPhaseMs: 2000 };
+    const api = new FakeApi([4n]);
+    const { engine } = await pool([api]);
+    await engine.replay({ seed: 9n, profile: "calm", mutations: [] });
+    expect(api.workloads).toEqual(["none"]);
+    const r = await engine.hunt({ mutation: "M05", profile: "swarm", workload }, () => undefined);
+    expect(r.found).toBe(true);
+    if (!r.found) return;
+    expect(r.replay.request.workload).toEqual(workload);
+    expect(api.workloads.slice(1)).toEqual(api.workloads.slice(1).map(() => JSON.stringify(workload)));
+    expect(api.workloads.length).toBeGreaterThan(2);
   });
 
   it("gives up after the seed limit", async () => {

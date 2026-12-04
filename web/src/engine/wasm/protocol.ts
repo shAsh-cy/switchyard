@@ -3,6 +3,8 @@
 // transaction ids are decimal strings, because JavaScript numbers cannot hold
 // every 64-bit value. Traces cross as transferred ArrayBuffers.
 
+import type { Workload } from "../../fixtures/catalog.ts";
+
 /** What switchyard.version() returns. */
 export interface VersionInfo {
   readonly traceVersion: number;
@@ -18,6 +20,8 @@ export interface SliceRequest {
   readonly profile: string;
   /** Comma-separated mutation names, for example "M09". */
   readonly mutations: string;
+  /** The simulator workload; absent means the default. */
+  readonly workload?: Workload;
 }
 
 export interface SliceReply {
@@ -45,6 +49,7 @@ export type WorkerRequest =
       readonly seed: string;
       readonly profile: string;
       readonly mutations: string;
+      readonly workload?: Workload;
     }
   | { readonly kind: "slice"; readonly id: number; readonly slice: SliceRequest };
 
@@ -60,7 +65,7 @@ interface GoError {
 
 /** The global `switchyard` object defined by cmd/switchyard-wasm. */
 export interface GoSimApi {
-  replay(seed: string, profile: string, mutations: string): GoError | { readonly trace: Uint8Array; readonly stateHash: string; readonly events: number };
-  hunt(start: string, step: string, maxMillis: number, profile: string, mutations: string): GoError | SliceReply;
+  replay(seed: string, profile: string, mutations: string, workload?: Workload): GoError | { readonly trace: Uint8Array; readonly stateHash: string; readonly events: number };
+  hunt(start: string, step: string, maxMillis: number, profile: string, mutations: string, workload?: Workload): GoError | SliceReply;
   version(): VersionInfo;
 }

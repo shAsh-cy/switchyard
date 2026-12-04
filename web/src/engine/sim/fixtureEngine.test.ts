@@ -60,7 +60,7 @@ describe("FixtureSimEngine", () => {
     const r = await engine().hunt({ mutation, profile: bug.profile }, (p) => seen.push(p));
     expect(r.found).toBe(true);
     if (!r.found) return;
-    expect(r.replay.request).toEqual({ seed: bug.seed, profile: bug.profile, mutations: bug.mutations });
+    expect(r.replay.request).toEqual({ seed: bug.seed, profile: bug.profile, mutations: bug.mutations, workload: bug.workload });
     expect(r.replay.focusTxn).toBe(bug.focusTxn);
     expect(r.progress.workers).toBe(1);
     expect(r.progress.seedsPerSecond).toBeGreaterThan(0);

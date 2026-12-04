@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "measured": true,
-  "generated_at": "2026-12-04T20:34:28Z",
-  "commit": "d65dd0908a4baa77e7a91f448dc6f24d56c9b583-dirty",
+  "generated_at": "2026-12-04T21:17:17Z",
+  "commit": "fea359e3149d50e4a372461aa3c0901debecc212",
   "command": "switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json",
   "searches": 20,
   "max_seeds": 200000,
@@ -12,6 +12,7 @@
       "id": "M01",
       "title": "Bank skips inbox dedup",
       "description": "The bank decides a duplicated request again instead of replaying its recorded reply.",
+      "notes": "Only the inbox replay is skipped. The per-transaction state table still refuses a second reserve, commit, void, or credit and answers every duplicate with the reply the inbox would replay, so no message or posting changes: this is an equivalent mutation, kept and documented in ADR 0017. I11 (reply stability) checks the property the inbox provides and does not fire. M12 is the combined bug that also bypasses the state table.",
       "expected": [
         "I11"
       ],
@@ -27,6 +28,7 @@
       "id": "M02",
       "title": "State and outbox in separate commits",
       "description": "The switch writes the state transition and the outbox entry in two commits, so a crash between them strands the payment.",
+      "notes": "Only a storage crash between the two commits shows the bug: the new state is durable but the outbox still holds the previous request. States with a deadline recover when the deadline fires; CREDIT_POSTED and REVERSAL_PENDING have none and stay stuck.",
       "expected": [
         "I8"
       ],
@@ -34,7 +36,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 86,
+      "median_ms": 184,
       "fired": {
         "I8": 20
       },
@@ -44,6 +46,7 @@
       "id": "M03",
       "title": "Void without tombstone",
       "description": "The bank answers DebitVoid for an unseen transaction without recording a tombstone, so a late DebitReserve holds money forever.",
+      "notes": "Needs a reserve deadline that fires while the DebitReserve is still in flight, and the void to overtake it.",
       "expected": [
         "I7"
       ],
@@ -51,7 +54,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 175,
+      "median_ms": 585,
       "fired": {
         "I7": 20
       },
@@ -61,6 +64,7 @@
       "id": "M04",
       "title": "Late RESERVED accepted",
       "description": "The switch accepts a RESERVED result after the reserve deadline moved it to REVERSAL_PENDING.",
+      "notes": "Needs a reserve deadline that fires while the RESERVED result is in flight. The void already sent then reaches the bank and the resumed payment is also credited.",
       "expected": [
         "I3"
       ],
@@ -68,7 +72,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 274,
+      "median_ms": 731,
       "fired": {
         "I3": 20
       },
@@ -78,6 +82,7 @@
       "id": "M05",
       "title": "Cancel without tombstone",
       "description": "The bank answers CreditCancel for an unseen transaction without recording a tombstone, so a late Credit is applied after the debit is voided.",
+      "notes": "Needs a credit deadline that fires while the Credit is in flight, and the cancel to overtake it.",
       "expected": [
         "I3"
       ],
@@ -85,7 +90,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 10,
-      "median_ms": 539,
+      "median_ms": 808,
       "fired": {
         "I3": 20
       },
@@ -95,6 +100,7 @@
       "id": "M06",
       "title": "Result before durable commit",
       "description": "The bank emits its result before the commit is durable, so a crash loses an effect the switch already acted on.",
+      "notes": "Only a bank storage crash that loses the commit (a crash before the write or a torn write) shows the bug. The switch has already acted on the lost result: for example a lost reserve leaves the later DebitCommit unanswered, and a lost credit, commit, or void leaves ledgers that contradict the switch's outcome. Which invariant fires first depends on the step that was lost.",
       "expected": [
         "I8",
         "I9"
@@ -103,7 +109,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 54,
+      "median_ms": 75,
       "fired": {
         "I3": 15,
         "I7": 3,
@@ -115,6 +121,7 @@
       "id": "M07",
       "title": "Fingerprint ignored",
       "description": "The PSP matches idempotency keys without checking the request fingerprint.",
+      "notes": "The workload reuses keys with a different amount, which the PSP must reject.",
       "expected": [
         "I6"
       ],
@@ -122,7 +129,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 3,
+      "median_ms": 6,
       "fired": {
         "I6": 20
       },
@@ -132,6 +139,7 @@
       "id": "M08",
       "title": "Fresh msg_id per retry",
       "description": "The switch derives a new msg_id on every retry, so bank dedup cannot recognise the retry.",
+      "notes": "The bank's per-transaction state table refuses a second reserve, commit, void, or credit on its own, so the retried request is not applied twice and I2 cannot fire. The bank answers the retry with its new msg_id, which the switch fences, so a payment whose original request or answer was lost never moves on (I8). Every such payment re-sends until the liveness bound and the bank records an inbox entry per re-send.",
       "expected": [
         "I2"
       ],
@@ -139,7 +147,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 273,
+      "median_ms": 414,
       "fired": {
         "I8": 20
       },
@@ -149,6 +157,7 @@
       "id": "M09",
       "title": "Torn WAL record accepted",
       "description": "Recovery in the simulator's write-ahead-log store accepts a torn record instead of discarding it. This mutates the simulator's storage test double, not production storage.",
+      "notes": "The accepted prefix of a torn batch holds only part of a step, for example a posting's balance updates without the transaction record that explains them. Which invariant fires first depends on which part survived.",
       "expected": [
         "I1"
       ],
@@ -156,7 +165,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 45,
+      "median_ms": 97,
       "fired": {
         "I1": 9,
         "I3": 2,
@@ -169,6 +178,7 @@
       "id": "M10",
       "title": "Timers not re-armed",
       "description": "The switch does not re-arm timers after a restart, so a payment whose last message was lost never moves on.",
+      "notes": "Needs a switch restart with a non-terminal payment whose re-sent request or its answer is then lost.",
       "expected": [
         "I8"
       ],
@@ -176,7 +186,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 220,
+      "median_ms": 486,
       "fired": {
         "I8": 20
       },
@@ -186,6 +196,7 @@
       "id": "M11",
       "title": "Reversal reported as FAILED",
       "description": "The switch records a reversed payment as FAILED instead of REVERSED.",
+      "notes": "Money is conserved and the PSP copies the switch, so only the outcome check sees it: FAILED promises that nothing was ever reserved, but this payment's debit was reserved and then voided.",
       "expected": [
         "I9"
       ],
@@ -193,7 +204,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 30,
+      "median_ms": 100,
       "fired": {
         "I9": 20
       },
@@ -203,6 +214,7 @@
       "id": "M12",
       "title": "Repeated reserve or credit decided as new",
       "description": "The bank skips the inbox for DebitReserve and Credit and decides them from an empty transaction record, so a duplicate is applied again.",
+      "notes": "A DebitReserve or Credit bypasses both the inbox replay and the per-transaction state check, so any second copy (a network duplicate or a switch retry whose original was applied) posts again. This was M01 before M01 was reduced to the inbox alone.",
       "expected": [
         "I2"
       ],
@@ -221,6 +233,7 @@
       "id": "M13",
       "title": "Write before recovery lands after it",
       "description": "The simulator's write-ahead-log store lets a write whose Update reported a crash land after the node has recovered, instead of fencing it. This mutates the simulator's storage test double; production stores must implement the same fence.",
+      "notes": "Needs a late write (the crash family's storage faults) that lands after the node's restart. The rebuilt actor has already acted on state that the stale write then overwrites: a request applied again because its first application had not landed yet (I2), a credit applied after a void or a void after a credit (I3), a switch or PSP state that moves back from a terminal state (I5), or account balances that no longer match the postings (I1). Which invariant fires first depends on the write.",
       "expected": [
         "I1",
         "I2",
@@ -231,7 +244,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 58,
+      "median_ms": 97,
       "fired": {
         "I2": 10,
         "I3": 3,
@@ -243,6 +256,7 @@
       "id": "M14",
       "title": "Tenant ignored",
       "description": "The bank accepts a DebitReserve or Credit whose tenant does not own the account.",
+      "notes": "The workload opens accounts for several tenants and issues payments that name a tenant owning neither the payer nor the payee. With the check gone such a payment completes, which the client's final audit reports.",
       "expected": [
         "I10"
       ],
@@ -250,7 +264,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 39,
+      "median_ms": 102,
       "fired": {
         "I10": 20
       },
@@ -260,6 +274,7 @@
       "id": "M15",
       "title": "Conflicting opening accepted",
       "description": "The bank answers OPENED to an OpenAccount for an existing account whatever its tenant and opening balance.",
+      "notes": "The workload sometimes repeats an OpenAccount with another tenant or opening balance. The bank posts nothing for the repeat, so no money moves, but the client is told that the account was opened on terms it was not opened on, which the client reports when it sees OPENED for two sets of terms.",
       "expected": [
         "I10"
       ],
@@ -267,7 +282,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 8,
+      "median_ms": 17,
       "fired": {
         "I10": 20
       },
@@ -277,6 +292,7 @@
       "id": "M16",
       "title": "Terminal status pushed before durable commit",
       "description": "The switch sends the PSP its terminal notification before the commit that makes the terminal state durable, so a crash in that commit leaves the PSP with an outcome the switch does not hold.",
+      "notes": "Only the push path can show the bug: a poll answer is built from the durable state. It needs a switch storage crash inside a terminal commit. The PSP then reports the outcome to its client while the restarted switch is still in the previous state, which I5 reports when the client reply is sent.",
       "expected": [
         "I5"
       ],
@@ -284,7 +300,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 37,
+      "median_ms": 70,
       "fired": {
         "I5": 20
       },

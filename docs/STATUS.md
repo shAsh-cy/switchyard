@@ -210,6 +210,12 @@ docs and web) reported 47 findings. Fixed:
   never rewritten.
 - Commit `6d0a93a` (mutation table regeneration) fails `make check`: two web
   tests counted 10 mutations. Fixed in the next commit, `9f87f29`.
+- Commits `0337aa9` (I11) through `9c71d74` fail `make check-fast`:
+  `TestReadCorpusErrors` used I11 as its unknown invariant. Fixed in
+  `d65dd09`, which uses I12.
+- Commit `fea359e` (mutation notes in the JSON) fails
+  `go test -tags mutation ./cmd/switchyard-sim`: the committed table still
+  had the old schema. Fixed in `e8bfe3f`, which regenerates it.
 - The browser numbers in Measured numbers are not in a committed report file.
 
 ## Follow-ups

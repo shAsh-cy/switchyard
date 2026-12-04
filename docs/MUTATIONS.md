@@ -8,8 +8,8 @@ finds each one. All money is fake.
 | Item | Value |
 |---|---|
 | Command | `switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json` (built with `-tags mutation`) |
-| Commit | `d65dd0908a4baa77e7a91f448dc6f24d56c9b583-dirty` |
-| Date | 2026-12-04T20:34:28Z |
+| Commit | `fea359e3149d50e4a372461aa3c0901debecc212` |
+| Date | 2026-12-04T21:17:17Z |
 | Machine | AMD Ryzen 7 7840HS w/ Radeon 780M Graphics, 6 logical CPUs, linux/amd64 6.6.87.2-microsoft-standard-WSL2, go1.27.4 |
 
 ## Method
@@ -36,21 +36,21 @@ finds each one. All money is fake.
 | ID | Bug | Expected | Detected | Median seeds | Median wall time | Invariants fired | Example seed |
 |---|---|---|---|---|---|---|---|
 | M01 | Bank skips inbox dedup | I11 | 0 of 20 | none detected | none detected | none | none |
-| M02 | State and outbox in separate commits | I8 | 20 of 20 | 2 | 86 ms | I8 x20 | 11000000082 |
-| M03 | Void without tombstone | I7 | 20 of 20 | 6 | 175 ms | I7 x20 | 10000000074 |
-| M04 | Late RESERVED accepted | I3 | 20 of 20 | 6 | 274 ms | I3 x20 | 19000000149 |
-| M05 | Cancel without tombstone | I3 | 20 of 20 | 10 | 539 ms | I3 x20 | 18000000148 |
-| M06 | Result before durable commit | I8, I9 | 20 of 20 | 2 | 54 ms | I3 x15, I7 x3, I8 x2 | 18000000129 |
-| M07 | Fingerprint ignored | I6 | 20 of 20 | 1 | 3 ms | I6 x20 | 13000000092 |
-| M08 | Fresh msg_id per retry | I2 | 20 of 20 | 1 | 273 ms | I8 x20 | 7000000051 |
-| M09 | Torn WAL record accepted | I1 | 20 of 20 | 2 | 45 ms | I1 x9, I3 x2, I4 x3, I5 x6 | 6000000044 |
-| M10 | Timers not re-armed | I8 | 20 of 20 | 6 | 220 ms | I8 x20 | 11000000094 |
-| M11 | Reversal reported as FAILED | I9 | 20 of 20 | 1 | 30 ms | I9 x20 | 9000000064 |
+| M02 | State and outbox in separate commits | I8 | 20 of 20 | 2 | 184 ms | I8 x20 | 11000000082 |
+| M03 | Void without tombstone | I7 | 20 of 20 | 6 | 585 ms | I7 x20 | 10000000074 |
+| M04 | Late RESERVED accepted | I3 | 20 of 20 | 6 | 731 ms | I3 x20 | 19000000149 |
+| M05 | Cancel without tombstone | I3 | 20 of 20 | 10 | 808 ms | I3 x20 | 18000000148 |
+| M06 | Result before durable commit | I8, I9 | 20 of 20 | 2 | 75 ms | I3 x15, I7 x3, I8 x2 | 18000000129 |
+| M07 | Fingerprint ignored | I6 | 20 of 20 | 1 | 6 ms | I6 x20 | 13000000092 |
+| M08 | Fresh msg_id per retry | I2 | 20 of 20 | 1 | 414 ms | I8 x20 | 7000000051 |
+| M09 | Torn WAL record accepted | I1 | 20 of 20 | 2 | 97 ms | I1 x9, I3 x2, I4 x3, I5 x6 | 6000000044 |
+| M10 | Timers not re-armed | I8 | 20 of 20 | 6 | 486 ms | I8 x20 | 11000000094 |
+| M11 | Reversal reported as FAILED | I9 | 20 of 20 | 1 | 100 ms | I9 x20 | 9000000064 |
 | M12 | Repeated reserve or credit decided as new | I2 | 20 of 20 | 1 | 0 ms | I2 x18, I11 x2 | 1000000008 |
-| M13 | Write before recovery lands after it | I1, I2, I3, I5 | 20 of 20 | 2 | 58 ms | I2 x10, I3 x3, I5 x7 | 4000000029 |
-| M14 | Tenant ignored | I10 | 20 of 20 | 1 | 39 ms | I10 x20 | 9000000064 |
-| M15 | Conflicting opening accepted | I10 | 20 of 20 | 1 | 8 ms | I10 x20 | 7000000050 |
-| M16 | Terminal status pushed before durable commit | I5 | 20 of 20 | 2 | 37 ms | I5 x20 | 9000000066 |
+| M13 | Write before recovery lands after it | I1, I2, I3, I5 | 20 of 20 | 2 | 97 ms | I2 x10, I3 x3, I5 x7 | 4000000029 |
+| M14 | Tenant ignored | I10 | 20 of 20 | 1 | 102 ms | I10 x20 | 9000000064 |
+| M15 | Conflicting opening accepted | I10 | 20 of 20 | 1 | 17 ms | I10 x20 | 7000000050 |
+| M16 | Terminal status pushed before durable commit | I5 | 20 of 20 | 2 | 70 ms | I5 x20 | 9000000066 |
 
 ## Workload and profile changes
 

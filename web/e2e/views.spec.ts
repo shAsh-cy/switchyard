@@ -1,0 +1,156 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { captureAll, collectErrors } from "./screens.ts";
+
+interface Story {
+  readonly id: string;
+  readonly seed: string;
+  readonly profile: string;
+  readonly mutations: readonly string[];
+  readonly violation: { readonly invariantId: number } | null;
+}
+
+interface Row {
+  readonly id: string;
+  readonly detected: number;
+  readonly searches: number;
+  readonly median_ms: number | null;
+  readonly median_seeds: number | null;
+  readonly expected: readonly string[];
+}
+
+const stories = (JSON.parse(readFileSync(new URL("../src/fixtures/stories.json", import.meta.url), "utf8")) as { stories: Story[] }).stories;
+const table = JSON.parse(readFileSync(new URL("../src/gen/mutations.json", import.meta.url), "utf8")) as { measured: boolean; mutations: Row[] };
+
+/** A bundled story that catches an injected bug: its mutation and profile find a violation quickly. */
+const caught = stories.find((s) => s.violation !== null && s.mutations.length > 0);
+
+async function ready(page: Page): Promise<void> {
+  await expect(page.getByTestId("engine-status")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
+}
+
+test("hunt: idle, mid-search, and a found violation that opens in the recorder", async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  if (caught === undefined) throw new Error("no bundled story with a caught bug");
+  const mutation = caught.mutations[0] ?? "";
+  await page.goto(`/?view=hunt&mut=${mutation}`);
+  await ready(page);
+  const workers = await page.locator("[data-testid^='worker-']").count();
+  expect(workers).toBeGreaterThanOrEqual(1);
+  await captureAll(page, "hunt", "idle");
+
+  // M01 is the mutation no search detects (see the bug gallery), so this hunt keeps going until cancelled.
+  const endless = table.mutations.find((m) => m.detected === 0)?.id ?? "M09";
+  await page.getByLabel("Mutation").selectOption(endless);
+  await page.getByTestId("hunt").click();
+  await expect(page.getByTestId("hunt-status")).toHaveText(`Searching for ${endless}`);
+  await expect.poll(async () => Number(await page.getByTestId("sparkline").getAttribute("data-samples")), { timeout: 20_000 }).toBeGreaterThan(3);
+  // Every worker reports its own progress.
+  for (let i = 1; i <= workers; i++) {
+    await expect.poll(async () => Number(await page.getByTestId(`worker-${String(i)}`).getAttribute("data-explored"))).toBeGreaterThan(0);
+  }
+  await captureAll(page, "hunt", "searching");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("hunt-status")).toHaveText("Cancelled");
+
+  // The detected mutation that needs the most seeds, so the found state shows a search.
+  const slow = [...table.mutations].filter((m) => m.detected > 0).sort((a, b) => (b.median_seeds ?? 0) - (a.median_seeds ?? 0))[0]?.id ?? mutation;
+  await page.getByLabel("Mutation").selectOption(slow);
+  await page.getByLabel("Fault profile").selectOption("swarm");
+  await page.getByTestId("hunt").click();
+  await expect(page.getByTestId("hunt-found")).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId("hunt-stay").click();
+  const found = page.getByTestId("hunt-found");
+  await expect(found).toContainText(/I\d+ [a-z]/);
+  await expect(page.getByTestId("hunt-status")).toContainText("Violation found at seed");
+  await expect(page.locator("[data-testid^='worker-'] [data-tone='violation']").first()).toBeVisible();
+  await page.waitForTimeout(3000);
+  await expect(page).toHaveURL(/view=hunt/);
+  await captureAll(page, "hunt", "found");
+  await page.getByTestId("hunt-open").click();
+  await expect(page).toHaveURL(new RegExp(`profile=swarm&mut=${slow}`));
+  await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
+test("hunt: a found violation hands off to the recorder on its own", async ({ page }) => {
+  if (caught === undefined) throw new Error("no bundled story with a caught bug");
+  const mutation = caught.mutations[0] ?? "";
+  await page.goto(`/?view=hunt&mut=${mutation}`);
+  await ready(page);
+  await page.getByLabel("Fault profile").selectOption(caught.profile);
+  await page.getByTestId("hunt").click();
+  await expect(page.getByTestId("hunt-handoff")).toContainText("Opening in the recorder", { timeout: 60_000 });
+  await expect(page).toHaveURL(/\?seed=\d+/, { timeout: 10_000 });
+  await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 30_000 });
+});
+
+test("bug gallery: filters, detection, undetected explanation, coloured diffs", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/?view=bugs");
+  const rows = page.locator("li[data-testid^='bug-']");
+  await expect(rows).toHaveCount(table.mutations.length);
+  await captureAll(page, "bugs", "list");
+
+  // Never "0 ms".
+  await expect(page.locator("main")).not.toContainText(/(^|[^\d.])0 ms/);
+  const instant = table.mutations.find((m) => m.median_ms === 0);
+  if (instant !== undefined) await expect(page.getByTestId(`time-${instant.id}`)).toHaveText("under 1 ms");
+
+  // Every undetected mutation is marked and explained.
+  const missed = table.mutations.filter((m) => table.measured && m.detected === 0);
+  for (const m of missed) {
+    await expect(page.getByTestId(`bug-${m.id}`)).toHaveAttribute("data-undetected", "true");
+    await expect(page.getByTestId(`reason-${m.id}`)).not.toBeEmpty();
+  }
+
+  // Filter by actor, then by invariant.
+  await page.getByTestId("actor-switch").click();
+  const switchCount = await rows.count();
+  expect(switchCount).toBeGreaterThan(0);
+  expect(switchCount).toBeLessThan(table.mutations.length);
+  await expect(page.getByTestId("gallery-count")).toHaveText(`Showing ${String(switchCount)} of ${String(table.mutations.length)}`);
+  await captureAll(page, "bugs", "filtered");
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  await page.getByLabel("Invariant").selectOption("I10");
+  const withI10 = table.mutations.filter((m) => m.expected.includes("I10")).length;
+  await expect(rows).toHaveCount(withI10);
+  await page.getByLabel("Invariant").selectOption("");
+
+  // The diff of the undetected mutation, and of one detected by another invariant than expected.
+  const open = [missed[0]?.id ?? "M01", "M06"];
+  for (const id of open) await page.getByTestId(`toggle-${id}`).click();
+  const diff = page.getByTestId(`detail-${open[0] ?? ""}`).getByTestId("diff");
+  await expect(diff.locator("[data-kind='del'], [data-kind='add']").first()).toBeVisible();
+  await expect(diff.locator("[data-token]").first()).toBeVisible();
+  await page.getByTestId(`bug-${open[0] ?? ""}`).scrollIntoViewIfNeeded();
+  await captureAll(page, "bugs", "diff");
+  expect(errors).toEqual([]);
+});
+
+test("how it works: state machine, sequence, invariants; a transition plays its story", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto("/?view=how");
+  await expect(page.getByTestId("sm-coverage")).toContainText("transitions have a story", { timeout: 20_000 });
+  await expect(page.getByTestId("sequence-diagram")).toBeVisible();
+  const invariants = page.locator("[data-testid^='inv-I']:not([data-testid*='-M'])");
+  expect(await invariants.count()).toBeGreaterThanOrEqual(10);
+  await captureAll(page, "how", "default");
+
+  const link = page.getByTestId("state-machine").locator("a[data-transition]").first();
+  await expect(link).toBeVisible();
+  const href = (await link.getAttribute("href")) ?? "";
+  expect(href).toMatch(/seed=\d+/);
+  await link.click();
+  await expect(page).not.toHaveURL(/view=how/);
+  await expect(page).toHaveURL(/seed=\d+.*txn=\d+/);
+  await expect(page.getByTestId("position")).not.toHaveText("", { timeout: 20_000 });
+  expect(errors).toEqual([]);
+});
+
+test("the unconfigured sandbox explains how to run the server", async ({ page }) => {
+  await page.goto("/?view=sandbox");
+  await expect(page.getByTestId("sandbox-unconfigured")).toContainText("make dev");
+  await captureAll(page, "sandbox", "unconfigured");
+});

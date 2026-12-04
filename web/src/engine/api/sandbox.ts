@@ -15,12 +15,21 @@ export const LONG_POLL_WAIT = "5s";
 export class ApiError extends Error {
   readonly status: number;
   readonly problem: Problem | null;
-  constructor(status: number, problem: Problem | null, message: string) {
+  /** Seconds from the Retry-After header, when the server sent one. */
+  readonly retryAfter: number | null;
+  constructor(status: number, problem: Problem | null, message: string, retryAfter: number | null = null) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.problem = problem;
+    this.retryAfter = retryAfter;
   }
+}
+
+/** Parses a Retry-After header given in seconds (the form the server sends). */
+export function retryAfterSeconds(v: string | null): number | null {
+  if (v === null || !/^\d{1,9}$/.test(v.trim())) return null;
+  return Number(v.trim());
 }
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -80,7 +89,7 @@ export class SandboxApi {
     const json: unknown = text === "" ? null : JSON.parse(text);
     if (!res.ok) {
       const problem = isProblem(json) ? json : null;
-      throw new ApiError(res.status, problem, problem?.detail ?? problem?.title ?? `HTTP ${res.status}`);
+      throw new ApiError(res.status, problem, problem?.detail ?? problem?.title ?? `HTTP ${res.status}`, retryAfterSeconds(res.headers.get("Retry-After")));
     }
     return json as T;
   }

@@ -37,14 +37,16 @@ export class SimWorkerHost {
     const api = this.api;
     if (api === null) throw new Error("the simulator worker is not initialised");
     if (req.kind === "replay") {
-      const r = api.replay(req.seed, req.profile, req.mutations);
+      const r = req.workload === undefined ? api.replay(req.seed, req.profile, req.mutations) : api.replay(req.seed, req.profile, req.mutations, req.workload);
       if ("error" in r) throw new Error(r.error);
       const trace = ownBuffer(r.trace);
       this.post({ id: req.id, ok: true, kind: "replay", reply: { trace, stateHash: r.stateHash, events: r.events } }, [trace]);
       return;
     }
     const s = req.slice;
-    const r = api.hunt(s.start, s.step, s.maxMillis, s.profile, s.mutations);
+    const r = s.workload === undefined
+      ? api.hunt(s.start, s.step, s.maxMillis, s.profile, s.mutations)
+      : api.hunt(s.start, s.step, s.maxMillis, s.profile, s.mutations, s.workload);
     if ("error" in r) throw new Error(r.error);
     this.post({ id: req.id, ok: true, kind: "slice", reply: r }, []);
   }

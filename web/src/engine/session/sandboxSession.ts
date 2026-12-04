@@ -20,13 +20,26 @@ export type Connection =
   | { readonly kind: "online" }
   | { readonly kind: "offline"; readonly message: string };
 
+/** A failed request, described for the view. */
+export interface SandboxError {
+  readonly kind: "rate-limited" | "validation" | "denied" | "busy" | "network" | "server";
+  readonly title: string;
+  readonly detail: string;
+  /** HTTP status, or null for a network failure. */
+  readonly status: number | null;
+  /** The problem code from api/openapi.yaml, when the server sent one. */
+  readonly code: string | null;
+  /** Seconds to wait before retrying, from Retry-After. */
+  readonly retryAfter: number | null;
+}
+
 export interface SandboxState {
   readonly connection: Connection;
   readonly sandbox: SandboxCreated | null;
   readonly accounts: readonly AccountSummary[];
   readonly busy: "creating" | "paying" | "polling" | "refreshing" | null;
   readonly payment: Payment | null;
-  readonly error: string | null;
+  readonly error: SandboxError | null;
   /** Every call made, newest last, for the curl panel. */
   readonly calls: readonly ApiCall[];
 }
@@ -195,10 +208,38 @@ export class SandboxSession {
   }
 }
 
-function describeError(e: unknown): string {
+const titles: Readonly<Record<SandboxError["kind"], string>> = {
+  "rate-limited": "Rate limited",
+  validation: "Request rejected",
+  denied: "Not allowed",
+  busy: "Server busy",
+  network: "Server unreachable",
+  server: "Request failed",
+};
+
+function kindOf(status: number): SandboxError["kind"] {
+  if (status === 429) return "rate-limited";
+  if (status === 400 || status === 413 || status === 422) return "validation";
+  if (status === 401 || status === 403 || status === 404) return "denied";
+  if (status === 409 || status === 503) return "busy";
+  return "server";
+}
+
+/** Describes a failed request: its HTTP status, problem code, and Retry-After, if any. */
+export function describeError(e: unknown): SandboxError {
   if (e instanceof ApiError) {
-    return `${e.status} ${e.problem?.code ?? ""}: ${e.message}`.replace(" :", ":");
+    const kind = kindOf(e.status);
+    return { kind, title: titles[kind], detail: e.message, status: e.status, code: e.problem?.code ?? null, retryAfter: e.retryAfter };
   }
-  if (e instanceof TypeError) return `Network error: ${e.message}. Is the server running and is CORS allowing this origin?`;
-  return e instanceof Error ? e.message : String(e);
+  if (e instanceof TypeError) {
+    return {
+      kind: "network",
+      title: titles.network,
+      detail: `Network error: ${e.message}. Is the server running and is CORS allowing this origin?`,
+      status: null,
+      code: null,
+      retryAfter: null,
+    };
+  }
+  return { kind: "server", title: titles.server, detail: e instanceof Error ? e.message : String(e), status: null, code: null, retryAfter: null };
 }

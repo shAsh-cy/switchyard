@@ -1,0 +1,273 @@
+import { useEffect, useMemo, useState } from "react";
+import { invariantName } from "../../engine/model/describe.ts";
+import { mutationTable } from "../../engine/model/mutationTable.ts";
+import type { HuntStatus } from "../../engine/session/huntSession.ts";
+import { RATE_SAMPLES } from "../../engine/session/huntSession.ts";
+import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
+import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
+import { formatMs } from "../../engine/model/mutationFacets.ts";
+import { useEngineStatus, useStore } from "../hooks.ts";
+import { useServices } from "../services.ts";
+import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
+import { SeedGrid, idleLanes } from "./SeedGrid.tsx";
+import { Sparkline } from "./Sparkline.tsx";
+
+/** How long the found violation stays on screen before the recorder opens it. */
+export const HANDOFF_MS = 2500;
+
+const rows = new Map(mutationTable.mutations.map((m) => [m.id, m]));
+
+function progressOf(status: HuntStatus): HuntProgress | null {
+  return status.kind === "idle" || status.kind === "error" ? null : status.progress;
+}
+
+/** Keeps the lanes of the report before the current one, to mark the cells that just ran. */
+function usePrevious(lanes: readonly HuntLane[]): readonly HuntLane[] | undefined {
+  const [pair, setPair] = useState<{ cur: readonly HuntLane[]; prev: readonly HuntLane[] | undefined }>({ cur: lanes, prev: undefined });
+  if (pair.cur !== lanes) setPair({ cur: lanes, prev: pair.cur });
+  return pair.prev;
+}
+
+export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
+  const svc = useServices();
+  const status = useStore(svc.hunt.status);
+  const rates = useStore(svc.hunt.rates);
+  const theme = useStore(svc.theme.theme);
+  const engineStatus = useEngineStatus(svc.engine);
+  // The mutation of the bundled caught-bug story is known to be implemented.
+  const caught = svc.engine.stories().find((s) => s.mutations.length > 0)?.mutations[0];
+  const [mutation, setMutation] = useState<MutationName>(preset ?? caught ?? "M09");
+  const [profile, setProfile] = useState<Profile>("swarm");
+  // The found hunt that this page will hand to the recorder unless the reader stays.
+  const [handoff, setHandoff] = useState<HuntStatus | null>(null);
+  const running = status.kind === "running";
+  const caps = svc.engine.capabilities;
+  const bundled = svc.engine.stories().filter((s) => s.profile === profile).length;
+
+  const open = (s: HuntStatus) => {
+    if (s.kind !== "found") return;
+    const req = s.replay.request;
+    setHandoff(null);
+    svc.recorder.show(s.replay, { atFirstViolation: true });
+    svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null }, "push");
+  };
+
+  useEffect(() => {
+    if (handoff === null) return;
+    const t = setTimeout(() => {
+      open(handoff);
+    }, HANDOFF_MS);
+    return () => {
+      clearTimeout(t);
+    };
+    // open only reads services, which never change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handoff]);
+
+  const start = async () => {
+    setHandoff(null);
+    const r = await svc.hunt.start({ mutation, profile });
+    if (r.kind === "found") setHandoff(r);
+  };
+
+  const progress = progressOf(status);
+  const lanes = useMemo(() => progress?.lanes ?? idleLanes(caps.maxWorkers), [progress, caps.maxWorkers]);
+  const previous = usePrevious(lanes);
+  const row = rows.get(mutation);
+
+  return (
+    <div className="space-y-4">
+      <Card className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold">Hunt a bug</h1>
+          <p className="mt-1 max-w-prose text-muted">
+            Pick an injected bug. Every worker runs its own seeds through the simulator until an invariant breaks; the
+            violating seed then opens in the recorder, frozen on the violation.
+          </p>
+          <EngineNote state={engineStatus.state} kind={caps.kind} workers={caps.maxWorkers} bundled={bundled} profile={profile} />
+          <form
+            className="mt-4 flex flex-wrap items-end gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void start();
+            }}
+          >
+            <Select
+              id="hunt-mutation"
+              label="Mutation"
+              className="w-full max-w-[22rem]"
+              value={mutation}
+              disabled={running}
+              onChange={(e) => {
+                if (isMutationName(e.target.value)) setMutation(e.target.value);
+              }}
+            >
+              {MUTATIONS.map((m) => (
+                <option key={m} value={m}>{m} {rows.get(m)?.title ?? ""}</option>
+              ))}
+            </Select>
+            <Select
+              id="hunt-profile"
+              label="Fault profile"
+              value={profile}
+              disabled={running}
+              onChange={(e) => {
+                if (isProfile(e.target.value)) setProfile(e.target.value);
+              }}
+              aria-describedby="hunt-profile-help"
+            >
+              {PROFILES.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </Select>
+            {running ? (
+              <Button icon="close" onClick={() => { svc.hunt.cancel(); }}>Cancel</Button>
+            ) : (
+              <Button type="submit" variant="primary" icon="hunt" data-testid="hunt">Hunt</Button>
+            )}
+          </form>
+          <p id="hunt-profile-help" className="mt-2 text-sm text-muted">{profileDescriptions[profile]}.</p>
+        </div>
+        {row !== undefined && (
+          <Card as="aside" elevation={2} pad="md" aria-label={`About ${row.id}`} data-testid="hunt-mutation-info">
+            <p className="flex flex-wrap items-center gap-2">
+              <Chip tone="accent"><span className="num">{row.id}</span></Chip>
+              <span className="font-semibold">{row.title}</span>
+            </p>
+            <p className="mt-2 text-sm text-muted">{row.description}</p>
+            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+              <span className="text-muted">Should break</span>
+              {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
+            </p>
+            <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">
+              {!mutationTable.measured
+                ? "Not yet measured."
+                : row.detected === 0
+                  ? `Not detected in ${String(row.searches)} measured searches.`
+                  : `Measured: detected in ${String(row.detected)} of ${String(row.searches)} searches, a median of ${String(row.median_seeds ?? 0)} ${row.median_seeds === 1 ? "seed" : "seeds"} and ${formatMs(row.median_ms)}.`}
+            </p>
+          </Card>
+        )}
+      </Card>
+      {status.kind === "found" && (
+        <FoundCard
+          status={status}
+          pending={handoff === status}
+          onOpen={() => { open(status); }}
+          onStay={() => { setHandoff(null); }}
+        />
+      )}
+      <Card aria-labelledby="hunt-progress-title">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 id="hunt-progress-title" className="text-md font-semibold">Search</h2>
+          <StateChip status={status} />
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto] lg:grid-cols-[repeat(3,minmax(0,10rem))_auto]" data-testid="hunt-progress">
+          <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
+          <Stat label="Workers" value={progress?.workers ?? 0} />
+          <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
+          <div className="col-span-2 flex items-end gap-3 sm:col-span-1">
+            <Stat label="Seeds/s" value={(rates.at(-1) ?? progress?.seedsPerSecond ?? 0).toFixed(1)} />
+            <Sparkline values={rates} slots={RATE_SAMPLES} label="Seeds per second over the last samples" />
+          </div>
+        </dl>
+        {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
+        <div className="mt-3 min-h-[1.5rem]" role="status" data-testid="hunt-status">
+          {status.kind === "idle" && <p className="text-muted">No hunt yet.</p>}
+          {status.kind === "running" && <p><Status tone="muted">Searching for {status.request.mutation}</Status></p>}
+          {status.kind === "found" && (
+            <p>
+              <Status tone="violation">
+                Violation found at seed {status.violation.seed.toString()}
+                {status.violation.invariant !== null && `: ${invariantName(status.violation.invariant)}`}
+              </Status>
+            </p>
+          )}
+          {status.kind === "not-found" && <p><Status tone="warning">No violation found</Status> <span className="text-muted">{status.reason}</span></p>}
+          {status.kind === "cancelled" && <p><Status tone="muted">Cancelled</Status></p>}
+          {status.kind === "error" && <p><Status tone="violation">Hunt failed</Status> <span className="text-muted">{status.message}</span></p>}
+        </div>
+        <div className="mt-4">
+          <SeedGrid lanes={lanes} previous={previous} theme={theme} />
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function StateChip({ status }: { readonly status: HuntStatus }) {
+  switch (status.kind) {
+    case "idle":
+      return <Chip shape>Idle</Chip>;
+    case "running":
+      return <Chip tone="accent">Running</Chip>;
+    case "found":
+      return <Chip tone="violation" shape>Violation</Chip>;
+    case "not-found":
+      return <Chip tone="warning" shape>None found</Chip>;
+    case "cancelled":
+      return <Chip shape>Cancelled</Chip>;
+    case "error":
+      return <Chip tone="violation" shape>Failed</Chip>;
+  }
+}
+
+function EngineNote({ state, kind, workers, bundled, profile }: { readonly state: string; readonly kind: string; readonly workers: number; readonly bundled: number; readonly profile: Profile }) {
+  if (state === "loading") {
+    return (
+      <p className="mt-2 max-w-prose text-sm" data-testid="hunt-engine-note">
+        <Status tone="muted">Loading the simulator</Status>{" "}
+        <span className="text-muted">A hunt started now begins when the WebAssembly simulator is ready.</span>
+      </p>
+    );
+  }
+  if (kind === "fixture") {
+    return (
+      <p className="mt-2 max-w-prose text-sm" data-testid="hunt-engine-note">
+        <Status tone="warning">Bundled traces only</Status>{" "}
+        <span className="text-muted">
+          The WebAssembly simulator is not available, so a hunt only examines the bundled recorded seeds with the chosen
+          profile: <span data-testid="hunt-bundled-count">{bundled === 1 ? "1 seed" : `${String(bundled)} seeds`}</span> for {profile}.
+        </span>
+      </p>
+    );
+  }
+  return (
+    <p className="mt-2 max-w-prose text-sm text-muted" data-testid="hunt-engine-note">
+      Seeds run in your browser on {workers} {workers === 1 ? "worker" : "workers"}. Worker i runs seeds i, i+{workers}, i+
+      {2 * workers}, and so on; the search ends at the lowest violating seed.
+    </p>
+  );
+}
+
+function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extract<HuntStatus, { kind: "found" }>; readonly pending: boolean; readonly onOpen: () => void; readonly onStay: () => void }) {
+  const v = status.violation;
+  const lane = status.progress.lanes?.findIndex((l) => l.found === v.seed) ?? -1;
+  return (
+    <Card edge="violation" aria-labelledby="hunt-found-title" data-testid="hunt-found">
+      <div className="flex flex-wrap items-start gap-x-8 gap-y-4">
+        <div className="min-w-0 flex-1">
+          <h2 id="hunt-found-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
+            <Status tone="violation">Violation found</Status>
+            <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
+          </h2>
+          <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+            <Stat label="Seed" value={v.seed.toString()} />
+            <Stat label="Invariant" value={v.invariant === null ? "unknown" : invariantName(v.invariant)} />
+            <Stat label="Found by" value={lane >= 0 ? `worker ${String(lane + 1)}` : "the search"} />
+            <Stat label="Seeds explored" value={status.progress.seedsExplored.toLocaleString("en-US")} />
+          </dl>
+        </div>
+        <div className="flex flex-col items-start gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" icon="recorder" onClick={onOpen} data-testid="hunt-open">Open in the recorder</Button>
+            {pending && <Button onClick={onStay} data-testid="hunt-stay">Stay here</Button>}
+          </div>
+          <p className="text-sm text-muted" data-testid="hunt-handoff">
+            {pending ? `Opening in the recorder in ${String(HANDOFF_MS / 1000)} s.` : "The run replays from the seed, frozen on the violation."}
+          </p>
+        </div>
+      </div>
+    </Card>
+  );
+}
