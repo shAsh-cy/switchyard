@@ -1,10 +1,17 @@
-import type { StoryInfo } from "../../fixtures/catalog.ts";
+import type { StoryInfo, Workload } from "../../fixtures/catalog.ts";
+
+export type { Workload };
 import type { MutationName, Profile } from "./params.ts";
 
 export interface ReplayRequest {
   readonly seed: bigint;
   readonly profile: Profile;
   readonly mutations: readonly MutationName[];
+  /**
+   * The simulator workload (payments, accounts, banks, fault phase). Absent
+   * means the simulator's default; a bundled story records the one it needs.
+   */
+  readonly workload?: Workload;
 }
 
 export interface ReplayResult {
@@ -17,6 +24,8 @@ export interface ReplayResult {
 export interface HuntRequest {
   readonly mutation: MutationName;
   readonly profile: Profile;
+  /** The workload every searched seed runs with; absent means the default. */
+  readonly workload?: Workload;
 }
 
 /**
@@ -110,11 +119,21 @@ export function throwIfAborted(signal: AbortSignal | undefined): void {
   }
 }
 
+export function sameWorkload(a: Workload, b: Workload): boolean {
+  return a.payments === b.payments && a.accounts === b.accounts && a.banks === b.banks && a.faultPhaseMs === b.faultPhaseMs;
+}
+
+/**
+ * Reports whether two requests name the same run. A request without a
+ * workload matches on seed, profile, and mutations alone (links made before
+ * workloads existed name no workload); two workloads must be equal.
+ */
 export function sameRequest(a: ReplayRequest, b: ReplayRequest): boolean {
   return (
     a.seed === b.seed &&
     a.profile === b.profile &&
     a.mutations.length === b.mutations.length &&
-    a.mutations.every((m) => b.mutations.includes(m))
+    a.mutations.every((m) => b.mutations.includes(m)) &&
+    (a.workload === undefined || b.workload === undefined || sameWorkload(a.workload, b.workload))
   );
 }

@@ -99,7 +99,7 @@ export class WasmSimEngine implements SimEngine {
   async replay(req: ReplayRequest, signal?: AbortSignal): Promise<ReplayResult> {
     throwIfAborted(signal);
     const client = this.clients.reduce((a, b) => (b.load < a.load ? b : a));
-    const r = await client.replay(req.seed.toString(), req.profile, req.mutations.join(","));
+    const r = await client.replay(req.seed.toString(), req.profile, req.mutations.join(","), req.workload);
     throwIfAborted(signal);
     return { request: req, trace: r.trace, focusTxn: null };
   }
@@ -146,6 +146,7 @@ export class WasmSimEngine implements SimEngine {
           maxMillis: this.sliceMs,
           profile: req.profile,
           mutations: req.mutation,
+          ...(req.workload === undefined ? {} : { workload: req.workload }),
         });
         l.explored += r.seedsTried;
         next = BigInt(r.nextSeed);
@@ -178,7 +179,10 @@ export class WasmSimEngine implements SimEngine {
         reason: `No seed from ${HUNT_START} violated an invariant with ${req.mutation} and profile ${req.profile} in ${explored} seeds (limit ${this.maxSeeds}).`,
       };
     }
-    const replay = await this.replay({ seed: lowest.seed, profile: req.profile, mutations: [req.mutation] }, signal);
+    const replay = await this.replay(
+      { seed: lowest.seed, profile: req.profile, mutations: [req.mutation], ...(req.workload === undefined ? {} : { workload: req.workload }) },
+      signal,
+    );
     return {
       found: true,
       progress: progress(),

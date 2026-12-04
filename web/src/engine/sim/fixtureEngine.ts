@@ -92,7 +92,7 @@ export class FixtureSimEngine implements SimEngine {
 
   private result(story: StoryInfo, trace: ArrayBuffer): ReplayResult {
     return {
-      request: { seed: story.seed, profile: story.profile, mutations: story.mutations },
+      request: { seed: story.seed, profile: story.profile, mutations: story.mutations, workload: story.workload },
       // Callers may transfer or keep the buffer; hand out a copy so the cache stays intact.
       trace: trace.slice(0),
       focusTxn: story.focusTxn,

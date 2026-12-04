@@ -1,3 +1,4 @@
+import type { Workload } from "../../fixtures/catalog.ts";
 import type { ReplayReply, SliceReply, SliceRequest, VersionInfo, WorkerRequest, WorkerResponse } from "./protocol.ts";
 
 /** One end of a channel to a simulator worker. */
@@ -51,8 +52,8 @@ export class SimWorkerClient {
     return r.version;
   }
 
-  async replay(seed: string, profile: string, mutations: string): Promise<ReplayReply> {
-    const r = await this.request({ kind: "replay", seed, profile, mutations });
+  async replay(seed: string, profile: string, mutations: string, workload?: Workload): Promise<ReplayReply> {
+    const r = await this.request(workload === undefined ? { kind: "replay", seed, profile, mutations } : { kind: "replay", seed, profile, mutations, workload });
     if (r.kind !== "replay") throw new Error(`unexpected ${r.kind} reply to replay`);
     return r.reply;
   }
