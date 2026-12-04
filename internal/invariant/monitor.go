@@ -4,7 +4,8 @@
 // three small interfaces: an eventChecker sees every event in O(1), an
 // auditor re-verifies the same invariant by a full scan of the actors'
 // views, and a quiescenceChecker runs once at the end of a run. I1 to I6
-// are event checkers and auditors; I7 to I9 are quiescence checkers. Adding
+// are event checkers and auditors; I7 to I9 are quiescence checkers; I11
+// is an event checker only (no view holds past replies). Adding
 // an invariant adds a type and one line in New; it does not change the
 // others.
 //
@@ -58,7 +59,7 @@ func New() *Monitor {
 	i5 := &stableOutcomes{}
 	i6 := &idempotency{}
 	return &Monitor{
-		checkers: []eventChecker{i1, i2, i3, i4, i5, i6},
+		checkers: []eventChecker{i1, i2, i3, i4, i5, i6, &replyStability{}},
 		auditors: []auditor{i1, i2, i3, i4, i5, i6},
 		// I8 runs first: I7 and I9 assume every payment is terminal.
 		finals: []quiescenceChecker{&terminality{}, &conservation{}, &outcomeAgreement{}},

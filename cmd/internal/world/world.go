@@ -46,6 +46,12 @@ type Options struct {
 	Mode sim.Mode
 	// Banks is the number of banks (DefaultBanks when zero).
 	Banks int
+	// AccountsPerBank is the number of genesis customer accounts per bank
+	// (the simulator's default when zero).
+	AccountsPerBank int
+	// Payments caps the client payment requests of the workload (no cap
+	// when zero). See sim.Config.Payments.
+	Payments int
 	// Liveness overrides the simulator's liveness bound when nonzero.
 	Liveness core.Duration
 	// FaultPhase overrides the simulator's fault phase duration when nonzero.
@@ -56,6 +62,20 @@ type Options struct {
 	Storage sim.StorageFactory
 	// StorageFaults restricts storage faults (sim.Config.StorageFaults).
 	StorageFaults sim.StorageFaultModel
+}
+
+// Size is the workload size of a run: how many payments the client issues
+// and how many banks and accounts it pays between. Zero fields select the
+// defaults, which keep every run as it was before Size existed.
+type Size struct {
+	Payments        int
+	AccountsPerBank int
+	Banks           int
+}
+
+// SetSize copies s into o.
+func (o *Options) SetSize(s Size) {
+	o.Payments, o.AccountsPerBank, o.Banks = s.Payments, s.AccountsPerBank, s.Banks
 }
 
 // Outcome is the result of one run.
@@ -84,6 +104,9 @@ func (o Options) withDefaults() (Options, error) {
 	}
 	if o.Banks < 1 || o.Banks > core.MaxNodes-int(core.FirstBank) {
 		return o, fmt.Errorf("%d banks: %w", o.Banks, ErrOptions)
+	}
+	if o.AccountsPerBank < 0 || o.AccountsPerBank > sim.MaxAccountsPerBank || o.Payments < 0 {
+		return o, fmt.Errorf("%d accounts per bank, %d payments: %w", o.AccountsPerBank, o.Payments, ErrOptions)
 	}
 	if o.Mode != sim.ModeCheck && o.Mode != sim.ModeRecord {
 		return o, fmt.Errorf("mode %d: %w", o.Mode, ErrOptions)
@@ -124,8 +147,10 @@ func Run(opts Options) (Outcome, error) {
 		FaultPhase: o.FaultPhase,
 		Liveness:   o.Liveness,
 
-		Storage:       o.Storage,
-		StorageFaults: o.StorageFaults,
+		AccountsPerBank: o.AccountsPerBank,
+		Payments:        o.Payments,
+		Storage:         o.Storage,
+		StorageFaults:   o.StorageFaults,
 	}
 	var rec *trace.Recorder
 	if o.Mode == sim.ModeRecord {

@@ -181,6 +181,7 @@ const (
 	InvI8   InvariantID = 8  // terminality at quiescence
 	InvI9   InvariantID = 9  // outcome agreement
 	InvI10  InvariantID = 10 // tenant isolation
+	InvI11  InvariantID = 11 // reply stability
 )
 
 // Violation describes a broken invariant. Detail is a plain-language sentence

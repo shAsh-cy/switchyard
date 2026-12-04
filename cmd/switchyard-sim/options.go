@@ -21,6 +21,7 @@ type simFlags struct {
 	mutations  string
 	liveness   time.Duration
 	faultPhase time.Duration
+	size       world.Size
 }
 
 // register adds the world flags except --seed.
@@ -30,6 +31,9 @@ func (s *simFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&s.mutations, "mutations", "", "comma-separated injected bugs, for example M01,M04 (needs -tags mutation)")
 	fs.DurationVar(&s.liveness, "liveness", 0, "liveness bound in virtual time after healing (0: simulator default)")
 	fs.DurationVar(&s.faultPhase, "fault-phase", 0, "virtual duration of the fault phase (0: simulator default)")
+	fs.IntVar(&s.size.Payments, "payments", 0, "cap on the workload's payment requests (0: no cap)")
+	fs.IntVar(&s.size.AccountsPerBank, "accounts", 0, "genesis customer accounts per bank (0: simulator default, 4)")
+	fs.IntVar(&s.size.Banks, "banks", 0, "number of banks (0: default, 2)")
 }
 
 // registerSeed adds --seed.
@@ -46,13 +50,15 @@ func (s *simFlags) options() (world.Options, error) {
 	if s.liveness < 0 || s.faultPhase < 0 {
 		return world.Options{}, fmt.Errorf("%w: durations must not be negative", errUsage)
 	}
-	return world.Options{
+	o := world.Options{
 		Seed:       s.seed,
 		Profile:    s.profile,
 		Mutations:  set,
 		Liveness:   core.Duration(s.liveness.Nanoseconds()),
 		FaultPhase: core.Duration(s.faultPhase.Nanoseconds()),
-	}, nil
+	}
+	o.SetSize(s.size)
+	return o, nil
 }
 
 // repro returns the command that reruns opts.
@@ -71,6 +77,14 @@ func repro(opts world.Options) string {
 	}
 	if opts.FaultPhase != 0 {
 		parts = append(parts, "--fault-phase", time.Duration(opts.FaultPhase).String())
+	}
+	for _, f := range []struct {
+		flag string
+		v    int
+	}{{"--payments", opts.Payments}, {"--accounts", opts.AccountsPerBank}, {"--banks", opts.Banks}} {
+		if f.v != 0 {
+			parts = append(parts, f.flag, strconv.Itoa(f.v))
+		}
 	}
 	return strings.Join(parts, " ")
 }

@@ -64,14 +64,20 @@ describe("FixtureSimEngine", () => {
     expect(r.replay.focusTxn).toBe(bug.focusTxn);
     expect(r.progress.workers).toBe(1);
     expect(r.progress.seedsPerSecond).toBeGreaterThan(0);
-    expect(seen.map((p) => p.seedsExplored)).toEqual([0, 1]);
+    // The fixture engine walks the bundled stories with the hunted profile in
+    // catalogue order: progress once before the walk, then after each story
+    // up to and including the bug story.
+    const before = STORIES.filter((s) => s.profile === bug.profile).findIndex((s) => s.id === "bug");
+    expect(before).toBeGreaterThanOrEqual(0);
+    expect(seen.map((p) => p.seedsExplored)).toEqual(Array.from({ length: before + 2 }, (_, i) => i));
   });
 
   it("reports that other mutations need the simulator", async () => {
     const r = await engine().hunt({ mutation: "M01", profile: "swarm" }, () => undefined);
     expect(r.found).toBe(false);
     if (r.found) return;
-    expect(r.reason).toMatch(/None of the 1 bundled seeds runs M01 with profile swarm/);
+    const swarm = STORIES.filter((s) => s.profile === "swarm").length;
+    expect(r.reason).toContain(`None of the ${swarm} bundled seeds runs M01 with profile swarm`);
   });
 
   it("stops a hunt when cancelled", async () => {

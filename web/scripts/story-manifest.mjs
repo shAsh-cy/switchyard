@@ -15,6 +15,7 @@ const stories = process.argv.slice(2).map((arg) => {
     profile: run.profile,
     mutations: run.mutations === "" ? [] : run.mutations.split(","),
     focusTxn: txn,
+    workload: run.workload,
     events: run.events,
     stateHash: run.stateHash,
     traceSha256: run.traceSha256,

@@ -1,18 +1,19 @@
 # Mutation seeds: the example seed of each mutation in docs/MUTATIONS.md,
 # found by make mutation-table. Format: see README.md in this directory.
-# M01 (inbox replay only) is documented as undetected, so it has no line;
-# the bug that also bypasses the state table is M12.
-19000000136  swarm M02:I8  # state and outbox in separate commits
+# M01 (inbox replay only) is undetected by design (ADR 0017), so it has no
+# line; the bug that also bypasses the state table is M12.
+11000000082  swarm M02:I8  # state and outbox in separate commits
 10000000074  swarm M03:I7  # void without tombstone
-4000000052   swarm M04:I3  # late RESERVED accepted
-2            swarm M05:I3  # cancel without tombstone
-11000000082  swarm M06:I3  # result before durable commit
-17000000120  swarm M07:I6  # fingerprint ignored
-16000000115  swarm M08:I8  # fresh msg_id per retry
-14000000099  swarm M09:I4  # torn WAL record accepted
-11000000082  swarm M10:I8  # timers not re-armed
+19000000149  swarm M04:I3  # late RESERVED accepted
+18000000148  swarm M05:I3  # cancel without tombstone
+18000000129  swarm M06:I3  # result before durable commit
+13000000092  swarm M07:I6  # fingerprint ignored
+7000000051   swarm M08:I8  # fresh msg_id per retry
+6000000044   swarm M09:I3  # torn WAL record accepted
+11000000094  swarm M10:I8  # timers not re-armed
 9000000064   swarm M11:I9  # reversal reported as FAILED
 1000000008   swarm M12:I2  # repeated reserve or credit decided as new
-3000000029   swarm M13:I5  # write before recovery lands after it
+4000000029   swarm M13:I2  # write before recovery lands after it
 9000000064   swarm M14:I10  # tenant ignored
 7000000050   swarm M15:I10  # conflicting opening accepted
+9000000066   swarm M16:I5  # terminal status pushed before durable commit

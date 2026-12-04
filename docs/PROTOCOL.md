@@ -229,8 +229,10 @@ Before consulting the state table, a bank looks up `(sender, msg_id)` in its
 inbox. If the request was already applied, the bank replays the recorded
 reply. Otherwise it applies the state table and records the reply in the
 inbox in the same commit as the state change and postings. The inbox and the
-state table each prevent double application on their own; the inbox also
-guarantees that a duplicate gets a byte-identical reply.
+state table each prevent double application on their own, and each answers a
+duplicate with the reply it first got: the state table records the result,
+reason, and amount it decided, so every repeat cell reproduces the original
+reply (I11, ADR 0017).
 
 ## 6. PSP
 

@@ -17,12 +17,25 @@ export interface StoryInfo {
   readonly mutations: readonly MutationName[];
   /** The transaction the story is about. */
   readonly focusTxn: bigint;
+  /**
+   * The workload the story was recorded with. Replaying the seed reproduces
+   * the bundled trace only with these settings.
+   */
+  readonly workload: Workload;
   readonly file: string;
   /** What the CLI reported for the recorded run. */
   readonly recorded: RecordedRun;
 }
 
-export type StoryId = "clean" | "timeout" | "bug";
+/** Simulator workload settings, as `switchyard-sim run --json` reports them. */
+export interface Workload {
+  readonly payments: number;
+  readonly accounts: number;
+  readonly banks: number;
+  readonly faultPhaseMs: number;
+}
+
+export type StoryId = "clean" | "timeout" | "already-credited" | "recovery" | "bug";
 
 export interface RecordedRun {
   readonly events: number;
@@ -38,6 +51,7 @@ interface ManifestEntry {
   readonly profile: string;
   readonly mutations: readonly string[];
   readonly focusTxn: string;
+  readonly workload: Workload;
   readonly events: number;
   readonly stateHash: string;
   readonly traceSha256: string;
@@ -45,7 +59,7 @@ interface ManifestEntry {
 }
 
 function isStoryId(v: string): v is StoryId {
-  return v === "clean" || v === "timeout" || v === "bug";
+  return v === "clean" || v === "timeout" || v === "already-credited" || v === "recovery" || v === "bug";
 }
 
 function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]): { title: string; summary: string } {
@@ -59,6 +73,16 @@ function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]
       return {
         title: "A timeout that reverses",
         summary: `Every Credit for txn ${e.focusTxn} is lost. The switch's credit deadline fires, the credit is cancelled, the debit is voided, and the PSP reports REVERSED.`,
+      };
+    case "already-credited":
+      return {
+        title: "A credit whose result is lost",
+        summary: `The bank applies the Credit for txn ${e.focusTxn}, but its reply is lost. The switch's credit deadline fires and it cancels; the bank answers ALREADY_CREDITED, so the switch commits the debit and the PSP reports COMPLETED.`,
+      };
+    case "recovery":
+      return {
+        title: "A crash between commit and send",
+        summary: `The switch commits a step of txn ${e.focusTxn} and crashes before sending the message. On restart it recovers the message from its outbox and sends it, and the payment completes.`,
       };
     case "bug": {
       const name = mutations.join(", ");
@@ -84,6 +108,7 @@ function story(e: ManifestEntry): StoryInfo {
     profile: e.profile,
     mutations,
     focusTxn: BigInt(e.focusTxn),
+    workload: e.workload,
     file: e.file,
     recorded: { events: e.events, stateHash: e.stateHash, traceSha256: e.traceSha256, violation: e.violation },
   };
@@ -97,6 +122,10 @@ export function storyUrl(story: StoryInfo): URL {
       return new URL("./clean.bin", import.meta.url);
     case "timeout":
       return new URL("./timeout.bin", import.meta.url);
+    case "already-credited":
+      return new URL("./already-credited.bin", import.meta.url);
+    case "recovery":
+      return new URL("./recovery.bin", import.meta.url);
     case "bug":
       return new URL("./bug.bin", import.meta.url);
   }

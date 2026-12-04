@@ -7,7 +7,7 @@
 # later workload and fault-model changes 203 no longer fires with M05 and is
 # replaced by 633, and 245 fires with or without the drain.
 633 swarm M05:I3   # cancel without tombstone, caught after the drain
-849 swarm M05:I3   # cancel without tombstone, caught after the drain
+592 swarm M05:I3   # cancel without tombstone, caught after the drain
 245 swarm M05:I3   # cancel without tombstone
 #
 # Late writes from a lost storage connection (ADR 0015). Without the fence
@@ -23,4 +23,4 @@
 34 crashy
 41 crashy
 152 crashy
-23 swarm M13:I3    # no fence: a debit is voided after its credit was applied
+79 swarm M13:I3    # no fence: a credit is applied after its debit was voided

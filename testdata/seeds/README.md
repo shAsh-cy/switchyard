@@ -10,7 +10,7 @@ a seed that once exposed a bug, or one that exercises an unusual fault mix.
 Every `*.txt` file in this directory is read. One seed per line:
 
 ```text
-<seed> [profile] [<mutation>:<invariant>] [# comment]
+<seed> [profile] [<mutation>:<invariant>] [name=value ...] [# comment]
 ```
 
 - `seed` is a decimal `uint64`.
@@ -20,6 +20,13 @@ Every `*.txt` file in this directory is read. One seed per line:
   seed: the run enables that mutation, and `TestMutationCorpus` requires that
   invariant to be the first one violated. Mutation seeds run only in builds
   with the `mutation` tag; other builds skip them.
+- Settings follow the positional fields, each at most once:
+  `payments=N` (cap on the workload's payment requests), `accounts=N`
+  (genesis accounts per bank), `banks=N`, and `fault-phase=D` (a Go
+  duration such as `1s`) select the run, as the `switchyard-sim` flags of
+  the same names do; `story=NAME` and `txn=N` name a focused story of the
+  web recorder and the transaction that shows it, and do not change the
+  run. Omitted settings take their defaults.
 - Everything after `#` is a comment. Blank lines and comment-only lines are
   ignored.
 
@@ -30,6 +37,12 @@ without the `mutation` tag.
 `docs/MUTATIONS.md`. `TestMutationCorpusHasTableExamples` checks that it
 matches `web/src/gen/mutations.json`, so update both together after
 `make mutation-table`.
+
+`stories.txt` holds the focused story runs of the web recorder, found by
+`switchyard-sim stories` (built with `-tags mutation`) and recorded by
+`scripts/record-fixtures.sh`. `TestStoriesFile` in `cmd/switchyard-sim`
+checks that each line still shows its path, in its transaction, within 300
+events.
 
 `regressions.txt` holds seeds that once exposed a gap in the simulator or a
 bug, with the reason in its comments.

@@ -34,8 +34,8 @@ function finalState(s: StoryInfo) {
 }
 
 describe("recorded stories", () => {
-  it("has the three curated stories in order", () => {
-    expect(STORIES.map((s) => s.id)).toEqual(["clean", "timeout", "bug"]);
+  it("has the five focused stories in order", () => {
+    expect(STORIES.map((s) => s.id)).toEqual(["clean", "timeout", "already-credited", "recovery", "bug"]);
   });
 
   it.each(STORIES)("$file has the SHA-256 the Go CLI reported", (s) => {

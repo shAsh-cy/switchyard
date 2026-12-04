@@ -154,7 +154,7 @@ func newEngine(cfg *Config) (*engine, error) {
 	s.nNodes = int(core.FirstBank) + cfg.Banks
 	s.nextAudit = cfg.AuditEvery
 	s.storage = storageFaults{r: &s.rng.Storage, p: &s.prof}
-	s.wl = workload{env: s, r: &s.rng.Workload, banks: cfg.Banks, perBank: cfg.AccountsPerBank}
+	s.wl = workload{env: s, r: &s.rng.Workload, banks: cfg.Banks, perBank: cfg.AccountsPerBank, limit: cfg.Payments}
 	s.genesis = s.wl.genesis()
 	s.views.Banks = make([]core.BankView, cfg.Banks)
 	s.stores = make([]core.Storage, s.nNodes)
