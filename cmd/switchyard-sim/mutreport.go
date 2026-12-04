@@ -85,6 +85,7 @@ type jsonEntry struct {
 	ID          string         `json:"id"`
 	Title       string         `json:"title"`
 	Description string         `json:"description"`
+	Notes       string         `json:"notes,omitempty"`
 	Expected    []string       `json:"expected"`
 	Diff        string         `json:"diff"`
 	Detected    int            `json:"detected"`
@@ -106,7 +107,7 @@ func buildJSON(f *tableFlags, meta *tableMeta, rows []mutationRow) jsonTable {
 	for i := range rows {
 		r := &rows[i]
 		e := jsonEntry{
-			ID: r.hook.ID.Name(), Title: r.info.title, Description: r.info.description,
+			ID: r.hook.ID.Name(), Title: r.info.title, Description: r.info.description, Notes: r.info.notes,
 			Expected: r.info.expected, Diff: r.hook.Diff, Detected: r.detected, Searches: len(r.records),
 			MedianSeeds: r.medianSeeds, Fired: r.fired,
 		}

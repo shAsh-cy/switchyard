@@ -10,7 +10,8 @@ type mutationInfo struct {
 	// expected lists the invariants the protocol author expects to catch
 	// the bug.
 	expected []string
-	// notes explains, in docs/MUTATIONS.md only, how the bug surfaces.
+	// notes explains how the bug surfaces, in docs/MUTATIONS.md and in the
+	// JSON the web bug gallery reads.
 	notes string
 }
 
