@@ -1,0 +1,67 @@
+import { MsgKind, PaymentStatus, Result, Step, SwitchState, msgKindNames, resultNames, stateNames, statusNames } from "../../gen/constants.ts";
+
+/** The parties of the happy-path sequence diagram, left to right. */
+export const PARTICIPANTS = ["client", "psp", "switch", "remitter", "beneficiary"] as const;
+export type Participant = (typeof PARTICIPANTS)[number];
+
+export interface SequenceStep {
+  readonly from: Participant;
+  readonly to: Participant;
+  readonly label: string;
+  /** A reply (dashed arrow) rather than a request. */
+  readonly reply: boolean;
+  /** A best-effort hint that the protocol does not rely on. */
+  readonly hint?: boolean;
+}
+
+export interface SequenceNote {
+  readonly over: Participant;
+  readonly label: string;
+}
+
+export type SequenceItem = SequenceStep | SequenceNote;
+
+export const isNote = (i: SequenceItem): i is SequenceNote => "over" in i;
+
+const msg = (k: number) => msgKindNames[k] ?? `message ${String(k)}`;
+const result = (r: number) => resultNames[r] ?? `result ${String(r)}`;
+const state = (s: number) => stateNames[s] ?? `state ${String(s)}`;
+const status = (s: number) => statusNames[s] ?? `status ${String(s)}`;
+
+/**
+ * The terminal status push from the switch to the PSP, when the generated
+ * constants name it: a Step or a MsgKind whose name contains "Push". Polling
+ * stays, so the diagram shows both.
+ */
+export function statusPush(steps: Readonly<Record<string, number>> = Step, kinds: Readonly<Record<string, number>> = MsgKind): { readonly label: string } | null {
+  const kind = Object.entries(kinds).find(([k]) => /push/i.test(k));
+  if (kind !== undefined) return { label: msg(kind[1]) };
+  if (Object.keys(steps).some((k) => /push/i.test(k))) return { label: msg(MsgKind.MsgStatusReply) };
+  return null;
+}
+
+/** The happy path of docs/PROTOCOL.md section 9, with message and result names from the generated constants. */
+export function happyPath(push = statusPush()): SequenceItem[] {
+  const completed = status(PaymentStatus.StatusCompleted);
+  const items: SequenceItem[] = [
+    { from: "client", to: "psp", label: `${msg(MsgKind.MsgClientPay)}(key, fp)`, reply: false },
+    { from: "psp", to: "switch", label: msg(MsgKind.MsgPay), reply: false },
+    { from: "switch", to: "psp", label: `${msg(MsgKind.MsgStatusReply)}(${status(PaymentStatus.StatusPending)})`, reply: true },
+    { from: "switch", to: "remitter", label: msg(MsgKind.MsgDebitReserve), reply: false },
+    { from: "remitter", to: "switch", label: result(Result.ResultReserved), reply: true },
+    { from: "switch", to: "beneficiary", label: msg(MsgKind.MsgCredit), reply: false },
+    { from: "beneficiary", to: "switch", label: result(Result.ResultCredited), reply: true },
+    { from: "switch", to: "remitter", label: msg(MsgKind.MsgDebitCommit), reply: false },
+    { from: "remitter", to: "switch", label: result(Result.ResultCommitted), reply: true },
+    { over: "switch", label: state(SwitchState.SwitchCompleted) },
+  ];
+  if (push !== null) {
+    items.push({ from: "switch", to: "psp", label: `${push.label}(${completed}), push`, reply: true, hint: true });
+  }
+  items.push(
+    { from: "psp", to: "switch", label: msg(MsgKind.MsgStatus), reply: false },
+    { from: "switch", to: "psp", label: `${msg(MsgKind.MsgStatusReply)}(${completed})`, reply: true },
+    { from: "psp", to: "client", label: `${msg(MsgKind.MsgClientReply)}(${completed})`, reply: true },
+  );
+  return items;
+}
