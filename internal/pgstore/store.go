@@ -40,7 +40,8 @@ type Store struct {
 
 // ErrFenced reports an Update refused because a later Fence of the same
 // node, by this Store or another, replaced the generation it was writing
-// as. The batch was not applied.
+// as. The batch was not applied, but the error also wraps core.ErrCrashed:
+// the writer is stale and its actor must be discarded and rebuilt.
 var ErrFenced = errors.New("pgstore: writer fenced by a newer generation")
 
 // fencedCode is the SQLSTATE that storage_check_generation raises.
@@ -104,7 +105,8 @@ func (s *Store) Fence() error {
 // ParsePoolConfig sets to on. When the commit's outcome is unknown, for
 // example because the connection was lost after the statement was sent,
 // the error wraps core.ErrCrashed. Any other error means the batch was not
-// applied; ErrFenced means a later generation has taken over the node.
+// applied, except ErrFenced, which means a later generation has taken over
+// the node and also wraps core.ErrCrashed.
 func (s *Store) Update(b *core.Batch) error {
 	if b.Len() == 0 {
 		return nil
@@ -147,7 +149,7 @@ func (s *Store) Update(b *core.Batch) error {
 func commitError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == fencedCode {
-		return fmt.Errorf("pgstore: update not applied: %w: %w", ErrFenced, err)
+		return fmt.Errorf("pgstore: update not applied: %w: %w: %w", ErrFenced, core.ErrCrashed, err)
 	}
 	if errors.As(err, &pgErr) || pgconn.SafeToRetry(err) {
 		return fmt.Errorf("pgstore: update not applied: %w", err)

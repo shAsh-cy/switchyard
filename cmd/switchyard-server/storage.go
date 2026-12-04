@@ -29,7 +29,8 @@ type actorStorage struct {
 
 // openActorStorage opens the actors' storage. With a database URL every
 // actor gets a pgstore.Store in deploymentNamespace on one shared pool, and
-// the pgstore migrations are applied first. Without one every actor gets a
+// the pgstore migrations are applied first unless cfg.MigrateURL is set, in
+// which case migrateSchema has applied them. Without one every actor gets a
 // memstore, for local runs: state is lost when the process exits.
 func openActorStorage(ctx context.Context, cfg config) (actorStorage, error) {
 	if cfg.DatabaseURL == "" {
@@ -43,9 +44,11 @@ func openActorStorage(ctx context.Context, cfg config) (actorStorage, error) {
 	if err != nil {
 		return actorStorage{}, fmt.Errorf("open actor storage: %w", err)
 	}
-	if err := pgstore.Migrate(ctx, pool); err != nil {
-		pool.Close()
-		return actorStorage{}, fmt.Errorf("open actor storage: %w", err)
+	if cfg.MigrateURL == "" {
+		if err := pgstore.Migrate(ctx, pool); err != nil {
+			pool.Close()
+			return actorStorage{}, fmt.Errorf("open actor storage: %w", err)
+		}
 	}
 	storeFor := func(n core.NodeID) (core.Storage, error) {
 		return pgstore.New(pool, deploymentNamespace, n), nil
@@ -94,9 +97,37 @@ func openRepository(ctx context.Context, cfg config, opt pgrepo.Options) (reposi
 	if cfg.DatabaseURL == "" {
 		return memoryRepo{Repo: memrepo.New(), MemoryEpochs: &runtime.MemoryEpochs{}}, func() {}, nil
 	}
+	opt.SkipMigrate = cfg.MigrateURL != ""
 	r, err := pgrepo.Open(ctx, cfg.DatabaseURL, opt)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open repository: %w", err)
 	}
 	return r, r.Close, nil
+}
+
+// migrateSchema applies the pgstore and pgrepo migrations as the schema
+// owner when cfg.MigrateURL is set, so that cfg.DatabaseURL can be a role
+// without the right to change the schema. It does nothing otherwise.
+func migrateSchema(ctx context.Context, cfg config) error {
+	if cfg.MigrateURL == "" || cfg.DatabaseURL == "" {
+		return nil
+	}
+	pcfg, err := pgstore.ParsePoolConfig(cfg.MigrateURL)
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, pcfg)
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	defer pool.Close()
+	if err := pgstore.Migrate(ctx, pool); err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	r, err := pgrepo.Open(ctx, cfg.MigrateURL, pgrepo.Options{})
+	if err != nil {
+		return fmt.Errorf("migrate: %w", err)
+	}
+	r.Close()
+	return nil
 }

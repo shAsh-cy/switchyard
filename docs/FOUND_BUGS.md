@@ -31,8 +31,9 @@ Injected bugs (mutations M01 to M10) are not listed here; see
 - Fix: commit `06bad8f` fences writes in the simulator's store, and [ADR 0015](adr/0015-fence-writes-across-recovery.md)
   states the contract. Mutation M13 removes the fence; with it, seed 5 still
   violates on current code (`switchyard-sim run --seed 5 --profile crashy
-  --mutations M13`). The PostgreSQL store needs the same fence (a per-node
-  generation checked by every Update); see docs/STATUS.md for its state.
+  --mutations M13`). The PostgreSQL store implements the same fence: a
+  per-node generation that recovery increments and every Update checks
+  (`internal/pgstore`, `TestLateCommitOfOldGenerationFails`).
 
 Every other search of the unmutated code run during the build ended without
 a violation; the runs and their sizes are recorded in

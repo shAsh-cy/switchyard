@@ -71,6 +71,23 @@ func (l *limiter) bucket(key string, now time.Time) *bucket {
 	return b
 }
 
+// available reports whether key has a token left, without taking it or
+// creating a bucket, and if not, how long until one is available.
+func (l *limiter) available(key string) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, ok := l.buckets[key]
+	if !ok {
+		return true, 0
+	}
+	b, _ := e.Value.(*bucket)
+	l.refill(b, l.now())
+	if b.tokens < 1 {
+		return false, time.Duration((1 - b.tokens) / l.rate.PerSecond * float64(time.Second))
+	}
+	return true, 0
+}
+
 func (l *limiter) refill(b *bucket, now time.Time) {
 	if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
 		b.tokens = min(float64(l.rate.Burst), b.tokens+elapsed*l.rate.PerSecond)

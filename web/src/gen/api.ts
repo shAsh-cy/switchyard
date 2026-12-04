@@ -51,7 +51,7 @@ export interface paths {
          * Create an ephemeral sandbox tenant
          * @description Returns an API key that is shown once, and seeded accounts across the
          *     three banks. The sandbox expires 24 hours after creation. Rate limited
-         *     per IP.
+         *     per client address.
          */
         post: operations["createSandbox"];
         delete?: never;
@@ -75,7 +75,8 @@ export interface paths {
          *     status. A replay with the same Idempotency-Key and body returns the
          *     stored response with `Idempotent-Replayed: true`. The same key with a
          *     different body returns 422. The same key while the first request is
-         *     in flight returns 409 with Retry-After.
+         *     in flight returns 409 with Retry-After. A scenario payment while too
+         *     many are in flight returns 503 with Retry-After.
          */
         post: operations["createPayment"];
         delete?: never;
@@ -141,8 +142,11 @@ export interface components {
         SwitchState: "INITIATED" | "DEBIT_RESERVED" | "CREDIT_POSTED" | "CREDIT_UNCERTAIN" | "REVERSAL_PENDING" | "COMPLETED" | "FAILED" | "REVERSED";
         /**
          * @description Scenario payees trigger protocol paths on purpose. `none` is a normal
-         *     payment. `beneficiary_declines` ends REVERSED. `credit_timeout` delays
-         *     the credit result past the deadline and ends REVERSED through cancel.
+         *     payment. `beneficiary_declines` ends REVERSED. `credit_timeout` holds
+         *     the Credit request itself, so the beneficiary bank never receives it
+         *     before the switch's credit deadline; the switch then sends
+         *     CreditCancel, which is delivered first, and the held Credit after it
+         *     is refused, so the payment ends REVERSED through cancel.
          *     `credit_result_lost` applies the credit but drops its result and ends
          *     COMPLETED through ALREADY_CREDITED. Insufficient funds is triggered by
          *     an amount above the payer's balance and ends FAILED.
@@ -361,6 +365,7 @@ export interface operations {
             413: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

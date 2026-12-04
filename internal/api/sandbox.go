@@ -55,18 +55,29 @@ func (s *Server) createSandbox(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := s.openAccounts(r.Context(), accts); err != nil {
+	// Record the sandbox and its accounts before any bank opens one, so
+	// that every account a bank opens belongs to a recorded sandbox: it
+	// counts against the address's cap and expires with it, and the expiry
+	// cleanup removes it from the read model. If an opening fails below,
+	// the record stays until it expires; its key was never returned, so
+	// nobody can use it.
+	ctx, cancel := s.storeCtx(r.Context())
+	err = s.deps.Sandboxes.CreateSandbox(ctx, sb, key, accts)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("api: create sandbox: %w", err)
+	}
+	// From here the work no longer depends on the client: a client that
+	// goes away does not cut the openings short (each is still bounded by
+	// SubmitTimeout and StoreTimeout).
+	detached := context.WithoutCancel(r.Context())
+	if err := s.openAccounts(detached, accts); err != nil {
 		return err
 	}
 	// Every opening posting was observed before its bank's reply was
 	// sent; wait until the read model has applied them.
-	if err := s.syncReadModel(r.Context()); err != nil {
+	if err := s.syncReadModel(detached); err != nil {
 		return err
-	}
-	ctx, cancel := s.storeCtx(r.Context())
-	defer cancel()
-	if err := s.deps.Sandboxes.CreateSandbox(ctx, sb, key, accts); err != nil {
-		return fmt.Errorf("api: create sandbox: %w", err)
 	}
 	// The API key is returned exactly once, by design (ADR 0010).
 	body, err := json.Marshal(sandboxCreated(sb, token, accts)) //nolint:gosec // G117: see above

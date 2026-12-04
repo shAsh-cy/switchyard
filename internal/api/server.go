@@ -83,7 +83,9 @@ type Server struct {
 	create  *limiter
 	perIP   *limiter
 	perKey  *limiter
-	pings   pingCache
+	// authFail counts failed authentications per client address.
+	authFail *limiter
+	pings    pingCache
 }
 
 // New validates cfg and deps and returns a Server.
@@ -105,9 +107,10 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	return &Server{
 		cfg: cfg, deps: deps, secrets: secrets{pepper: deps.Pepper},
-		create: newLimiter(cfg.CreateRate, cfg.LimiterKeys, deps.Now),
-		perIP:  newLimiter(cfg.IPRate, cfg.LimiterKeys, deps.Now),
-		perKey: newLimiter(cfg.KeyRate, cfg.LimiterKeys, deps.Now),
+		create:   newLimiter(cfg.CreateRate, cfg.LimiterKeys, deps.Now),
+		perIP:    newLimiter(cfg.IPRate, cfg.LimiterKeys, deps.Now),
+		perKey:   newLimiter(cfg.KeyRate, cfg.LimiterKeys, deps.Now),
+		authFail: newLimiter(cfg.AuthFailRate, cfg.LimiterKeys, deps.Now),
 	}, nil
 }
 

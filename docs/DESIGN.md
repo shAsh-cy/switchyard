@@ -75,7 +75,8 @@ the same code under the same execution model. Four properties make that true:
    reordering, partitions (which also lose messages in flight), crashes
    before, during, and after commits, torn writes, late writes that land
    after the node restarted (ADR 0015 requires every store to fence them;
-   pgstore does not yet), and clock offsets, drift, and jumps within the bounds
+   pgstore does so with a per-node generation checked by every Update), and
+   clock offsets, drift, and jumps within the bounds
    in CONTRIBUTING.md rule 4. The runtime's real failure modes
    (a lost connection mid-commit, a process restart, a slow clock) map onto
    these: a commit with an unknown outcome surfaces as `core.ErrCrashed`, and

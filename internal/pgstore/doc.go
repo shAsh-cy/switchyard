@@ -50,16 +50,8 @@
 // Migrations run as the schema owner. The journal is append-only: a trigger
 // rejects UPDATE, DELETE, and TRUNCATE on storage_journal, and the migration
 // revokes those privileges from PUBLIC. In production the application
-// connects as a separate role with only the privileges it needs:
-//
-//	CREATE ROLE switchyard_app LOGIN PASSWORD '...';
-//	GRANT USAGE ON SCHEMA public TO switchyard_app;
-//	GRANT SELECT, INSERT, UPDATE, DELETE ON storage_kv TO switchyard_app;
-//	GRANT SELECT, INSERT ON storage_journal TO switchyard_app;
-//	GRANT SELECT, INSERT, UPDATE ON storage_node TO switchyard_app;
-//
-// The application role must not own the tables, because an owner can drop
-// the trigger.
+// connects as a separate role that owns nothing and holds only the
+// privileges in deploy/app-role.sql, because an owner can drop the trigger.
 package pgstore
 
 import "github.com/jackc/pgx/v5/pgxpool"
