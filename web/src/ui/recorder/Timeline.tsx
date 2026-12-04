@@ -110,7 +110,8 @@ export function Timeline(props: TimelineProps) {
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      const range = events === null ? null : paymentFit(events, (s) => model.decoder.kind(s) === EventKind.EvTimer);
+      const idle = (s: number) => model.decoder.kind(s) === EventKind.EvTimer || model.decoder.kind(s) === EventKind.EvIgnored;
+      const range = events === null ? null : paymentFit(events, idle);
       if (range !== null) {
         const [a, b] = seqRange(model, range);
         vp.fit(a, b);

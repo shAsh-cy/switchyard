@@ -26,16 +26,18 @@ export function zoomStep(level: number, dir: 1 | -1): number {
 
 /**
  * The events a payment's default fit spans: from its first event to its last
- * event that is not a timer firing. Timers that fire after everything else
- * (deadlines a finished payment no longer needs) would otherwise stretch the
- * view to seconds and squeeze the exchange itself into a few pixels. A timer
- * followed by anything else stays inside the range.
+ * event that is not idle. The caller marks timer firings and the events a
+ * node records when it ignores one as idle: deadlines that fire after a
+ * payment has finished would otherwise stretch the view to seconds and
+ * squeeze the exchange itself into a few pixels. An idle event followed by
+ * anything else stays inside the range.
  */
-export function paymentFit(events: readonly number[], isTimer: (seq: number) => boolean): SeqRange | null {
+export function paymentFit(events: readonly number[], idle: (seq: number) => boolean): SeqRange | null {
   const first = events[0];
   if (first === undefined) return null;
   let i = events.length - 1;
-  while (i > 0 && isTimer(events[i] ?? first)) i--;
+  while (i > 0 && idle(events[i] ?? first)) i--;
+
   return { from: first, to: events[i] ?? first };
 }
 

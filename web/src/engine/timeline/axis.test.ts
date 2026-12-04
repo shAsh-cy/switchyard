@@ -163,7 +163,7 @@ describe("fitting a payment or a freeze-frame", () => {
   const times = [10 * S, 10 * S + 3 * MS, 10 * S + 6 * MS, 12 * S, 12 * S + 3 * MS];
   const model = { timeOf: (seq: number) => times[seq - 1] ?? 0 };
 
-  it("fits a payment up to its last event that is not a trailing timer", () => {
+  it("fits a payment up to its last event that is not trailing idle time", () => {
     const timers = new Set([40, 50]);
     const isTimer = (s: number) => timers.has(s);
     expect(paymentFit([3, 7, 12, 40, 50], isTimer)).toEqual({ from: 3, to: 12 });
