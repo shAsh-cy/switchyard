@@ -126,8 +126,8 @@ integration later.
    'wasm-unsafe-eval'`, no inline script, `connect-src 'self'` plus the API
    origin, `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options`,
    `Referrer-Policy`, `Permissions-Policy`, immutable caching for the
-   content-hashed files in `/assets/`, and revalidation for `index.html`,
-   `sim.wasm`, and `wasm_exec.js`.
+   content-hashed files in `/assets/` (the WASM module and its loader
+   included), and revalidation for `/` and `index.html`.
 3. Create the project once and deploy. Wrangler was at 4.170.0 when this was
    written; pin the version you use:
 
