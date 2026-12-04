@@ -44,7 +44,7 @@ var paths = []pathCase{
 
 func runPath(t *testing.T, d *runtimetest.Deployment, key core.IdemKey, c pathCase) {
 	t.Helper()
-	if err := d.Scenarios.Expect(key, c.scenario); err != nil {
+	if err := d.Scenarios.Expect(key, core.Fingerprint(key), c.scenario); err != nil {
 		t.Fatal(err)
 	}
 	txn := d.Pay(t, core.Message{Key: key, Fingerprint: core.Fingerprint(key), Payer: alice, Payee: bob,

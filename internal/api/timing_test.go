@@ -30,7 +30,7 @@ func TestServerTimingBreaksDownPayments(t *testing.T) {
 	rec := e.pay(sb.APIKey, "t1", body)
 	expect(t, rec, http.StatusOK, "")
 	h := rec.Header().Get("Server-Timing")
-	for _, want := range []string{"auth;dur=", "idem-begin;dur=", "submit;dur=", "outcome;dur=", "idem-complete;dur=",
+	for _, want := range []string{"auth;dur=", "cap;dur=", "submit;dur=", "outcome;dur=", "read-model;dur=",
 		"switch-commit;dur=7.500", "terminal-to-response;dur=", "commits;desc=2", `commit-each;desc="4.000 3.500"`, "total;dur="} {
 		if !strings.Contains(h, want) {
 			t.Errorf("Server-Timing lacks %q: %s", want, h)

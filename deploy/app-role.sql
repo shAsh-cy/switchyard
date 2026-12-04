@@ -24,6 +24,6 @@ GRANT SELECT, INSERT, UPDATE ON storage_node TO switchyard_app;
 -- API read model and repositories (internal/api/pgrepo).
 GRANT SELECT, INSERT, UPDATE, DELETE ON
     api_sandboxes, api_keys, api_accounts, api_balances, api_entries,
-    api_payments, api_transitions, api_outcomes, api_idempotency
+    api_payments, api_transitions, api_outcomes
     TO switchyard_app;
 GRANT USAGE, SELECT ON SEQUENCE api_transitions_id_seq, api_runtime_epoch TO switchyard_app;

@@ -23,7 +23,7 @@ type Protocol interface {
 
 // Correlator tells a request what the protocol did with it.
 type Correlator interface {
-	WatchKey(key core.IdemKey) (<-chan runtime.KeyEvent, func())
+	WatchKey(key core.IdemKey, fp core.Fingerprint) (<-chan runtime.KeyEvent, func())
 	WatchReply(id core.MsgID) (<-chan core.Message, func())
 }
 
@@ -39,22 +39,21 @@ type Trails interface {
 
 // ScenarioRegistry registers scenario payees with the transport hook.
 type ScenarioRegistry interface {
-	Expect(key core.IdemKey, sc runtime.Scenario) error
-	Forget(key core.IdemKey)
+	Expect(key core.IdemKey, fp core.Fingerprint, sc runtime.Scenario) error
+	Forget(key core.IdemKey, fp core.Fingerprint)
 }
 
 // Deps are the collaborators of the API, injected from cmd/.
 type Deps struct {
-	Protocol    Protocol
-	Correlator  Correlator
-	Trails      Trails
-	Scenarios   ScenarioRegistry
-	Sandboxes   SandboxRepo
-	Keys        KeyRepo
-	Accounts    AccountRepo
-	Payments    PaymentRepo
-	Idempotency IdempotencyRepo
-	Health      Pinger
+	Protocol   Protocol
+	Correlator Correlator
+	Trails     Trails
+	Scenarios  ScenarioRegistry
+	Sandboxes  SandboxRepo
+	Keys       KeyRepo
+	Accounts   AccountRepo
+	Payments   PaymentRepo
+	Health     Pinger
 	// Projection, if set, is waited on before a response reports what the
 	// protocol did, because it applies observations to the read model
 	// asynchronously. Leave it nil when the read model is written
@@ -109,7 +108,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	if deps.Protocol == nil || deps.Correlator == nil || deps.Trails == nil || deps.Scenarios == nil ||
 		deps.Sandboxes == nil || deps.Keys == nil || deps.Accounts == nil || deps.Payments == nil ||
-		deps.Idempotency == nil || deps.Health == nil || deps.Random == nil || deps.Now == nil {
+		deps.Health == nil || deps.Random == nil || deps.Now == nil {
 		return nil, fmt.Errorf("%w: a collaborator is missing", ErrDeps)
 	}
 	if len(deps.Pepper) < MinPepperSize {

@@ -43,7 +43,7 @@ func (r *Repo) CountActiveSandboxes(ctx context.Context, origin string, now time
 
 // deleteExpired removes, in order, the rows that have no foreign key to a
 // sandbox, then the sandboxes, whose deletion cascades to keys, accounts,
-// payments, and idempotency records.
+// and payments.
 var deleteExpired = []string{
 	`DELETE FROM api_entries WHERE account_id IN (SELECT a.id FROM api_accounts a
 		JOIN api_sandboxes s ON s.id = a.sandbox_id WHERE s.expires_at <= $1)`,

@@ -185,8 +185,8 @@ func (p e2ePayment) causeOf(state string) string {
 
 // TestSandboxFlowOnPostgreSQL drives the composed server (internal/core
 // actors, pgstore, pgrepo, the system clock) through its HTTP handler: a
-// sandbox, its accounts, one payment per scenario, idempotent replays and
-// conflicts, tenant isolation, long polling, pagination, and rate limits.
+// sandbox, its accounts, one payment per scenario, idempotent replays,
+// mismatches, and repeats in flight, tenant isolation, long polling, pagination, and rate limits.
 // It then audits every bank's journal hash chain. Run it with
 // scripts/with-postgres.sh and the pg build tag.
 func TestSandboxFlowOnPostgreSQL(t *testing.T) {
@@ -265,11 +265,19 @@ type e2eRequest struct {
 	idem, body, response string
 }
 
+// checkReplayAndMismatch repeats the first payment request: it answers
+// with the same payment, marked as replayed (ADR 0019); the same key with
+// another body is refused.
 func checkReplayAndMismatch(t *testing.T, c *e2eClient, sb e2eSandbox, first e2eRequest) {
 	t.Helper()
 	rec := c.do(http.MethodPost, "/v1/payments", first.body, withIdem(sb.APIKey, first.idem))
-	if rec.Code != http.StatusOK || rec.Header().Get("Idempotent-Replayed") != "true" || rec.Body.String() != first.response {
-		t.Fatalf("replay: %d %q %s", rec.Code, rec.Header().Get("Idempotent-Replayed"), rec.Body)
+	var want e2ePayment
+	if err := json.Unmarshal([]byte(first.response), &want); err != nil {
+		t.Fatal(err)
+	}
+	got := decodeAs[e2ePayment](t, rec, http.StatusOK)
+	if rec.Header().Get("Idempotent-Replayed") != "true" || got.ID != want.ID || got.Status != c.settled(sb.APIKey, want).Status {
+		t.Fatalf("replay: %q %+v, first %+v", rec.Header().Get("Idempotent-Replayed"), got, want)
 	}
 	other := paymentBody(sb.Accounts[0].ID, sb.Accounts[5].ID, 1, "none")
 	rec = c.do(http.MethodPost, "/v1/payments", other, withIdem(sb.APIKey, first.idem))
@@ -283,8 +291,8 @@ func checkReplayAndMismatch(t *testing.T, c *e2eClient, sb e2eSandbox, first e2e
 const pollInterval = 200 * time.Millisecond
 
 // checkKeyInFlight repeats a request while the first one with the same key
-// is still waiting for its outcome: the repeat gets 409 with Retry-After,
-// and once the first has answered a repeat replays its response.
+// is still waiting for its outcome: the repeat waits on the same payment
+// and answers with it, and so does a repeat after the first has answered.
 func checkKeyInFlight(t *testing.T, c *e2eClient, sb e2eSandbox) {
 	t.Helper()
 	payer := sb.Accounts[1].ID
@@ -303,20 +311,22 @@ func checkKeyInFlight(t *testing.T, c *e2eClient, sb e2eSandbox) {
 		time.Sleep(pollInterval)
 	}
 	rec := c.do(http.MethodPost, "/v1/payments?wait=10", body, h)
-	if code := problemCode(t, rec, http.StatusConflict); code != "idempotency_key_in_use" {
-		t.Fatalf("in-flight code = %q", code)
-	}
-	if s, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || s < 1 {
-		t.Fatalf("Retry-After = %q", rec.Header().Get("Retry-After"))
+	repeat := c.settled(sb.APIKey, decodeAs[e2ePayment](t, rec, http.StatusOK))
+	if rec.Header().Get("Idempotent-Replayed") != "true" {
+		t.Fatalf("repeat in flight not marked as replayed: %+v", repeat)
 	}
 	firstRec := <-done
 	p := c.settled(sb.APIKey, decodeAs[e2ePayment](t, firstRec, http.StatusOK))
-	if p.Status != "REVERSED" {
-		t.Fatalf("in-flight payment = %+v", p)
+	if p.Status != "REVERSED" || repeat.ID != p.ID || repeat.Status != p.Status {
+		t.Fatalf("in-flight payment = %+v, repeat %+v", p, repeat)
 	}
 	rec = c.do(http.MethodPost, "/v1/payments?wait=10", body, h)
-	if rec.Code != http.StatusOK || rec.Header().Get("Idempotent-Replayed") != "true" || rec.Body.String() != firstRec.Body.String() {
-		t.Fatalf("replay after completion: %d %s", rec.Code, rec.Body)
+	again := decodeAs[e2ePayment](t, rec, http.StatusOK)
+	if rec.Header().Get("Idempotent-Replayed") != "true" || again.ID != p.ID || again.Status != p.Status {
+		t.Fatalf("replay after completion: %q %+v", rec.Header().Get("Idempotent-Replayed"), again)
+	}
+	if got := c.account(sb.APIKey, payer, ""); got.Held != 0 || got.Available != int64(api.DefaultOpening) {
+		t.Fatalf("payer after the reversed payment and its repeats = %+v", got)
 	}
 }
 

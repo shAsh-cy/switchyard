@@ -25,20 +25,24 @@ type paymentRequestJSON struct {
 	Scenario *string `json:"scenario"`
 }
 
-// paymentRequest is a validated payment request.
+// paymentRequest is a validated payment request and the PSP's key for
+// its Idempotency-Key.
 type paymentRequest struct {
 	payer, payee core.AccountID
 	amount       core.Paise
 	scenario     runtime.Scenario
+	key          core.IdemKey
 }
 
-// fingerprint is the SHA-256 of the canonical form of the request. The
+// fingerprint is the first 64 bits of the SHA-256 of the canonical form of
+// the request, which the PSP keeps in its record for the key. The
 // canonical form names every field, the default scenario included, so two
 // bodies that mean the same payment have the same fingerprint.
-func (p paymentRequest) fingerprint() [32]byte {
+func (p paymentRequest) fingerprint() core.Fingerprint {
 	canon := fmt.Sprintf("payer=%s\npayee=%s\namount=%d\nscenario=%s\n",
 		FormatAccount(p.payer), FormatAccount(p.payee), int64(p.amount), p.scenario)
-	return sha256.Sum256([]byte(canon))
+	sum := sha256.Sum256([]byte(canon))
+	return core.Fingerprint(binary.BigEndian.Uint64(sum[:8]))
 }
 
 type transitionJSON struct {
@@ -127,6 +131,12 @@ func validIdemKey(k string) bool {
 }
 
 // createPayment handles POST /v1/payments.
+//
+// The API keeps no idempotency state (ADR 0019). Every request, repeats
+// included, sends ClientPay to the PSP, whose record per key decides: a
+// key it does not know starts a payment, the same key and body answer
+// with that payment, another body is refused. Concurrent requests with one
+// key therefore wait on the same transaction and answer the same payment.
 func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 	t := s.newTiming()
 	at := t.now()
@@ -155,11 +165,14 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	t.mark("auth", at)
-	rec := IdemRecord{KeyID: c.key.ID, Key: idemKey, Hash: s.secrets.idemHash(c.key.ID, idemKey),
-		Fingerprint: req.fingerprint(), LockedUntil: s.deps.Now().Add(s.cfg.LockTimeout())}
-	return s.idempotent(w, r, rec, t, func(ctx context.Context) (execResult, error) {
-		return s.executePayment(ctx, c, rec, req, wait, t)
-	})
+	req.key = s.secrets.idemHash(c.key.ID, idemKey)
+	ctx, cancel := context.WithTimeout(r.Context(), s.cfg.execTimeout())
+	res, err := s.executePayment(ctx, c, req, wait, t)
+	cancel()
+	if err != nil {
+		return err
+	}
+	return s.respond(w, r, res, t)
 }
 
 // authorize checks that both accounts belong to the caller's sandbox. The
@@ -177,95 +190,34 @@ func (s *Server) authorize(ctx context.Context, c caller, accts ...core.AccountI
 	return nil
 }
 
-// errClientGone answers a request whose client went away before its
-// payment finished. Nobody reads it; the key is already free for a retry.
-var errClientGone = retryLater(http.StatusServiceUnavailable, CodeUnavailable,
-	"the request was cancelled; retry with the same Idempotency-Key", time.Second)
-
-// idempotent runs exec at most once per idempotency record and stores its
-// response; repeats get the stored response.
-//
-// The record stays locked until rec.LockedUntil, which LockTimeout puts
-// past the end of this call: exec runs under a deadline of execTimeout, and
-// Begin and Complete under StoreTimeout each. So a retry takes the record
-// over only once this request has stopped working on it. Begin ignores the
-// client's cancellation, because a commit cut short would leave the record
-// locked with an unknown outcome. If the client goes away, the record is
-// released instead of completed, so that its retry runs the payment again
-// at once (the PSP deduplicates it by key) instead of waiting for the lock.
-//
-// The response leaves only once it is stored and the read model holds
-// everything the response reports, so a repeat and a later read agree with
-// it, and once the result's confirm, if any, has returned. The two writes
-// and confirm run at the same time.
-func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord, t *paymentTiming,
-	exec func(ctx context.Context) (execResult, error)) error {
-	ctx, cancel := s.storeCtx(context.WithoutCancel(r.Context()))
-	at := t.now()
-	got, outcome, err := s.deps.Idempotency.Begin(ctx, rec, s.deps.Now())
-	t.mark("idem-begin", at)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("api: idempotency: %w", err)
-	}
-	switch outcome {
-	case BeginReplay:
-		w.Header().Set("Idempotent-Replayed", "true")
-		writeJSON(w, got.Response.Status, got.Response.Body)
-		return nil
-	case BeginMismatch:
-		return problem(http.StatusUnprocessableEntity, CodeIdemMismatch, "this Idempotency-Key was used with a different request body")
-	case BeginInFlight:
-		return retryLater(http.StatusConflict, CodeIdemInUse, "a request with this Idempotency-Key is in progress",
-			got.LockedUntil.Sub(s.deps.Now()))
-	case BeginCollision:
-		return problem(http.StatusConflict, CodeIdemInUse, "this Idempotency-Key cannot be used; choose another")
-	case BeginAcquired:
-	}
-	ectx, cancelExec := context.WithTimeout(r.Context(), s.cfg.execTimeout())
-	res, err := exec(ectx)
-	cancelExec()
-	if err == nil && r.Context().Err() != nil {
-		err = errClientGone
-	}
-	if err != nil {
-		s.release(rec)
-		return err
-	}
-	resp := res.resp
+// respond sends the payment's body once the read model holds everything
+// the body reports, so that a later read agrees with it, and once the
+// result's confirm, if any, has returned. The two waits overlap.
+func (s *Server) respond(w http.ResponseWriter, r *http.Request, res execResult, t *paymentTiming) error {
 	synced := s.catchUpAsync(context.WithoutCancel(r.Context()))
 	confirmed := timed(res.confirm)
-	ctx, cancel = s.storeCtx(context.WithoutCancel(r.Context()))
-	defer cancel()
-	at = t.now()
-	err = s.deps.Idempotency.Complete(ctx, rec.KeyID, rec.Key, resp)
-	t.mark("idem-complete", at)
 	t.add("read-model", <-synced)
 	if confirmed != nil {
 		t.add("psp-confirm", <-confirmed)
 	}
-	if err != nil {
-		return fmt.Errorf("api: store response: %w", err)
+	if res.replayed {
+		// The payment's stages belong to the request that started it.
+		w.Header().Set("Idempotent-Replayed", "true")
+	} else {
+		t.writeHeader(w.Header(), s.deps.Stages)
 	}
-	t.writeHeader(w.Header(), s.deps.Stages)
-	writeJSON(w, resp.Status, resp.Body)
+	writeJSON(w, http.StatusOK, res.body)
 	return nil
 }
 
-func (s *Server) release(rec IdemRecord) {
-	ctx, cancel := s.storeCtx(context.Background())
-	defer cancel()
-	if err := s.deps.Idempotency.Release(ctx, rec.KeyID, rec.Key); err != nil {
-		s.deps.Log.Warn("release idempotency record", "err", err)
-	}
-}
-
-// execResult is what idempotent's exec produced: the response to store
-// and send, and, if not nil, confirm, which idempotent runs alongside its
-// own writes and waits for before the response leaves.
+// execResult is what executePayment produced: the response body, whether
+// the PSP answered from a record it already held, and, if not nil,
+// confirm, which respond runs alongside its own wait and waits for before
+// the response leaves.
 type execResult struct {
-	resp    StoredResponse
-	confirm func()
+	body     []byte
+	replayed bool
+	confirm  func()
 }
 
 // timed runs f, if not nil, on its own goroutine and sends how long it took
@@ -285,15 +237,16 @@ func timed(f func()) <-chan time.Duration {
 
 // executePayment submits the payment to the PSP, records it, and waits up
 // to wait for a terminal status. The payment row is written while the
-// payment runs; it is stored before the response is.
-func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, req paymentRequest, wait time.Duration,
+// payment runs. A repeat writes it too: the request that started the
+// payment may have ended, or its process crashed, before writing it.
+func (s *Server) executePayment(ctx context.Context, c caller, req paymentRequest, wait time.Duration,
 	t *paymentTiming) (execResult, error) {
 	at := t.now()
-	if err := s.checkPaymentCap(ctx, c.sandbox.ID); err != nil {
+	if err := s.checkPaymentCap(ctx, c.sandbox.ID, req); err != nil {
 		return execResult{}, err
 	}
 	at = t.mark("cap", at)
-	txn, fresh, err := s.submit(ctx, c, rec, req)
+	txn, fresh, err := s.submit(ctx, c, req)
 	if err != nil {
 		return execResult{}, err
 	}
@@ -307,15 +260,15 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 		createErr = s.deps.Payments.CreatePayment(sctx, p)
 		cancel()
 	})
-	var res execResult
+	res := execResult{replayed: !fresh}
 	if fresh {
-		res.resp.Body, res.confirm, err = s.awaitTrail(ctx, p, wait)
+		res.body, res.confirm, err = s.awaitTrail(ctx, p, wait)
 	} else {
 		// The read model is read below, so the payment row must exist.
 		t.add("create", <-created)
 		created = nil
 		if createErr == nil {
-			res.resp.Body, err = s.awaitPayment(ctx, c, txn, wait)
+			res.body, err = s.awaitPayment(ctx, c, txn, wait)
 		}
 	}
 	if created != nil {
@@ -328,52 +281,108 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 		return execResult{}, err
 	}
 	t.mark("outcome", at)
-	res.resp.Status = http.StatusOK
 	return res, nil
 }
 
-func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID) error {
-	ctx, cancel := s.storeCtx(ctx)
-	defer cancel()
-	n, err := s.deps.Payments.CountPayments(ctx, sandbox)
+// checkPaymentCap refuses a new payment once the sandbox holds its cap of
+// payments. Only a key the PSP does not know is refused: a repeat of an
+// existing payment is answered even at the cap. The PSP is asked only when
+// the sandbox is at its cap.
+func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID, req paymentRequest) error {
+	sctx, cancel := s.storeCtx(ctx)
+	n, err := s.deps.Payments.CountPayments(sctx, sandbox)
+	cancel()
 	if err != nil {
 		return fmt.Errorf("api: count payments: %w", err)
 	}
-	if n >= s.cfg.PaymentsPerSandbox {
-		return problem(http.StatusTooManyRequests, CodeSandboxLimit,
-			"this sandbox has reached its limit of "+strconv.Itoa(s.cfg.PaymentsPerSandbox)+" payments")
+	if n < s.cfg.PaymentsPerSandbox {
+		return nil
 	}
-	return nil
+	known, err := s.knownKey(ctx, req)
+	if err != nil || known {
+		return err
+	}
+	return problem(http.StatusTooManyRequests, CodeSandboxLimit,
+		"this sandbox has reached its limit of "+strconv.Itoa(s.cfg.PaymentsPerSandbox)+" payments")
 }
+
+// knownKey asks the PSP with ClientStatus whether it holds a record for
+// the request's key. The PSP answers every client request about a key
+// with the message ID the API gives all of them, so any reply with that
+// ID that shows a transaction or a refusal answers yes, whichever request
+// it answers; an UNKNOWN reply, which only ClientStatus gets, answers no.
+func (s *Server) knownKey(ctx context.Context, req paymentRequest) (bool, error) {
+	id := core.MsgID(req.key)
+	replies, stop := s.deps.Correlator.WatchReply(id)
+	defer stop()
+	m := core.Message{ID: id, Kind: core.MsgClientStatus, To: core.NodePSP, Key: req.key, Fingerprint: req.fingerprint()}
+	if err := s.admit(&m); err != nil {
+		return false, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.SubmitTimeout)
+	defer cancel()
+	for {
+		select {
+		case r := <-replies:
+			if r.Kind != core.MsgClientReply || r.Key != req.key {
+				continue
+			}
+			if r.Txn != 0 || r.Status == core.StatusRejected {
+				return true, nil
+			}
+			if r.Status == core.StatusUnknown {
+				return false, nil
+			}
+		case <-ctx.Done():
+			return false, errNotAccepted
+		}
+	}
+}
+
+// errNotAccepted answers a request the PSP did not answer in time. The
+// request may still be applied; a retry with the same key finds out.
+var errNotAccepted = retryLater(http.StatusServiceUnavailable, CodeUnavailable,
+	"the PSP did not accept the payment in time; retry with the same Idempotency-Key", time.Second)
 
 // submit sends ClientPay to the PSP and returns the TxnID it allocated,
 // learned from its Pay to the switch or from its reply. fresh reports a
-// Pay: the PSP started the payment for this request, so the runtime's
-// audit trail holds all of it.
-func (s *Server) submit(ctx context.Context, c caller, rec IdemRecord, req paymentRequest) (txn core.TxnID, fresh bool, err error) {
-	if err := s.deps.Scenarios.Expect(rec.Hash, req.scenario); err != nil {
+// Pay: the PSP started the payment for this request, or for a concurrent
+// request with the same key and body, so the runtime's audit trail holds
+// all of it.
+//
+// The request watches only events that carry its fingerprint, so a
+// concurrent request with the same key and another body neither answers
+// with this payment nor makes this one fail. An UNKNOWN status, the answer
+// to a ClientStatus, says nothing about this request.
+func (s *Server) submit(ctx context.Context, c caller, req paymentRequest) (txn core.TxnID, fresh bool, err error) {
+	fp := req.fingerprint()
+	if err := s.deps.Scenarios.Expect(req.key, fp, req.scenario); err != nil {
 		return 0, false, retryLater(http.StatusServiceUnavailable, CodeUnavailable,
 			"too many scenario payments are in flight; retry with the same Idempotency-Key", time.Second)
 	}
-	defer s.deps.Scenarios.Forget(rec.Hash)
-	events, stop := s.deps.Correlator.WatchKey(rec.Hash)
+	defer s.deps.Scenarios.Forget(req.key, fp)
+	events, stop := s.deps.Correlator.WatchKey(req.key, fp)
 	defer stop()
-	m := core.Message{ID: core.MsgID(rec.Hash), Kind: core.MsgClientPay, To: core.NodePSP, Key: rec.Hash,
-		Fingerprint: core.Fingerprint(binary.BigEndian.Uint64(rec.Fingerprint[:8])), Payer: req.payer,
-		Payee: req.payee, Amount: req.amount, Tenant: c.sandbox.ID}
+	m := core.Message{ID: core.MsgID(req.key), Kind: core.MsgClientPay, To: core.NodePSP, Key: req.key,
+		Fingerprint: fp, Payer: req.payer, Payee: req.payee, Amount: req.amount, Tenant: c.sandbox.ID}
 	if err := s.admit(&m); err != nil {
 		return 0, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.SubmitTimeout)
 	defer cancel()
-	select {
-	case ev := <-events:
-		if ev.Replied && ev.Status == core.StatusRejected {
-			return 0, false, problem(http.StatusUnprocessableEntity, CodeIdemMismatch, "this Idempotency-Key was used with a different request body")
+	for {
+		select {
+		case ev := <-events:
+			if ev.Status == core.StatusRejected {
+				return 0, false, problem(http.StatusUnprocessableEntity, CodeIdemMismatch,
+					"this Idempotency-Key was used with a different request body")
+			}
+			if ev.Txn != 0 {
+				return ev.Txn, !ev.Replied, nil
+			}
+		case <-ctx.Done():
+			return 0, false, errNotAccepted
 		}
-		return ev.Txn, !ev.Replied, nil
-	case <-ctx.Done():
-		return 0, false, retryLater(http.StatusServiceUnavailable, CodeUnavailable, "the PSP did not accept the payment in time; retry with the same Idempotency-Key", time.Second)
 	}
 }
 

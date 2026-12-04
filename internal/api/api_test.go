@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
+	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
+	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
 
 var errOverloaded = runtime.ErrOverloaded
@@ -138,8 +140,13 @@ func checkGetPayment(t *testing.T, e *env) {
 	expect(t, rec, http.StatusBadRequest, "validation_failed")
 }
 
-func TestIdempotency(t *testing.T) { checkIdempotency(t, newEnv(t, api.Config{})) }
+func TestIdempotency(t *testing.T) {
+	checkIdempotency(t, newEnvOn(t, api.Config{}, memrepo.New(), runtimetest.RealRoles()))
+}
 
+// checkIdempotency repeats a payment request: the same key and body answer
+// with the same payment, marked as replayed; the same key with another
+// body is refused (ADR 0019).
 func checkIdempotency(t *testing.T, e *env) {
 	sb := e.sandbox()
 	body := payBody(sb.Accounts[0].ID, sb.Accounts[3].ID, 250, "none")
@@ -147,12 +154,13 @@ func checkIdempotency(t *testing.T, e *env) {
 	expect(t, first, http.StatusOK, "")
 	again := e.pay(sb.APIKey, "same-key", body)
 	expect(t, again, http.StatusOK, "")
-	if again.Header().Get("Idempotent-Replayed") != "true" || again.Body.String() != first.Body.String() {
-		t.Fatalf("replay differs: %s vs %s", again.Body, first.Body)
+	if again.Header().Get("Idempotent-Replayed") != "true" {
+		t.Fatal("repeat not marked as replayed")
 	}
 	if first.Header().Get("Idempotent-Replayed") != "" {
 		t.Fatal("first response marked as replayed")
 	}
+	samePayment(t, decode[paymentFull](t, first), decode[paymentFull](t, again))
 	// Whitespace and the default scenario do not change the fingerprint.
 	equivalent := `{ "amount": 250, "payee": "` + sb.Accounts[3].ID + `", "payer": "` + sb.Accounts[0].ID + `" }`
 	expect(t, e.pay(sb.APIKey, "same-key", equivalent), http.StatusOK, "")
@@ -167,38 +175,26 @@ func checkIdempotency(t *testing.T, e *env) {
 	}
 }
 
-func TestIdempotencyKeyInFlight(t *testing.T) {
-	checkIdempotencyKeyInFlight(t, newEnv(t, api.Config{}))
+// paymentFull is the part of a Payment a repeat must reproduce.
+type paymentFull struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	Payer    string `json:"payer"`
+	Payee    string `json:"payee"`
+	Amount   int64  `json:"amount"`
+	Scenario string `json:"scenario"`
 }
 
-func checkIdempotencyKeyInFlight(t *testing.T, e *env) {
-	sb := e.sandbox()
-	keyID := strings.Split(strings.TrimPrefix(sb.APIKey, "sk_sbx_"), "_")[0]
-	body := payBody(sb.Accounts[0].ID, sb.Accounts[3].ID, 250, "none")
-	// Hold the key as an in-flight request would, with the fingerprint of
-	// the same body: take it once, then make the repo forget the response.
-	expect(t, e.pay(sb.APIKey, "busy", body), http.StatusOK, "")
-	rec, _, err := e.repo.Begin(t.Context(), api.IdemRecord{KeyID: keyID, Key: "busy"}, e.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.repo.Release(t.Context(), keyID, "busy"); err != nil {
-		t.Fatal(err)
-	}
-	rec.Response, rec.LockedUntil = nil, e.clock.Now().Add(30*time.Second)
-	if _, _, err := e.repo.Begin(t.Context(), rec, e.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	got := e.pay(sb.APIKey, "busy", body)
-	expect(t, got, http.StatusConflict, "idempotency_key_in_use")
-	if got.Header().Get("Retry-After") != "30" {
-		t.Fatalf("Retry-After = %q", got.Header().Get("Retry-After"))
-	}
-	// Once the lock expires, a retry takes over and the PSP deduplicates.
-	e.clock.advance(31 * time.Second)
-	expect(t, e.pay(sb.APIKey, "busy", body), http.StatusOK, "")
-	if a := e.account(sb.APIKey, sb.Accounts[0].ID, ""); a.Available != int64(api.DefaultOpening)-250 {
-		t.Fatalf("payment applied twice: %+v", a)
+// samePayment checks that a repeat answered with the same payment. Its
+// status may have moved from PENDING to a terminal status since the first
+// answer, and a terminal status never changes.
+func samePayment(t *testing.T, first, again paymentFull) {
+	t.Helper()
+	moved := first.Status == "PENDING" || again.Status == "PENDING"
+	f, a := first, again
+	f.Status, a.Status = "", ""
+	if f != a || (!moved && first.Status != again.Status) {
+		t.Fatalf("repeat answered %+v, first %+v", again, first)
 	}
 }
 
@@ -312,8 +308,11 @@ func TestLimits(t *testing.T) {
 	body := payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 1, "none")
 	expect(t, e.pay(sb.APIKey, "l1", body), http.StatusOK, "")
 	expect(t, e.pay(sb.APIKey, "l2", body), http.StatusTooManyRequests, "sandbox_limit")
-	// A replay of the first payment still works at the cap.
+	// A replay of the first payment still works at the cap, and its key
+	// with another body is refused as a mismatch, not as the cap.
 	expect(t, e.pay(sb.APIKey, "l1", body), http.StatusOK, "")
+	other := payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 2, "none")
+	expect(t, e.pay(sb.APIKey, "l1", other), http.StatusUnprocessableEntity, "idempotency_key_mismatch")
 }
 
 func TestRateLimits(t *testing.T) {

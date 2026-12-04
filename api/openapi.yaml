@@ -63,11 +63,13 @@ paths:
       summary: Create a payment
       description: |
         Waits up to `wait` seconds (default 5, maximum 10) for a terminal
-        status. A replay with the same Idempotency-Key and body returns the
-        stored response with `Idempotent-Replayed: true`. The same key with a
-        different body returns 422. The same key while the first request is
-        in flight returns 409 with Retry-After. A scenario payment while too
-        many are in flight returns 503 with Retry-After.
+        status. A repeat with the same Idempotency-Key and body, including one
+        sent while the first request is in flight, returns the same payment
+        (same id, payer, payee, amount, and scenario) after waiting in the
+        same way; its status may have moved from PENDING to a terminal status
+        since the first response, and a terminal status never changes. The
+        same key with a different body returns 422. A scenario payment while
+        too many are in flight returns 503 with Retry-After.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
         - $ref: '#/components/parameters/Wait'
@@ -81,7 +83,10 @@ paths:
           description: Payment settled or still pending after the wait window.
           headers:
             Idempotent-Replayed:
-              description: Present with value "true" when this is a stored response.
+              description: >-
+                Present with value "true" when the payment already existed for
+                this Idempotency-Key. A repeat sent while the first request is
+                still being accepted may answer without it.
               schema: { type: string, enum: ['true'] }
           content:
             application/json:
@@ -89,7 +94,6 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '409': { $ref: '#/components/responses/Conflict' }
         '413': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
@@ -162,15 +166,6 @@ components:
   responses:
     Problem:
       description: An error.
-      content:
-        application/problem+json:
-          schema: { $ref: '#/components/schemas/Problem' }
-    Conflict:
-      description: The same idempotency key is in flight.
-      headers:
-        Retry-After:
-          description: Seconds to wait before retrying.
-          schema: { type: integer, minimum: 1 }
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -306,7 +301,6 @@ components:
             - unauthorized
             - forbidden
             - not_found
-            - idempotency_key_in_use
             - idempotency_key_mismatch
             - payload_too_large
             - validation_failed

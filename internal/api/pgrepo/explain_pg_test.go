@@ -118,8 +118,6 @@ var populateRepo = []string{
 	`INSERT INTO api_transitions (txn_id, state, at, cause) SELECT (g % 100000) + 1, 1, now(), 'cause'
 	 FROM generate_series(1, 300000) g`,
 	`INSERT INTO api_outcomes SELECT g, 1 FROM generate_series(1, 100000) g`,
-	`INSERT INTO api_idempotency SELECT 'key' || ((g % 20000) + 1), 'idem' || g, g, '\x00', now(), 200, '\x00'
-	 FROM generate_series(1, 100000) g`,
 	`ANALYZE`,
 }
 
@@ -150,11 +148,6 @@ var hotStatements = []struct {
 	{"FROM api_keys k JOIN api_sandboxes s", []string{"api_keys_pkey", "api_sandboxes_pkey"}},
 	{"FROM api_accounts WHERE id", []string{"api_accounts_pkey"}},
 	{"SELECT count(*) FROM api_payments", []string{"api_payments_sandbox"}},
-	{"INSERT INTO api_idempotency", nil},
-	{"FROM api_idempotency WHERE key_id = $1 AND key = $2 FOR UPDATE", []string{"api_idempotency_pkey"}},
-	{"UPDATE api_idempotency SET locked_until", []string{"api_idempotency_pkey"}},
-	{"UPDATE api_idempotency SET response_status", []string{"api_idempotency_pkey"}},
-	{"DELETE FROM api_idempotency", []string{"api_idempotency_pkey"}},
 	{"INSERT INTO api_payments", nil},
 	{"FROM api_payments p LEFT JOIN api_outcomes o", []string{"api_payments_pkey", "api_outcomes_pkey"}},
 	{"FROM api_transitions WHERE txn_id", []string{"api_transitions_txn"}},
@@ -178,7 +171,6 @@ func exerciseRepo(t *testing.T, r *Repo) {
 		func() error { _, _, err := r.LookupKey(ctx, "key5"); return err },
 		func() error { _, err := r.Account(ctx, acct); return err },
 		func() error { _, err := r.CountPayments(ctx, sandbox); return err },
-		func() error { return idempotencyRoundTrip(ctx, r, now) },
 		func() error {
 			return r.CreatePayment(ctx, api.Payment{ID: 1 << 40, Sandbox: sandbox, Payer: 1, Payee: 2, Amount: 1, CreatedAt: now})
 		},
@@ -199,21 +191,6 @@ func exerciseRepo(t *testing.T, r *Repo) {
 			t.Fatalf("step %d: %v", i, err)
 		}
 	}
-}
-
-// idempotencyRoundTrip takes a new key, finds it in flight, takes it over
-// after its lock expires, completes it, and releases another.
-func idempotencyRoundTrip(ctx context.Context, r *Repo, now time.Time) error {
-	rec := api.IdemRecord{KeyID: "key5", Key: "probe", Hash: 1 << 40, LockedUntil: now.Add(time.Minute)}
-	for _, at := range []time.Time{now, now, now.Add(2 * time.Minute)} {
-		if _, _, err := r.Begin(ctx, rec, at); err != nil {
-			return err
-		}
-	}
-	if err := r.Complete(ctx, rec.KeyID, rec.Key, api.StoredResponse{Status: 200, Body: []byte("{}")}); err != nil {
-		return err
-	}
-	return r.Release(ctx, "key6", "idem6")
 }
 
 // TestHotStatementsUseIndexes records every statement the repository sends

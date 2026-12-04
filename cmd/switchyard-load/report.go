@@ -108,11 +108,10 @@ func (r *report) writeStages(b *bytes.Buffer) {
 	b.WriteString("The server measures each payment's stages with the monotonic clock and returns them in a " +
 		"`Server-Timing` header (`SWITCHYARD_STAGE_TIMING=1`, set by `switchyard-load` only). Percentiles are " +
 		"over every completed payment of the measured runs at each concurrency. API stages, in request order: " +
-		"`auth` (API key and account checks), `idem-begin` (idempotency record insert), `cap` (payments per " +
-		"sandbox), `submit` (from handing ClientPay to the PSP until its Pay leaves), `create` (payment row, " +
-		"written while the payment runs), `outcome` (from the end of `submit` until the switch's terminal " +
-		"status is observed and the response is built), then, at the same time, `idem-complete` (storing the " +
-		"response), `read-model` (waiting for the read model), and `psp-confirm` (waiting for the PSP to " +
+		"`auth` (API key and account checks), `cap` (payments per sandbox), `submit` (from handing ClientPay " +
+		"to the PSP until its Pay leaves), `create` (payment row, written while the payment runs), `outcome` " +
+		"(from the end of `submit` until the switch's terminal status is observed and the response is built), " +
+		"then, at the same time, `read-model` (waiting for the read model) and `psp-confirm` (waiting for the PSP to " +
 		"commit the terminal status, which the response waits for). Actor stages are summed over the payment's " +
 		"steps: `<role>-queue` is the time its messages waited in that role's mailboxes, `<role>-commit` the " +
 		"time in durable commits that held one of its steps. `terminal-to-response` runs from the end of the " +

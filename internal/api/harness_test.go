@@ -125,7 +125,7 @@ func newEnvStores(t testing.TB, cfg api.Config, repo repotest.Repo, roles runtim
 	}
 	deps := api.Deps{
 		Protocol: p, Correlator: d.Client, Trails: d.Tracker, Scenarios: d.Scenarios,
-		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo, Projection: proj,
+		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Health: repo, Projection: proj,
 		Pepper: testPepper, Random: rand.Reader, Now: c.Now,
 	}
 	for _, o := range opts {

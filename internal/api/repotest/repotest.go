@@ -4,9 +4,9 @@
 package repotest
 
 import (
-	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,7 +21,6 @@ type Repo interface {
 	api.KeyRepo
 	api.AccountRepo
 	api.PaymentRepo
-	api.IdempotencyRepo
 	api.ReadModel
 	api.Pinger
 }
@@ -44,8 +43,7 @@ var cases = []struct {
 	{"LedgerBatch", testLedgerBatch},
 	{"Payments", testPayments},
 	{"ReadModelBeforePayment", testReadModelBeforePayment},
-	{"Idempotency", testIdempotency},
-	{"IdempotencyTakeoverAndCollision", testIdempotencyTakeover},
+	{"ConcurrentCreatePayment", testConcurrentCreatePayment},
 	{"DeleteExpiredCascades", testDeleteExpired},
 }
 
@@ -71,18 +69,13 @@ const (
 	earlyTxn  core.TxnID    = 77
 	smallTxn  core.TxnID    = 5
 	noTxn     core.TxnID    = 12345
-	bigHash   core.IdemKey  = 0xf000000000000001
-	hashK2    core.IdemKey  = 2
-	hashTake  core.IdemKey  = 3
 
 	scenarioLimit               = 10
-	hashGone      core.IdemKey  = 4
+	sameRequests                = 16
 	opening       core.Paise    = 1000
 	reserved      core.Paise    = 300
 	stillOpen     core.Paise    = 5
-	okStatus      int           = 200
 	longLife      time.Duration = 48 * time.Hour
-	newLock       time.Duration = 3 * time.Minute
 	noBank        core.NodeID   = 3
 	noNumber      uint64        = 99
 )
@@ -291,53 +284,38 @@ func testReadModelBeforePayment(t *testing.T, r Repo) {
 	}
 }
 
-func idem(keyID, k string, hash core.IdemKey, fp byte, lock time.Time) api.IdemRecord {
-	return api.IdemRecord{KeyID: keyID, Key: k, Hash: hash, Fingerprint: [32]byte{fp}, LockedUntil: lock}
-}
-
-func begin(t *testing.T, r Repo, rec api.IdemRecord, now time.Time, want api.BeginOutcome) api.IdemRecord {
-	t.Helper()
-	got, outcome, err := r.Begin(context.Background(), rec, now)
-	must(t, err)
-	if outcome != want {
-		t.Fatalf("Begin(%s) = %d, want %d", rec.Key, outcome, want)
-	}
-	return got
-}
-
-func testIdempotency(t *testing.T, r Repo) {
+// testConcurrentCreatePayment stores one payment from many goroutines at
+// once, as concurrent requests with one Idempotency-Key do once the PSP
+// has told each of them the same transaction (ADR 0019): every call
+// succeeds, and the payment is stored and counted once.
+func testConcurrentCreatePayment(t *testing.T, r Repo) {
 	ctx := context.Background()
 	seed(t, r)
-	const kid = "aaaaaaaaaaaaaaaa"
-	rec := idem(kid, "k1", bigHash, 1, t0.Add(time.Minute))
-	begin(t, r, rec, t0, api.BeginAcquired)
-	got := begin(t, r, rec, t0, api.BeginInFlight)
-	if !got.LockedUntil.Equal(t0.Add(time.Minute)) {
-		t.Fatalf("locked until %v", got.LockedUntil)
+	p := payment(bigTxn, tenantA)
+	errs := make([]error, sameRequests)
+	var wg sync.WaitGroup
+	for i := range sameRequests {
+		wg.Go(func() {
+			q := p
+			// A later request may see a later clock; the first row wins.
+			q.CreatedAt = t0.Add(time.Duration(i) * time.Second)
+			errs[i] = r.CreatePayment(ctx, q)
+		})
 	}
-	begin(t, r, idem(kid, "k1", bigHash, 2, t0), t0, api.BeginMismatch)
-	must(t, r.Complete(ctx, kid, "k1", api.StoredResponse{Status: okStatus, Body: []byte(`{"x":1}`)}))
-	got = begin(t, r, rec, t0, api.BeginReplay)
-	if got.Response == nil || got.Response.Status != okStatus || !bytes.Equal(got.Response.Body, []byte(`{"x":1}`)) {
-		t.Fatalf("replay = %+v", got.Response)
+	wg.Wait()
+	for _, err := range errs {
+		must(t, err)
 	}
-	rec2 := idem(kid, "k2", hashK2, 1, t0.Add(time.Minute))
-	begin(t, r, rec2, t0, api.BeginAcquired)
-	must(t, r.Release(ctx, kid, "k2"))
-	begin(t, r, rec2, t0, api.BeginAcquired)
-}
-
-func testIdempotencyTakeover(t *testing.T, r Repo) {
-	seed(t, r)
-	rec := idem("aaaaaaaaaaaaaaaa", "k", hashTake, 1, t0.Add(time.Minute))
-	begin(t, r, rec, t0, api.BeginAcquired)
-	rec.LockedUntil = t0.Add(newLock)
-	got := begin(t, r, rec, t0.Add(2*time.Minute), api.BeginAcquired)
-	if !got.LockedUntil.Equal(t0.Add(newLock)) {
-		t.Fatalf("takeover kept lock %v", got.LockedUntil)
+	n, err := r.CountPayments(ctx, tenantA)
+	must(t, err)
+	if n != 1 {
+		t.Fatalf("count = %d, want 1", n)
 	}
-	// Another API key whose (key ID, key) hashes to the same IdemKey.
-	begin(t, r, idem("bbbbbbbbbbbbbbbb", "other", hashTake, 1, t0), t0, api.BeginCollision)
+	got, err := r.Payment(ctx, p.ID)
+	must(t, err)
+	if got.Payer != p.Payer || got.Payee != p.Payee || got.Amount != p.Amount || got.Sandbox != tenantA {
+		t.Fatalf("payment = %+v", got)
+	}
 }
 
 func testDeleteExpired(t *testing.T, r Repo) {
@@ -348,7 +326,6 @@ func testDeleteExpired(t *testing.T, r Repo) {
 	must(t, r.Apply(ctx, []api.Change{api.DeltaChange(acctA1, api.Delta{Step: api.StepOpening, Available: stillOpen, At: t0})}))
 	must(t, r.CreatePayment(ctx, payment(smallTxn, tenantA)))
 	must(t, r.Apply(ctx, []api.Change{api.TransitionChange(smallTxn, runtime.Transition{State: core.SwitchInitiated, At: t0})}))
-	begin(t, r, idem("aaaaaaaaaaaaaaaa", "k", hashGone, 1, t0), t0, api.BeginAcquired)
 	n, err := r.DeleteExpired(ctx, t0.Add(time.Hour))
 	must(t, err)
 	if n != 2 {
@@ -369,6 +346,4 @@ func testDeleteExpired(t *testing.T, r Repo) {
 	if _, _, err := r.LookupKey(ctx, "ffffffffffffffff"); err != nil {
 		t.Fatalf("live sandbox deleted: %v", err)
 	}
-	// The released hash can be used again.
-	begin(t, r, idem("ffffffffffffffff", "k", hashGone, 1, t0), t0, api.BeginAcquired)
 }

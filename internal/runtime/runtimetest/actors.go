@@ -61,16 +61,22 @@ func (p *FakePSP) Handle(m *core.Message) error {
 	if m.Kind == core.MsgStatusReply {
 		return p.status(m)
 	}
+	if m.Kind == core.MsgClientStatus {
+		p.clientStatus(m)
+	}
 	return nil
 }
 
 func (p *FakePSP) pay(m *core.Message) error {
 	if r, ok := p.byKey[m.Key]; ok {
-		st := pspStatus(r.state)
 		if r.fp != m.Fingerprint {
-			st = core.StatusRejected
+			// As the real PSP, the refusal carries the request's
+			// fingerprint and no transaction.
+			p.env.Net.Send(&core.Message{ID: m.ID, Kind: core.MsgClientReply, From: p.env.Node,
+				To: core.NodeClient, Key: m.Key, Fingerprint: m.Fingerprint, Status: core.StatusRejected})
+			return nil
 		}
-		p.reply(r, st)
+		p.reply(r, pspStatus(r.state))
 		return nil
 	}
 	r := &pspReq{key: m.Key, fp: m.Fingerprint, txn: p.env.IDs.NextTxn(), state: core.PSPSubmitted}
@@ -98,6 +104,17 @@ func (p *FakePSP) status(m *core.Message) error {
 	r.state = next
 	p.reply(r, m.Status)
 	return nil
+}
+
+// clientStatus answers a ClientStatus with the status of the key's record,
+// or UNKNOWN with the request's fingerprint if there is none.
+func (p *FakePSP) clientStatus(m *core.Message) {
+	if r, ok := p.byKey[m.Key]; ok {
+		p.reply(r, pspStatus(r.state))
+		return
+	}
+	p.env.Net.Send(&core.Message{ID: m.ID, Kind: core.MsgClientReply, From: p.env.Node,
+		To: core.NodeClient, Key: m.Key, Fingerprint: m.Fingerprint, Status: core.StatusUnknown})
 }
 
 func (p *FakePSP) reply(r *pspReq, st core.PaymentStatus) {
