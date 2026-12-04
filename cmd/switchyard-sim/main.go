@@ -67,6 +67,7 @@ func commands() []command {
 		{"replay", "print the timeline of a seed or a trace file", cmdReplay},
 		{"bench", "measure simulator throughput", cmdBench},
 		{"mutation-table", "measure how fast search finds each injected bug", cmdMutationTable},
+		{"stories", "find the shortest run that shows each focused story", cmdStories},
 	}
 }
 
