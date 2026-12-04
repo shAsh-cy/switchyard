@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
@@ -28,6 +29,16 @@ type CorpusEntry struct {
 	// example "I3").
 	Mutation string
 	Expect   string
+	// Size and FaultPhase select the workload size and the fault phase
+	// (settings payments=, accounts=, banks=, fault-phase=); zero values
+	// are the defaults.
+	Size       Size
+	FaultPhase core.Duration
+	// Story and Txn name a focused story run (settings story= and txn=):
+	// the story it shows and the transaction that shows it. Runs ignore
+	// them.
+	Story string
+	Txn   core.TxnID
 	// Where names the file and line, for test names and messages.
 	Where string
 }
@@ -39,11 +50,13 @@ func (e CorpusEntry) Options() (Options, error) {
 	if err != nil {
 		return Options{}, fmt.Errorf("%s: %w", e.Where, err)
 	}
-	return Options{Seed: e.Seed, Profile: e.Profile, Mutations: set}, nil
+	o := Options{Seed: e.Seed, Profile: e.Profile, Mutations: set, FaultPhase: e.FaultPhase}
+	o.SetSize(e.Size)
+	return o, nil
 }
 
-// corpusFields is the most fields a corpus line may have: seed, profile,
-// and mutation.
+// corpusFields is the most positional fields a corpus line may have: seed,
+// profile, and mutation. Settings (name=value) follow them.
 const corpusFields = 3
 
 // ReadCorpus parses every *.txt file in dir but GoldenFile, in file name
@@ -87,7 +100,8 @@ func parseCorpus(name string, body []byte) ([]CorpusEntry, error) {
 		}
 		e, ok := parseEntry(fields)
 		if !ok {
-			return nil, fmt.Errorf("%s:%d: want <seed> [profile] [Mxx:Iy], got %q: %w", name, line, sc.Text(), ErrCorpus)
+			return nil, fmt.Errorf("%s:%d: want <seed> [profile] [Mxx:Iy] [name=value ...], got %q: %w",
+				name, line, sc.Text(), ErrCorpus)
 		}
 		e.Where = name + ":" + strconv.Itoa(line)
 		out = append(out, e)
@@ -100,7 +114,11 @@ func parseCorpus(name string, body []byte) ([]CorpusEntry, error) {
 
 // parseEntry parses the fields of one corpus line.
 func parseEntry(fields []string) (CorpusEntry, bool) {
-	if len(fields) > corpusFields {
+	positional := len(fields)
+	for positional > 0 && strings.Contains(fields[positional-1], "=") {
+		positional--
+	}
+	if positional == 0 || positional > corpusFields {
 		return CorpusEntry{}, false
 	}
 	seed, err := strconv.ParseUint(fields[0], 10, 64)
@@ -108,7 +126,12 @@ func parseEntry(fields []string) (CorpusEntry, bool) {
 		return CorpusEntry{}, false
 	}
 	e := CorpusEntry{Seed: seed}
-	for _, f := range fields[1:] {
+	for _, f := range fields[positional:] {
+		if !e.set(f) {
+			return CorpusEntry{}, false
+		}
+	}
+	for _, f := range fields[1:positional] {
 		m, inv, isMutation := strings.Cut(f, ":")
 		switch {
 		case isMutation && e.Mutation == "" && validMutation(m) && validInvariant(inv):
@@ -120,6 +143,38 @@ func parseEntry(fields []string) (CorpusEntry, bool) {
 		}
 	}
 	return e, true
+}
+
+// set applies one name=value setting, at most once each.
+func (e *CorpusEntry) set(f string) bool {
+	name, value, _ := strings.Cut(f, "=")
+	n, numErr := strconv.ParseUint(value, 10, 31)
+	num := int(n)
+	ok := numErr == nil && num > 0
+	switch name {
+	case "payments":
+		ok = ok && e.Size.Payments == 0
+		e.Size.Payments = num
+	case "accounts":
+		ok = ok && e.Size.AccountsPerBank == 0
+		e.Size.AccountsPerBank = num
+	case "banks":
+		ok = ok && e.Size.Banks == 0
+		e.Size.Banks = num
+	case "txn":
+		ok = ok && e.Txn == 0
+		e.Txn = core.TxnID(num)
+	case "fault-phase":
+		d, err := time.ParseDuration(value)
+		ok = err == nil && d > 0 && e.FaultPhase == 0
+		e.FaultPhase = core.Duration(d.Nanoseconds())
+	case "story":
+		ok = value != "" && e.Story == "" && !strings.ContainsAny(value, ":=")
+		e.Story = value
+	default:
+		ok = false
+	}
+	return ok
 }
 
 func validMutation(s string) bool {
