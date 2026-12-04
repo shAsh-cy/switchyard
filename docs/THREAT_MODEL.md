@@ -64,6 +64,29 @@ physical attacks.
 | Supply chain | Lockfiles; exact version pins; GitHub Actions pinned by commit SHA with least-privilege permissions; govulncheck and npm audit in CI; Dependabot. |
 | Container escape impact | Static binary on a distroless base, non-root user, read-only root filesystem, no shell. |
 
+## Retention of actor state
+
+Expiry removes a sandbox from the API's read model only. The protocol has
+no message that closes an account or forgets a payment, so the actors'
+state is never pruned: each bank keeps its accounts, ledger journal,
+per-transaction records, and inbox entries; the PSP and the switch keep
+one record per payment and the PSP one per idempotency key. All of it is
+reloaded into memory when the server starts (ADR 0004).
+
+The bound is per client address, not in total. A sandbox is recorded
+before its banks open any account, so a creation attempt that fails
+afterwards still counts against the cap of 5 live sandboxes per address
+(IPv4 address or IPv6 /64) for its 24 hours. One address can therefore add
+at most 5 sandboxes per 24 hours, each with 6 accounts and at most 1,000
+payments. Many addresses can add without limit.
+
+Consequence: memory use, database size, and start-up time grow with
+everything the deployment has ever processed, until the free-tier
+instance runs out of memory or the database out of storage. The remedy is
+operational: reset the deployment with a new database (see
+docs/DEPLOY.md). Accepted for a demonstration; a production system would
+need an archival protocol, which this one does not have.
+
 ## Residual risks
 
 - A determined attacker with many IPs can exhaust the free-tier service.

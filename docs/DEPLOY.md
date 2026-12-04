@@ -174,6 +174,19 @@ First paid step: Workers Paid, a minimum of $5 per month per account. It
 raises the limits of Pages Functions, which this site does not use. The
 pages listed below do not say whether it changes the Pages build quota.
 
+## Retention and reset
+
+The cleanup task deletes expired sandboxes from the API's tables, but the
+actors' state (bank accounts, ledgers, journals, inboxes, and the PSP's and
+switch's payment records) is never pruned and is loaded into memory on
+every start. It grows by at most 5 sandboxes, 30 accounts, and 5,000
+payments per client address per 24 hours, and without a total bound (see
+docs/THREAT_MODEL.md, Retention of actor state). Watch the Neon storage
+figure and the service's memory and start-up time. When either nears its
+limit, reset: create a new Neon database (or branch from an empty one),
+set `SWITCHYARD_DATABASE_URL` to it, and redeploy. Every sandbox and API
+key is lost by a reset, which is acceptable for fake money.
+
 ## Sources
 
 Checked on 2026-12-02:
