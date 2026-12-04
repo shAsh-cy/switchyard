@@ -172,6 +172,33 @@ func (s *Server) storeCtx(ctx context.Context) (context.Context, context.CancelF
 	return context.WithTimeout(ctx, s.cfg.StoreTimeout)
 }
 
+// catchUp waits, at most StoreTimeout, until the read model holds
+// everything observed so far. A read model that cannot catch up only makes
+// the answer less current, so the failure is logged and the caller goes
+// on.
+func (s *Server) catchUp(ctx context.Context) {
+	if s.deps.Projection == nil {
+		return
+	}
+	ctx, cancel := s.storeCtx(ctx)
+	defer cancel()
+	if err := s.deps.Projection.Sync(ctx); err != nil {
+		s.deps.Log.Warn("read model is behind", "err", err)
+	}
+}
+
+// catchUpAsync runs catchUp on its own goroutine and sends how long it
+// took on the returned channel.
+func (s *Server) catchUpAsync(ctx context.Context) <-chan time.Duration {
+	done := make(chan time.Duration, 1)
+	go func() {
+		start := time.Now()
+		s.catchUp(ctx)
+		done <- time.Since(start)
+	}()
+	return done
+}
+
 // syncReadModel waits, at most StoreTimeout, until the read model holds
 // everything observed so far: what the protocol has told this request
 // becomes visible to the client's next read.

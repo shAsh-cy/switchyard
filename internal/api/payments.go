@@ -193,6 +193,10 @@ var errClientGone = retryLater(http.StatusServiceUnavailable, CodeUnavailable,
 // locked with an unknown outcome. If the client goes away, the record is
 // released instead of completed, so that its retry runs the payment again
 // at once (the PSP deduplicates it by key) instead of waiting for the lock.
+//
+// The response leaves only once it is stored and the read model holds
+// everything the response reports, so a repeat and a later read agree with
+// it. The two writes run at the same time.
 func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord, t *paymentTiming,
 	exec func(ctx context.Context) (StoredResponse, error)) error {
 	ctx, cancel := s.storeCtx(context.WithoutCancel(r.Context()))
@@ -227,13 +231,16 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemReco
 		s.release(rec)
 		return err
 	}
+	synced := s.catchUpAsync(context.WithoutCancel(r.Context()))
 	ctx, cancel = s.storeCtx(context.WithoutCancel(r.Context()))
 	defer cancel()
 	at = t.now()
-	if err := s.deps.Idempotency.Complete(ctx, rec.KeyID, rec.Key, resp); err != nil {
+	err = s.deps.Idempotency.Complete(ctx, rec.KeyID, rec.Key, resp)
+	t.mark("idem-complete", at)
+	t.add("read-model", <-synced)
+	if err != nil {
 		return fmt.Errorf("api: store response: %w", err)
 	}
-	t.mark("idem-complete", at)
 	t.writeHeader(w.Header(), s.deps.Stages)
 	writeJSON(w, resp.Status, resp.Body)
 	return nil
@@ -256,7 +263,7 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 		return StoredResponse{}, err
 	}
 	at = t.mark("cap", at)
-	txn, err := s.submit(ctx, c, rec, req)
+	txn, fresh, err := s.submit(ctx, c, rec, req)
 	if err != nil {
 		return StoredResponse{}, err
 	}
@@ -271,18 +278,12 @@ func (s *Server) executePayment(ctx context.Context, c caller, rec IdemRecord, r
 		return StoredResponse{}, fmt.Errorf("api: create payment: %w", err)
 	}
 	at = t.mark("create", at)
-	// What the PSP has told us was observed before it was sent; make it
-	// readable before answering. The payment exists either way, so a slow
-	// read model only makes the answer less current.
-	if s.deps.Projection != nil {
-		sctx, cancel := s.storeCtx(ctx)
-		if err := s.deps.Projection.Sync(sctx); err != nil {
-			s.deps.Log.Warn("read model is behind", "txn", uint64(txn), "err", err)
-		}
-		cancel()
+	var body []byte
+	if fresh {
+		body, err = s.awaitTrail(ctx, p, wait)
+	} else {
+		body, err = s.awaitPayment(ctx, c, txn, wait)
 	}
-	at = t.mark("read-model", at)
-	body, err := s.awaitPayment(ctx, c, txn, wait)
 	if err != nil {
 		return StoredResponse{}, err
 	}
@@ -305,10 +306,12 @@ func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID) err
 }
 
 // submit sends ClientPay to the PSP and returns the TxnID it allocated,
-// learned from its Pay to the switch or from its reply.
-func (s *Server) submit(ctx context.Context, c caller, rec IdemRecord, req paymentRequest) (core.TxnID, error) {
+// learned from its Pay to the switch or from its reply. fresh reports a
+// Pay: the PSP started the payment for this request, so the runtime's
+// audit trail holds all of it.
+func (s *Server) submit(ctx context.Context, c caller, rec IdemRecord, req paymentRequest) (txn core.TxnID, fresh bool, err error) {
 	if err := s.deps.Scenarios.Expect(rec.Hash, req.scenario); err != nil {
-		return 0, retryLater(http.StatusServiceUnavailable, CodeUnavailable,
+		return 0, false, retryLater(http.StatusServiceUnavailable, CodeUnavailable,
 			"too many scenario payments are in flight; retry with the same Idempotency-Key", time.Second)
 	}
 	defer s.deps.Scenarios.Forget(rec.Hash)
@@ -318,37 +321,57 @@ func (s *Server) submit(ctx context.Context, c caller, rec IdemRecord, req payme
 		Fingerprint: core.Fingerprint(binary.BigEndian.Uint64(rec.Fingerprint[:8])), Payer: req.payer,
 		Payee: req.payee, Amount: req.amount, Tenant: c.sandbox.ID}
 	if err := s.admit(&m); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.SubmitTimeout)
 	defer cancel()
 	select {
 	case ev := <-events:
 		if ev.Replied && ev.Status == core.StatusRejected {
-			return 0, problem(http.StatusUnprocessableEntity, CodeIdemMismatch, "this Idempotency-Key was used with a different request body")
+			return 0, false, problem(http.StatusUnprocessableEntity, CodeIdemMismatch, "this Idempotency-Key was used with a different request body")
 		}
-		return ev.Txn, nil
+		return ev.Txn, !ev.Replied, nil
 	case <-ctx.Done():
-		return 0, retryLater(http.StatusServiceUnavailable, CodeUnavailable, "the PSP did not accept the payment in time; retry with the same Idempotency-Key", time.Second)
+		return 0, false, retryLater(http.StatusServiceUnavailable, CodeUnavailable, "the PSP did not accept the payment in time; retry with the same Idempotency-Key", time.Second)
 	}
 }
 
-// awaitPayment returns the payment's JSON once it is terminal, or after
-// wait. It wakes on audit trail changes, not on a timer. A payment of
-// another sandbox is reported as not found.
+// waitContext bounds a wait of at most wait within ctx, leaving time for
+// one repository call before ctx's deadline.
+func (s *Server) waitContext(ctx context.Context, wait time.Duration) (context.Context, context.CancelFunc) {
+	if dl, ok := ctx.Deadline(); ok {
+		wait = min(wait, time.Until(dl)-s.cfg.StoreTimeout)
+	}
+	return context.WithTimeout(ctx, wait)
+}
+
+// awaitTrail returns the JSON of payment p, which this request started,
+// once it is terminal or after wait. Its status and transitions come from
+// the runtime's audit trail, which has seen every transition of p; the
+// read model receives each observation before the trail does, and the
+// caller waits for it to apply them before answering.
+func (s *Server) awaitTrail(ctx context.Context, p Payment, wait time.Duration) ([]byte, error) {
+	wctx, cancel := s.waitContext(ctx, wait)
+	tr := s.deps.Trails.Await(wctx, p.ID)
+	cancel()
+	p.Status, p.Transitions = tr.Status(), tr.Transitions
+	return paymentBody(p)
+}
+
+// awaitPayment returns the payment's JSON from the read model once it is
+// terminal, or after wait. It wakes on audit trail changes, not on a
+// timer. A payment of another sandbox is reported as not found.
 func (s *Server) awaitPayment(ctx context.Context, c caller, txn core.TxnID, wait time.Duration) ([]byte, error) {
+	s.catchUp(ctx)
 	p, err := s.loadPayment(ctx, c, txn)
 	if err != nil {
 		return nil, err
 	}
 	if wait > 0 && !p.Status.Terminal() {
-		// Leave time for the load below within ctx's deadline.
-		if dl, ok := ctx.Deadline(); ok {
-			wait = min(wait, time.Until(dl)-s.cfg.StoreTimeout)
-		}
-		wctx, cancel := context.WithTimeout(ctx, wait)
+		wctx, cancel := s.waitContext(ctx, wait)
 		s.deps.Trails.Await(wctx, txn)
 		cancel()
+		s.catchUp(ctx)
 		if p, err = s.loadPayment(ctx, c, txn); err != nil {
 			return nil, err
 		}

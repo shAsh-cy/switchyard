@@ -26,9 +26,9 @@ const DefaultProjectorBatch = 256
 //
 // Record only queues the observation, so a slow read-model store does not
 // stall the actors' loops. One writer goroutine, Run, takes everything
-// queued, applies it in order with one write, and then forwards each
-// observation to the next Sink (the tracker), so a waiter the tracker wakes
-// reads a read model that includes the event. An actor waits in Record only
+// queued and applies it in order with one write. A reader that must see an
+// observation it learned of elsewhere, for example from the runtime's
+// tracker, calls Sync first. An actor waits in Record only
 // while the backlog is full, that is when the store has fallen
 // DefaultProjectorBacklog observations behind; each write is bounded by the
 // Projector's timeout.
@@ -46,15 +46,14 @@ type Projector struct {
 	timeout time.Duration
 	queue   chan runtime.Observation
 	stopped chan struct{}
-	next    runtime.Sink
 	mu      sync.Mutex
 	payers  map[core.TxnID]core.AccountID
 
 	// enq orders sends into queue with queued, the number sent so far.
 	enq    sync.Mutex
 	queued uint64
-	// prog guards applied, the number of observations applied and
-	// forwarded, and progress, closed and replaced after each one.
+	// prog guards applied, the number of observations applied, and
+	// progress, closed and replaced after each batch.
 	prog     sync.Mutex
 	applied  uint64
 	progress chan struct{}
@@ -78,9 +77,6 @@ func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration) *Pro
 	}
 }
 
-// Forward implements runtime.Forwarder.
-func (p *Projector) Forward(next runtime.Sink) { p.next = next }
-
 // Record implements runtime.Sink. It queues o, waiting while the backlog is
 // full, and drops o once Run has returned.
 func (p *Projector) Record(o *runtime.Observation) {
@@ -94,7 +90,7 @@ func (p *Projector) Record(o *runtime.Observation) {
 }
 
 // Sync waits until every observation recorded before the call has been
-// applied to the read model and forwarded, so a client that learned of an
+// applied to the read model, so a client that learned of an
 // event from the protocol can read it back. It returns ctx's error if ctx
 // ends first and ErrProjectorStopped if Run has returned. While the backlog
 // is full it first waits, like Record, for the writer to free a slot.
@@ -133,11 +129,6 @@ func (p *Projector) Run(ctx context.Context) {
 		case o := <-p.queue:
 			batch = p.drain(append(batch[:0], o))
 			changes = p.applyBatch(batch, changes[:0])
-			if p.next != nil {
-				for i := range batch {
-					p.next.Record(&batch[i])
-				}
-			}
 			p.advance(len(batch))
 		case <-ctx.Done():
 			return

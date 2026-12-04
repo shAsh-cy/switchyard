@@ -36,5 +36,6 @@ func TestReadYourWritesWithSlowReadModel(t *testing.T) {
 		checkCreateSandboxSeedsAccounts(t, slow(t, runtimetest.FakeRoles()))
 	})
 	t.Run("PaymentOutcomes", func(t *testing.T) { checkPaymentOutcomes(t, slow(t, runtimetest.FakeRoles())) })
+	t.Run("PaymentReadsBack", func(t *testing.T) { checkPaymentReadsBack(t, slow(t, runtimetest.FakeRoles())) })
 	t.Run("ScenarioPayees", func(t *testing.T) { checkScenarioPayees(t, slow(t, runtimetest.RealRoles())) })
 }

@@ -91,6 +91,7 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("api: account: %w", err)
 	}
+	s.catchUp(r.Context())
 	ctx, cancel := s.storeCtx(r.Context())
 	defer cancel()
 	bal, err := s.deps.Accounts.Balance(ctx, id)

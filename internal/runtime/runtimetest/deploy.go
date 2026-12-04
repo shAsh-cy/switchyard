@@ -117,9 +117,8 @@ func (d *Deployment) Drive(t testing.TB, done func() bool) {
 			return
 		}
 		if !d.Clock.AdvanceToNext() {
-			// Nothing queued and no timer armed: a sink that forwards
-			// to the tracker later, such as the API's projector, may
-			// still be catching up.
+			// Nothing queued and no timer armed: an asynchronous sink,
+			// such as the API's projector, may still be catching up.
 			goruntime.Gosched()
 		}
 	}

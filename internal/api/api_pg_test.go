@@ -17,6 +17,7 @@ func TestOnPostgreSQL(t *testing.T) {
 		"CreateSandboxSeedsAccounts":           checkCreateSandboxSeedsAccounts,
 		"PaymentOutcomes":                      checkPaymentOutcomes,
 		"GetPayment":                           checkGetPayment,
+		"PaymentReadsBack":                     checkPaymentReadsBack,
 		"Idempotency":                          checkIdempotency,
 		"IdempotencyKeyInFlight":               checkIdempotencyKeyInFlight,
 		"AccountPagination":                    checkAccountPagination,

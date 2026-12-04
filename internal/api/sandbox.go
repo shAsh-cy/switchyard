@@ -180,4 +180,9 @@ func (s *Server) admit(m *core.Message) error {
 	return nil
 }
 
-func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
+// formatTime formats t to the microsecond, the precision the PostgreSQL
+// repository stores, so that a time the API answers with from memory reads
+// the same when it is later read back from the database.
+func formatTime(t time.Time) string {
+	return t.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
+}
