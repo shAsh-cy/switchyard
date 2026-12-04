@@ -11,6 +11,7 @@ import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { caughtBy, measured, mutationTable } from "../engine/model/mutationTable.ts";
 import { BugGallery } from "./bugs/BugGallery.tsx";
+import { HuntView } from "./hunt/HuntView.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
 import { ServicesContext, type Services } from "./services.ts";
 import { ThemeController } from "./theme.ts";
@@ -89,6 +90,41 @@ describe("views", () => {
     if (m08 === undefined) throw new Error("no M08");
     expect(el.querySelector("[data-testid='expected-M08']")?.textContent).toBe(`Expected to break: ${m08.expected.join(", ")}`);
     for (const code of Object.keys(m08.fired)) expect(caught).toContain(code);
+  });
+
+  it("hunt announces state changes, not counters", () => {
+    const svc = services();
+    const el = render(<HuntView preset="M01" />, svc);
+    const live = el.querySelectorAll("[aria-live], [role='status'], [role='alert']");
+    expect(live).toHaveLength(1);
+    const region = el.querySelector("[data-testid='hunt-status']");
+    expect(region?.getAttribute("role")).toBe("status");
+    expect(region?.contains(el.querySelector("[data-testid='hunt-progress']") ?? null)).toBe(false);
+
+    const request = { mutation: "M01", profile: "swarm" } as const;
+    const progress = (n: number) => ({ seedsExplored: n, seedsPerSecond: n, workers: 1, elapsedMs: n * 10 });
+    act(() => {
+      svc.hunt.status.set({ kind: "running", request, progress: progress(1) });
+    });
+    const searching = region?.textContent;
+    expect(searching).toBe("Searching for M01");
+    act(() => {
+      svc.hunt.status.set({ kind: "running", request, progress: progress(500) });
+    });
+    expect(el.querySelector("[data-testid='hunt-progress']")?.textContent).toContain("500");
+    expect(region?.textContent).toBe(searching);
+    act(() => {
+      svc.hunt.status.set({ kind: "cancelled", request, progress: progress(500) });
+    });
+    expect(region?.textContent).toBe("Cancelled");
+  });
+
+  it("hunt counts only the bundled seeds with the chosen profile", () => {
+    const svc = services();
+    const el = render(<HuntView preset="M01" />, svc);
+    const swarm = svc.engine.stories().filter((s) => s.profile === "swarm").length;
+    expect(swarm).toBeLessThan(svc.engine.stories().length);
+    expect(el.querySelector("[data-testid='hunt-bundled-count']")?.textContent).toBe(swarm === 1 ? "1 seed" : `${String(swarm)} seeds`);
   });
 
   it("sandbox explains how to run the server when no API URL is set", () => {
