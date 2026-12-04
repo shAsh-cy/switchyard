@@ -13,6 +13,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+	"github.com/shAsh-cy/switchyard/internal/sim"
 )
 
 // ErrCorpus reports a malformed seed corpus file.
@@ -34,6 +35,9 @@ type CorpusEntry struct {
 	// are the defaults.
 	Size       Size
 	FaultPhase core.Duration
+	// Group forces grouped execution on or off (setting group=on or
+	// group=off); the default groups as the profile says.
+	Group sim.GroupMode
 	// Story and Txn name a focused story run (settings story= and txn=):
 	// the story it shows and the transaction that shows it. Runs ignore
 	// them.
@@ -50,7 +54,7 @@ func (e CorpusEntry) Options() (Options, error) {
 	if err != nil {
 		return Options{}, fmt.Errorf("%s: %w", e.Where, err)
 	}
-	o := Options{Seed: e.Seed, Profile: e.Profile, Mutations: set, FaultPhase: e.FaultPhase}
+	o := Options{Seed: e.Seed, Profile: e.Profile, Mutations: set, FaultPhase: e.FaultPhase, Group: e.Group}
 	o.SetSize(e.Size)
 	return o, nil
 }
@@ -168,6 +172,10 @@ func (e *CorpusEntry) set(f string) bool {
 		d, err := time.ParseDuration(value)
 		ok = err == nil && d > 0 && e.FaultPhase == 0
 		e.FaultPhase = core.Duration(d.Nanoseconds())
+	case "group":
+		m, err := ParseGroup(value)
+		ok = err == nil && m != sim.GroupProfile && e.Group == sim.GroupProfile
+		e.Group = m
 	case "story":
 		ok = value != "" && e.Story == "" && !strings.ContainsAny(value, ":=")
 		e.Story = value

@@ -86,9 +86,13 @@ Group commit preserves the "effects after commit" rule: the runtime drains up
 to 64 events for an actor, merges their `Storage.Update` batches into one
 PostgreSQL transaction, and holds every message and event produced by those
 steps until the transaction commits. If it fails, the held effects are
-dropped and the actor is rebuilt. From outside, the group is
-indistinguishable from the same steps run one at a time followed by a crash
-or not, both of which the simulator covers.
+dropped and the actor is rebuilt. The batching is the deterministic package
+`internal/groupcommit`, and the simulator runs it too: the swarm profile
+groups on about half of its seeds (`--group on` forces it), with up to 64
+inputs per group, every storage fault applying to the group's one record,
+and a crash dropping the whole group (ADR 0018). Mutation M17, which
+releases a group's messages before its write, shows that the searches
+catch a batching bug.
 
 What does not transfer: performance, and failure modes outside the model
 (for example PostgreSQL silently losing an acknowledged commit, or memory

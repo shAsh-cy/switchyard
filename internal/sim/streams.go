@@ -14,6 +14,7 @@ const (
 	StreamClocks     StreamID = 4
 	StreamWorkload   StreamID = 5
 	StreamSwarm      StreamID = 6
+	StreamGroup      StreamID = 7
 	StreamActor      StreamID = 16
 )
 
@@ -27,7 +28,11 @@ type Streams struct {
 	Clocks     Rand
 	Workload   Rand
 	Swarm      Rand
-	Actors     [core.MaxNodes]Rand
+	// Group draws whether a swarm profile groups, its group parameters,
+	// and each group's commit delay, so that grouping does not shift the
+	// draws of any other family.
+	Group  Rand
+	Actors [core.MaxNodes]Rand
 }
 
 // NewStreams derives every stream from seed.
@@ -39,6 +44,7 @@ func NewStreams(seed uint64) *Streams {
 	s.Clocks.Seed(StreamSeed(seed, StreamClocks))
 	s.Workload.Seed(StreamSeed(seed, StreamWorkload))
 	s.Swarm.Seed(StreamSeed(seed, StreamSwarm))
+	s.Group.Seed(StreamSeed(seed, StreamGroup))
 	for i := range s.Actors {
 		s.Actors[i].Seed(StreamSeed(seed, StreamActor+StreamID(i)))
 	}

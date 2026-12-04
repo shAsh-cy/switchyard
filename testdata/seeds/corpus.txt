@@ -5,5 +5,7 @@
 13 partitions    # symmetric and asymmetric partitions
 17 crashy        # crashes, torn writes, restarts
 19 clocks        # clock skew, drift, and jumps
+17 crashy group=on  # crashes and storage faults with actors run in groups
+11 lossy group=on   # loss and duplication with actors run in groups
 1000003 swarm    # a seed far from the small ones
 18446744073709551615  # the largest seed

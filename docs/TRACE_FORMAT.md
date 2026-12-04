@@ -77,6 +77,14 @@ The number of records is `(len - 64) / 64`. A file whose length is not
 | Violation | node | | txn | amount | | | `InvariantID` | |
 | End | | | | | state hash | | | |
 
+In a run whose profile groups (docs/adr/0018-simulate-group-commit.md), a
+message's `Deliver` and a timer's `Timer` event are emitted when the actor
+handles them, at the group's commit, not when they arrive; a message that
+waits for a group when its node crashes gets a `Drop`. The events of a step
+(transitions, postings, sends) keep the step's `Deliver` or `Timer` event as
+their cause, but follow every `Deliver` and `Timer` of the group, because
+they are released only after the group's single commit.
+
 ## State hash
 
 The final state hash is FNV-1a 64 over every node's storage, in NodeID order.

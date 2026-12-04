@@ -34,6 +34,7 @@ cmd/switchyard-wasm/     js/wasm entry point (composition root)
 cmd/internal/            composition shared by the binaries above
 internal/core/           protocol contracts; subpackages ledger, bank, switching, psp, mutation, ordered
 internal/memstore/       reference in-memory Storage
+internal/groupcommit/    group commit shared by the runtime and the simulator
 internal/sim/            simulator
 internal/invariant/      incremental checkers and full-scan auditors
 internal/trace/          binary trace encoder and state hash
@@ -52,7 +53,7 @@ web/                     React application
 - Composition happens only under `cmd/`. Concrete types are injected through
   constructors.
 
-## Determinism rules (`internal/core/**`, `internal/sim/**`, `internal/invariant/**`, `internal/trace/**`)
+## Determinism rules (`internal/core/**`, `internal/sim/**`, `internal/invariant/**`, `internal/trace/**`, `internal/groupcommit/**`)
 
 Forbidden in non-test files: goroutines, channels, `select`, the packages
 `sync`, `time`, `math/rand`, `crypto/rand`, `os`, `net`, `unsafe`,

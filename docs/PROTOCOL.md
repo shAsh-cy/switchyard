@@ -276,7 +276,9 @@ A `REJECTED` reply creates no transaction.
   plus outbox atomically, and only then sends messages. This includes the
   terminal notification to the PSP. A crash before the
   commit leaves no effect. A crash after the commit is repaired by `Recover`,
-  which re-sends every outbox entry.
+  which re-sends every outbox entry. When several steps of one actor are
+  committed together (group commit, ADR 0018), no effect of any of them
+  leaves before the group's single commit, and a crash in it drops them all.
 - **Timers are re-armed on restart** and are never trusted for safety. A
   deadline only ever moves a transaction onto a path that tombstones protect.
 - **PSP idempotency.** See §6.

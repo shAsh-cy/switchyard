@@ -25,7 +25,7 @@ func (s *engine) begin() {
 			return
 		}
 		s.cause = 0
-		s.afterStep(n, n.actor.Recover())
+		s.recoverActor(n)
 	}
 	s.wl.scheduleStep()
 	s.initFaults()

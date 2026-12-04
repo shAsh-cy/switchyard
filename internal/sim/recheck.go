@@ -47,7 +47,7 @@ func (s *engine) sealedEnv(n *node) core.Env {
 	env.Clock = sealedClock{now: n.clock.Now()}
 	env.Rand = &Rand{}
 	env.Net = sealed{}
-	env.Store = readOnly{env.Store}
+	env.Store = readOnly{n.storage()}
 	env.Observer = sealed{}
 	ids := s.ids
 	env.IDs = &ids

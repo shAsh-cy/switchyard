@@ -23,4 +23,6 @@
 34 crashy
 41 crashy
 152 crashy
-79 swarm M13:I3    # no fence: a credit is applied after its debit was voided
+# Seed 79 groups since the swarm profile started grouping (ADR 0018) and
+# then fires I5 first; group=off keeps the run that showed the gap.
+79 swarm M13:I3 group=off  # no fence: a credit is applied after its debit was voided

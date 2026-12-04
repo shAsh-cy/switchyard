@@ -9,6 +9,7 @@ import {
   matches,
   tableInvariants,
   undetected,
+  mutationNotes,
   reasonParts,
   undetectedReason,
   type Actor,
@@ -16,7 +17,7 @@ import {
 } from "../../engine/model/mutationFacets.ts";
 import { mutationTable, type MutationRow, type MutationTable } from "../../engine/model/mutationTable.ts";
 import { isMutationName } from "../../engine/sim/params.ts";
-import { formatUrlState } from "../../engine/url/urlState.ts";
+import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { DiffView } from "./DiffView.tsx";
@@ -189,7 +190,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
   const mutation = isMutationName(row.id) ? row.id : null;
   const exampleRoute = example === null || mutation === null
     ? null
-    : { view: "recorder" as const, seed: example, profile: "swarm" as const, mutations: [mutation], at: null, txn: null };
+    : { ...defaultUrlState, view: "recorder" as const, seed: example, profile: "swarm" as const, mutations: [mutation] };
 
   return (
     <li
@@ -262,6 +263,9 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <div className="space-y-2 text-sm">
             <p className="text-muted">{row.description}</p>
             {missed && <p data-testid={`detail-reason-${row.id}`}><Status tone="violation">Why it was missed</Status> <span className="text-muted"><Reason text={undetectedReason(table, row)} /></span></p>}
+            {!missed && mutationNotes(row) !== null && (
+              <p data-testid={`detail-notes-${row.id}`}><Status tone="muted">How it shows</Status> <span className="text-muted"><Reason text={mutationNotes(row) ?? ""} /></span></p>
+            )}
             <p className="text-muted">
               Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
             </p>

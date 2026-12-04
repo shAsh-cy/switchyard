@@ -67,6 +67,12 @@ export function tableInvariants(t: MutationTable): string[] {
   return [...set].sort(byInvariant);
 }
 
+/** What the table records about how a mutation shows, or null when it records nothing. */
+export function mutationNotes(row: MutationRow): string | null {
+  const notes = (row as { readonly notes?: unknown }).notes;
+  return typeof notes === "string" && notes.trim() !== "" ? notes.trim() : null;
+}
+
 /** A measured mutation that no search detected. */
 export function undetected(t: MutationTable, row: MutationRow): boolean {
   return t.measured && row.detected === 0;
@@ -74,12 +80,12 @@ export function undetected(t: MutationTable, row: MutationRow): boolean {
 
 /**
  * Why a mutation went undetected: the explanation the table records for it
- * ("notes", written by `make mutation-table` once its generator exports it),
- * or else what the measurement itself shows.
+ * ("notes", from `make mutation-table`), or else what the measurement itself
+ * shows.
  */
 export function undetectedReason(t: MutationTable, row: MutationRow): string {
-  const notes = (row as { readonly notes?: unknown }).notes;
-  if (typeof notes === "string" && notes.trim() !== "") return notes.trim();
+  const notes = mutationNotes(row);
+  if (notes !== null) return notes;
   const expected = row.expected.join(", ");
   return `No invariant fired in ${String(row.searches)} searches of up to ${t.max_seeds.toLocaleString("en-US")} seeds each; ${expected} ${row.expected.length === 1 ? "was" : "were"} expected to.`;
 }

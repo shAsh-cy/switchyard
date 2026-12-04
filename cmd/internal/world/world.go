@@ -62,6 +62,9 @@ type Options struct {
 	Storage sim.StorageFactory
 	// StorageFaults restricts storage faults (sim.Config.StorageFaults).
 	StorageFaults sim.StorageFaultModel
+	// Group forces grouped execution on or off (sim.Config.Group); the
+	// default groups as the profile says.
+	Group sim.GroupMode
 }
 
 // Size is the workload size of a run: how many payments the client issues
@@ -151,6 +154,7 @@ func Run(opts Options) (Outcome, error) {
 		Payments:        o.Payments,
 		Storage:         o.Storage,
 		StorageFaults:   o.StorageFaults,
+		Group:           o.Group,
 	}
 	var rec *trace.Recorder
 	if o.Mode == sim.ModeRecord {
@@ -189,6 +193,38 @@ func ParseMutations(list string) (mutation.Set, error) {
 		ids = append(ids, id)
 	}
 	return mutation.New(ids...)
+}
+
+// Group mode names, as accepted by ParseGroup.
+const (
+	GroupProfileName = "profile"
+	GroupOnName      = "on"
+	GroupOffName     = "off"
+)
+
+// ParseGroup parses a group mode name: "profile" (or empty), "on", or "off".
+func ParseGroup(name string) (sim.GroupMode, error) {
+	switch name {
+	case "", GroupProfileName:
+		return sim.GroupProfile, nil
+	case GroupOnName:
+		return sim.GroupOn, nil
+	case GroupOffName:
+		return sim.GroupOff, nil
+	}
+	return 0, fmt.Errorf("group %q, want profile, on, or off: %w", name, ErrOptions)
+}
+
+// GroupName returns the name of a group mode, as ParseGroup accepts it.
+func GroupName(m sim.GroupMode) string {
+	switch m {
+	case sim.GroupOn:
+		return GroupOnName
+	case sim.GroupOff:
+		return GroupOffName
+	case sim.GroupProfile:
+	}
+	return GroupProfileName
 }
 
 // MutationNames formats s as a comma-separated list such as "M01,M04", or

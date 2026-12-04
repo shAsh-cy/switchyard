@@ -7,8 +7,9 @@ import { RateHistory } from "../session/huntSession.ts";
 import type { HuntLane } from "../sim/engine.ts";
 import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
 import { Cell, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
+import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
-import { actorOf, diffFiles, firedCounts, formatMs, matches, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
 import { happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
@@ -131,6 +132,12 @@ describe("mutationFacets", () => {
     const t = { ...mutationTable, max_seeds: 1000 };
     expect(undetectedReason(t, { ...row({}), notes: " Redundant with the state table. " } as MutationRow)).toBe("Redundant with the state table.");
     expect(undetectedReason(t, row({}))).toBe("No invariant fired in 20 searches of up to 1,000 seeds each; I2 was expected to.");
+    expect(mutationNotes(row({}))).toBeNull();
+    expect(mutationNotes({ ...row({}), notes: "  " } as MutationRow)).toBeNull();
+    // The generated table records M01's decision (ADR 0017).
+    const m01 = mutationTable.mutations.find((m) => m.id === "M01");
+    if (m01 === undefined) throw new Error("no M01");
+    expect(reasonParts(mutationNotes(m01) ?? "").some((p) => p.adr === "0017")).toBe(true);
   });
 
   it("splits out decision record references so the view can link them", () => {
@@ -185,5 +192,21 @@ describe("transitionStories", () => {
     // The diagram draws the transitions of PROTOCOL.md section 4; most have a story.
     const covered = diagramEdges.filter((e) => found.has(transitionKey(e.from, e.to))).length;
     expect(covered).toBeGreaterThan(diagramEdges.length / 2);
+  });
+});
+
+describe("hunt workload", () => {
+  it("uses the workload of the bundled story of the mutation and profile, else the default", () => {
+    const bug = STORIES.find((s) => s.id === "bug");
+    if (bug === undefined) throw new Error("no bug story");
+    const mutation = bug.mutations[0] ?? "";
+    expect(huntWorkload(STORIES, mutation, bug.profile)).toEqual({ workload: bug.workload, story: bug });
+    expect(huntWorkload(STORIES, mutation, bug.profile === "calm" ? "swarm" : "calm")).toBeNull();
+    expect(huntWorkload(STORIES, "M99", bug.profile)).toBeNull();
+  });
+
+  it("describes a workload in words", () => {
+    expect(describeWorkload({ payments: 5, accounts: 1, banks: 2, faultPhaseMs: 2000 })).toBe("5 payments, 1 account per bank, 2 banks, faults for 2 s");
+    expect(describeWorkload({ payments: 1, accounts: 4, banks: 3, faultPhaseMs: 1500 })).toBe("1 payment, 4 accounts per bank, 3 banks, faults for 1500 ms");
   });
 });

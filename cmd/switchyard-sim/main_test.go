@@ -10,6 +10,7 @@ import (
 	"github.com/shAsh-cy/switchyard/cmd/internal/world"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+	"github.com/shAsh-cy/switchyard/internal/sim"
 	"github.com/shAsh-cy/switchyard/internal/trace"
 )
 
@@ -69,7 +70,8 @@ func TestRepro(t *testing.T) {
 	opts.Profile = "crashy"
 	opts.Liveness = core.Duration(30 * time.Second)
 	opts.FaultPhase = core.Duration(5 * time.Second)
-	want := "switchyard-sim run --seed 123 --profile crashy --liveness 30s --fault-phase 5s"
+	opts.Group = sim.GroupOn
+	want := "switchyard-sim run --seed 123 --profile crashy --liveness 30s --fault-phase 5s --group on"
 	if got := repro(opts); got != want {
 		t.Fatalf("repro = %q, want %q", got, want)
 	}

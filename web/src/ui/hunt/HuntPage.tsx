@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { workloadRoute } from "../../engine/model/workloadRoute.ts";
+import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import type { HuntStatus } from "../../engine/session/huntSession.ts";
@@ -43,13 +45,14 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   const running = status.kind === "running";
   const caps = svc.engine.capabilities;
   const bundled = svc.engine.stories().filter((s) => s.profile === profile).length;
+  const workload = huntWorkload(svc.engine.stories(), mutation, profile);
 
   const open = (s: HuntStatus) => {
     if (s.kind !== "found") return;
     const req = s.replay.request;
     setHandoff(null);
     svc.recorder.show(s.replay, { atFirstViolation: true });
-    svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null }, "push");
+    svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null, ...workloadRoute(req.workload) }, "push");
   };
 
   useEffect(() => {
@@ -66,7 +69,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
 
   const start = async () => {
     setHandoff(null);
-    const r = await svc.hunt.start({ mutation, profile });
+    const r = await svc.hunt.start(workload === null ? { mutation, profile } : { mutation, profile, workload: workload.workload });
     if (r.kind === "found") setHandoff(r);
   };
 
@@ -127,6 +130,11 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             )}
           </form>
           <p id="hunt-profile-help" className="mt-2 text-sm text-muted">{profileDescriptions[profile]}.</p>
+          <p className="mt-1 text-sm text-muted" data-testid="hunt-workload">
+            {workload === null
+              ? "Each seed runs the simulator's default workload."
+              : `Each seed runs the workload of the bundled story "${workload.story.title}": ${describeWorkload(workload.workload)}.`}
+          </p>
         </div>
         {row !== undefined && (
           <Card as="aside" elevation={2} pad="md" aria-label={`About ${row.id}`} data-testid="hunt-mutation-info">

@@ -5,10 +5,10 @@
 # scripts/record-fixtures.sh records every story= line into
 # web/src/fixtures/<story>.bin. Format: see README.md.
 1 calm payments=1 accounts=1 banks=2 fault-phase=1s story=clean txn=1 # 49 events: a payment between two banks that completes without any fault
-1299 swarm payments=1 accounts=1 banks=2 fault-phase=1s story=timeout txn=1 # 121 events: Credit lost, credit deadline, cancel, void, REVERSED
-1201 swarm payments=2 accounts=1 banks=2 fault-phase=1s story=already-credited txn=1 # 167 events: credit applied but its result lost, cancel answered ALREADY_CREDITED, COMPLETED
+413 timeouts payments=1 accounts=1 banks=2 fault-phase=1s story=timeout txn=1 # 101 events: Credit lost, credit deadline, cancel, void, REVERSED
+965 timeouts payments=1 accounts=1 banks=2 fault-phase=1s story=already-credited txn=1 # 97 events: credit applied but its result lost, cancel answered ALREADY_CREDITED, COMPLETED
 365 crashy payments=1 accounts=1 banks=2 fault-phase=1s story=recovery txn=1 # 47 events: switch crashes after a commit and before the send; recovery re-sends from the outbox
-673 swarm M05:I3 payments=5 accounts=1 banks=2 fault-phase=2s story=bug txn=4 # 273 events: M05 (cancel without tombstone): the smallest run in which money is created
+957 timeouts M05:I3 payments=3 accounts=1 banks=2 fault-phase=1s story=bug txn=2 # 260 events: M05 (cancel without tombstone): the smallest run in which money is created
 #
 # Other seeds kept for the determinism corpus.
 2 timeouts       # tight timeouts: credit deadlines fire and payments reverse

@@ -34,15 +34,16 @@ const (
 	M14 ID = 14 // bank ignores the payment's tenant
 	M15 ID = 15 // bank answers OPENED to a conflicting OpenAccount
 	M16 ID = 16 // switch notifies the PSP before its terminal commit is durable
+	M17 ID = 17 // group commit sends messages before the group is durable
 	// Count is the number of mutations.
-	Count = 16
+	Count = 17
 )
 
 // ErrDisabled reports a request to enable mutations in a binary built
 // without the mutation build tag.
 var ErrDisabled = errors.New("mutation: mutations are not compiled into this binary")
 
-// ErrUnknown reports a mutation name that is not M01 to M16.
+// ErrUnknown reports a mutation name that is not M01 to M17.
 var ErrUnknown = errors.New("mutation: unknown mutation")
 
 // Name returns "M01", "M02", and so on.
