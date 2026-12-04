@@ -172,8 +172,10 @@ func postingRefusal(err error) core.Reason {
 }
 
 // open handles OpenAccount from the client. It needs no inbox record: the
-// account's existence makes a repeat reply OPENED without posting, and the
-// reply is a function of the request alone.
+// account records its tenant and opening balance, so an identical repeat is
+// answered OPENED without posting and a conflicting one (another tenant or
+// opening balance) DECLINED with IDEM_MISMATCH, and the reply is a function
+// of the request and the account alone.
 func (b *Bank) open(m *core.Message) error {
 	if m.From != core.NodeClient {
 		b.ignore(m)
@@ -187,11 +189,15 @@ func (b *Bank) open(m *core.Message) error {
 		b.sendOpenReply(m, core.ResultDeclined, core.ReasonInvalid)
 		return nil
 	case b.ledger.Exists(a):
-		b.sendOpenReply(m, core.ResultOpened, core.ReasonNone)
+		if b.sameOpening(a, m) {
+			b.sendOpenReply(m, core.ResultOpened, core.ReasonNone)
+		} else {
+			b.sendOpenReply(m, core.ResultDeclined, core.ReasonIdemMismatch)
+		}
 		return nil
 	}
 	b.batch.Reset()
-	if err := b.ledger.Open(a, m.Tenant, &b.batch); err != nil {
+	if err := b.ledger.Open(a, m.Tenant, m.Amount, &b.batch); err != nil {
 		return fmt.Errorf("bank %s: open: %w", b.env.Node, err)
 	}
 	p := ledger.Posting{From: b.acct(core.AcctFunding), To: a, Amount: m.Amount, Kind: core.MsgOpenAccount}
@@ -206,6 +212,18 @@ func (b *Bank) open(m *core.Message) error {
 	}
 	b.sendOpenReply(m, core.ResultOpened, core.ReasonNone)
 	return nil
+}
+
+// sameOpening reports whether OpenAccount m repeats the opening of existing
+// account a: the same tenant and, when the account records it, the same
+// opening balance.
+func (b *Bank) sameOpening(a core.AccountID, m *core.Message) bool {
+	tenant, _ := b.ledger.Tenant(a)
+	if tenant != m.Tenant {
+		return false
+	}
+	opening, known := b.ledger.Opening(a)
+	return !known || opening == m.Amount
 }
 
 func (b *Bank) sendOpenReply(m *core.Message, r core.Result, why core.Reason) {

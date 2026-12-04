@@ -139,7 +139,7 @@ func (b *Bank) postGenesis() error {
 		if spec.ID.Bank() != b.env.Node {
 			continue
 		}
-		if err := b.ledger.Open(spec.ID, 0, &b.batch); err != nil {
+		if err := b.ledger.Open(spec.ID, 0, spec.Opening, &b.batch); err != nil {
 			return fmt.Errorf("bank %s: genesis: %w", b.env.Node, err)
 		}
 		if spec.Opening == 0 {

@@ -34,7 +34,7 @@ func TestPostRefusals(t *testing.T) {
 	l := ledger.New(bank)
 	var b core.Batch
 	c := acct(core.FirstCustomerAccount)
-	if err := l.Open(c, 7, &b); err != nil {
+	if err := l.Open(c, 7, 0, &b); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Post(ledger.Posting{From: funding, To: c, Amount: 100}, &b); err != nil {
@@ -69,13 +69,13 @@ func TestPostRefusals(t *testing.T) {
 			}
 		})
 	}
-	if err := l.Open(c, 7, &b); !errors.Is(err, ledger.ErrAccountExists) {
+	if err := l.Open(c, 7, 0, &b); !errors.Is(err, ledger.ErrAccountExists) {
 		t.Fatalf("reopen: %v", err)
 	}
-	if err := l.Open(holds, 0, &b); !errors.Is(err, core.ErrUnknownAccount) {
+	if err := l.Open(holds, 0, 0, &b); !errors.Is(err, core.ErrUnknownAccount) {
 		t.Fatalf("open system account: %v", err)
 	}
-	if err := l.Open(other, 0, &b); !errors.Is(err, ledger.ErrCrossBank) {
+	if err := l.Open(other, 0, 0, &b); !errors.Is(err, ledger.ErrCrossBank) {
 		t.Fatalf("open foreign account: %v", err)
 	}
 	if ten, ok := l.Tenant(c); !ok || ten != 7 {
@@ -132,7 +132,7 @@ func newModel() *model {
 
 func (m *model) open(t *rapid.T) {
 	a := acct(core.FirstCustomerAccount + uint64(len(m.accounts)))
-	if err := m.l.Open(a, 0, &m.batch); err != nil {
+	if err := m.l.Open(a, 0, 0, &m.batch); err != nil {
 		t.Fatal(err)
 	}
 	m.accounts = append(m.accounts, a)
@@ -222,7 +222,7 @@ func TestVerifyJournalDetectsTampering(t *testing.T) {
 		l := ledger.New(bank)
 		var b core.Batch
 		c := acct(core.FirstCustomerAccount)
-		_ = l.Open(c, 0, &b)
+		_ = l.Open(c, 0, 0, &b)
 		_ = l.Post(ledger.Posting{From: funding, To: c, Amount: 500}, &b)
 		_ = l.Post(ledger.Posting{Txn: 1, From: c, To: holds, Amount: 200, Kind: core.MsgDebitReserve}, &b)
 		mustUpdate(t, s, &b)
@@ -271,7 +271,7 @@ func TestPostDoesNotAllocate(t *testing.T) {
 	l := ledger.New(bank)
 	var b core.Batch
 	c := acct(core.FirstCustomerAccount)
-	_ = l.Open(c, 0, &b)
+	_ = l.Open(c, 0, 0, &b)
 	_ = l.Post(ledger.Posting{From: funding, To: c, Amount: 1 << 40}, &b)
 	b.Reset()
 	allocs := testing.AllocsPerRun(100, func() {
@@ -282,5 +282,38 @@ func TestPostDoesNotAllocate(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Fatalf("Post allocates %.1f times", allocs)
+	}
+}
+
+func TestOpeningRecorded(t *testing.T) {
+	l := ledger.New(bank)
+	var b core.Batch
+	c := acct(core.FirstCustomerAccount)
+	if err := l.Open(c, 7, 250, &b); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := l.Opening(c); !ok || got != 250 {
+		t.Fatalf("opening = %d, %v", got, ok)
+	}
+	s := memstore.New()
+	mustUpdate(t, s, &b)
+	r := ledger.New(bank)
+	if err := s.Load(func(k core.Key, v []byte) error { _, err := r.Restore(k, v); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := r.Opening(c); !ok || got != 250 {
+		t.Fatalf("restored opening = %d, %v", got, ok)
+	}
+	// A value written before the opening balance was recorded is 16 bytes.
+	legacy := make([]byte, 16)
+	legacy[0], legacy[8] = 9, 7
+	if ok, err := r.Restore(core.Key{Space: core.SpaceAccount, ID: uint64(c)}, legacy); !ok || err != nil {
+		t.Fatalf("restore legacy: %v, %v", ok, err)
+	}
+	if _, ok := r.Opening(c); ok {
+		t.Fatal("legacy opening reported as known")
+	}
+	if tenant, _ := r.Tenant(c); tenant != 7 {
+		t.Fatalf("legacy tenant = %d", tenant)
 	}
 }
