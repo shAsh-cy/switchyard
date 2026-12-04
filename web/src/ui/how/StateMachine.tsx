@@ -1,47 +1,10 @@
 import { useState } from "react";
 import { stateNames, SwitchState } from "../../gen/constants.ts";
-import { diagramEdges, diagramNodes } from "../../engine/model/stateDiagram.ts";
+import { stateLayoutFor } from "../../engine/model/stateLayout.ts";
 import { transitionKey, type TransitionStory } from "../../engine/model/transitionStories.ts";
-
-const COL_W = 280;
-const ROW_H = 150;
-const NODE_W = 158;
-const NODE_H = 40;
-const PAD = 16;
+import { useContainerWidth } from "./useContainerWidth.ts";
 
 const TERMINAL: ReadonlySet<number> = new Set([SwitchState.SwitchCompleted, SwitchState.SwitchFailed, SwitchState.SwitchReversed]);
-
-interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-function centre(state: number): Point {
-  const n = diagramNodes.find((d) => d.state === state);
-  if (n === undefined) return { x: 0, y: 0 };
-  return { x: PAD + n.col * COL_W + NODE_W / 2, y: PAD + n.row * ROW_H + NODE_H / 2 };
-}
-
-/** Where the segment from a's centre towards b leaves a's box. */
-function boxEdge(a: Point, b: Point): Point {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const sx = dx === 0 ? Infinity : NODE_W / 2 / Math.abs(dx);
-  const sy = dy === 0 ? Infinity : NODE_H / 2 / Math.abs(dy);
-  const s = Math.min(sx, sy);
-  return { x: a.x + dx * s, y: a.y + dy * s };
-}
-
-/**
- * Where an edge's label goes: above a horizontal line, beside a vertical one
- * (right of an upward edge, left of a downward one, away from the diagonals
- * that meet the same node), and on a diagonal one.
- */
-function labelAt(p: Point, q: Point, mid: Point): { x: number; y: number; anchor: "start" | "middle" | "end" } {
-  if (Math.abs(p.y - q.y) < 1) return { x: mid.x, y: mid.y - 9, anchor: "middle" };
-  if (Math.abs(p.x - q.x) < 1) return q.y < p.y ? { x: mid.x + 7, y: mid.y, anchor: "start" } : { x: mid.x - 7, y: mid.y, anchor: "end" };
-  return { x: mid.x, y: mid.y, anchor: "middle" };
-}
 
 export interface StateMachineProps {
   readonly stories: ReadonlyMap<string, TransitionStory> | null;
@@ -56,19 +19,21 @@ export interface StateMachineProps {
  */
 export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
   const [active, setActive] = useState<string | null>(null);
-  const cols = Math.max(...diagramNodes.map((n) => n.col)) + 1;
-  const rows = Math.max(...diagramNodes.map((n) => n.row)) + 1;
-  const width = PAD * 2 + (cols - 1) * COL_W + NODE_W;
-  const height = PAD * 2 + (rows - 1) * ROW_H + NODE_H;
+  const [box, width] = useContainerWidth<HTMLDivElement>();
+  const l = stateLayoutFor(width);
+  const { nodeW, nodeH } = l;
 
   return (
-    <div className="overflow-x-auto">
+    <div ref={box} className="min-w-0">
       <svg
-        viewBox={`0 0 ${String(width)} ${String(height)}`}
-        className="block h-auto w-full min-w-[640px]"
+        viewBox={`0 0 ${String(l.width)} ${String(l.height)}`}
+        width={l.width}
+        height={l.height}
+        className="mx-auto block h-auto max-w-full"
         role="group"
         aria-label="Switch state machine. Each transition with a story is a link that plays it in the recorder."
         data-testid="state-machine"
+        data-layout={l.variant}
       >
         <defs>
           <marker id="sm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -78,16 +43,11 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
             <path d="M0 0 10 5 0 10z" fill="var(--accent)" />
           </marker>
         </defs>
-        {diagramEdges.map((e) => {
+        {l.edges.map((e) => {
           const key = transitionKey(e.from, e.to);
           const story = stories?.get(key) ?? null;
-          const a = centre(e.from);
-          const b = centre(e.to);
-          const p = boxEdge(a, b);
-          const q = boxEdge(b, a);
+          const { p, q, at } = e;
           const on = active === key;
-          const mid = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
-          const at = labelAt(p, q, mid);
           const stroke = on ? "var(--accent)" : story === null && stories !== null ? "var(--control-border)" : "var(--text-muted)";
           const body = (
             <>
@@ -107,8 +67,8 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                 x={at.x}
                 y={at.y}
                 dy="0.35em"
-                textAnchor={at.anchor}
-                fontSize="12"
+                textAnchor="middle"
+                fontSize={l.labelFont}
                 fontFamily="var(--font-code)"
                 fill={on ? "var(--accent)" : "var(--text)"}
                 stroke="var(--surface)"
@@ -144,26 +104,25 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
             </a>
           );
         })}
-        {diagramNodes.map((n) => {
-          const c = centre(n.state);
+        {l.nodes.map((n) => {
           const terminal = TERMINAL.has(n.state);
           const tone = n.state === SwitchState.SwitchCompleted ? "var(--ok)" : terminal ? "var(--warning)" : "var(--lane-switch)";
           return (
             <g key={n.state}>
               <rect
-                x={c.x - NODE_W / 2}
-                y={c.y - NODE_H / 2}
-                width={NODE_W}
-                height={NODE_H}
+                x={n.x - nodeW / 2}
+                y={n.y - nodeH / 2}
+                width={nodeW}
+                height={nodeH}
                 rx="6"
                 fill="var(--surface-2)"
                 stroke={tone}
                 strokeWidth={terminal ? 2 : 1.5}
               />
               {terminal && (
-                <rect x={c.x - NODE_W / 2 + 3} y={c.y - NODE_H / 2 + 3} width={NODE_W - 6} height={NODE_H - 6} rx="4" fill="none" stroke={tone} strokeWidth="1" />
+                <rect x={n.x - nodeW / 2 + 3} y={n.y - nodeH / 2 + 3} width={nodeW - 6} height={nodeH - 6} rx="4" fill="none" stroke={tone} strokeWidth="1" />
               )}
-              <text x={c.x} y={c.y} dy="0.35em" textAnchor="middle" fontSize="13" fontWeight="600" fontFamily="var(--font-code)" fill="var(--text)">
+              <text x={n.x} y={n.y} dy="0.35em" textAnchor="middle" fontSize={l.nodeFont} fontWeight="600" fontFamily="var(--font-code)" fill="var(--text)">
                 {stateNames[n.state] ?? String(n.state)}
               </text>
             </g>
