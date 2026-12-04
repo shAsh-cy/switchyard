@@ -30,11 +30,11 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 
 | Item | Tier | State |
 |---|---|---|
-| Terminal status push (section 2) | P0 | not started |
-| Focused story runs (4.1) | P0 | not started |
+| Terminal status push (section 2) | P0 | done: ADR 0016 supersedes 0006; mutation M16 (pushed before the durable commit) caught by I5 in 20 of 20 searches; golden runs, corpora, fixtures, constants, and mutation table regenerated |
+| Focused story runs (4.1) | P0 | done: workload option in CLI, WASM, and URL parameters; `switchyard-sim stories` finds the shortest run per path from the trace; five stories of 49, 121, 167, 47, and 273 events (testdata/seeds/stories.txt) |
 | UI overhaul (section 5) | P0 | 5.2 design foundation merged (tokens for both themes, self-hosted Inter and JetBrains Mono, 28 KB; component set; bottom tab bar under 768 px; contrast tests on every token pair). 5.3 recorder and 5.4 other views in progress |
-| Server latency and benchmark method (section 3) | P1 | not started |
-| Evidence gaps (4.2 to 4.4) | P1 | not started |
+| Server latency and benchmark method (section 3) | P1 | first pass merged: stage breakdown, five runs per level with median and range, round trips 28.1 to 14.4 (target 16 met), runtime and API Go benchmarks. Re-measure after the push in progress |
+| Evidence gaps (4.2 to 4.4) | P1 | M01: new invariant I11 (reply stability) does not detect it; ADR 0017 keeps the inbox and records M01 as an equivalent mutation. Runs without a verdict: tight timeouts scaled retry and poll caps, so stuck payments re-sent every 2.5 ms; caps kept now (M08 seed 2: 5,000,001 events with no verdict, now 137,616 events and an I8 verdict). Stale rapid .fail file deleted. e2e report and final soak pending |
 | Coverage and duplication gates (section 6) | P1 | gates in `make coverage`, part of `make full`; first figures: Go 92.1% of statements in internal/ (only `internal/api/apitest` below 80%, at 78.6%), web engine 90.22% of lines, duplication Go 0.64% and TypeScript 0.19% (docs/QUALITY.md). Lighthouse median performance 93, accessibility 97 (budget 95, CI job added; not met yet) |
 | Group commit and idempotency in simulation (4.5) | P2 | not started |
 
