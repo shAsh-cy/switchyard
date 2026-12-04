@@ -186,10 +186,29 @@ func (r *Repo) Entries(_ context.Context, id core.AccountID, before uint64, limi
 	return out, nil
 }
 
-// ApplyDelta implements api.ReadModel.
-func (r *Repo) ApplyDelta(_ context.Context, acct core.AccountID, d api.Delta) error {
+// Apply implements api.ReadModel.
+func (r *Repo) Apply(_ context.Context, changes []api.Change) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for i := range changes {
+		c := &changes[i]
+		switch c.Kind {
+		case api.ChangeDelta:
+			r.applyDelta(c.Account, c.Delta)
+		case api.ChangeTransition:
+			r.transitions[c.Txn] = append(r.transitions[c.Txn], c.Transition)
+		case api.ChangeOutcome:
+			r.outcomes[c.Txn] = c.Status
+		default:
+			return fmt.Errorf("memrepo: unknown change kind %d", c.Kind)
+		}
+	}
+	return nil
+}
+
+// applyDelta updates a balance and appends its entry. The caller holds
+// r.mu.
+func (r *Repo) applyDelta(acct core.AccountID, d api.Delta) {
 	l, ok := r.ledgers[acct]
 	if !ok {
 		l = &ledger{}
@@ -199,23 +218,21 @@ func (r *Repo) ApplyDelta(_ context.Context, acct core.AccountID, d api.Delta) e
 	l.bal.Held += d.Held
 	l.entries = append(l.entries, api.Entry{Seq: uint64(len(l.entries)) + 1, Txn: d.Txn, Step: d.Step,
 		Amount: d.Available, BalanceAfter: l.bal.Available, At: d.At})
-	return nil
 }
 
-// AppendTransition implements api.ReadModel.
-func (r *Repo) AppendTransition(_ context.Context, txn core.TxnID, t runtime.Transition) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.transitions[txn] = append(r.transitions[txn], t)
-	return nil
+// ApplyDelta applies one delta, as Apply would.
+func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
+	return r.Apply(ctx, []api.Change{api.DeltaChange(acct, d)})
 }
 
-// SetOutcome implements api.ReadModel.
-func (r *Repo) SetOutcome(_ context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.outcomes[txn] = st
-	return nil
+// AppendTransition appends one transition, as Apply would.
+func (r *Repo) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
+	return r.Apply(ctx, []api.Change{api.TransitionChange(txn, t)})
+}
+
+// SetOutcome sets one outcome, as Apply would.
+func (r *Repo) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
+	return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, st)})
 }
 
 // PayerOf implements api.ReadModel.

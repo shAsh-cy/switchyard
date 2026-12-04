@@ -46,6 +46,21 @@ func (s *statementTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pg
 
 func (*statementTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
+func (*statementTracer) TraceBatchStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceBatchStartData) context.Context {
+	return ctx
+}
+
+// TraceBatchQuery records each statement of a batch like a single one.
+func (s *statementTracer) TraceBatchQuery(_ context.Context, _ *pgx.Conn, d pgx.TraceBatchQueryData) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.on {
+		s.stmts = append(s.stmts, tracedStatement{sql: d.SQL, args: slices.Clone(d.Args)})
+	}
+}
+
+func (*statementTracer) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData) {}
+
 func (s *statementTracer) set(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -145,8 +160,8 @@ var hotStatements = []struct {
 	{"FROM api_transitions WHERE txn_id", []string{"api_transitions_txn"}},
 	{"FROM api_balances WHERE account_id", []string{"api_balances_pkey"}},
 	{"FROM api_entries", []string{"api_entries_pkey"}},
+	// One statement updates the balance and appends the entry.
 	{"INSERT INTO api_balances", nil},
-	{"INSERT INTO api_entries", nil},
 	{"INSERT INTO api_transitions", nil},
 	{"INSERT INTO api_outcomes", nil},
 	{"SELECT payer FROM api_payments", []string{"api_payments_pkey"}},

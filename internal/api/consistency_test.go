@@ -7,31 +7,20 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
-	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
 
-// slowWrite is how long each read-model write of slowModel takes.
+// slowWrite is how long slowModel takes per read-model change.
 const slowWrite = 2 * time.Millisecond
 
 // slowModel is a memrepo whose read-model writes are slow, so the
 // projector falls behind the actors.
 type slowModel struct{ *memrepo.Repo }
 
-func (m slowModel) ApplyDelta(ctx context.Context, a core.AccountID, d api.Delta) error {
-	time.Sleep(slowWrite)
-	return m.Repo.ApplyDelta(ctx, a, d)
-}
-
-func (m slowModel) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
-	time.Sleep(slowWrite)
-	return m.Repo.AppendTransition(ctx, txn, t)
-}
-
-func (m slowModel) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	time.Sleep(slowWrite)
-	return m.Repo.SetOutcome(ctx, txn, st)
+func (m slowModel) Apply(ctx context.Context, changes []api.Change) error {
+	time.Sleep(time.Duration(len(changes)) * slowWrite)
+	return m.Repo.Apply(ctx, changes)
 }
 
 // TestReadYourWritesWithSlowReadModel checks that what POST /v1/sandboxes
