@@ -20,6 +20,7 @@ interface Story {
   readonly profile: string;
   readonly mutations: readonly string[];
   readonly focusTxn: string;
+  readonly workload: { readonly payments: number; readonly accounts: number; readonly banks: number; readonly faultPhaseMs: number };
   readonly events: number;
   readonly violation: { readonly invariantId: number } | null;
 }
@@ -141,7 +142,9 @@ test("replays a seed in WebAssembly, hunts a mutation, copies the link, and relo
   await expect(page.getByTestId("position")).toContainText(`event ${cause} / ${bug.events}`);
   await page.getByTestId("share").click();
   const link = await page.getByTestId("share-link").inputValue();
-  expect(link).toMatch(new RegExp(`\\?seed=${bug.seed}&profile=${bug.profile}&mut=${mutation}&at=${cause}&txn=${bug.focusTxn}$`));
+  const w = bug.workload;
+  const workload = `payments=${w.payments}&accounts=${w.accounts}&banks=${w.banks}&faultPhaseMs=${w.faultPhaseMs}`;
+  expect(link).toMatch(new RegExp(`\\?seed=${bug.seed}&profile=${bug.profile}&mut=${mutation}&at=${cause}&txn=${bug.focusTxn}&${workload}$`));
   const before = await position(page);
   await page.getByRole("tab", { name: "Event" }).click();
   const fields = await page.getByTestId("event-fields").textContent();

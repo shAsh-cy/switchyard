@@ -5,7 +5,7 @@ import { Store } from "../../engine/session/store.ts";
 import { captionIndexAt, narrate } from "../../engine/narration/narrate.ts";
 import { freezeSteps } from "../../engine/narration/steps.ts";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
-import type { StoryInfo } from "../../fixtures/catalog.ts";
+import type { StoryInfo, Workload } from "../../fixtures/catalog.ts";
 import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { EventTable } from "./EventTable.tsx";
@@ -40,15 +40,30 @@ export function RecorderView() {
   // The story whose recorded run ends in a caught bug, read from the fixture data.
   const bugStory = stories.find((s) => s.recorded.violation !== null) ?? null;
 
-  const run = (req: ReplayRequest, autoplay: boolean) => {
+  /** Loads a run. A story passes its recorded workload so links to it replay the same trace. */
+  const run = (req: ReplayRequest, autoplay: boolean, workload: Workload | null = null) => {
     setShare(null);
     recorder.zoom.set(DEFAULT_ZOOM);
-    nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null }, "push");
+    nav.go(
+      {
+        view: "recorder",
+        seed: req.seed,
+        profile: req.profile,
+        mutations: req.mutations,
+        at: null,
+        txn: null,
+        payments: workload?.payments ?? null,
+        accounts: workload?.accounts ?? null,
+        banks: workload?.banks ?? null,
+        faultPhaseMs: workload?.faultPhaseMs ?? null,
+      },
+      "push",
+    );
     void recorder.load(req, { autoplay: autoplay && !reduced, atEnd: reduced });
   };
 
   const pickStory = (s: StoryInfo) => {
-    run(s, true);
+    run(s, true, s.workload);
   };
 
   const dismiss = () => {
@@ -61,8 +76,14 @@ export function RecorderView() {
     if (r === null) return;
     const c = recorder.cursor.get();
     const route = nav.route.get();
+    // A bundled story replays its trace only with its own workload, so its links carry it.
+    const w = stories.find((s) => sameRequest(s, r.request))?.workload;
     const link = nav.href({
       ...route,
+      payments: route.payments ?? w?.payments ?? null,
+      accounts: route.accounts ?? w?.accounts ?? null,
+      banks: route.banks ?? w?.banks ?? null,
+      faultPhaseMs: route.faultPhaseMs ?? w?.faultPhaseMs ?? null,
       view: "recorder",
       seed: r.request.seed,
       profile: r.request.profile,
