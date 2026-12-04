@@ -19,7 +19,7 @@ every gate.
 |---|---|
 | 0 Contracts | done |
 | 1 Parallel build (A to G) | done: all seven merged; gate `make check` passed on main (2 min 39 s, smoke 10,551 seeds, no violation) |
-| 2 Integration (H, I, J) | all merged; gate `make full` pending |
+| 2 Integration (H, I, J) | done: all merged; gate `make full` passed (exit 0) |
 | 3 Hardening | not started |
 
 ## Done
@@ -59,9 +59,10 @@ every gate.
 ### Missed target: API latency
 
 The build brief asks for p99 at most 50 ms at concurrency 16. Measured by
-`make bench` (docs/BENCHMARKS.md): p99 455.9 ms at concurrency 16, with
-throughput flat at about 41 to 42 payments/s from concurrency 16 to 64 and 39.1
-database round trips per payment. The flat throughput points at serialised
+`make bench` (docs/BENCHMARKS.md): p99 508.6 ms at concurrency 16, with
+throughput no higher at concurrency 64 than at 16 (40.1 and 28.8 payments/s in
+the committed run; an earlier run gave 40.6 and 42.3) and 39.1 database round
+trips per payment. The flat throughput points at serialised
 commits in the payment path rather than database capacity; this is the first
 item of the phase 3 performance pass. The measured value stands until a
 committed command produces a better one.
@@ -122,7 +123,7 @@ docs/BENCHMARKS.md, which `make bench` will generate.
 | Time to first playing frame (bundled trace) | 541 ms | `make e2e` |
 | Time to WASM ready | 644 ms | `make e2e` |
 | Browser hunt throughput, M09, calm profile | 93.9 seeds/s on 4 workers | `make e2e` |
-| API load, concurrency 1 / 16 / 64 | 12.6 / 40.6 / 42.3 payments/s; p99 115.8 / 455.9 / 1681.2 ms | `make bench` |
+| API load, concurrency 1 / 16 / 64 | 12.7 / 40.1 / 28.8 payments/s; p99 115.9 / 508.6 / 3035.5 ms | `make bench` |
 | Database round trips per payment | 39.1 | `make bench` (TCP proxy count) |
-| Retry storm, 400 payments | 1993 duplicate debits with a new key per retry, 0 with reused keys | `make bench` |
+| Retry storm, 400 payments | 1817 duplicate debits with a new key per retry, 0 with reused keys | `make bench` |
 | Native and WASM parity | 26 cases identical (state hash, trace SHA-256, violating seed) | `make wasm-parity` |

@@ -3,7 +3,7 @@ import { EventKind } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { eventFields } from "../model/eventFields.ts";
-import { measured, mutationTable } from "../model/mutationTable.ts";
+import { caughtBy, measured, mutationTable } from "../model/mutationTable.ts";
 import { density } from "../timeline/minimap.ts";
 import { CheckpointIndex } from "./checkpoints.ts";
 import { conservation, ledgerRows } from "./ledgerView.ts";
@@ -64,5 +64,25 @@ describe("mutation table", () => {
       medianSeeds: "120",
       medianMs: "none detected",
     });
+  });
+
+  it("lists the invariants that fired, in invariant order, against the expected ones", () => {
+    const row = mutationTable.mutations[0];
+    if (row === undefined) throw new Error("empty table");
+    const t = { ...mutationTable, measured: true };
+    expect(caughtBy({ ...t, measured: false }, row)).toBeNull();
+    expect(caughtBy(t, { ...row, expected: ["I2"], searches: 20, fired: { I8: 19 } })).toEqual({
+      text: "I8 in 19 of 20 searches",
+      unexpected: true,
+    });
+    expect(caughtBy(t, { ...row, expected: ["I8", "I9"], searches: 20, fired: { I10: 1, I8: 2, I3: 15 } })).toEqual({
+      text: "I3 in 15, I8 in 2, I10 in 1 of 20 searches",
+      unexpected: true,
+    });
+    expect(caughtBy(t, { ...row, expected: ["I2"], searches: 20, fired: { I2: 20 } })).toEqual({
+      text: "I2 in 20 of 20 searches",
+      unexpected: false,
+    });
+    expect(caughtBy(t, { ...row, fired: {} })).toEqual({ text: "none", unexpected: false });
   });
 });

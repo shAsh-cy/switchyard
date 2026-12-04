@@ -11,8 +11,8 @@ rerun the command. Numbers depend on the machine below.
 | Logical cores | 6 |
 | OS | Ubuntu 24.04.3 LTS, Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 |
 | Go | go1.27.4 |
-| Commit | `2456b98eb909d908ed0d72ce839fb79d88378985` |
-| Date (UTC) | 2026-12-03T00:34:41Z |
+| Commit | `a81830945006b8a76d0d1a1b286790cfa25c671a` |
+| Date (UTC) | 2026-12-04T13:21:17Z |
 
 ## Simulator throughput
 
@@ -20,17 +20,17 @@ Command: `switchyard-sim bench --json` (binary built with `-tags mutation`).
 
 | Field | Value |
 |---|---|
-| `events` | 85568781 |
-| `eventsPerSecond` | 8537623.198400646 |
+| `events` | 88334771 |
+| `eventsPerSecond` | 8813120.739672353 |
 | `mutations` |  |
 | `profile` | swarm |
-| `seeds` | 2381 |
-| `seedsPerSecond` | 237.56422141145075 |
-| `seedsPerSecondPerCore` | 39.59403690190846 |
+| `seeds` | 2458 |
+| `seedsPerSecond` | 245.23356468671486 |
+| `seedsPerSecondPerCore` | 40.872260781119145 |
 | `violations` | 0 |
-| `virtualSeconds` | 48847.692476645 |
-| `virtualSecondsPerWallSecond` | 4873.777417454914 |
-| `wallSeconds` | 10.022553 |
+| `virtualSeconds` | 50423.030113652 |
+| `virtualSecondsPerWallSecond` | 5030.683245352501 |
+| `wallSeconds` | 10.023097789 |
 | `workers` | 6 |
 
 ## Simulator Go benchmarks
@@ -43,8 +43,8 @@ Command: `go test -run '^$' -bench . -benchmem -count 1 ./internal/sim/...`.
 
 | Package | Benchmark | Iterations | ns/op | B/op | allocs/op | events/s | sim-s/s | seeds/s |
 |---|---|---|---|---|---|---|---|---|
-| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkEventLoop-6` | 4037942 | 293.4 | 80 | 0 | 3408296 | 332.6 |  |
-| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkSeeds-6` | 129 | 9564981 | 2169499 | 3612 | 3447363 | 2091 | 104.5 |
+| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkEventLoop-6` | 4165132 | 284.4 | 77 | 0 | 3516777 | 343.2 |  |
+| `github.com/shAsh-cy/switchyard/internal/sim` | `BenchmarkSeeds-6` | 132 | 9179101 | 2162511 | 3581 | 3600063 | 2179 | 108.9 |
 
 ## Server benchmarks
 
@@ -63,11 +63,11 @@ Each worker makes one payment at a time: `POST /v1/payments?wait=10` with scenar
 
 | Concurrency | Completed | Payments/s | p50 | p95 | p99 | Failed | Paced |
 |---|---|---|---|---|---|---|---|
-| 1 | 127 | 12.6 | 67.8 ms | 112.1 ms | 115.8 ms | none | 0 |
-| 16 | 417 | 40.6 | 393.3 ms | 445.6 ms | 455.9 ms | none | 0 |
-| 64 | 475 | 42.3 | 1527.3 ms | 1631.1 ms | 1681.2 ms | none | 0 |
+| 1 | 128 | 12.7 | 67.9 ms | 111.1 ms | 115.9 ms | none | 0 |
+| 16 | 412 | 40.1 | 391.7 ms | 473.8 ms | 508.6 ms | none | 0 |
+| 64 | 348 | 28.8 | 1880.7 ms | 2989.7 ms | 3035.5 ms | none | 0 |
 
-Target p99 at concurrency 16: at most 50.0 ms. Measured: 455.9 ms (not met).
+Target p99 at concurrency 16: at most 50.0 ms. Measured: 508.6 ms (not met).
 
 ## Database round trips per payment
 
@@ -83,8 +83,8 @@ Method: the server is restarted with its database URL pointing at a TCP proxy in
 
 | Idempotency keys | Payments | Requests | Sent twice | Timeouts | 409 | 429 | Other errors | Gave up | Debits | Duplicate debits | Never debited |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| a new key per request | 400 | 2531 | 531 | 2034 | 0 | 0 | 0 | 0 | 2393 | 1993 | 0 |
-| one key per payment | 400 | 1191 | 257 | 527 | 173 | 0 | 0 | 0 | 400 | 0 | 0 |
+| a new key per request | 400 | 2531 | 531 | 2034 | 0 | 0 | 0 | 0 | 2217 | 1817 | 0 |
+| one key per payment | 400 | 1386 | 281 | 671 | 254 | 0 | 0 | 0 | 400 | 0 | 0 |
 
 Without reused keys every retry is a new payment, so duplicate debits are expected. With one key per payment the server must debit each payment exactly once.
 

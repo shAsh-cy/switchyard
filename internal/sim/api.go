@@ -55,7 +55,7 @@ type Config struct {
 	// Seed is the single source of all nondeterminism in the run.
 	Seed uint64
 	// Profile names a fault profile: "swarm" (default: derived from the seed),
-	// "calm", "lossy", "partitions", "crashy", or "clocks".
+	// "calm", "lossy", "partitions", "crashy", "clocks", or "timeouts".
 	Profile string
 	// Banks is the number of banks (default 2).
 	Banks int

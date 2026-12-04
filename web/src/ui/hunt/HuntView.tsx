@@ -17,6 +17,7 @@ export function HuntView({ preset }: { readonly preset: MutationName | null }) {
   const [profile, setProfile] = useState<Profile>("swarm");
   const running = status.kind === "running";
   const caps = svc.engine.capabilities;
+  const bundled = svc.engine.stories().filter((s) => s.profile === profile).length;
 
   const start = async () => {
     const r = await svc.hunt.start({ mutation, profile });
@@ -47,8 +48,9 @@ export function HuntView({ preset }: { readonly preset: MutationName | null }) {
           <p className="mt-2 max-w-prose text-sm" data-testid="hunt-engine-note">
             <Status tone="warn">Bundled traces only</Status>{" "}
             <span className="text-dim">
-              The WebAssembly simulator is not available, so a hunt only examines the {svc.engine.stories().length} bundled
-              recorded seeds that match the chosen profile.
+              The WebAssembly simulator is not available, so a hunt only examines the bundled recorded seeds with the chosen
+              profile: <span data-testid="hunt-bundled-count">{bundled === 1 ? "1 seed" : `${String(bundled)} seeds`}</span> for{" "}
+              {profile}.
             </span>
           </p>
         )}
@@ -104,15 +106,16 @@ export function HuntView({ preset }: { readonly preset: MutationName | null }) {
           )}
         </form>
       </section>
-      <section className="panel p-4" aria-live="polite" aria-busy={running}>
-        <h2 className="mb-2 text-sm font-semibold">Progress</h2>
+      <section className="panel p-4" aria-labelledby="hunt-progress-title">
+        <h2 id="hunt-progress-title" className="mb-2 text-sm font-semibold">Progress</h2>
         <dl className="num grid max-w-xl grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4" data-testid="hunt-progress">
           <div><dt className="label">Seeds explored</dt><dd className="text-xl">{progress?.seedsExplored ?? 0}</dd></div>
           <div><dt className="label">Seeds/s</dt><dd className="text-xl">{(progress?.seedsPerSecond ?? 0).toFixed(1)}</dd></div>
           <div><dt className="label">Workers</dt><dd className="text-xl">{progress?.workers ?? 0}</dd></div>
           <div><dt className="label">Elapsed</dt><dd className="text-xl">{((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} s</dd></div>
         </dl>
-        <div className="mt-3 min-h-[3rem]">
+        {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
+        <div className="mt-3 min-h-[3rem]" role="status" data-testid="hunt-status">
           {status.kind === "idle" && <p className="text-dim">No hunt yet.</p>}
           {status.kind === "running" && <p><Status tone="neutral">Searching for {status.request.mutation}</Status></p>}
           {status.kind === "found" && (
@@ -120,7 +123,7 @@ export function HuntView({ preset }: { readonly preset: MutationName | null }) {
           )}
           {status.kind === "not-found" && <p><Status tone="warn">No violation found</Status> <span className="text-dim">{status.reason}</span></p>}
           {status.kind === "cancelled" && <p><Status tone="neutral">Cancelled</Status></p>}
-          {status.kind === "error" && <p role="alert"><Status tone="bad">Hunt failed</Status> <span className="text-dim">{status.message}</span></p>}
+          {status.kind === "error" && <p><Status tone="bad">Hunt failed</Status> <span className="text-dim">{status.message}</span></p>}
         </div>
       </section>
     </div>
