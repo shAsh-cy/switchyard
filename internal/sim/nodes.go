@@ -119,6 +119,9 @@ func (s *engine) afterStep(n *node, err error) {
 		flags = core.FlagMidStep | core.FlagTorn
 	case crashBefore, crashAfter:
 		flags = core.FlagMidStep
+	case crashLate:
+		flags = core.FlagMidStep
+		s.scheduleLate(n)
 	case crashNone:
 	}
 	s.crash(n, flags)

@@ -41,12 +41,16 @@ type Profile struct {
 	CrashEvery  core.Duration
 	DowntimeMin core.Duration
 	DowntimeMax core.Duration
-	// StoragePPM crashes a node inside Storage.Update. TornPPM and
-	// BeforePPM split those crashes into torn writes and crashes before the
-	// write; the rest crash after the write is durable.
+	// StoragePPM crashes a node inside Storage.Update. TornPPM, BeforePPM,
+	// and LatePPM split those crashes into torn writes, crashes before the
+	// write, and late writes (Update reports a crash with nothing durable,
+	// and the write lands up to LateMax later, possibly after the node has
+	// recovered); the rest crash after the write is durable.
 	StoragePPM PPM
 	TornPPM    PPM
 	BeforePPM  PPM
+	LatePPM    PPM
+	LateMax    core.Duration
 	// Clocks: each node starts with an offset in [0, OffsetMax] and a drift
 	// in [-DriftMaxPPM, DriftMaxPPM]. Clocks jump by up to JumpMax in either
 	// direction, on average every JumpEvery.
@@ -100,8 +104,11 @@ const (
 	downtimeMaxHi    = 3 * core.Second
 	storageLo        = PPM(1_000)
 	storageHi        = PPM(30_000)
-	tornPPM          = PPM(333_333)
-	beforePPM        = PPM(333_333)
+	tornPPM          = PPM(250_000)
+	beforePPM        = PPM(250_000)
+	latePPM          = PPM(250_000)
+	lateMaxLo        = 10 * core.Millisecond
+	lateMaxHi        = 3 * core.Second
 	offsetMaxLo      = 1 * core.Millisecond
 	offsetMaxHi      = 10 * core.Second
 	driftLo, driftHi = int64(50), int64(5_000)
@@ -232,6 +239,8 @@ func (p *Profile) drawCrashy(r *Rand) {
 	p.StoragePPM = r.PPMRange(storageLo, storageHi)
 	p.TornPPM = tornPPM
 	p.BeforePPM = beforePPM
+	p.LatePPM = latePPM
+	p.LateMax = drawDuration(r, lateMaxLo, lateMaxHi)
 }
 
 func (p *Profile) drawClocks(r *Rand) {
@@ -252,7 +261,7 @@ func (p *Profile) fields() []int64 {
 		int64(p.ReorderPPM), int64(p.ReorderMax),
 		int64(p.PartitionEvery), int64(p.PartitionMax), int64(p.AsymmetricPPM),
 		int64(p.CrashEvery), int64(p.DowntimeMin), int64(p.DowntimeMax),
-		int64(p.StoragePPM), int64(p.TornPPM), int64(p.BeforePPM),
+		int64(p.StoragePPM), int64(p.TornPPM), int64(p.BeforePPM), int64(p.LatePPM), int64(p.LateMax),
 		int64(p.OffsetMax), p.DriftMaxPPM, int64(p.JumpEvery), int64(p.JumpMax),
 		int64(p.TimeoutScalePPM),
 	}
@@ -300,7 +309,7 @@ func (p *Profile) Summary() string {
 	}
 	if p.CrashEvery > 0 || p.StoragePPM > 0 {
 		parts = append(parts, "crashes every "+dur(p.CrashEvery)+" down up to "+dur(p.DowntimeMax)+
-			" storage "+pct(p.StoragePPM))
+			" storage "+pct(p.StoragePPM)+" late writes up to "+dur(p.LateMax))
 	}
 	if p.OffsetMax > 0 || p.DriftMaxPPM > 0 || p.JumpEvery > 0 {
 		parts = append(parts, "clocks offset up to "+dur(p.OffsetMax)+" drift "+
