@@ -153,9 +153,9 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	rec := IdemRecord{KeyID: c.key.ID, Key: idemKey, Hash: s.secrets.idemHash(c.key.ID, idemKey),
-		Fingerprint: req.fingerprint(), LockedUntil: s.deps.Now().Add(s.cfg.WriteTimeout())}
-	return s.idempotent(w, r, rec, func() (StoredResponse, error) {
-		return s.executePayment(r.Context(), c, rec, req, wait)
+		Fingerprint: req.fingerprint(), LockedUntil: s.deps.Now().Add(s.cfg.LockTimeout())}
+	return s.idempotent(w, r, rec, func(ctx context.Context) (StoredResponse, error) {
+		return s.executePayment(ctx, c, rec, req, wait)
 	})
 }
 
@@ -176,10 +176,25 @@ func (s *Server) authorize(ctx context.Context, c caller, accts ...core.AccountI
 	return nil
 }
 
+// errClientGone answers a request whose client went away before its
+// payment finished. Nobody reads it; the key is already free for a retry.
+var errClientGone = retryLater(http.StatusServiceUnavailable, CodeUnavailable,
+	"the request was cancelled; retry with the same Idempotency-Key", time.Second)
+
 // idempotent runs exec at most once per idempotency record and stores its
 // response; repeats get the stored response.
-func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord, exec func() (StoredResponse, error)) error {
-	ctx, cancel := s.storeCtx(r.Context())
+//
+// The record stays locked until rec.LockedUntil, which LockTimeout puts
+// past the end of this call: exec runs under a deadline of execTimeout, and
+// Begin and Complete under StoreTimeout each. So a retry takes the record
+// over only once this request has stopped working on it. Begin ignores the
+// client's cancellation, because a commit cut short would leave the record
+// locked with an unknown outcome. If the client goes away, the record is
+// released instead of completed, so that its retry runs the payment again
+// at once (the PSP deduplicates it by key) instead of waiting for the lock.
+func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemRecord,
+	exec func(ctx context.Context) (StoredResponse, error)) error {
+	ctx, cancel := s.storeCtx(context.WithoutCancel(r.Context()))
 	got, outcome, err := s.deps.Idempotency.Begin(ctx, rec, s.deps.Now())
 	cancel()
 	if err != nil {
@@ -199,7 +214,12 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, rec IdemReco
 		return problem(http.StatusConflict, CodeIdemInUse, "this Idempotency-Key cannot be used; choose another")
 	case BeginAcquired:
 	}
-	resp, err := exec()
+	ectx, cancelExec := context.WithTimeout(r.Context(), s.cfg.execTimeout())
+	resp, err := exec(ectx)
+	cancelExec()
+	if err == nil && r.Context().Err() != nil {
+		err = errClientGone
+	}
 	if err != nil {
 		s.release(rec)
 		return err
@@ -307,6 +327,10 @@ func (s *Server) awaitPayment(ctx context.Context, c caller, txn core.TxnID, wai
 		return nil, err
 	}
 	if wait > 0 && !p.Status.Terminal() {
+		// Leave time for the load below within ctx's deadline.
+		if dl, ok := ctx.Deadline(); ok {
+			wait = min(wait, time.Until(dl)-s.cfg.StoreTimeout)
+		}
 		wctx, cancel := context.WithTimeout(ctx, wait)
 		s.deps.Trails.Await(wctx, txn)
 		cancel()

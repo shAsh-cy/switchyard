@@ -152,9 +152,39 @@ func setRate(r *Rate, def Rate) {
 	}
 }
 
-// WriteTimeout returns the smallest HTTP write timeout that lets a request
-// wait the maximum time and then answer.
+// Repository calls a payment request makes one after another, each bounded
+// by StoreTimeout. Before it takes its idempotency key: the API key lookup
+// and the account check. While it holds the key: Begin, the payment cap,
+// CreatePayment, the read-model sync, the payment load before and after the
+// wait, and Complete.
+const (
+	storeCallsBeforeLock = 2
+	storeCallsUnderLock  = 7
+	// storeCallsOutsideExec are Begin and Complete, which bracket the
+	// payment's execution.
+	storeCallsOutsideExec = 2
+)
+
+// LockTimeout returns how long a payment request holds its idempotency key:
+// the longest it can take from Begin to Complete, its protocol submit and
+// its wait included. A retry may take the key over only after this, when
+// the first request has certainly stopped working on it.
+func (c Config) LockTimeout() time.Duration {
+	c, _ = c.withDefaults()
+	return c.SubmitTimeout + c.MaxWait + storeCallsUnderLock*c.StoreTimeout
+}
+
+// execTimeout bounds a payment's execution between Begin and Complete, so
+// that the whole request fits within LockTimeout.
+func (c Config) execTimeout() time.Duration {
+	c, _ = c.withDefaults()
+	return c.LockTimeout() - storeCallsOutsideExec*c.StoreTimeout
+}
+
+// WriteTimeout returns the smallest HTTP write timeout that lets the
+// slowest request, a payment that waits the maximum time, answer: its
+// calls before taking the idempotency key plus LockTimeout.
 func (c Config) WriteTimeout() time.Duration {
 	c, _ = c.withDefaults()
-	return c.SubmitTimeout + c.MaxWait + 2*c.StoreTimeout
+	return storeCallsBeforeLock*c.StoreTimeout + c.LockTimeout()
 }
