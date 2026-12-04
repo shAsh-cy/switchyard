@@ -25,7 +25,18 @@ before relying on a number.
    for the default branch. Use the direct (not pooled) string: the server
    keeps its own connection pool. It has the form
    `postgresql://<user>:<password>@<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require`.
-3. Keep the string out of the repository. It goes into Render in step 2.4.
+   Change `sslmode=require` to `sslmode=verify-full`. `require` encrypts
+   the connection but accepts any server certificate, so anyone who can
+   intercept the traffic between Render and Neon could pose as the
+   database and read every query and its results. `verify-full` also
+   checks that the certificate chains to a trusted root and names the host
+   in the string. The server image is distroless, which ships the system
+   CA bundle that the check uses.
+3. This string connects as the schema owner. After the first deploy, an
+   application role replaces it for everything but migrations (see
+   [Database roles](#database-roles)).
+4. Keep the strings out of the repository. They go into Render in step
+   2.4.
 
 Free plan limits that apply:
 
@@ -63,7 +74,11 @@ CU-hours and 1 GB) comes to about $15 per month.
    Singapore, health check `/healthz`, deploys only after the commit's CI
    checks pass (`autoDeployTrigger: checksPass`).
 4. Render prompts once for the variables marked `sync: false`:
-   - `SWITCHYARD_DATABASE_URL`: the Neon string from step 1.2;
+   - `SWITCHYARD_MIGRATE_DATABASE_URL`: the owner's Neon string from step
+     1.2, used only to apply migrations at start;
+   - `SWITCHYARD_DATABASE_URL`: the same owner string for the first
+     deploy, replaced by the application role's string afterwards (see
+     [Database roles](#database-roles));
    - `SWITCHYARD_KEY_PEPPER`, `SWITCHYARD_LINK_KEY`: the values from step 2.1;
    - `SWITCHYARD_WEB_ORIGIN`: the Pages origin from step 3, for example
      `https://switchyard.pages.dev`. If the Pages project does not exist yet,
@@ -173,6 +188,32 @@ Static sites do not sleep and have no cold start.
 First paid step: Workers Paid, a minimum of $5 per month per account. It
 raises the limits of Pages Functions, which this site does not use. The
 pages listed below do not say whether it changes the Pages build quota.
+
+## Database roles
+
+The server connects with two roles. The schema owner (Neon's default role)
+applies migrations at start through `SWITCHYARD_MIGRATE_DATABASE_URL`;
+everything else runs as `switchyard_app` through `SWITCHYARD_DATABASE_URL`.
+`switchyard_app` owns no table, so it cannot drop the trigger that keeps
+`storage_journal` append-only, and it holds only SELECT and INSERT on that
+table. If `SWITCHYARD_MIGRATE_DATABASE_URL` is unset, the server migrates
+with `SWITCHYARD_DATABASE_URL`, which must then be the owner, and the
+journal is protected against bugs but not against the server's own
+credentials.
+
+To set it up, deploy once with both variables set to the owner's string,
+so the tables exist. Then, in Neon's SQL editor as the owner:
+
+```sql
+CREATE ROLE switchyard_app LOGIN PASSWORD '<a long random password>';
+```
+
+followed by the contents of `deploy/app-role.sql`. Then change
+`SWITCHYARD_DATABASE_URL` to the `switchyard_app` string and redeploy. Run
+`deploy/app-role.sql` again after an upgrade whose migrations add tables
+or sequences. `cmd/switchyard-server/roles_pg_test.go` runs the server and
+the audit with exactly these privileges and checks that the role cannot
+change the journal or drop a table.
 
 ## Retention and reset
 

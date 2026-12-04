@@ -1,8 +1,9 @@
 # Render Blueprint for the sandbox server on the free plan. When creating the
 # Blueprint, set the Blueprint path to deploy/render.yaml. See docs/DEPLOY.md.
 #
-# The database is Neon (not Render PostgreSQL): paste its connection string
-# into SWITCHYARD_DATABASE_URL when Render prompts for it.
+# The database is Neon (not Render PostgreSQL): paste its two connection
+# strings into SWITCHYARD_DATABASE_URL and SWITCHYARD_MIGRATE_DATABASE_URL
+# when Render prompts for them.
 services:
   - type: web
     name: switchyard-server
@@ -34,7 +35,12 @@ services:
         value: "1"
       # The values below are prompted for once, at Blueprint creation, and
       # never stored in the repository.
+      # The application role's connection string (sslmode=verify-full).
       - key: SWITCHYARD_DATABASE_URL
+        sync: false
+      # The schema owner's connection string, used only to apply migrations
+      # at start. See docs/DEPLOY.md, "Database roles".
+      - key: SWITCHYARD_MIGRATE_DATABASE_URL
         sync: false
       # 32 random bytes, hex encoded: openssl rand -hex 32
       - key: SWITCHYARD_KEY_PEPPER
