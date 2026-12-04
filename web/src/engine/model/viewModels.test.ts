@@ -1,0 +1,181 @@
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { STORIES, storyUrl } from "../../fixtures/catalog.ts";
+import { InvariantID, MsgKind, Step, SwitchState } from "../../gen/constants.ts";
+import { RateHistory } from "../session/huntSession.ts";
+import type { HuntLane } from "../sim/engine.ts";
+import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
+import { Cell, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
+import { invariantCards } from "./invariantCards.ts";
+import { actorOf, diffFiles, firedCounts, formatMs, matches, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { mutationTable, type MutationRow } from "./mutationTable.ts";
+import { happyPath, isNote, statusPush } from "./sequence.ts";
+import { diagramEdges } from "./stateDiagram.ts";
+import { transitionKey, transitionStories } from "./transitionStories.ts";
+
+const lane = (explored: number, foundIndex: number | null = null): HuntLane => ({
+  first: 1n,
+  step: 4n,
+  explored,
+  found: foundIndex === null ? null : 1n + 4n * BigInt(foundIndex),
+  foundIndex,
+  done: false,
+});
+
+describe("huntGrid", () => {
+  it("draws one cell per seed until a worker outgrows its row, then doubles", () => {
+    expect(seedsPerCell([lane(10)], 10)).toBe(1);
+    expect(seedsPerCell([lane(11)], 10)).toBe(2);
+    expect(seedsPerCell([lane(10), lane(41)], 10)).toBe(8);
+  });
+
+  it("marks explored, fresh, and found cells, and keeps the cell count fixed", () => {
+    const g = huntGrid([lane(6, 5), lane(2)], [lane(4), lane(2)], 8);
+    expect(g.rows).toHaveLength(2);
+    expect([...(g.rows[0]?.cells ?? [])]).toEqual([1, 1, 1, 1, 2, 3, 0, 0]);
+    expect([...(g.rows[1]?.cells ?? [])]).toEqual([1, 1, 0, 0, 0, 0, 0, 0]);
+    const big = huntGrid([lane(1_000_000)], undefined, 100);
+    expect(big.rows[0]?.cells).toHaveLength(100);
+    expect(big.seedsPerCell).toBe(16384);
+    expect(big.rows[0]?.cells.filter((c) => c === Cell.Fresh).length).toBe(Math.ceil(1_000_000 / 16384));
+  });
+
+  it("labels a worker's seeds and its next seed", () => {
+    expect(laneSeeds(lane(3))).toBe("1, 5, 9, ...");
+    expect(laneNext(lane(3))).toBe(13n);
+    expect(laneSeeds({ ...lane(3), first: null })).toBe("bundled seeds");
+  });
+});
+
+describe("RateHistory", () => {
+  it("samples seeds per second over intervals and keeps a bounded window", () => {
+    const h = new RateHistory();
+    expect(h.add({ seedsExplored: 1, seedsPerSecond: 0, workers: 1, elapsedMs: 50 })).toBeNull();
+    expect(h.add({ seedsExplored: 10, seedsPerSecond: 0, workers: 1, elapsedMs: 500 })).toEqual([20]);
+    expect(h.add({ seedsExplored: 40, seedsPerSecond: 0, workers: 1, elapsedMs: 1000 })).toEqual([20, 60]);
+    for (let i = 0; i < 200; i++) h.add({ seedsExplored: 40 + i, seedsPerSecond: 0, workers: 1, elapsedMs: 1000 + (i + 1) * 1000 });
+    expect(h.add({ seedsExplored: 1000, seedsPerSecond: 0, workers: 1, elapsedMs: 1_000_000 })?.length).toBe(60);
+  });
+});
+
+describe("goDiff", () => {
+  it("tokenizes Go keywords, strings, comments, numbers, and calls", () => {
+    const spans = tokenizeGo(`if err := b.save(m, 42); err != nil { return "x" } // done`);
+    const of = (t: string) => spans.filter((s) => s.token === t).map((s) => s.text);
+    expect(of("keyword")).toEqual(["if", "nil", "return"]);
+    expect(of("func")).toEqual(["save"]);
+    expect(of("number")).toEqual(["42"]);
+    expect(of("string")).toEqual([`"x"`]);
+    expect(of("comment")).toEqual(["// done"]);
+    expect(spans.map((s) => s.text).join("")).toBe(`if err := b.save(m, 42); err != nil { return "x" } // done`);
+  });
+
+  it("classifies diff lines", () => {
+    const lines = parseGoDiff("--- a/x.go\n+++ b/x.go (M01)\n@@ x.go:1 @@\n \tkeep()\n-\told()\n+\tnew()\n");
+    expect(lines.map((l) => l.kind)).toEqual(["file", "file", "hunk", "context", "del", "add"]);
+    expect(lines[5]?.spans.map((s) => s.text).join("")).toBe("    new()");
+  });
+});
+
+describe("mutationFacets", () => {
+  const row = (over: Partial<MutationRow>): MutationRow => ({
+    id: "M99",
+    title: "t",
+    description: "d",
+    expected: ["I2"],
+    diff: "+++ b/internal/core/switching/switch.go (M99)\n",
+    detected: 0,
+    searches: 20,
+    median_seeds: null,
+    median_ms: null,
+    fired: {},
+    example_seed: null,
+    ...over,
+  });
+
+  it("formats times without ever showing 0 ms", () => {
+    expect(formatMs(0)).toBe("under 1 ms");
+    expect(formatMs(85)).toBe("85 ms");
+    expect(formatMs(12_345)).toBe("12.3 s");
+    expect(formatMs(null)).toBe("none detected");
+  });
+
+  it("finds the actor from the diff's file", () => {
+    expect(diffFiles(row({}).diff)).toEqual(["internal/core/switching/switch.go"]);
+    expect(actorOf(row({}))).toBe("switch");
+    expect(actorOf(row({ diff: "+++ b/internal/core/bank/x.go\n" }))).toBe("bank");
+    expect(actorOf(row({ diff: "+++ b/internal/core/psp/psp.go\n" }))).toBe("psp");
+    expect(actorOf(row({ diff: "+++ b/internal/sim/wal.go\n" }))).toBe("simulator storage");
+    expect(actorOf(row({ diff: "" }))).toBe("other");
+  });
+
+  it("orders fired invariants numerically and marks the expected ones", () => {
+    expect(firedCounts(row({ fired: { I10: 1, I2: 3, I3: 0 } }))).toEqual([
+      { code: "I2", count: 3, expected: true },
+      { code: "I10", count: 1, expected: false },
+    ]);
+    expect(tableInvariants({ ...mutationTable, mutations: [row({ fired: { I10: 1 } })] })).toEqual(["I2", "I10"]);
+  });
+
+  it("filters by actor and by expected or fired invariant", () => {
+    const r = row({ fired: { I8: 2 } });
+    expect(matches(r, { actor: "switch", invariant: null })).toBe(true);
+    expect(matches(r, { actor: "bank", invariant: null })).toBe(false);
+    expect(matches(r, { actor: null, invariant: "I2" })).toBe(true);
+    expect(matches(r, { actor: null, invariant: "I8" })).toBe(true);
+    expect(matches(r, { actor: null, invariant: "I9" })).toBe(false);
+  });
+
+  it("explains an undetected mutation from its notes, or from its numbers", () => {
+    const t = { ...mutationTable, max_seeds: 1000 };
+    expect(undetectedReason(t, { ...row({}), notes: " Redundant with the state table. " } as MutationRow)).toBe("Redundant with the state table.");
+    expect(undetectedReason(t, row({}))).toBe("No invariant fired in 20 searches of up to 1,000 seeds each; I2 was expected to.");
+  });
+});
+
+describe("invariantCards", () => {
+  it("has one card per invariant naming the mutations that fired it", () => {
+    const cards = invariantCards(mutationTable);
+    expect(cards.map((c) => c.id)).toEqual(Object.values(InvariantID).filter((v) => v !== 0));
+    for (const m of mutationTable.mutations) {
+      for (const [code, n] of Object.entries(m.fired)) {
+        expect(cards.find((c) => c.code === code)?.hits.find((h) => h.id === m.id)?.count).toBe(n);
+      }
+      for (const code of m.expected) expect(cards.find((c) => c.code === code)?.hits.some((h) => h.id === m.id)).toBe(true);
+    }
+  });
+});
+
+describe("sequence", () => {
+  it("draws the happy path from the generated names", () => {
+    const items = happyPath(null);
+    expect(items.filter(isNote).map((n) => n.label)).toEqual(["COMPLETED"]);
+    expect(items.some((i) => !isNote(i) && i.label === "DebitReserve")).toBe(true);
+    expect(items.some((i) => !isNote(i) && i.hint === true)).toBe(false);
+  });
+
+  it("adds the terminal status push once the constants name one", () => {
+    expect(statusPush({ ...Step }, { ...MsgKind })).toBeNull();
+    expect(statusPush({ ...Step, StepPush: 8 }, { ...MsgKind })).toEqual({ label: "StatusReply" });
+    const items = happyPath({ label: "StatusReply" });
+    const push = items.findIndex((i) => !isNote(i) && i.hint === true);
+    const done = items.findIndex((i) => isNote(i));
+    expect(push).toBe(done + 1);
+    // Polling stays.
+    expect(items.slice(push + 1).some((i) => !isNote(i) && i.label === "Status")).toBe(true);
+  });
+});
+
+describe("transitionStories", () => {
+  it("finds a bundled story for the transitions the stories take", async () => {
+    const found = await transitionStories(STORIES, async (s) => new Uint8Array(await readFile(fileURLToPath(storyUrl(s)))).buffer);
+    const happy = found.get(transitionKey(SwitchState.SwitchInitiated, SwitchState.SwitchDebitReserved));
+    expect(happy).toBeDefined();
+    expect(happy?.from).toBeLessThan(happy?.seq ?? 0);
+    expect(happy?.from).toBeGreaterThan(0);
+    // The diagram draws the transitions of PROTOCOL.md section 4; most have a story.
+    const covered = diagramEdges.filter((e) => found.has(transitionKey(e.from, e.to))).length;
+    expect(covered).toBeGreaterThan(diagramEdges.length / 2);
+  });
+});

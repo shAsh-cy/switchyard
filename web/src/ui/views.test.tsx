@@ -1,21 +1,27 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HuntSession } from "../engine/session/huntSession.ts";
 import { RecorderSession } from "../engine/session/recorderSession.ts";
 import { SandboxSession } from "../engine/session/sandboxSession.ts";
 import { Store } from "../engine/session/store.ts";
 import { FixtureSimEngine } from "../engine/sim/fixtureEngine.ts";
+import type { SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
-import { caughtBy, measured, mutationTable } from "../engine/model/mutationTable.ts";
-import { BugGallery } from "./bugs/BugGallery.tsx";
-import { HuntView } from "./hunt/HuntView.tsx";
-import { SandboxView } from "./sandbox/SandboxView.tsx";
+import { mutationTable } from "../engine/model/mutationTable.ts";
+import { actorOf, firedCounts, formatMs } from "../engine/model/mutationFacets.ts";
+import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
+import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
+import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
+import { HowPage as HowItWorks } from "./how/HowPage.tsx";
+import { InvariantID } from "../gen/constants.ts";
+import type { StoryInfo } from "../fixtures/catalog.ts";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { ServicesContext, type Services } from "./services.ts";
 import { ThemeController } from "./theme.ts";
-import { MutationCount } from "../gen/constants.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,6 +42,13 @@ function services(): Services {
   };
 }
 
+const diskFixtures = {
+  async load(story: StoryInfo) {
+    // Under jsdom, asset URLs are not file URLs; vitest runs from web/.
+    return new Uint8Array(await readFile(join(process.cwd(), "src/fixtures", story.file))).buffer;
+  },
+};
+
 let container: HTMLDivElement | null = null;
 
 function render(node: React.ReactNode, svc = services()): HTMLDivElement {
@@ -49,6 +62,7 @@ function render(node: React.ReactNode, svc = services()): HTMLDivElement {
 }
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/");
   container?.remove();
   container = null;
 });
@@ -56,41 +70,85 @@ afterEach(() => {
 describe("views", () => {
   it("bug gallery shows exactly the numbers in the mutation table", () => {
     const el = render(<BugGallery />);
-    expect(el.querySelectorAll("li[data-testid^='bug-']")).toHaveLength(MutationCount);
+    expect(el.querySelectorAll("li[data-testid^='bug-']")).toHaveLength(mutationTable.mutations.length);
     const status = el.querySelector("[data-testid='table-status']")?.textContent ?? "";
     for (const row of mutationTable.mutations) {
-      const card = el.querySelector(`[data-testid='bug-${row.id}']`)?.textContent ?? "";
-      const nums = measured(mutationTable, row);
-      const caught = el.querySelector(`[data-testid='caught-${row.id}']`)?.textContent ?? "";
-      expect(caught).toContain(caughtBy(mutationTable, row)?.text ?? "not yet measured");
-      if (nums === null) {
-        expect(card).toContain("Detection: not yet measured");
-        expect(card).not.toMatch(/Median seeds/);
-      } else {
-        expect(card).toContain(`Detected${nums.detected}`);
-        expect(card).toContain(`Median seeds${nums.medianSeeds}`);
-        expect(card).toContain(`Median time${nums.medianMs}`);
+      const q = (id: string) => el.querySelector(`[data-testid='${id}-${row.id}']`)?.textContent ?? "";
+      if (!mutationTable.measured) {
+        expect(q("caught")).toContain("not yet measured");
+        continue;
       }
+      expect(q("detection")).toContain(`${String(row.detected)} of ${String(row.searches)}`);
+      expect(q("seeds")).toBe(row.median_seeds === null ? "none" : String(row.median_seeds));
+      expect(q("time")).toBe(row.median_ms === null ? "none" : formatMs(row.median_ms));
+      expect(q("time")).not.toMatch(/^0 ms$/);
+      const fired = firedCounts(row);
+      if (fired.length === 0) expect(q("caught")).toContain("none");
+      for (const f of fired) expect(q("caught")).toContain(`${f.code} x${String(f.count)}`);
     }
     if (mutationTable.measured) {
-      expect(status).toContain(`Measured ${mutationTable.generated_at ?? ""} at commit ${mutationTable.commit ?? ""}`);
+      expect(status).toContain(`Measured ${mutationTable.generated_at ?? ""} at commit ${(mutationTable.commit ?? "").slice(0, 12)}`);
       expect(status).toContain(mutationTable.command ?? "");
     } else {
       expect(status).toContain("Not yet measured");
     }
   });
 
-  it("bug gallery shows what fired next to what was expected", () => {
+  it("bug gallery never shows 0 ms", () => {
+    const base = mutationTable.mutations[0];
+    if (base === undefined) throw new Error("empty table");
+    const table = { ...mutationTable, measured: true, mutations: [{ ...base, id: "M02", detected: 3, median_ms: 0, median_seeds: 1, fired: { I2: 3 } }] };
+    const el = render(<BugGallery table={table} />);
+    expect(el.querySelector("[data-testid='time-M02']")?.textContent).toBe("under 1 ms");
+    expect(el.textContent).not.toMatch(/(^|[^\d.])0 ms/);
+  });
+
+  it("bug gallery marks and explains an undetected mutation from its data", () => {
+    const base = mutationTable.mutations[0];
+    if (base === undefined) throw new Error("empty table");
+    const missed = { ...base, id: "M03", detected: 0, median_ms: null, median_seeds: null, fired: {}, notes: "Only a crash between the two writes shows it." };
+    const caught = { ...base, id: "M04", detected: 20, median_ms: 5, median_seeds: 2, fired: { I3: 20 } };
+    const el = render(<BugGallery table={{ ...mutationTable, measured: true, mutations: [missed, caught] }} />);
+    expect(el.querySelector("[data-testid='bug-M03']")?.getAttribute("data-undetected")).toBe("true");
+    expect(el.querySelector("[data-testid='bug-M04']")?.getAttribute("data-undetected")).toBeNull();
+    expect(el.querySelector("[data-testid='reason-M03']")?.textContent).toBe("Only a crash between the two writes shows it.");
+    expect(el.querySelector("[data-testid='undetected']")?.textContent).toContain("1 mutation went undetected");
+  });
+
+  it("bug gallery filters by actor and by invariant", () => {
     const el = render(<BugGallery />);
-    const caught = el.querySelector("[data-testid='caught-M08']")?.textContent ?? "";
-    if (!mutationTable.measured) {
-      expect(caught).toBe("Caught by: not yet measured");
-      return;
-    }
-    const m08 = mutationTable.mutations.find((r) => r.id === "M08");
-    if (m08 === undefined) throw new Error("no M08");
-    expect(el.querySelector("[data-testid='expected-M08']")?.textContent).toBe(`Expected to break: ${m08.expected.join(", ")}`);
-    for (const code of Object.keys(m08.fired)) expect(caught).toContain(code);
+    const rows = () => el.querySelectorAll("li[data-testid^='bug-']").length;
+    const all = rows();
+    const switchRows = mutationTable.mutations.filter((m) => actorOf(m) === "switch").length;
+    act(() => {
+      el.querySelector<HTMLButtonElement>("[data-testid='actor-switch']")?.click();
+    });
+    expect(rows()).toBe(switchRows);
+    expect(el.querySelector("[data-testid='actor-switch']")?.getAttribute("aria-pressed")).toBe("true");
+    act(() => {
+      el.querySelector<HTMLButtonElement>("[data-testid='actor-switch']")?.click();
+    });
+    expect(rows()).toBe(all);
+    const select = el.querySelector<HTMLSelectElement>("#invariant-filter");
+    if (select === null) throw new Error("no invariant filter");
+    act(() => {
+      select.value = "I10";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(rows()).toBe(mutationTable.mutations.filter((m) => m.expected.includes("I10") || (m.fired.I10 ?? 0) > 0).length);
+  });
+
+  it("bug gallery shows a coloured diff on request", () => {
+    const el = render(<BugGallery />);
+    const row = mutationTable.mutations.find((m) => m.diff !== "");
+    if (row === undefined) return;
+    expect(el.querySelector(`[data-testid='detail-${row.id}']`)).toBeNull();
+    act(() => {
+      el.querySelector<HTMLButtonElement>(`[data-testid='toggle-${row.id}']`)?.click();
+    });
+    const diff = el.querySelector(`[data-testid='detail-${row.id}'] [data-testid='diff']`);
+    expect(diff?.querySelectorAll("[data-kind='add'], [data-kind='del']").length).toBeGreaterThan(0);
+    expect(diff?.querySelectorAll("[data-token='keyword']").length).toBeGreaterThan(0);
   });
 
   it("hunt announces state changes, not counters", () => {
@@ -119,6 +177,107 @@ describe("views", () => {
     });
     expect(region?.textContent).toBe("Cancelled");
   });
+
+  it("hunt draws one row per worker from the engine's lanes, with the violating seed", () => {
+    const svc = services();
+    const el = render(<HuntView preset="M04" />, svc);
+    const request = { mutation: "M04", profile: "swarm" } as const;
+    const lane = (i: number, explored: number, found: bigint | null) => ({
+      first: BigInt(1 + i),
+      step: 3n,
+      explored,
+      found,
+      foundIndex: found === null ? null : Number((found - BigInt(1 + i)) / 3n),
+      done: false,
+    });
+    const lanes = [lane(0, 4, null), lane(1, 5, 14n), lane(2, 3, null)];
+    act(() => {
+      svc.hunt.status.set({ kind: "running", request, progress: { seedsExplored: 12, seedsPerSecond: 40, workers: 3, elapsedMs: 300, lanes } });
+    });
+    const rows = el.querySelectorAll("[data-testid^='worker-']");
+    expect(rows).toHaveLength(3);
+    expect(rows[1]?.getAttribute("data-explored")).toBe("5");
+    expect(rows[1]?.textContent).toContain("seeds 2, 5, 8, ...");
+    expect(rows[1]?.querySelector("[data-tone='violation']")?.textContent).toBe("seed 14");
+  });
+
+  it("hunt shows the found seed and invariant, and stays when asked", () => {
+    vi.useFakeTimers();
+    try {
+      const svc = services();
+      const el = render(<HuntView preset="M04" />, svc);
+      const request = { mutation: "M04", profile: "swarm" } as const;
+      const replay = { request: { seed: 14n, profile: "swarm" as const, mutations: ["M04" as const] }, trace: new ArrayBuffer(0), focusTxn: null };
+      act(() => {
+        svc.hunt.status.set({
+          kind: "found",
+          request,
+          progress: { seedsExplored: 12, seedsPerSecond: 40, workers: 3, elapsedMs: 300 },
+          replay,
+          violation: { seed: 14n, invariant: 3 },
+        });
+      });
+      const found = el.querySelector("[data-testid='hunt-found']")?.textContent ?? "";
+      expect(found).toContain("14");
+      expect(found).toContain("I3 atomicity");
+      expect(el.querySelector("[data-testid='hunt-status']")?.textContent).toBe("Violation found at seed 14: I3 atomicity");
+      // A status set from outside a hunt started here is not handed off.
+      expect(el.querySelector("[data-testid='hunt-stay']")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(HANDOFF_MS * 2);
+      });
+      expect(svc.nav.route.get().seed).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  for (const stay of [false, true]) {
+    it(stay ? "hunt stays on the page when the reader asks" : "hunt hands a found violation to the recorder", async () => {
+      const svc = services();
+      const replay = { request: { seed: 14n, profile: "swarm" as const, mutations: ["M04" as const] }, trace: new ArrayBuffer(0), focusTxn: 3n };
+      const progress = { seedsExplored: 12, seedsPerSecond: 40, workers: 3, elapsedMs: 300 };
+      const engine: SimEngine = {
+        ...svc.engine,
+        capabilities: svc.engine.capabilities,
+        status: () => svc.engine.status(),
+        subscribe: () => () => undefined,
+        stories: () => svc.engine.stories(),
+        replay: () => Promise.resolve(replay),
+        hunt: () => Promise.resolve({ found: true, progress, replay, violation: { seed: 14n, invariant: 3 } }),
+      };
+      const shown: unknown[] = [];
+      const recorder = new RecorderSession(engine, { request: () => 0, cancel: () => undefined });
+      recorder.show = (r) => { shown.push(r); };
+      const el = render(<HuntView preset="M04" />, { ...svc, engine, recorder, hunt: new HuntSession(engine) });
+      vi.useFakeTimers();
+      try {
+        await act(async () => {
+          el.querySelector<HTMLButtonElement>("[data-testid='hunt']")?.click();
+          await vi.advanceTimersByTimeAsync(0);
+        });
+        expect(el.querySelector("[data-testid='hunt-handoff']")?.textContent).toContain("Opening in the recorder");
+        if (stay) {
+          act(() => {
+            el.querySelector<HTMLButtonElement>("[data-testid='hunt-stay']")?.click();
+          });
+        }
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(HANDOFF_MS + 10);
+        });
+        if (stay) {
+          expect(shown).toHaveLength(0);
+          expect(svc.nav.route.get().seed).toBeNull();
+          expect(el.querySelector("[data-testid='hunt-open']")).not.toBeNull();
+        } else {
+          expect(shown).toEqual([replay]);
+          expect(svc.nav.route.get()).toMatchObject({ view: "recorder", seed: 14n, mutations: ["M04"] });
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
 
   it("hunt counts only the bundled seeds with the chosen profile", () => {
     const svc = services();
@@ -164,6 +323,98 @@ describe("views", () => {
     up = true;
     await until("online", () => retry?.click());
     expect(connection()).toContain("Connected to http://x");
+  });
+
+  it("sandbox shows a rate limit with its code and Retry-After", async () => {
+    const sandbox = new SandboxSession({
+      baseUrl: "http://x",
+      fetch: (url) =>
+        Promise.resolve(
+          url.endsWith("/healthz")
+            ? new Response("{}", { status: 200 })
+            : new Response(JSON.stringify({ type: "about:blank", title: "Too Many Requests", status: 429, code: "rate_limited", detail: "too many sandboxes" }), {
+                status: 429,
+                headers: { "Retry-After": "42" },
+              }),
+        ),
+    });
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    await act(async () => {
+      await sandbox.createSandbox();
+    });
+    const card = el.querySelector("[data-testid='sandbox-error']");
+    expect(card?.getAttribute("data-kind")).toBe("rate-limited");
+    expect(card?.textContent).toContain("HTTP 429");
+    expect(card?.textContent).toContain("rate_limited");
+    expect(el.querySelector("[data-testid='retry-after']")?.textContent).toContain("42 seconds");
+  });
+
+  it("sandbox draws a payment's switch states in order", () => {
+    const sandbox = new SandboxSession({ baseUrl: "http://x", fetch: () => Promise.resolve(new Response("{}", { status: 200 })) });
+    const at = (ms: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, 0, ms)).toISOString();
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    act(() => {
+      sandbox.state.set({
+        ...sandbox.state.get(),
+        payment: {
+          id: "txn_0000000100000003",
+          status: "REVERSED",
+          payer: "acc_0000000000000001",
+          payee: "acc_0000000000000002",
+          amount: 50000,
+          scenario: "credit_timeout",
+          created_at: at(0),
+          transitions: [
+            { state: "INITIATED", at: at(0), cause: "Pay from psp" },
+            { state: "DEBIT_RESERVED", at: at(4) },
+            { state: "CREDIT_UNCERTAIN", at: at(2004), cause: "timer CreditDeadline" },
+            { state: "REVERSAL_PENDING", at: at(2010) },
+            { state: "REVERSED", at: at(2016) },
+          ],
+        },
+      });
+    });
+    const states = [...el.querySelectorAll("[data-testid='status-timeline'] li[data-state]")];
+    expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
+    expect(states[1]?.textContent).toContain("+4 ms");
+    expect(states[2]?.textContent).toContain("+2.00 s on timer CreditDeadline");
+    expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
+  });
+
+  it("how it works links each transition a bundled story takes to that story in the recorder", async () => {
+    // jsdom has no matchMedia; the view asks it for reduced motion.
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const svc = services();
+    const engine = new FixtureSimEngine({ source: diskFixtures });
+    const loads: unknown[] = [];
+    const recorder = new RecorderSession(engine, { request: () => 0, cancel: () => undefined });
+    recorder.load = (req, opts) => {
+      loads.push({ req, opts });
+      return Promise.resolve();
+    };
+    const el = render(<HowItWorks />, { ...svc, engine, recorder });
+    const coverage = () => el.querySelector("[data-testid='sm-coverage']")?.textContent ?? "";
+    for (let i = 0; i < 100 && coverage().startsWith("Reading"); i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    }
+    expect(el.querySelector("[data-testid='sm-coverage']")?.textContent).toMatch(/^\d+ of \d+ transitions have a story$/);
+    const link = el.querySelector<SVGAElement>("[data-testid='state-machine'] a[data-transition]");
+    if (link === null) throw new Error("no transition link");
+    expect(link.getAttribute("href")).toMatch(/seed=\d+.*txn=\d+/);
+    act(() => {
+      link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    expect(loads).toHaveLength(1);
+    expect(svc.nav.route.get().view).toBe("recorder");
+    expect(svc.nav.route.get().txn).not.toBeNull();
+    for (const id of Object.values(InvariantID).filter((v) => v !== 0)) {
+      expect(el.querySelector(`[data-testid='inv-I${String(id)}']`)).not.toBeNull();
+    }
+    for (const m of mutationTable.mutations) {
+      for (const code of Object.keys(m.fired)) expect(el.querySelector(`[data-testid='inv-${code}-${m.id}']`)).not.toBeNull();
+    }
   });
 
   it("theme controller toggles the document theme", () => {
