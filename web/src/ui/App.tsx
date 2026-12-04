@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { MAX_PX_PER_EVENT, MIN_PX_PER_EVENT } from "../engine/timeline/renderer.ts";
+import { zoomStep } from "../engine/timeline/viewport.ts";
 import { formatUrlState, type View } from "../engine/url/urlState.ts";
 import { BugGallery } from "./bugs/BugGallery.tsx";
 import { HowItWorks, REPO } from "./how/HowItWorks.tsx";
@@ -62,10 +62,10 @@ export function App() {
           document.getElementById(SEED_INPUT_ID)?.focus();
           break;
         case "zoom-in":
-          svc.recorder.zoom.update((z) => Math.min(MAX_PX_PER_EVENT, Math.round(z * 1.5)));
+          svc.recorder.zoom.update((z) => zoomStep(z, 1));
           break;
         case "zoom-out":
-          svc.recorder.zoom.update((z) => Math.max(MIN_PX_PER_EVENT, Math.round(z / 1.5)));
+          svc.recorder.zoom.update((z) => zoomStep(z, -1));
           break;
       }
     };

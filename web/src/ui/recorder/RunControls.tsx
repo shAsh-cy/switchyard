@@ -30,12 +30,13 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
   };
 
   return (
-    <form className="flex flex-wrap items-end gap-3" onSubmit={submit} aria-label="Run a seed">
+    <form className="flex flex-wrap items-center gap-x-3 gap-y-2" onSubmit={submit} aria-label="Run a seed">
       <TextInput
         id={SEED_INPUT_ID}
         label="Seed"
+        layout="inline"
         mono
-        className="w-40"
+        className="w-28"
         inputMode="numeric"
         autoComplete="off"
         spellCheck={false}
@@ -51,6 +52,7 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
       <Select
         id="profile-select"
         label="Fault profile"
+        layout="inline"
         value={profile}
         onChange={(e) => {
           if (isProfile(e.target.value)) setProfile(e.target.value);
@@ -63,7 +65,8 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
       <Select
         id="mutation-select"
         label="Mutation"
-        className="max-w-[16rem]"
+        layout="inline"
+        className="max-w-[14rem]"
         value={mutation}
         onChange={(e) => {
           const v = e.target.value;

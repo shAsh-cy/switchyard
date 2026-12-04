@@ -29,7 +29,7 @@ export function Inspector(props: InspectorProps) {
   const state = props.session.stateAt(props.seq);
 
   return (
-    <Card pad="none" className="flex min-h-[360px] flex-col" aria-label="Inspector">
+    <Card pad="none" className="flex min-h-[360px] flex-col lg:h-[32.75rem]" aria-label="Inspector">
       <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="flex-1 overflow-auto p-4">
         {(t) => (
           <>

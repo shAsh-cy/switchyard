@@ -1,6 +1,7 @@
 import { benchmarkTrace } from "../engine/fixtures/stories.ts";
 import { TimelineModel } from "../engine/timeline/model.ts";
-import { CanvasTimelineRenderer } from "../engine/timeline/renderer.ts";
+import { CanvasTimelineRenderer, plotWidthFor } from "../engine/timeline/renderer.ts";
+import { TraceIndex } from "../engine/state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../engine/trace/decoder.ts";
 import { readPalette } from "../ui/theme.ts";
 
@@ -27,6 +28,12 @@ export async function runTimelineBench(canvas: HTMLCanvasElement, payments = 280
   r.resize(1440, 420, window.devicePixelRatio || 1);
   const palette = readPalette();
   const lanes = model.lanesFor(5n);
+  const paymentEvents = new TraceIndex(model.decoder).eventsOf(5n);
+  // Alternate between about 80 and about 360 events in view, with all
+  // traffic drawn behind the selected payment: the heaviest recorder frame.
+  const meanGap = (model.endNs - model.startNs) / model.length;
+  const scales = [meanGap / 18, meanGap / 4];
+  const plot = plotWidthFor(1440);
   const times: number[] = [];
   const frames = 300;
   let rafFrames = 0;
@@ -35,13 +42,22 @@ export async function runTimelineBench(canvas: HTMLCanvasElement, payments = 280
     const tick = () => {
       const i = rafFrames++;
       const t0 = performance.now();
+      const position = (i * 337) % model.length;
+      const playheadNs = model.timeOf(position);
+      const nsPerPx = scales[i % 2] ?? meanGap;
       r.render({
-        position: (i * 337) % model.length,
-        pxPerEvent: i % 2 === 0 ? 18 : 4,
+        position,
+        playheadNs,
+        t0: playheadNs - nsPerPx * plot * 0.62,
+        nsPerPx,
         lanes,
         selectedTxn: 5n,
+        paymentEvents,
+        allTraffic: true,
         focus: null,
         chain: null,
+        steps: null,
+        inFlight: true,
         palette,
       });
       // Reading a pixel forces the canvas to finish drawing this frame.

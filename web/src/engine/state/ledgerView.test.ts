@@ -6,7 +6,8 @@ import { eventFields } from "../model/eventFields.ts";
 import { caughtBy, measured, mutationTable } from "../model/mutationTable.ts";
 import { density } from "../timeline/minimap.ts";
 import { CheckpointIndex } from "./checkpoints.ts";
-import { conservation, ledgerRows } from "./ledgerView.ts";
+import { conservation, ledgerRows, paymentLedger } from "./ledgerView.ts";
+import { TraceIndex } from "./traceIndex.ts";
 
 const story = (id: keyof typeof SYNTHETIC_PARAMS) => SYNTHETIC_PARAMS[id];
 
@@ -24,6 +25,32 @@ describe("ledger view", () => {
       ["bank1/16", -50_000n],
     ]);
     expect(rows.some((r) => r.label.endsWith("funding"))).toBe(false);
+  });
+
+  it("lists the payment's accounts first with what the payment moved so far", () => {
+    const index = new TraceIndex(d);
+    const events = index.eventsOf(1n);
+    let reserve = 0;
+    for (const s of events) if (reserve === 0 && d.kind(s) === EventKind.EvPosting) reserve = s;
+    const atReserve = paymentLedger(idx.stateAt(reserve), d, events, reserve, 1n);
+    expect(atReserve?.map((r) => [r.role, r.label, r.change, r.touched])).toEqual([
+      ["payer", "bank1/16", -50_000n, true],
+      ["holds", "bank1/holds", 50_000n, true],
+      ["payable", "bank1/payable", 0n, false],
+      ["receivable", "bank2/receivable", 0n, false],
+      ["payee", "bank2/17", 0n, false],
+    ]);
+    // After the commit and the credit, holds are back to where they started and the payee is up.
+    const end = paymentLedger(idx.stateAt(d.length), d, events, d.length, 1n);
+    expect(end?.map((r) => [r.role, r.change])).toEqual([
+      ["payer", -50_000n],
+      ["holds", 0n],
+      ["payable", 50_000n],
+      ["receivable", -50_000n],
+      ["payee", 50_000n],
+    ]);
+    expect(end?.every((r) => !r.touched)).toBe(true);
+    expect(paymentLedger(idx.stateAt(1), d, events, 1, 1n)).toBeNull();
   });
 
   it("reports in flight mid-payment and balanced at the end", () => {

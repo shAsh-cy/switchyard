@@ -7,6 +7,7 @@ import {
   FlagReordered,
   FlagTorn,
   MsgKind,
+  Step,
   eventKindNames,
   invariantNames,
   msgKindNames,
@@ -18,7 +19,7 @@ import {
   timerNames,
 } from "../../gen/constants.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
-import { accountLabel, nodeName, postingStep } from "./ids.ts";
+import { accountLabel, msgStep, nodeName, postingStep } from "./ids.ts";
 import { formatPaise } from "./units.ts";
 
 export function msgName(kind: number): string {
@@ -68,6 +69,20 @@ const replyKinds = new Set<number>([
 ]);
 const statusKinds = new Set<number>([MsgKind.MsgStatusReply, MsgKind.MsgClientReply]);
 
+/** Whether a message kind answers a request: a bank reply or a status reply. */
+export function isReply(msg: number): boolean {
+  return replyKinds.has(msg) || statusKinds.has(msg);
+}
+
+/**
+ * Whether the message at seq is the switch's terminal status notification: a
+ * StatusReply it pushes to the PSP after its terminal commit, not an answer
+ * to a Status poll (ADR 0016). Read from the step in the message id.
+ */
+export function isNotification(d: TraceDecoder, seq: number): boolean {
+  return d.msg(seq) === MsgKind.MsgStatusReply && msgStep(d.msgId(seq)) === Step.StepNotify;
+}
+
 /** The result or status a message carries, for labels: "RESERVED", "PENDING". */
 export function messageOutcome(d: TraceDecoder, seq: number): string | null {
   const msg = d.msg(seq);
@@ -85,7 +100,8 @@ export function messageOutcome(d: TraceDecoder, seq: number): string | null {
 function messageLabel(d: TraceDecoder, seq: number): string {
   const outcome = d.kind(seq) === EventKind.EvSend ? messageOutcome(d, seq) : null;
   const name = msgName(d.msg(seq));
-  return outcome === null ? name : `${name} ${outcome}`;
+  const label = outcome === null ? name : `${name} ${outcome}`;
+  return isNotification(d, seq) ? `${label} (notification)` : label;
 }
 
 /** One line in plain language for an event, for the event table and inspector. */
