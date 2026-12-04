@@ -74,8 +74,8 @@ the same code under the same execution model. Four properties make that true:
 4. **Faults are a superset.** The simulator injects loss, duplication,
    reordering, partitions (which also lose messages in flight), crashes
    before, during, and after commits, torn writes, late writes that land
-   after the node restarted (fenced as ADR 0015 requires of every store,
-   pgstore included), and clock offsets, drift, and jumps within the bounds
+   after the node restarted (ADR 0015 requires every store to fence them;
+   pgstore does not yet), and clock offsets, drift, and jumps within the bounds
    in CONTRIBUTING.md rule 4. The runtime's real failure modes
    (a lost connection mid-commit, a process restart, a slow clock) map onto
    these: a commit with an unknown outcome surfaces as `core.ErrCrashed`, and
