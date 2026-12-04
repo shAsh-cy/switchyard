@@ -101,6 +101,31 @@ func TestProjectorBatchesQueuedObservations(t *testing.T) {
 	}
 }
 
+// TestProjectorOutcomeFromSwitch checks that the switch's terminal
+// transition writes the outcome in the same Apply, and that the PSP's
+// transitions write nothing.
+func TestProjectorOutcomeFromSwitch(t *testing.T) {
+	m := &recordingModel{}
+	p := api.NewProjector(m, nil, time.Second)
+	p.Record(&runtime.Observation{Event: core.Event{Kind: core.EvTransition, Node: core.NodeSwitch,
+		Txn: 7, StateTo: core.SwitchReversed.Code()}})
+	p.Record(&runtime.Observation{Event: core.Event{Kind: core.EvTransition, Node: core.NodePSP,
+		Txn: 7, StateTo: core.PSPReversed.Code()}})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go p.Run(ctx)
+	if err := p.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := m.applied()
+	if len(m.calls) != 1 || len(got) != 2 {
+		t.Fatalf("calls = %+v", m.calls)
+	}
+	if got[0].Kind != api.ChangeTransition || got[1].Kind != api.ChangeOutcome || got[1].Status != core.StatusReversed {
+		t.Fatalf("changes = %+v", got)
+	}
+}
+
 // TestProjectorFailedBatchFallsBackToSingleChanges checks that a failed
 // batch costs only the changes that fail on their own.
 func TestProjectorFailedBatchFallsBackToSingleChanges(t *testing.T) {

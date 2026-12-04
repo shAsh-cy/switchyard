@@ -27,7 +27,8 @@ const DefaultProjectorDelay = 100 * time.Millisecond
 
 // Projector is the runtime Sink that keeps the API's read model: account
 // balances and ledger entries from postings, switch transitions, and the
-// PSP's terminal statuses.
+// terminal status of each payment, taken from the switch's terminal
+// transition.
 //
 // Record only queues the observation, so a slow read-model store does not
 // stall the actors' loops. One writer goroutine, Run, collects queued
@@ -229,12 +230,9 @@ func (p *Projector) applyBatch(batch []runtime.Observation, changes []Change) []
 	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
 	defer cancel()
 	for i := range batch {
-		c, ok, err := p.change(ctx, &batch[i])
-		if err != nil {
+		var err error
+		if changes, err = p.appendChanges(ctx, &batch[i], changes); err != nil {
 			p.logFailure(&batch[i].Event, err)
-		}
-		if ok {
-			changes = append(changes, c)
 		}
 	}
 	if err := p.model.Apply(ctx, changes); err == nil || len(changes) == 1 {
@@ -257,36 +255,41 @@ func (p *Projector) logFailure(e *core.Event, err error) {
 	p.log.Error("read model update failed", "event", e.Kind.String(), "txn", uint64(e.Txn), "err", err)
 }
 
-// change returns the read-model change for o, and false if o changes
-// nothing.
-func (p *Projector) change(ctx context.Context, o *runtime.Observation) (Change, bool, error) {
+// appendChanges appends the read-model changes for o to changes.
+func (p *Projector) appendChanges(ctx context.Context, o *runtime.Observation, changes []Change) ([]Change, error) {
 	e := &o.Event
-	// Only postings and transitions reach the read model.
+	// Only postings and switch transitions reach the read model.
 	//exhaustive:ignore
 	switch e.Kind {
 	case core.EvPosting:
-		return p.posting(ctx, e, o.At)
+		c, ok, err := p.posting(ctx, e, o.At)
+		if ok {
+			changes = append(changes, c)
+		}
+		return changes, err
 	case core.EvTransition:
-		c, ok := transition(o)
-		return c, ok, nil
+		return appendTransition(o, changes), nil
 	}
-	return Change{}, false, nil
+	return changes, nil
 }
 
-func transition(o *runtime.Observation) (Change, bool) {
+// appendTransition appends a switch transition and, for a terminal state,
+// the payment's outcome. The outcome is taken from the switch rather than
+// from the PSP's terminal transition, which follows one PSP commit later
+// with the same status (runtime.Trail.Settled), so that the read model
+// holds the outcome as soon as the switch's terminal transition is durable
+// and both arrive in one write.
+func appendTransition(o *runtime.Observation, changes []Change) []Change {
 	e := &o.Event
-	if e.Node == core.NodeSwitch {
-		t := runtime.Transition{State: core.SwitchState(e.StateTo), At: o.At, Cause: o.Cause.String()}
-		return TransitionChange(e.Txn, t), true
+	if e.Node != core.NodeSwitch {
+		return changes
 	}
-	if e.Node != core.NodePSP {
-		return Change{}, false
+	st := core.SwitchState(e.StateTo)
+	changes = append(changes, TransitionChange(e.Txn, runtime.Transition{State: st, At: o.At, Cause: o.Cause.String()}))
+	if st.Terminal() {
+		changes = append(changes, OutcomeChange(e.Txn, st.Status()))
 	}
-	tr := runtime.Trail{PSP: core.PSPState(e.StateTo)}
-	if st := tr.Status(); st.Terminal() {
-		return OutcomeChange(e.Txn, st), true
-	}
-	return Change{}, false
+	return changes
 }
 
 // posting turns a bank posting into a change of the customer account it
