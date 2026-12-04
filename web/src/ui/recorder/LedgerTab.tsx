@@ -6,6 +6,7 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
+import { inFlightText, meterFraction, otherAccountsLabel } from "./ledgerDisplay.ts";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -38,6 +39,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
   const mine = new Set(payment?.map((r) => r.account) ?? []);
   const rest = ledgerRows(state, run.decoder, seq, selectedTxn).filter((r) => !mine.has(r.account));
   const expanded = payment === null || showAll;
+  const toggle = payment === null ? null : otherAccountsLabel(rest.length, showAll);
   return (
     <div className="space-y-4">
       <Conservation state={state} />
@@ -67,12 +69,12 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
         </table>
       )}
       <div>
-        {payment !== null && (
+        {toggle !== null && (
           <Button size="sm" variant="ghost" icon={showAll ? "chevron-up" : "chevron-down"} aria-expanded={showAll} aria-controls="other-accounts" onClick={() => { setShowAll(!showAll); }}>
-            {showAll ? "Hide" : "Show"} the other {rest.length} accounts
+            {toggle}
           </Button>
         )}
-        {expanded && (
+        {expanded && rest.length > 0 && (
           <table id="other-accounts" className="num mt-1 w-full text-xs">
             <caption className="sr-only">Balances after event {seq}, in INR</caption>
             <thead>
@@ -108,10 +110,11 @@ function Conservation({ state }: { readonly state: ReplayState }) {
   const [tone, label] = meterText[c.status] ?? ["muted", c.status];
   const bad = c.status === "unbalanced";
   // The meter spans plus or minus the largest payment amount seen, so one
-  // payment's worth of drift fills half of it.
+  // payment's worth of drift fills one side of it.
   let ref = 0n;
   for (const t of state.txns.values()) if (t.amount > ref) ref = t.amount;
-  const scale = ref > 0n ? Math.max(-1, Math.min(1, Number((s.customerDrift * 1000n) / ref) / 1000)) : 0;
+  const scale = meterFraction(s.customerDrift, ref);
+  const span = ref > 0n ? ref : s.customerDrift < 0n ? -s.customerDrift : s.customerDrift;
   const broken = state.violations.at(-1);
   const alarm = bad || broken !== undefined;
   const body = (
@@ -120,7 +123,7 @@ function Conservation({ state }: { readonly state: ReplayState }) {
       <p data-testid="conservation" className={bad ? "text-md" : ""}>
         <Status tone={tone}>{label}</Status>
         {bad && <span className="num ml-2 font-semibold text-violation">{formatDelta(s.customerDrift)} INR</span>}
-        {c.openPayments > 0 && <span className="ml-2 text-muted">{c.openPayments} open</span>}
+        {c.openPayments > 0 && <span className="ml-2 text-muted">{inFlightText(c.openPayments)}</span>}
       </p>
       {broken !== undefined && (
         <p className="mt-1 text-sm font-semibold text-violation" data-testid="ledger-violation">
@@ -128,25 +131,34 @@ function Conservation({ state }: { readonly state: ReplayState }) {
           {broken.amount !== 0n && <>: <span className="num">{formatPaise(broken.amount)}</span> INR</>}.
         </p>
       )}
-      <div
-        className={`relative mt-2 rounded bg-surface-2 ${bad ? "h-3" : "h-2"}`}
-        role="meter"
-        aria-label="Customer money plus holds compared with the initial total"
-        aria-valuemin={-100}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(scale * 100)}
-        aria-valuetext={`${formatDelta(s.customerDrift)} INR`}
-      >
-        <div className="absolute inset-y-0 left-1/2 w-px bg-muted" />
+      <div className="mt-2">
         <div
-          className="absolute inset-y-0 rounded"
-          style={{
-            background: `var(--${tone})`,
-            left: s.customerDrift < 0n ? `${50 - Math.min(50, Math.abs(scale) * 50 + 1)}%` : "50%",
-            width: `${Math.min(50, Math.abs(scale) * 50 + 1)}%`,
-          }}
-        />
+          className="relative h-4 rounded-sm border border-border bg-surface-2"
+          role="meter"
+          aria-label="Customer money plus holds compared with the initial total"
+          aria-valuemin={-100}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(scale * 100)}
+          aria-valuetext={`${formatDelta(s.customerDrift)} INR`}
+          data-testid="conservation-meter"
+        >
+          <div
+            className="absolute inset-y-0"
+            style={{
+              background: `var(--${tone})`,
+              left: scale < 0 ? `${50 + scale * 50}%` : "50%",
+              width: `${Math.abs(scale) * 50}%`,
+            }}
+          />
+          <div className="absolute -inset-y-1 left-1/2 w-0.5 -translate-x-1/2 bg-text" />
+        </div>
+        <div className="num mt-0.5 grid grid-cols-3 text-xs text-muted" aria-hidden="true">
+          <span>{span > 0n ? formatDelta(-span) : ""}</span>
+          <span className="text-center">0</span>
+          <span className="text-right">{span > 0n ? formatDelta(span) : ""}</span>
+        </div>
       </div>
+
       <dl className="num mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
         <dt className="text-muted">Initial total</dt>
         <dd className="text-right">{formatPaise(s.initial)}</dd>
