@@ -17,13 +17,16 @@ export class ThemeController {
   }
 
   toggle(): void {
-    this.theme.set(this.theme.get() === "dark" ? "light" : "dark");
-    this.storage?.setItem(KEY, this.theme.get());
-    this.apply();
+    const next: Theme = this.theme.get() === "dark" ? "light" : "dark";
+    this.storage?.setItem(KEY, next);
+    // Apply before notifying, so subscribers that read the CSS tokens (the
+    // timeline and scrubber canvases) see the new theme.
+    this.apply(next);
+    this.theme.set(next);
   }
 
-  private apply(): void {
-    document.documentElement.dataset.theme = this.theme.get();
+  private apply(theme: Theme = this.theme.get()): void {
+    document.documentElement.dataset.theme = theme;
   }
 }
 
