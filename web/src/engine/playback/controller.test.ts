@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { BASE_RATE, TracePlaybackController, type FrameScheduler, type PlaybackFrame } from "./controller.ts";
+import { BASE_RATE, PAYMENT_RATE, TracePlaybackController, type FrameScheduler, type PlaybackFrame } from "./controller.ts";
 
 class ManualScheduler implements FrameScheduler {
   private next = 1;
@@ -123,6 +123,57 @@ describe("TracePlaybackController", () => {
     const { c } = setup();
     c.stepPayment(1);
     expect(c.frame.seq).toBe(1);
+  });
+
+  it("with payment playback, steps through the payment's events at PAYMENT_RATE", () => {
+    const { c, sched } = setup(m05Index);
+    const steps = m05Index.eventsOf(1n);
+    c.selectTxn(1n);
+    c.setPaymentPlayback(true);
+    c.seek(steps[2] ?? 0);
+    c.play();
+    sched.advance(16);
+    // One payment event takes 1 / PAYMENT_RATE seconds; ticks are capped at 250 ms, so advance in quarters.
+    const quarter = 1000 / PAYMENT_RATE / 4;
+    const advance = (quarters: number) => {
+      for (let i = 0; i < quarters; i++) sched.advance(quarter);
+    };
+    advance(2);
+    const a = steps[2] ?? 0;
+    const b = steps[3] ?? 0;
+    expect(c.frame.position).toBeCloseTo(a + (b - a) / 2, 6);
+    advance(2);
+    expect(c.frame.seq).toBe(b);
+    advance(12);
+    expect(c.frame.seq).toBe(steps[6]);
+  });
+
+  it("with payment playback, stops on the payment's violation and after its last event", () => {
+    const { c, sched } = setup(m05Index);
+    c.selectTxn(1n);
+    c.setPaymentPlayback(true);
+    c.play();
+    for (let i = 0; i < 400 && c.frame.playing; i++) sched.advance(250);
+    expect(c.frame.frozenOn).toBe(m05Index.violations[0]);
+    const clean = setup(cleanIndex);
+    const last = cleanIndex.eventsOf(1n).at(-1) ?? 0;
+    clean.c.selectTxn(1n);
+    clean.c.setPaymentPlayback(true);
+    clean.c.play();
+    for (let i = 0; i < 400 && clean.c.frame.playing; i++) clean.sched.advance(250);
+    expect(clean.c.frame).toMatchObject({ seq: last, playing: false });
+    // Playing again from the end of the payment starts over.
+    clean.c.play();
+    expect(clean.c.frame.seq).toBe(0);
+  });
+
+  it("without a selected payment, payment playback walks every event", () => {
+    const { c, sched } = setup();
+    c.setPaymentPlayback(true);
+    c.play();
+    sched.advance(16);
+    sched.advance(250);
+    expect(c.frame.position).toBeCloseTo(BASE_RATE / 4, 6);
   });
 
   it("restores an initial frame for deep links", () => {

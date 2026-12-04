@@ -1,4 +1,4 @@
-import type { TraceIndex } from "../state/traceIndex.ts";
+import { upperBound, type TraceIndex } from "../state/traceIndex.ts";
 
 export interface FrameScheduler {
   request(cb: (nowMs: number) => void): number;
@@ -37,12 +37,20 @@ export interface PlaybackController {
   selectTxn(txn: bigint | null): void;
   /** Moves to the next or previous event of the selected payment. */
   stepPayment(dir: 1 | -1): void;
+  /**
+   * With a payment selected, play steps through that payment's events only,
+   * at PAYMENT_RATE, and stops after its last event. Off, play walks every
+   * event at BASE_RATE.
+   */
+  setPaymentPlayback(on: boolean): void;
   dispose(): void;
 }
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 64] as const;
 /** Events per second at speed 1. */
 export const BASE_RATE = 6;
+/** Events of the selected payment per second at speed 1, slow enough to read each caption. */
+export const PAYMENT_RATE = 1.25;
 
 /**
  * Drives a playhead over a trace. Playback advances in events, not virtual
@@ -56,6 +64,7 @@ export class TracePlaybackController implements PlaybackController {
   private readonly listeners = new Set<(f: PlaybackFrame) => void>();
   private handle: number | null = null;
   private lastTick: number | null = null;
+  private paymentPlayback = false;
 
   constructor(index: TraceIndex, scheduler: FrameScheduler, initial?: { seq?: number; txn?: bigint | null; speed?: number }) {
     this.index = index;
@@ -96,9 +105,39 @@ export class TracePlaybackController implements PlaybackController {
     this.emit({ seq: s, position: s, frozenOn: this.violationAt(s), ...extra });
   }
 
+  setPaymentPlayback(on: boolean): void {
+    this.paymentPlayback = on;
+  }
+
+  /** The selected payment's events when playback steps through them, else null. */
+  private steps(): readonly number[] | null {
+    const txn = this.state.selectedTxn;
+    if (!this.paymentPlayback || txn === null) return null;
+    const list = this.index.eventsOf(txn);
+    return list.length > 0 ? list : null;
+  }
+
+  /** The playhead after advancing `by` payment events from `position`, interpolating between them. */
+  private advanceThrough(steps: readonly number[], position: number, by: number): number {
+    let i = upperBound(steps, position);
+    let a = steps[i - 1] ?? 0;
+    let b = steps[i];
+    if (b === undefined) return position;
+    let f = (position - a) / (b - a) + by;
+    while (f >= 1) {
+      i++;
+      a = b;
+      b = steps[i];
+      f -= 1;
+      if (b === undefined) return a;
+    }
+    return a + (b - a) * f;
+  }
+
   play(): void {
     if (this.state.playing) return;
-    const restart = this.state.seq >= this.state.length ? { seq: 0, position: 0, frozenOn: null } : {};
+    const last = this.steps()?.at(-1) ?? this.state.length;
+    const restart = this.state.seq >= Math.min(last, this.state.length) ? { seq: 0, position: 0, frozenOn: null } : {};
     this.emit({ ...restart, playing: true, frozenOn: null });
     this.lastTick = null;
     this.handle = this.scheduler.request(this.tick);
@@ -127,15 +166,20 @@ export class TracePlaybackController implements PlaybackController {
     if (!this.state.playing) return;
     const dt = this.lastTick === null ? 0 : Math.min(now - this.lastTick, 250);
     this.lastTick = now;
-    const position = Math.min(this.state.position + (dt / 1000) * BASE_RATE * this.state.speed, this.state.length);
+    const steps = this.steps();
+    const end = steps === null ? this.state.length : Math.min(this.state.length, steps.at(-1) ?? this.state.length);
+    const position =
+      steps === null
+        ? Math.min(this.state.position + (dt / 1000) * BASE_RATE * this.state.speed, this.state.length)
+        : this.advanceThrough(steps, this.state.position, (dt / 1000) * PAYMENT_RATE * this.state.speed);
     const seq = Math.floor(position);
     const violation = this.index.violationIn(this.state.seq, seq);
     if (violation !== null) {
       this.emit({ seq: violation, position: violation, playing: false, frozenOn: violation });
       return;
     }
-    if (seq >= this.state.length) {
-      this.emit({ seq: this.state.length, position: this.state.length, playing: false });
+    if (seq >= end) {
+      this.emit({ seq: end, position: end, playing: false });
       return;
     }
     this.emit({ seq, position });
