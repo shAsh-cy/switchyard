@@ -78,6 +78,9 @@ type Deps struct {
 	Client ClientHandler
 	// Log receives operational logs. Optional.
 	Log *slog.Logger
+	// Timings, if set, receives the stage timings of every transaction:
+	// mailbox waits and durable commits per role. Optional.
+	Timings *Timings
 }
 
 // Runtime runs a set of actors in one process.

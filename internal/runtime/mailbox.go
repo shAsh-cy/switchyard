@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"sync"
+	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
@@ -11,7 +12,7 @@ import (
 // actor armed, and dropping one could stall a transaction, so they are never
 // refused.
 type mailbox struct {
-	msgs   chan core.Message
+	msgs   chan queuedMsg
 	signal chan struct{}
 	mu     sync.Mutex
 	timers []core.Timer
@@ -21,13 +22,20 @@ type mailbox struct {
 }
 
 func newMailbox(capacity int) *mailbox {
-	return &mailbox{msgs: make(chan core.Message, capacity), signal: make(chan struct{}, 1)}
+	return &mailbox{msgs: make(chan queuedMsg, capacity), signal: make(chan struct{}, 1)}
+}
+
+// queuedMsg is a message in a mailbox with the time it was queued, from
+// which stage timings measure how long it waited.
+type queuedMsg struct {
+	msg core.Message
+	at  time.Time
 }
 
 // offer queues m, or reports false if the mailbox is full.
 func (b *mailbox) offer(m *core.Message) bool {
 	select {
-	case b.msgs <- *m:
+	case b.msgs <- queuedMsg{msg: *m, at: time.Now()}:
 		return true
 	default:
 		return false
@@ -87,8 +95,8 @@ func (b *mailbox) takeTimers(dst []input, limit int) []input {
 func (b *mailbox) takeMessages(dst []input, limit int) []input {
 	for range limit {
 		select {
-		case m := <-b.msgs:
-			dst = append(dst, input{msg: m})
+		case q := <-b.msgs:
+			dst = append(dst, input{msg: q.msg, queued: q.at})
 		default:
 			return dst
 		}
@@ -104,4 +112,6 @@ type input struct {
 	msg     core.Message
 	timer   core.Timer
 	isTimer bool
+	// queued is when a message entered the mailbox (zero for timers).
+	queued time.Time
 }

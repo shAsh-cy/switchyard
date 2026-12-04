@@ -30,6 +30,9 @@ type node struct {
 	cause  Cause
 	actor  core.Actor
 	inputs []input
+	// parts are the transactions the current drain touched, for stage
+	// timings; empty when Deps.Timings is nil.
+	parts  []drainStage
 	ready  atomic.Bool
 	starts int
 }
@@ -91,8 +94,8 @@ func (n *node) next(ctx context.Context) bool {
 		select {
 		case <-ctx.Done():
 			return false
-		case m := <-n.box.msgs:
-			n.inputs = append(n.inputs, input{msg: m})
+		case q := <-n.box.msgs:
+			n.inputs = append(n.inputs, input{msg: q.msg, queued: q.at})
 		case <-n.box.signal:
 		}
 		n.inputs = n.box.takeTimers(n.inputs, limit-len(n.inputs))
@@ -103,12 +106,55 @@ func (n *node) next(ctx context.Context) bool {
 
 // process hands the drained inputs to the actor and commits them as one.
 func (n *node) process() error {
+	timed := n.rt.deps.Timings != nil
+	var start time.Time
+	if timed {
+		start = time.Now()
+	}
 	for i := range n.inputs {
+		sent := len(n.fx.sends)
 		if err := n.step(&n.inputs[i]); err != nil {
 			return err
 		}
+		if timed {
+			n.touch(&n.inputs[i], start, sent)
+		}
 	}
 	return n.commit()
+}
+
+// touch notes the transaction of in for stage timings, with the time it
+// waited in the mailbox until the drain started at start. An input without
+// a transaction, such as a ClientPay, is attributed to the transactions of
+// the messages its step sent from index sent on.
+func (n *node) touch(in *input, start time.Time, sent int) {
+	var queue time.Duration
+	if !in.isTimer && !in.queued.IsZero() {
+		queue = start.Sub(in.queued)
+	}
+	txn := in.msg.Txn
+	if in.isTimer {
+		txn = in.timer.Txn
+	}
+	if txn != 0 {
+		n.addPart(txn, queue)
+		return
+	}
+	for i := sent; i < len(n.fx.sends); i++ {
+		if t := n.fx.sends[i].Txn; t != 0 {
+			n.addPart(t, queue)
+		}
+	}
+}
+
+func (n *node) addPart(txn core.TxnID, queue time.Duration) {
+	for i := range n.parts {
+		if n.parts[i].txn == txn {
+			n.parts[i].queue += queue
+			return
+		}
+	}
+	n.parts = append(n.parts, drainStage{txn: txn, queue: queue})
 }
 
 func (n *node) step(in *input) error {
@@ -134,7 +180,19 @@ func (n *node) step(in *input) error {
 // commit writes the drain's merged batch and, only if that succeeds,
 // releases the buffered effects: observations, then messages, then timers.
 func (n *node) commit() error {
-	if err := n.store.flush(); err != nil {
+	wrote := n.store.merged.Len() > 0
+	start := time.Now()
+	err := n.store.flush()
+	if t := n.rt.deps.Timings; t != nil && err == nil && len(n.parts) > 0 {
+		end := time.Now()
+		role := RoleOf(n.spec.ID)
+		t.recordQueue(role, n.parts)
+		if wrote {
+			t.recordCommit(role, n.parts, end.Sub(start), end)
+		}
+	}
+	n.parts = n.parts[:0]
+	if err != nil {
 		return fmt.Errorf("runtime: %s commit: %w", n.spec.ID, err)
 	}
 	for i := range n.fx.events {
@@ -171,6 +229,7 @@ func (n *node) discardTimers() {
 func (n *node) fail(err error) {
 	n.rt.deps.Log.Error("actor failed; rebuilding from storage", "node", n.spec.ID.String(), "err", err)
 	n.ready.Store(false)
+	n.parts = n.parts[:0]
 	n.fx.reset()
 	n.store.discard()
 	n.actor = nil
