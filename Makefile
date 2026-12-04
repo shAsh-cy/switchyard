@@ -27,7 +27,7 @@ SEED        ?= 1
 
 .PHONY: help tools check-fast check full fmt-check vet build lint detlint test determinism \
         smoke soak web-check web-install pg-test pg-parity wasm wasm-parity wasm-node-test e2e \
-        mutation-table mutation-table-reduced bench security dev sim gen gen-check
+        mutation-table mutation-table-reduced bench security dev sim gen gen-check hooks
 
 help: ## list targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z0-9-]*:.*## / {printf "  %-24s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -151,6 +151,9 @@ security: ## govulncheck, npm audit, gitleaks
 	$(GITLEAKS) git --no-banner --redact .
 
 # ---- local development -----------------------------------------------------
+
+hooks: ## install the commit-msg hook into .git/hooks
+	install -m 0755 scripts/hooks/commit-msg "$$(git rev-parse --git-path hooks)/commit-msg"
 
 dev: ## sandbox server and Vite dev server, stopped together
 	./scripts/dev.sh

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Checks a commit message against CONTRIBUTING.md: no AI attribution lines,
+# and a subject line of at most 72 characters.
+# Install with `make hooks`.
+msg="$1"
+if grep -qiE 'Co-Authored-By|Generated with' "$msg"; then
+  echo "commit-msg: message contains a forbidden attribution line" >&2
+  exit 1
+fi
+subject=$(grep -v '^#' "$msg" | head -n 1)
+if [ "${#subject}" -gt 72 ]; then
+  echo "commit-msg: subject is ${#subject} characters; the limit is 72" >&2
+  exit 1
+fi

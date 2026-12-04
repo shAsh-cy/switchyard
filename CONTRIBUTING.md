@@ -152,8 +152,9 @@ location every worktree shares.
   explains why whenever the reason is not obvious.
 - One logical change per commit. Every commit builds and passes
   `make check-fast`.
-- No `Co-Authored-By` or "Generated with" lines. A local `commit-msg` hook
-  rejects them.
+- No `Co-Authored-By` or "Generated with" lines. The `commit-msg` hook in
+  `scripts/hooks/` rejects them and subjects over 72 characters; install it
+  once per clone with `make hooks`.
 - History on `main` is linear: rebase, then fast-forward. Never rewrite
   commits already on `main`.
 - Never commit build output (binaries, `dist`, `.wasm`), `node_modules`,
