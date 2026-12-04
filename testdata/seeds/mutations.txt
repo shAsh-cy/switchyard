@@ -1,18 +1,22 @@
 # Mutation seeds: the example seed of each mutation in docs/MUTATIONS.md,
 # found by make mutation-table. Format: see README.md in this directory.
+# Until the table is measured again, seeds whose meaning changed with the
+# drain, late-write, tenant, and partition changes are replaced by the first
+# detecting seed at or after the old one in the same search (M05, M08, M10),
+# and M11 to M15 use the first detecting seed from 1.
 # M01 (inbox replay only) is documented as undetected; seed 14000000099 was
 # its example when M01 also bypassed the state table, which is now M12.
 10000000071 swarm M02:I8   # state and outbox in separate commits
 13000000121 swarm M03:I7   # void without tombstone
 1000000040  swarm M04:I3   # late RESERVED accepted
-12000000085 swarm M05:I3   # cancel without tombstone
+12000000175 swarm M05:I3   # cancel without tombstone
 15000000106 swarm M06:I3   # result before durable commit
 2000000015  swarm M07:I6   # fingerprint ignored
-3000000022  swarm M08:I8   # fresh msg_id per retry
+3000000023  swarm M08:I8   # fresh msg_id per retry
 4000000029  swarm M09:I3   # torn WAL record accepted
-12000000101 swarm M10:I8   # timers not re-armed
+12000000109 swarm M10:I8   # timers not re-armed
 1           swarm M11:I9   # reversal reported as FAILED
 14000000099 swarm M12:I2   # repeated reserve or credit decided as new
-2           swarm M13:I5   # write before recovery lands after it
+2           swarm M13:I1   # write before recovery lands after it
 1           swarm M14:I10  # tenant ignored
 1           swarm M15:I10  # conflicting opening accepted

@@ -126,12 +126,13 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 		description: "The simulator's write-ahead-log store lets a write whose Update reported a crash land " +
 			"after the node has recovered, instead of fencing it. This mutates the simulator's storage " +
 			"test double; production stores must implement the same fence.",
-		expected: []string{"I2", "I3", "I5"},
+		expected: []string{"I1", "I2", "I3", "I5"},
 		notes: "Needs a late write (the crash family's storage faults) that lands after the node's " +
 			"restart. The rebuilt actor has already acted on state that the stale write then " +
 			"overwrites: a request applied again because its first application had not landed " +
-			"yet (I2), a credit applied after a void (I3), or a switch or PSP state that moves " +
-			"back from a terminal state (I5). Which invariant fires first depends on the write.",
+			"yet (I2), a credit applied after a void or a void after a credit (I3), a switch or " +
+			"PSP state that moves back from a terminal state (I5), or account balances that no " +
+			"longer match the postings (I1). Which invariant fires first depends on the write.",
 	},
 	mutation.M14: {
 		title:       "Tenant ignored",
