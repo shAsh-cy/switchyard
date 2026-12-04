@@ -33,7 +33,7 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 | Terminal status push (section 2) | P0 | done: ADR 0016 supersedes 0006; mutation M16 (pushed before the durable commit) caught by I5 in 20 of 20 searches; golden runs, corpora, fixtures, constants, and mutation table regenerated |
 | Focused story runs (4.1) | P0 | done: workload option in CLI, WASM, and URL parameters; `switchyard-sim stories` finds the shortest run per path from the trace; five stories of 49, 121, 167, 47, and 273 events (testdata/seeds/stories.txt) |
 | UI overhaul (section 5) | P0 | 5.2 design foundation merged (tokens for both themes, self-hosted Inter and JetBrains Mono, 28 KB; component set; bottom tab bar under 768 px; contrast tests on every token pair). 5.3 recorder and 5.4 other views merged: five-story strip, focus mode, labelled arrows with a distinct notify mark for the push, caption track, numbered freeze-frame steps; hunt rows per worker, gallery detection table with M01's ADR 0017 note, how-it-works transitions that play stories, sandbox states covered by e2e. 18 e2e specs pass; 356 web unit tests. 5.5 review loop next |
-| Server latency and benchmark method (section 3) | P1 | first pass merged: stage breakdown, five runs per level with median and range, round trips 28.1 to 14.4 (target 16 met), runtime and API Go benchmarks. Re-measure after the push in progress |
+| Server latency and benchmark method (section 3) | P1 | first pass merged: stage breakdown, five runs per level with median and range, round trips 28.1 to 14.4 (target 16 met), runtime and API Go benchmarks. Second pass after the push: the API's writes overlap the actors' commits (two commits off each payment's path); re-measured on a loaded machine, 2 of 4 targets met (see Server targets). Next: re-run `make bench` on a quiet machine |
 | Evidence gaps (4.2 to 4.4) | P1 | M01: new invariant I11 (reply stability) does not detect it; ADR 0017 keeps the inbox and records M01 as an equivalent mutation. Runs without a verdict: tight timeouts scaled retry and poll caps, so stuck payments re-sent every 2.5 ms; caps kept now (M08 seed 2: 5,000,001 events with no verdict, now 137,616 events and an I8 verdict). Stale rapid .fail file deleted. `make e2e` writes web/e2e/report.json (committed from the passing run at `524ae4a`: first playing frame 448.9 ms, WASM ready 720.6 ms, hunt 80.49 seeds/s, timeline frame mean 1.38 ms and p95 2 ms on 106,459 events). Final soak pending |
 | Coverage and duplication gates (section 6) | P1 | gates in `make coverage`, part of `make full`; first figures: Go 92.1% of statements in internal/ (only `internal/api/apitest` below 80%, at 78.6%), web engine 90.22% of lines, duplication Go 0.64% and TypeScript 0.19% (docs/QUALITY.md). Lighthouse median performance 93, accessibility 97 (budget 95, CI job added; not met yet) |
 | Group commit and idempotency in simulation (4.5) | P2 | not started |
@@ -154,11 +154,54 @@ targets now are, all checked by `make bench` in docs/BENCHMARKS.md:
 - p99 at concurrency 16 at most 100 ms;
 - database round trips per payment at most 16 (28.1 before this work).
 
-In the committed run only the round-trip target is met (14.4). The stage
-breakdown shows why the others are not: at concurrency 1 the PSP learns the
-outcome by polling, so terminal-to-response is about 30 ms at p50; at
-concurrency 16 the switch's queue and commit dominate. Both need fewer
-sequential commits or the switch's terminal push to the PSP.
+First pass (before the push, commit `cbf4d4f`): only the round-trip target
+was met (14.4). At concurrency 1 the PSP learned the outcome by polling, so
+terminal-to-response was 29.8 ms at p50; at concurrency 16 the switch's
+queue and commit dominated.
+
+Second pass (after the push, ADR 0016). With the push, the PSP no longer
+waits for a poll: terminal-to-response was the PSP's commit of the
+notification followed by the API's stored response and read-model write,
+two durable commits (10.1 ms at p50 in a short run). Changes:
+
+- The response is built once the switch's terminal transition is observed
+  (`runtime.Trail.Settled`). The stored response and the read model are
+  written while the PSP commits the same status, and the response still
+  leaves only after the PSP holds it (`psp-confirm` stage).
+- The read model takes the outcome from the switch's terminal transition,
+  in the same write, so the PSP's later transition leaves no extra write.
+- The payment row is written while the payment runs, not before it.
+- The commit floor now counts 10 sequential commits (9 actor, 1 API), down
+  from 11.
+
+Interleaved runs of the old and new binaries at concurrency 1, load about
+5 (`switchyard-load -duration 3s -runs 3 -concurrency 1,16 -warmup 1s`):
+terminal-to-response p50 11.3 and 12.3 ms before, 7.6 and 8.1 ms after.
+A larger API pool (`pool_max_conns=16`) gave no difference beyond the
+noise at concurrency 16 and was not adopted. No runtime change was made:
+an actor's next commit cannot overlap its previous one, because both write
+the same journal sequence and keys and must land in order, and the actor
+loop already starts the next drain as soon as a commit returns.
+
+Target table, `make bench` at commit `ec166ae` (docs/BENCHMARKS.md). The
+machine was not quiet: other jobs kept the one-minute load above 8 for 90
+minutes of waiting, and the run started at load 15.6, so commits took
+6.7 ms at p50 instead of about 4 ms.
+
+| Target | Limit | Measured | Verdict | Reason |
+|---|---|---|---|---|
+| Switch terminal commit to response, p50, concurrency 1 | 5 ms | 10.0 ms | not met | one PSP commit (`psp-confirm` 9.3 ms) remains on the path; under this load one commit alone exceeds 5 ms. 4.8 ms in a short run at load about 5 |
+| p50 at concurrency 1 | floor + 10 ms = 76.7 ms | 74.8 ms | met | |
+| p99 at concurrency 16 | 100 ms | 307.3 ms | not met | the switch's queue (32.3 ms p50) and commits (75.9 ms p50 over 4 commits) dominate; 93.7 ms in a short run at load about 3 before this pass |
+| Database round trips per payment | 16 | 14.4 | met | |
+
+What would help next, as protocol changes: the switch could report
+COMPLETED to the PSP right after the CREDIT_POSTED commit, since that state
+can only end COMPLETED, and send DebitCommit as cleanup. That removes the
+bank's commit and the switch's terminal commit from the path, two of nine
+actor commits, about 8 to 10 ms at concurrency 1 and more at 16, where
+each also waits in a queue; I5 would need to accept COMPLETED at
+CREDIT_POSTED.
 
 ## Review fixes (phase 3)
 
