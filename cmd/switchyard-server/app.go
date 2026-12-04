@@ -86,7 +86,7 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 		return err
 	}
 	a.log.Info("restored scenarios of payments in flight", "payments", restored)
-	a.api, err = api.New(api.Config{WebOrigin: cfg.WebOrigin}, api.Deps{
+	a.api, err = api.New(api.Config{WebOrigin: cfg.WebOrigin, TrustedProxyHops: cfg.ProxyHops}, api.Deps{
 		Protocol: a.sandbox, Correlator: a.sandbox.Client, Trails: a.sandbox.Tracker, Scenarios: a.sandbox.Scenarios,
 		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Idempotency: repo, Health: repo, Projection: a.projector,
 		Pepper: cfg.Pepper, Random: rand.Reader, Now: time.Now, Log: a.log,

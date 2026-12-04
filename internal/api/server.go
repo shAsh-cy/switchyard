@@ -83,6 +83,7 @@ type Server struct {
 	create  *limiter
 	perIP   *limiter
 	perKey  *limiter
+	pings   pingCache
 }
 
 // New validates cfg and deps and returns a Server.

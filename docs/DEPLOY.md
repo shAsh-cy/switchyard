@@ -69,7 +69,21 @@ CU-hours and 1 GB) comes to about $15 per month.
      `https://switchyard.pages.dev`. If the Pages project does not exist yet,
      enter its expected `https://<project>.pages.dev` origin and correct it
      later under the service's **Environment** settings.
-5. Apply. When the deploy is live, check
+5. The Blueprint sets `SWITCHYARD_TRUSTED_PROXY_HOPS=1`. The per-client
+   rate limits and the per-client sandbox cap then key each request by the
+   rightmost `X-Forwarded-For` entry (an IPv4 address, or the /64 of an
+   IPv6 address) instead of the connection's address, which on Render is
+   always the load balancer. This relies on the service being reachable
+   only through Render's load balancer, which Render's documentation
+   states, and on that load balancer appending the address it accepted
+   the connection from, which the Render pages under [Sources](#sources)
+   do not describe. Check it after the first deploy: once one address has
+   reached the sandbox cap (HTTP 429, `sandbox_limit`), a second address
+   on another network must still be able to create one. Put a CDN
+   or another proxy in front and the value must become the number of
+   proxies. Unset or 0, the header is ignored: correct for a server
+   reached directly, and on Render it puts every client in one bucket.
+6. Apply. When the deploy is live, check
    `curl https://<service>.onrender.com/healthz` and `/readyz`.
 
 The image (`deploy/Dockerfile`) is a static binary on a distroless nonroot

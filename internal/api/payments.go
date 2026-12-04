@@ -294,7 +294,8 @@ func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID) err
 // learned from its Pay to the switch or from its reply.
 func (s *Server) submit(ctx context.Context, c caller, rec IdemRecord, req paymentRequest) (core.TxnID, error) {
 	if err := s.deps.Scenarios.Expect(rec.Hash, req.scenario); err != nil {
-		return 0, retryLater(http.StatusTooManyRequests, CodeOverloaded, "too many scenario payments in flight", time.Second)
+		return 0, retryLater(http.StatusServiceUnavailable, CodeUnavailable,
+			"too many scenario payments are in flight; retry with the same Idempotency-Key", time.Second)
 	}
 	defer s.deps.Scenarios.Forget(rec.Hash)
 	events, stop := s.deps.Correlator.WatchKey(rec.Hash)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"container/list"
 	"sync"
 	"time"
 )
@@ -12,23 +13,28 @@ type Rate struct {
 }
 
 // limiter is a set of token buckets, one per key (an IP address or an API
-// key ID). It holds at most maxKeys buckets; when full it first forgets
-// buckets that have refilled completely, which behave like new ones.
+// key ID). It holds at most maxKeys buckets; a new key beyond that evicts
+// the least recently used bucket, so the table never refuses a key and
+// never grows past its bound. An evicted key starts again with a full
+// bucket if it returns, which takes maxKeys other keys used after it.
 type limiter struct {
 	mu      sync.Mutex
 	rate    Rate
 	maxKeys int
 	now     func() time.Time
-	buckets map[string]*bucket
+	buckets map[string]*list.Element
+	// lru orders the buckets from most (front) to least recently used.
+	lru list.List
 }
 
 type bucket struct {
+	key    string
 	tokens float64
 	last   time.Time
 }
 
 func newLimiter(rate Rate, maxKeys int, now func() time.Time) *limiter {
-	return &limiter{rate: rate, maxKeys: maxKeys, now: now, buckets: map[string]*bucket{}}
+	return &limiter{rate: rate, maxKeys: max(maxKeys, 1), now: now, buckets: map[string]*list.Element{}}
 }
 
 // allow takes one token for key. If none is left it returns false and how
@@ -37,14 +43,7 @@ func (l *limiter) allow(key string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	b, ok := l.buckets[key]
-	if !ok {
-		if len(l.buckets) >= l.maxKeys && !l.evict(now) {
-			return false, l.interval()
-		}
-		b = &bucket{tokens: float64(l.rate.Burst), last: now}
-		l.buckets[key] = b
-	}
+	b := l.bucket(key, now)
 	l.refill(b, now)
 	if b.tokens < 1 {
 		return false, time.Duration((1 - b.tokens) / l.rate.PerSecond * float64(time.Second))
@@ -53,25 +52,28 @@ func (l *limiter) allow(key string) (bool, time.Duration) {
 	return true, 0
 }
 
+// bucket returns key's bucket, marked as the most recently used, creating
+// it full and evicting the least recently used one if the table is full.
+func (l *limiter) bucket(key string, now time.Time) *bucket {
+	if e, ok := l.buckets[key]; ok {
+		l.lru.MoveToFront(e)
+		b, _ := e.Value.(*bucket)
+		return b
+	}
+	if len(l.buckets) >= l.maxKeys {
+		if oldest := l.lru.Back(); oldest != nil {
+			b, _ := l.lru.Remove(oldest).(*bucket)
+			delete(l.buckets, b.key)
+		}
+	}
+	b := &bucket{key: key, tokens: float64(l.rate.Burst), last: now}
+	l.buckets[key] = l.lru.PushFront(b)
+	return b
+}
+
 func (l *limiter) refill(b *bucket, now time.Time) {
 	if elapsed := now.Sub(b.last).Seconds(); elapsed > 0 {
 		b.tokens = min(float64(l.rate.Burst), b.tokens+elapsed*l.rate.PerSecond)
 	}
 	b.last = now
-}
-
-// evict forgets every full bucket and reports whether any was forgotten.
-func (l *limiter) evict(now time.Time) bool {
-	n := len(l.buckets)
-	for k, b := range l.buckets {
-		l.refill(b, now)
-		if b.tokens >= float64(l.rate.Burst) {
-			delete(l.buckets, k)
-		}
-	}
-	return len(l.buckets) < n
-}
-
-func (l *limiter) interval() time.Duration {
-	return time.Duration(float64(time.Second) / l.rate.PerSecond)
 }

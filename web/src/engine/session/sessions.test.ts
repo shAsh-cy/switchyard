@@ -51,7 +51,7 @@ describe("RecorderSession", () => {
     expect(s.cursor.get().frozenOn).toBe(v);
     expect(s.focus.get()).toBe(v);
     expect(s.chain.get()).toBe(true);
-    expect(s.explanation()?.text.headline).toMatch(/drove a balance negative/);
+    expect(s.explanation()?.text.headline).toMatch(/Credit applied after the debit was voided/);
     s.stepToCause();
     expect(s.cursor.get().seq).toBe(run.decoder.causeSeq(v));
     expect(s.focus.get()).toBe(run.decoder.causeSeq(v));

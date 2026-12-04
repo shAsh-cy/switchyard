@@ -22,6 +22,16 @@ services:
         value: "10000"
       - key: SWITCHYARD_ADDR
         value: ":10000"
+      # Per-client rate limits read the client address from the rightmost
+      # X-Forwarded-For entry. This relies on two things: Render's docs say
+      # a web service is not directly reachable from the internet, only
+      # through Render's load balancer, and that load balancer must append
+      # the address it accepted the connection from to X-Forwarded-For.
+      # If a CDN or another proxy is put in front, raise this to the number
+      # of proxies. With 0 the header is ignored and every client shares
+      # the load balancer's bucket. See docs/DEPLOY.md.
+      - key: SWITCHYARD_TRUSTED_PROXY_HOPS
+        value: "1"
       # The values below are prompted for once, at Blueprint creation, and
       # never stored in the repository.
       - key: SWITCHYARD_DATABASE_URL

@@ -33,3 +33,18 @@ matches `web/src/gen/mutations.json`, so update both together after
 
 `regressions.txt` holds seeds that once exposed a gap in the simulator or a
 bug, with the reason in its comments.
+
+## Golden results
+
+`golden.txt` is not a corpus file (`ReadCorpus` skips it). Each line pins
+one run: seed, profile, mutation (`-` for none), event count, SHA-256 of the
+trace file, and state hash. `TestGolden` in `cmd/internal/world` reruns each
+line (mutation lines only with `-tags mutation`) and requires the same
+results. After a change that is meant to alter what seeds do, regenerate it
+with
+
+```sh
+go test -tags mutation ./cmd/internal/world -run TestGolden -update
+```
+
+and say in the commit message why the results changed.

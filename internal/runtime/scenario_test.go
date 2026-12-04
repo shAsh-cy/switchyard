@@ -97,6 +97,57 @@ func TestScenarioEndsWhenRemitterSettles(t *testing.T) {
 	}
 }
 
+// TestScenarioEndsOnEveryOutcome checks that the registry forgets a
+// payment however it ends, including the paths without a commit or void
+// reply: a declined reserve and a failure before any bank is contacted.
+func TestScenarioEndsOnEveryOutcome(t *testing.T) {
+	declined := msg(core.MsgReserveReply, core.BankNode(0), core.NodeSwitch)
+	declined.Result = core.ResultDeclined
+	failed := msg(core.MsgStatusReply, core.NodeSwitch, core.NodePSP)
+	failed.Status = core.StatusFailed
+	ends := map[string]core.Message{
+		"commit":           msg(core.MsgCommitReply, core.BankNode(0), core.NodeSwitch),
+		"void":             msg(core.MsgVoidReply, core.BankNode(0), core.NodeSwitch),
+		"declined reserve": declined,
+		"terminal status":  failed,
+	}
+	for name, end := range ends {
+		s := bound(t, runtime.ScenarioCreditResultLost)
+		if s.Pending() != 1 {
+			t.Fatalf("%s: %d pending before the outcome", name, s.Pending())
+		}
+		s.Intercept(end, nil)
+		if s.Pending() != 0 {
+			t.Errorf("%s: scenario still registered after the outcome", name)
+		}
+	}
+	pending := msg(core.MsgStatusReply, core.NodeSwitch, core.NodePSP)
+	pending.Status = core.StatusPending
+	s := bound(t, runtime.ScenarioCreditResultLost)
+	s.Intercept(pending, nil)
+	if s.Pending() != 1 {
+		t.Error("a PENDING status ended the scenario")
+	}
+}
+
+// TestScenarioCapacityCountsBoundPayments checks that a full registry
+// refuses a new scenario instead of accepting it and running the payment
+// without it.
+func TestScenarioCapacityCountsBoundPayments(t *testing.T) {
+	s := runtime.NewScenarios(1)
+	if err := s.Expect(scKey, runtime.ScenarioCreditResultLost); err != nil {
+		t.Fatal(err)
+	}
+	s.Intercept(pay(), nil)
+	if err := s.Expect(scKey+1, runtime.ScenarioCreditResultLost); !errors.Is(err, runtime.ErrScenarioCapacity) {
+		t.Fatalf("Expect with a bound payment filling the registry = %v, want ErrScenarioCapacity", err)
+	}
+	s.Intercept(msg(core.MsgCommitReply, core.BankNode(0), core.NodeSwitch), nil)
+	if err := s.Expect(scKey+1, runtime.ScenarioCreditResultLost); err != nil {
+		t.Fatalf("Expect after the payment settled = %v", err)
+	}
+}
+
 func TestScenarioOtherPaymentsUntouched(t *testing.T) {
 	s := bound(t, runtime.ScenarioCreditResultLost)
 	other := msg(core.MsgCreditReply, core.BankNode(1), core.NodeSwitch)

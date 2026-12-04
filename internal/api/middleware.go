@@ -1,7 +1,6 @@
 package api
 
 import (
-	"net"
 	"net/http"
 	"strconv"
 )
@@ -48,29 +47,20 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-// limitIP applies the per-IP token bucket to every request except the
-// health probes, which orchestrators call often from one address.
+// limitIP applies the per-address token bucket to every request except the
+// health probes, which orchestrators call often from one address. /healthz
+// does no I/O, and /readyz reaches the database at most once per
+// pingCacheTTL whatever its request rate.
 func (s *Server) limitIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if ok, after := s.perIP.allow(clientIP(r)); !ok {
+		if ok, after := s.perIP.allow(s.clientAddr(r)); !ok {
 			writeProblem(w, retryLater(http.StatusTooManyRequests, CodeRateLimited, "too many requests from this address", after))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// clientIP returns the host part of the connection's remote address.
-// Forwarding headers are ignored: they can be forged unless a trusted proxy
-// sets them, and no proxy is configured.
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }

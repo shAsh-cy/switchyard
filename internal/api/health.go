@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -17,20 +18,49 @@ func (s *Server) healthz(w http.ResponseWriter, _ *http.Request) error {
 	return nil
 }
 
+// pingCacheTTL is how long /readyz reuses a database ping's result, so
+// that requests to it, which skip the per-address rate limit, reach the
+// database at most once per interval.
+const pingCacheTTL = time.Second
+
+// pingCache remembers the last database ping. The mutex is held during a
+// ping, so concurrent probes wait for one ping instead of sending many.
+type pingCache struct {
+	mu   sync.Mutex
+	at   time.Time
+	err  error
+	done bool
+}
+
 // readyz handles GET /readyz: the database answers and every actor has
 // recovered.
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) error {
 	if !s.deps.Protocol.Ready() {
 		return notReady
 	}
-	ctx, cancel := s.storeCtx(r.Context())
-	defer cancel()
-	if err := s.deps.Health.Ping(ctx); err != nil {
+	if err := s.ping(r.Context()); err != nil {
 		s.deps.Log.Warn("readiness: database unreachable", "err", err)
 		return notReady
 	}
 	writeJSON(w, http.StatusOK, healthOK)
 	return nil
+}
+
+// ping pings the database unless a ping finished within pingCacheTTL, and
+// returns that ping's result.
+func (s *Server) ping(ctx context.Context) error {
+	c := &s.pings
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := s.deps.Now()
+	if c.done && !now.Before(c.at) && now.Sub(c.at) < pingCacheTTL {
+		return c.err
+	}
+	ctx, cancel := s.storeCtx(context.WithoutCancel(ctx))
+	defer cancel()
+	c.err = s.deps.Health.Ping(ctx)
+	c.at, c.done = s.deps.Now(), true
+	return c.err
 }
 
 // Cleanup deletes every expired sandbox with its key, accounts, payments,

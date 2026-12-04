@@ -46,7 +46,8 @@ func (e CorpusEntry) Options() (Options, error) {
 // and mutation.
 const corpusFields = 3
 
-// ReadCorpus parses every *.txt file in dir, in file name order. A directory
+// ReadCorpus parses every *.txt file in dir but GoldenFile, in file name
+// order. A directory
 // without corpus files is an error, so that a moved directory cannot make a
 // test pass vacuously.
 func ReadCorpus(dir string) ([]CorpusEntry, error) {
@@ -59,6 +60,9 @@ func ReadCorpus(dir string) ([]CorpusEntry, error) {
 	}
 	var out []CorpusEntry
 	for _, name := range files {
+		if filepath.Base(name) == GoldenFile {
+			continue
+		}
 		body, err := os.ReadFile(filepath.Clean(name))
 		if err != nil {
 			return nil, fmt.Errorf("corpus: %w", err)
@@ -128,3 +132,7 @@ func validInvariant(s string) bool {
 	n, err := strconv.Atoi(rest)
 	return ok && err == nil && n >= int(core.InvI1) && n <= int(core.InvI10)
 }
+
+// GoldenFile names the file of pinned run results in the seed directory. It
+// has its own format, so ReadCorpus skips it.
+const GoldenFile = "golden.txt"

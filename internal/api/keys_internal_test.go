@@ -73,13 +73,18 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("token not refilled")
 	}
 	l.allow("b")
-	// The table is full of partly used buckets: a third key is refused.
-	if ok, _ := l.allow("c"); ok {
-		t.Fatal("limiter grew past its key limit")
-	}
-	now = now.Add(time.Hour) // every bucket refills and can be forgotten
+	// The table is full of partly used buckets: a third key evicts the least
+	// recently used one, "a", instead of being refused.
 	if ok, _ := l.allow("c"); !ok {
-		t.Fatal("full buckets were not evicted")
+		t.Fatal("a new key was refused because the table is full")
+	}
+	if len(l.buckets) != 2 || l.buckets["a"] != nil {
+		t.Fatalf("limiter holds %d buckets, a kept: %v", len(l.buckets), l.buckets["a"] != nil)
+	}
+	// "b" was used more recently than "a", so it keeps its drained bucket.
+	l.allow("b")
+	if ok, _ := l.allow("b"); ok {
+		t.Fatal("the most recently used bucket was evicted")
 	}
 }
 

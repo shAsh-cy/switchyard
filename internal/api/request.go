@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -88,5 +89,67 @@ func decodeProblem(err error) *Problem {
 		return problem(http.StatusRequestEntityTooLarge, CodePayloadTooLarge,
 			fmt.Sprintf("request body exceeds %d bytes", tooLarge.Limit))
 	}
-	return problem(http.StatusBadRequest, CodeBadRequest, "request body is not valid JSON for this operation: "+err.Error())
+	return problem(http.StatusBadRequest, CodeBadRequest, decodeDetail(err))
+}
+
+// decodeDetail describes a decoding error in terms of the JSON document
+// only. The decoder's own messages name Go types and struct fields, which
+// are internal.
+func decodeDetail(err error) string {
+	var typeErr *json.UnmarshalTypeError
+	var syntaxErr *json.SyntaxError
+	switch {
+	case errors.As(err, &typeErr) && typeErr.Field != "":
+		return fmt.Sprintf("field %q must be %s, not %s", typeErr.Field, jsonType(typeErr.Type), jsonValue(typeErr.Value))
+	case errors.As(err, &typeErr):
+		return "request body must be a JSON object"
+	case errors.As(err, &syntaxErr):
+		return fmt.Sprintf("request body is not valid JSON (error at byte %d)", syntaxErr.Offset)
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "request body is empty or ends before the JSON object does"
+	}
+	if field, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		return "unknown field " + field
+	}
+	return "request body is not valid JSON for this operation"
+}
+
+// jsonType names the JSON type that a Go destination type accepts.
+func jsonType(t reflect.Type) string {
+	if t == nil {
+		return "a different JSON type"
+	}
+	k := t.Kind()
+	switch {
+	case k >= reflect.Int && k <= reflect.Uint64:
+		return "an integer"
+	case k == reflect.Float32 || k == reflect.Float64:
+		return "a number"
+	case k == reflect.String:
+		return "a string"
+	case k == reflect.Bool:
+		return "true or false"
+	case k == reflect.Slice || k == reflect.Array:
+		return "an array"
+	case k == reflect.Map || k == reflect.Struct:
+		return "an object"
+	default:
+		return "a different JSON type"
+	}
+}
+
+// jsonValue turns the decoder's description of the value it found, such as
+// "string" or "number 1.5", into plain words.
+func jsonValue(v string) string {
+	kind, _, _ := strings.Cut(v, " ")
+	switch kind {
+	case "number", "string":
+		return "a " + kind
+	case "array", "object":
+		return "an " + kind
+	case "bool":
+		return "true or false"
+	default:
+		return "another JSON type"
+	}
 }

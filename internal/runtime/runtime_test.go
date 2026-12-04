@@ -3,6 +3,7 @@ package runtime_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -28,7 +29,10 @@ type echo struct {
 
 var errEcho = errors.New("echo: asked to fail")
 
-func (e *echo) Recover() error { return nil }
+// Recover loads the store, as every protocol actor does.
+func (e *echo) Recover() error {
+	return e.env.Store.Load(func(core.Key, []byte) error { return nil })
+}
 
 func (e *echo) Handle(m *core.Message) error {
 	if m.Kind == core.MsgStatus {
@@ -55,13 +59,34 @@ func (e *echo) Fire(t core.Timer) error {
 	return nil
 }
 
-// countingStore wraps memstore, counts Updates, and fails the next n.
+// countingStore wraps memstore, counts Updates, and fails the next n. It is
+// a runtime.Fencer and logs every Fence and Load in order.
 type countingStore struct {
 	mu      sync.Mutex
 	inner   *memstore.Store
 	updates int
 	ops     []int
 	failN   int
+	// failFences fails the next n calls of Fence.
+	failFences int
+	calls      []string
+}
+
+func (s *countingStore) Fence() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = append(s.calls, "fence")
+	if s.failFences > 0 {
+		s.failFences--
+		return errDisk
+	}
+	return nil
+}
+
+func (s *countingStore) log() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.calls...)
 }
 
 var errDisk = errors.New("disk on fire")
@@ -78,7 +103,12 @@ func (s *countingStore) Update(b *core.Batch) error {
 	return s.inner.Update(b)
 }
 
-func (s *countingStore) Load(v func(core.Key, []byte) error) error { return s.inner.Load(v) }
+func (s *countingStore) Load(v func(core.Key, []byte) error) error {
+	s.mu.Lock()
+	s.calls = append(s.calls, "load")
+	s.mu.Unlock()
+	return s.inner.Load(v)
+}
 
 func (s *countingStore) Journal(v func(uint64, []byte) error) error { return s.inner.Journal(v) }
 
@@ -258,6 +288,35 @@ func TestFailedCommitDropsEffectsAndRebuilds(t *testing.T) {
 	}
 	if h.clock.Pending() != 0 {
 		t.Fatal("a timer armed in the failed drain was scheduled")
+	}
+}
+
+// TestRebuildFencesBeforeLoad checks that every recovery fences the store
+// before the actor loads it, so a commit of the failed incarnation that is
+// still in flight cannot land after the load, and that a failed Fence
+// builds no actor.
+func TestRebuildFencesBeforeLoad(t *testing.T) {
+	h := newHarness(t, runtime.Config{})
+	h.store.failN = 1
+	h.store.failFences = 1
+	h.admit(t, core.Message{ID: 1, Txn: 1, Kind: core.MsgClientPay})
+	h.start()
+	// The first Fence fails; the retry waits for the backoff timer.
+	select {
+	case <-h.clock.Armed():
+	case <-time.After(testTimeout):
+		t.Fatal("no backoff after the failed Fence")
+	}
+	h.clock.AdvanceToNext()
+	h.rec.awaitRestart(t)
+	h.admit(t, core.Message{ID: 2, Txn: 2, Kind: core.MsgClientPay})
+	h.rec.await(t)
+	want := "[fence fence load fence load]"
+	if got := fmt.Sprint(h.store.log()); got != want {
+		t.Fatalf("storage calls = %s, want %s", got, want)
+	}
+	if h.builds.Load() != 2 {
+		t.Fatalf("factory calls = %d, want 2", h.builds.Load())
 	}
 }
 

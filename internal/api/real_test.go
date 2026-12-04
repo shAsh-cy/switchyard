@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
@@ -52,6 +53,40 @@ func checkScenarioPayees(t *testing.T, e *env) {
 			}
 		})
 	}
+}
+
+// TestScenarioRegistryFreedAndBounded runs a scenario payment that fails
+// on a declined reserve, which has no commit or void reply, and checks
+// that the registry forgets it; then fills the registry and checks that a
+// scenario payment is refused with a retryable 503 rather than run without
+// its scenario, while a normal payment still runs.
+func TestScenarioRegistryFreedAndBounded(t *testing.T) {
+	e := newEnvOn(t, api.Config{}, memrepo.New(), runtimetest.RealRoles())
+	sb := e.sandbox()
+	payer, payee := sb.Accounts[0].ID, sb.Accounts[4].ID
+	pay := func(idem string, amount int64, scenario string) *httptest.ResponseRecorder {
+		h := bearer(sb.APIKey)
+		h["Idempotency-Key"] = idem
+		return e.do(request{method: http.MethodPost, path: "/v1/payments?wait=0", header: h,
+			body: payBody(payer, payee, amount, scenario)})
+	}
+	rec := pay("declined", int64(api.DefaultOpening)*2, "credit_timeout")
+	expect(t, rec, http.StatusOK, "")
+	txn, _ := api.ParsePayment(decode[payment](t, rec).ID)
+	e.d.Settle(t, txn)
+	if n := e.d.Scenarios.Pending(); n != 0 {
+		t.Fatalf("%d scenario payments still registered after the payment failed", n)
+	}
+	filled := 0
+	for e.d.Scenarios.Expect(core.IdemKey(1_000_000+filled), runtime.ScenarioCreditTimeout) == nil {
+		filled++
+	}
+	rec = pay("full", 100, "credit_timeout")
+	expect(t, rec, http.StatusServiceUnavailable, "unavailable")
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatal("no Retry-After on a full scenario registry")
+	}
+	expect(t, pay("normal", 100, "none"), http.StatusOK, "")
 }
 
 func hasState(ts []transition, state string) bool {

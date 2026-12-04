@@ -21,7 +21,12 @@ type Config struct {
 	WebOrigin string
 	// SandboxTTL is the lifetime of a sandbox.
 	SandboxTTL time.Duration
-	// SandboxesPerOrigin caps the live sandboxes created from one IP.
+	// TrustedProxyHops is the number of reverse proxies in front of the
+	// server that append to X-Forwarded-For. 0, the default, ignores the
+	// header and keys clients by the connection's address. See clientAddr.
+	TrustedProxyHops int
+	// SandboxesPerOrigin caps the live sandboxes created from one client
+	// address (one IPv4 address or IPv6 /64).
 	SandboxesPerOrigin int
 	// AccountsPerSandbox caps the accounts of a sandbox.
 	AccountsPerSandbox int
@@ -40,9 +45,9 @@ type Config struct {
 	SubmitTimeout time.Duration
 	// StoreTimeout bounds each repository call.
 	StoreTimeout time.Duration
-	// CreateRate limits sandbox creation per IP.
+	// CreateRate limits sandbox creation per client address.
 	CreateRate Rate
-	// IPRate limits all requests per IP.
+	// IPRate limits all requests per client address.
 	IPRate Rate
 	// KeyRate limits authenticated requests per API key.
 	KeyRate Rate
