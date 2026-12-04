@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,15 +32,27 @@ const pageRows = 512
 // Store is a core.Storage for one actor, identified by (namespace, node),
 // on a shared pool. Many Stores, for different nodes and namespaces, may
 // share one pool and one database. The Store must be the only writer of its
-// (namespace, node); it holds no state of its own, so a new Store for the
-// same pair continues where the previous one stopped.
+// (namespace, node). Its only state is its fencing generation (see Fence),
+// so a new Store for the same pair continues where the previous one stopped
+// and fences it off.
 type Store struct {
 	pool          *pgxpool.Pool
 	namespace     int64
 	node          int16
 	updateTimeout time.Duration
 	readTimeout   time.Duration
+	// generation is the node generation this Store writes as, 0 until its
+	// first Fence.
+	generation atomic.Int64
 }
+
+// ErrFenced reports an Update refused because a later Fence of the same
+// node, by this Store or another, replaced the generation it was writing
+// as. The batch was not applied.
+var ErrFenced = errors.New("pgstore: writer fenced by a newer generation")
+
+// fencedCode is the SQLSTATE that storage_check_generation raises.
+const fencedCode = "SYF01"
 
 // Option configures a Store.
 type Option func(*Store)
@@ -70,15 +84,45 @@ func New(pool *pgxpool.Pool, namespace int64, node core.NodeID, opts ...Option) 
 	return s
 }
 
-// Update applies b as one statement, which is one transaction sent in one
-// network round trip. When it returns nil the batch is committed with the
-// server's synchronous_commit setting, which ParsePoolConfig sets to on.
-// When the commit's outcome is unknown, for example because the connection
-// was lost after the statement was sent, the error wraps core.ErrCrashed.
-// Any other error means the batch was not applied.
+// Fence makes this Store the node's only writer: it increments the node's
+// generation and writes as the new one from then on. The increment waits
+// for every transaction of an earlier generation that has passed its
+// generation check, so such a transaction is durable or rolled back before
+// Fence returns; one that has not yet passed the check fails with
+// ErrFenced. Call Fence before loading the node's state to recover it, so
+// that no batch written before the recovery can become durable after it.
+// Fence is one round trip.
+//
+// Update fences a Store that has never been fenced, so a Store used without
+// Fence still writes as a generation of its own, but only a Fence before
+// Load gives the guarantee above.
+func (s *Store) Fence() error {
+	ctx, cancel := context.WithTimeout(context.Background(), s.updateTimeout)
+	defer cancel()
+	var gen int64
+	if err := s.pool.QueryRow(ctx, fenceSQL, pgx.QueryExecModeExec, s.namespace, s.node).Scan(&gen); err != nil {
+		return fmt.Errorf("pgstore: fence: %w", err)
+	}
+	s.generation.Store(gen)
+	return nil
+}
+
+// Update applies b as one transaction sent in one network round trip: the
+// generation check of Fence and the batch's statement, pipelined before a
+// single Sync, so they commit or fail together. When it returns nil the
+// batch is committed with the server's synchronous_commit setting, which
+// ParsePoolConfig sets to on. When the commit's outcome is unknown, for
+// example because the connection was lost after the statement was sent,
+// the error wraps core.ErrCrashed. Any other error means the batch was not
+// applied; ErrFenced means a later generation has taken over the node.
 func (s *Store) Update(b *core.Batch) error {
 	if b.Len() == 0 {
 		return nil
+	}
+	if s.generation.Load() == 0 {
+		if err := s.Fence(); err != nil {
+			return fmt.Errorf("pgstore: update not applied: %w", err)
+		}
 	}
 	args := collapse(b)
 	ctx, cancel := context.WithTimeout(context.Background(), s.updateTimeout)
@@ -92,20 +136,29 @@ func (s *Store) Update(b *core.Batch) error {
 	if err != nil {
 		return fmt.Errorf("pgstore: update: encode: %w", err)
 	}
-	_, err = conn.Conn().PgConn().ExecParams(ctx, updateSQL, params, updateParamOIDs, binaryFormat, nil).Close()
+	check, err := encodeCheck(conn.Conn().TypeMap(), params, s.generation.Load())
 	if err != nil {
+		return fmt.Errorf("pgstore: update: encode: %w", err)
+	}
+	var batch pgconn.Batch
+	batch.ExecParams(checkGenerationSQL, check, checkParamOIDs, binaryFormat, nil)
+	batch.ExecParams(updateSQL, params, updateParamOIDs, binaryFormat, nil)
+	if _, err := conn.Conn().PgConn().ExecBatch(ctx, &batch).ReadAll(); err != nil {
 		return commitError(err)
 	}
 	return nil
 }
 
-// commitError classifies a failed update statement. The server reports an
-// error only for a statement it rolled back, and an error raised before any
-// byte was sent cannot have applied anything. Every other failure, such as a
+// commitError classifies a failed update. The server reports an error only
+// for a transaction it rolled back, and an error raised before any byte was
+// sent cannot have applied anything. Every other failure, such as a
 // connection lost or a deadline reached while waiting for the reply, leaves
 // the outcome unknown.
 func commitError(err error) error {
 	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == fencedCode {
+		return fmt.Errorf("pgstore: update not applied: %w: %w", ErrFenced, err)
+	}
 	if errors.As(err, &pgErr) || pgconn.SafeToRetry(err) {
 		return fmt.Errorf("pgstore: update not applied: %w", err)
 	}

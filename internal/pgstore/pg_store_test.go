@@ -95,7 +95,7 @@ func TestConcurrentNodes(t *testing.T) {
 
 // TestUpdateIsOneRoundTrip counts the client's write flights on the socket:
 // every Update on an open connection, whatever its size, must be exactly
-// one.
+// one. Fence, which a recovering actor runs once before Load, is one more.
 func TestUpdateIsOneRoundTrip(t *testing.T) {
 	var m meter
 	pool := meteredPool(t, &m)
@@ -105,6 +105,13 @@ func TestUpdateIsOneRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(pool, nextNamespace(), core.NodePSP)
+	before := m.count()
+	if err := s.Fence(); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.count() - before; got != 1 {
+		t.Fatalf("Fence took %d round trips, want 1", got)
+	}
 	var b core.Batch
 	for i := range 20 {
 		b.Reset()

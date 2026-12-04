@@ -34,6 +34,31 @@ SELECT $1, $2,
     a.record
 FROM unnest($8::bytea[]) WITH ORDINALITY AS a(record, ord)`
 
+// fenceSQL increments the node's generation, creating it at 1, and returns
+// the new value. Its row lock waits for every transaction that holds the
+// share lock taken by checkGenerationSQL.
+const fenceSQL = `INSERT INTO storage_node (namespace, node, generation) VALUES ($1, $2, 1)
+ON CONFLICT (namespace, node) DO UPDATE SET generation = storage_node.generation + 1
+RETURNING generation`
+
+// checkGenerationSQL runs before updateSQL in the same transaction. It
+// share-locks the node's row if the row still holds generation $3 and
+// fails with SQLSTATE SYF01 otherwise (migration 0002).
+const checkGenerationSQL = `SELECT storage_check_generation($1, $2, $3)`
+
+// checkParamOIDs are the types of checkGenerationSQL's parameters.
+var checkParamOIDs = []uint32{pgtype.Int8OID, pgtype.Int2OID, pgtype.Int8OID}
+
+// encodeCheck returns checkGenerationSQL's parameters: the namespace and
+// node already encoded as updateSQL's first two parameters, and gen.
+func encodeCheck(m *pgtype.Map, params [][]byte, gen int64) ([][]byte, error) {
+	buf, err := m.Encode(pgtype.Int8OID, pgtype.BinaryFormatCode, gen, nil)
+	if err != nil {
+		return nil, fmt.Errorf("generation: %w", err)
+	}
+	return [][]byte{params[0], params[1], buf}, nil
+}
+
 // updateParamOIDs are the types of updateSQL's parameters. Sending them
 // explicitly lets the statement run without a describe round trip.
 var updateParamOIDs = []uint32{
