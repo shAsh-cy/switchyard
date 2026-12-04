@@ -6,7 +6,7 @@ re-verified by full-scan auditors that read the live actors' views
 (`core.BankView`, `core.SwitchView`, `core.PSPView`) every N events and at the
 end of the run. The auditors exist to validate the incremental checkers: if
 they disagree, that is itself reported as a violation of the invariant
-concerned.
+concerned. I11 is also checked after every event, without an auditor.
 
 I7 to I9 are checked at quiescence: after the heal phase, once every payment
 is terminal and the run has drained (no message to a protocol node, no timer,
@@ -15,7 +15,7 @@ has elapsed. Draining first matters: a duplicated, delayed, or reordered
 message still in flight when the payments settle can still post, and the
 audit must see its effect.
 
-`internal/invariant` implements I1 to I9. Each has a unit test that feeds a
+`internal/invariant` implements I1 to I9 and I11. Each has a unit test that feeds a
 hand-built event sequence that violates it. I10 needs to know what the
 client asked for (which tenant a payment names, and the terms of each
 opening), which no event carries, so the simulated client in `internal/sim`
@@ -185,3 +185,24 @@ Why: the bank refuses a `DebitReserve` or `Credit` whose tenant is not the
 account's (`UNKNOWN_ACCOUNT`), and answers an `OpenAccount` for an existing
 account `OPENED` only when tenant and opening balance match
 (docs/PROTOCOL.md section 5).
+
+## I11 Reply stability
+
+A bank never answers the same request, the same `(sender, msg_id)`, two
+different ways.
+
+Incremental check: remember the first reply a bank sends for each request:
+payment-step replies keyed by transaction and step (their `msg_id` is
+`MsgIDFor(txn, step)`; a reply with any other `msg_id` names no request the
+switch made and is skipped), `OpenReply` keyed by the client's request id.
+A later reply from the same bank to the same request whose kind, result,
+reason, or amount differs is a violation. No view holds past replies, so
+there is no auditor.
+
+Why: the bank's inbox replays the recorded reply of a request it already
+applied, byte for byte. The per-transaction state table also answers every
+repeat with the reply it first gave, because it records the result, reason,
+and amount it decided (docs/PROTOCOL.md section 5). Either mechanism alone
+is enough: mutation M01 removes the inbox replay and I11 does not fire
+(ADR 0017). A state-table cell that answered a repeat differently would be
+masked by the inbox for exact duplicates and caught by I11 without it.

@@ -73,6 +73,7 @@ var invariantNames = nameTable{
 	InvI3: "I3 atomicity", InvI4: "I4 no overdraft", InvI5: "I5 stable outcomes",
 	InvI6: "I6 idempotency", InvI7: "I7 conservation", InvI8: "I8 terminality",
 	InvI9: "I9 outcome agreement", InvI10: "I10 tenant isolation",
+	InvI11: "I11 reply stability",
 }
 
 var timerNames = nameTable{
