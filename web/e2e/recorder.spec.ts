@@ -272,6 +272,8 @@ test("captures the recorder states at three widths in both themes", async ({ pag
   const bug = story("bug");
   const focusUrl = `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.47)}&txn=${timeout.focusTxn}`;
   const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  // The bug story runs five payments, so drawing all traffic adds the other four behind the focused one.
+  const trafficUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${Math.floor(violationSeq(bug) * 0.8)}&txn=${bug.focusTxn}`;
   const widths = [
     { width: 1440, height: 900 },
     { width: 1366, height: 768 },
@@ -294,16 +296,18 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await page.waitForTimeout(1200);
       await shot("default", width, theme);
 
-      await page.goto(focusUrl);
+      await page.goto(trafficUrl);
       await expect(page.getByTestId("caption")).not.toBeEmpty();
-      await expect(page.getByTestId("all-traffic")).toHaveAttribute("aria-pressed", "false");
+      await expect(page.getByTestId("traffic-only")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("traffic-all")).toHaveAttribute("aria-pressed", "false");
       await shot("focus", width, theme);
       // Every part of the recorder fits the width, with no sideways scrolling.
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, `${width} ${theme}`).toBeLessThanOrEqual(0);
 
-      await page.getByTestId("all-traffic").click();
-      await expect(page.getByTestId("all-traffic")).toHaveAttribute("aria-pressed", "true");
+      await page.getByTestId("traffic-all").click();
+      await expect(page.getByTestId("traffic-all")).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("traffic-only")).toHaveAttribute("aria-pressed", "false");
       await shot("all", width, theme);
 
       // The caption track: Next moves the playhead to the next step of the story.
@@ -322,7 +326,10 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await page.goto(bugUrl);
       const card = page.getByTestId("violation-card");
       await expect(card).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
+      // On a phone the violation is named above the timeline, before the card further down.
+      if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
       await shot("freeze-frame", width, theme);
+
       const first = card.getByTestId("violation-step-1");
       const label = (await first.getAttribute("aria-label")) ?? "";
       const target = /event (\d+)/.exec(label)?.[1] ?? "";

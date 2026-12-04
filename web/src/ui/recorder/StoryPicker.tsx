@@ -16,12 +16,14 @@ export interface StoryPickerProps {
  */
 export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: StoryPickerProps) {
   return (
-    <nav aria-label="Recorded stories" className="min-w-0 space-y-1" data-testid="stories">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="ui-label">Stories</span>
-        <ol className="flex min-w-0 flex-wrap gap-2">
+    <nav aria-label="Recorded stories" className="min-w-0 max-w-full space-y-1" data-testid="stories">
+      {/* On phones the stories scroll sideways in one row, so the timeline stays near the top. */}
+      <div className="flex min-w-0 items-center gap-2 sm:flex-wrap">
+        <span className="ui-label mb-0 shrink-0">Stories</span>
+        <ol className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" data-testid="story-list">
           {stories.map((s, i) => (
-            <li key={s.id} className="min-w-0">
+            <li key={s.id} className="min-w-0 shrink-0 sm:shrink">
+
               <Button
                 size="sm"
                 aria-pressed={current === s.id}

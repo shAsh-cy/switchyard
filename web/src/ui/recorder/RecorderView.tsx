@@ -19,7 +19,8 @@ import { StoryPicker } from "./StoryPicker.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
-import { Button, Card } from "../components/index.ts";
+import { Button, Card, Shape, TextButton } from "../components/index.ts";
+import type { SeqRange } from "../../engine/timeline/viewport.ts";
 
 const TABLE_ID = "event-table";
 const LEGEND_ID = "timeline-legend";
@@ -184,6 +185,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const narrow = useMediaQuery("(max-width: 640px)");
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
+  const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
   const allTraffic = useStore(allTrafficStore);
   const [legend, setLegend] = useState(() => window.matchMedia("(min-width: 1024px) and (min-height: 860px)").matches);
   const lanes = useMemo(() => run.model.lanesFor(cursor.selectedTxn), [run, cursor.selectedTxn]);
@@ -213,6 +215,12 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     return freezeSteps(run.decoder, caps, run.index.causalChain(frozen.seq), frozen.text.cites);
   }, [frozen, run, txn, captions]);
   const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
+  // The freeze-frame fits its whole numbered chain, first step to last, into the timeline.
+  const chainRange = useMemo<SeqRange | null>(() => {
+    if (steps === null || steps.length === 0) return null;
+    const seqs = steps.map((s) => s.seq);
+    return { from: Math.min(...seqs), to: Math.max(...seqs) };
+  }, [steps]);
 
   // Mirror the paused frame into the address bar so a reload reproduces it.
   useEffect(() => {
@@ -262,13 +270,28 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => `${l.label} (${l.role})`).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
-  const below = legend ? 236 : 196;
+  const below = legend ? 256 : 216;
   const height = narrow ? 320 : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
 
   return (
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
+          {narrow && frozen !== null && (
+            <p className="flex items-start gap-2 text-sm font-semibold text-violation" data-testid="violation-banner">
+              <span className="mt-1"><Shape tone="violation" size={10} /></span>
+              <span className="min-w-0 flex-1">
+                {frozen.text.headline}{" "}
+                <TextButton
+                  onClick={() => {
+                    document.getElementById("violation-title")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+                  }}
+                >
+                  How it happened
+                </TextButton>
+              </span>
+            </p>
+          )}
           <div ref={topRef}>
           <Timeline
             model={run.model}
@@ -285,11 +308,13 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             allTraffic={allTrafficStore}
             fit={fitStore}
             steps={stepNumbers}
+            fitTo={chainRange}
+            visible={visibleStore}
             animate={!reduced}
             onPick={goTo}
           />
           </div>
-          <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} />
+          <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />
           <Transport
             run={run}
             cursor={cursor}
@@ -354,7 +379,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
-          <EventTable id={TABLE_ID} session={recorder} run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} height={narrow ? 320 : 500} />
+          <EventTable id={TABLE_ID} session={recorder} run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />
+
         </section>
       </div>
     </>
