@@ -15,8 +15,11 @@ has elapsed. Draining first matters: a duplicated, delayed, or reordered
 message still in flight when the payments settle can still post, and the
 audit must see its effect.
 
-`internal/invariant` implements them. Each invariant has a unit test that
-feeds a hand-built event sequence that violates it.
+`internal/invariant` implements I1 to I9. Each has a unit test that feeds a
+hand-built event sequence that violates it. I10 needs to know what the
+client asked for (which tenant a payment names, and the terms of each
+opening), which no event carries, so the simulated client in `internal/sim`
+checks it; mutations M14 and M15 show it firing.
 
 ## Inputs the checkers rely on
 
@@ -37,10 +40,17 @@ Incremental check: maintain a mirror balance per account from `EvPosting`.
 Every posting moves one amount between two accounts of the same bank, so a
 posting whose two accounts are in different banks, or whose amount is not
 positive, is a violation. The trial balance (sum of all balances including
-funding) of each bank stays zero.
+funding) of each bank stays zero. The initial total is the sum of the first
+opening posting of every account (a genesis posting or an `OpenAccount`
+posting, out of a funding account and outside any transaction). Any other
+posting out of a funding account, any posting into one, and a second opening
+of an account would change the balances outside the funding accounts without
+changing the initial total, so each is a violation; the identity above then
+holds after every posting.
 
 Audit: sum `BankView.Balances` per bank; it must be zero, and the mirror must
-equal the view for every account.
+equal the view for every account. With every bank up, the balances of every
+account but the funding accounts must sum to the initial total.
 
 Why the protocol satisfies it: the ledger only exposes a two-sided posting
 operation, and every posting and its balance updates are written in one
@@ -144,3 +154,25 @@ debit and credit states and the postings counted by I2.
 Why: follows from I2, I3, and the state tables. `COMPLETED` is entered only
 from `CREDIT_POSTED` on `COMMITTED`. `REVERSED` only on `VOIDED`, and a void
 is only sent when no credit was or will be applied.
+
+## I10 Tenant isolation
+
+A payment moves money only between accounts of the tenant it names, and a
+bank opens an account on one set of terms (tenant and opening balance) only.
+
+The simulated client opens accounts for three tenants (genesis accounts
+belong to tenant 0), repeats some openings with the same terms and some with
+other terms, pays between accounts of one tenant, and issues payments that
+name a tenant owning neither the payer nor the payee.
+
+Check, in the client: an `OpenReply` of `OPENED` for an account that a bank
+already answered `OPENED` with other terms is a violation. At the end of the
+run, a payment issued across tenants that is `PSP_COMPLETED` is a violation;
+I7 and I9 then hold that the `FAILED` or `REVERSED` alternatives moved no
+money. That each account is opened at most once is I1 (a second opening
+posting).
+
+Why: the bank refuses a `DebitReserve` or `Credit` whose tenant is not the
+account's (`UNKNOWN_ACCOUNT`), and answers an `OpenAccount` for an existing
+account `OPENED` only when tenant and opening balance match
+(docs/PROTOCOL.md section 5).

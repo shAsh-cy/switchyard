@@ -18,12 +18,15 @@ const (
 
 // Workload action mix, cumulative parts per million.
 const (
-	mixNormal       = PPM(550_000)
+	mixNormal       = PPM(470_000)
 	mixContention   = mixNormal + 100_000
 	mixInsufficient = mixContention + 80_000
 	mixUnknownPayee = mixInsufficient + 70_000
 	mixDuplicate    = mixUnknownPayee + 80_000
 	mixKeyReuse     = mixDuplicate + 60_000
+	mixOpen         = mixKeyReuse + 40_000
+	mixTenantPay    = mixOpen + 30_000
+	mixCrossTenant  = mixTenantPay + 10_000
 	// The remainder are intra-bank transfers.
 )
 
@@ -42,11 +45,16 @@ type clientEnv interface {
 	scheduleItem(it item)
 	// sendClient sends m from the client node.
 	sendClient(m *core.Message)
+	// clientViolation reports an I10 violation that the client sees in a
+	// reply from node; clientViolationTxn one it finds at the final audit.
+	clientViolation(node core.NodeID, amount core.Paise, detail string)
+	clientViolationTxn(txn core.TxnID, detail string)
 }
 
 // workload is the client (node 0). During the fault phase it issues
-// payments at random intervals; in every phase it retries a request that has
-// had no reply, with the same key, until it has sent it clientMaxSends times.
+// payments and opens accounts for several tenants at random intervals; in
+// every phase it retries a request that has had no reply, with the same key,
+// until it has sent it clientMaxSends times.
 type workload struct {
 	env      clientEnv
 	r        *Rand
@@ -57,10 +65,13 @@ type workload struct {
 	reqs     []request
 	lastKey  core.IdemKey
 	active   bool
+	t        tenantState
 }
 
 // genesis draws the opening balance of every customer account.
 func (w *workload) genesis() core.Genesis {
+	w.t.opened = make(map[core.AccountID]int)
+	w.t.cross = make(map[core.IdemKey]bool)
 	w.accounts = make([]core.AccountSpec, 0, w.banks*w.perBank)
 	for b := range w.banks {
 		for a := range w.perBank {
@@ -84,7 +95,12 @@ func (w *workload) step() {
 	if !w.active {
 		return
 	}
-	pick := PPM(w.r.Below(uint64(Million)))
+	w.act(PPM(w.r.Below(uint64(Million))))
+	w.scheduleStep()
+}
+
+// act runs the action that pick selects from the mix.
+func (w *workload) act(pick PPM) {
 	switch {
 	case pick < mixNormal:
 		w.normal()
@@ -98,10 +114,15 @@ func (w *workload) step() {
 		w.duplicate()
 	case pick < mixKeyReuse:
 		w.keyReuse()
+	case pick < mixOpen:
+		w.open()
+	case pick < mixTenantPay:
+		w.tenantPay()
+	case pick < mixCrossTenant:
+		w.crossTenant()
 	default:
 		w.intraBank()
 	}
-	w.scheduleStep()
 }
 
 func (w *workload) account() *core.AccountSpec {
@@ -114,7 +135,7 @@ func (w *workload) amount(hi core.Paise) core.Paise {
 
 func (w *workload) normal() {
 	payer, payee := w.account(), w.account()
-	w.pay(payer.ID, payee.ID, w.amount(normalAmountMax))
+	w.pay(payer.ID, payee.ID, w.amount(normalAmountMax), 0)
 }
 
 // contention sends a burst of payments from one payer that together are
@@ -125,7 +146,7 @@ func (w *workload) contention() {
 	const quarter, half = 4, 2
 	for range n {
 		amount := core.Paise(w.r.Range(int64(payer.Opening/quarter), int64(payer.Opening/half)))
-		w.pay(payer.ID, w.account().ID, min(max(amount, 1), core.MaxPaymentAmount))
+		w.pay(payer.ID, w.account().ID, min(max(amount, 1), core.MaxPaymentAmount), 0)
 	}
 }
 
@@ -134,14 +155,14 @@ func (w *workload) contention() {
 func (w *workload) insufficient() {
 	lo := min(w.total+1, core.MaxPaymentAmount)
 	amount := core.Paise(w.r.Range(int64(lo), int64(core.MaxPaymentAmount)))
-	w.pay(w.account().ID, w.account().ID, amount)
+	w.pay(w.account().ID, w.account().ID, amount, 0)
 }
 
 // unknownPayee pays an account number that no bank opened.
 func (w *workload) unknownPayee() {
 	bank := core.BankNode(int(w.r.Below(uint64(w.banks))))
 	number := core.FirstCustomerAccount + uint64(w.perBank) + w.r.Below(unknownSpan)
-	w.pay(w.account().ID, core.NewAccountID(bank, number), w.amount(normalAmountMax))
+	w.pay(w.account().ID, core.NewAccountID(bank, number), w.amount(normalAmountMax), 0)
 }
 
 // intraBank pays between two different accounts of one bank, or between
@@ -154,7 +175,7 @@ func (w *workload) intraBank() {
 		idx = (idx + 1 + w.r.Below(n-1)) % n
 	}
 	payee := core.NewAccountID(payer.ID.Bank(), core.FirstCustomerAccount+idx)
-	w.pay(payer.ID, payee, w.amount(normalAmountMax))
+	w.pay(payer.ID, payee, w.amount(normalAmountMax), 0)
 }
 
 // duplicate repeats an earlier request: same key, same payload.
@@ -180,17 +201,17 @@ func (w *workload) keyReuse() {
 	} else {
 		prev.Amount--
 	}
-	prev.Fingerprint = fingerprint(prev.Payer, prev.Payee, prev.Amount)
+	prev.Fingerprint = fingerprint(prev.Payer, prev.Payee, prev.Amount, prev.Tenant)
 	w.issue(&prev)
 }
 
-// pay issues a new payment under a fresh idempotency key.
-func (w *workload) pay(payer, payee core.AccountID, amount core.Paise) {
+// pay issues a new payment for tenant under a fresh idempotency key.
+func (w *workload) pay(payer, payee core.AccountID, amount core.Paise, tenant core.TenantID) {
 	w.lastKey++
 	m := core.Message{
 		Kind: core.MsgClientPay, From: core.NodeClient, To: core.NodePSP,
-		Amount: amount, Payer: payer, Payee: payee,
-		Key: w.lastKey, Fingerprint: fingerprint(payer, payee, amount),
+		Amount: amount, Payer: payer, Payee: payee, Tenant: tenant,
+		Key: w.lastKey, Fingerprint: fingerprint(payer, payee, amount, tenant),
 	}
 	w.issue(&m)
 }
@@ -222,6 +243,10 @@ func (w *workload) retry(i int) {
 
 // receive handles a reply to the client.
 func (w *workload) receive(m *core.Message) {
+	if m.Kind == core.MsgOpenReply {
+		w.receiveOpen(m)
+		return
+	}
 	if m.Kind != core.MsgClientReply {
 		return
 	}
@@ -231,8 +256,9 @@ func (w *workload) receive(m *core.Message) {
 }
 
 // fingerprint derives a request fingerprint from its payload.
-func fingerprint(payer, payee core.AccountID, amount core.Paise) core.Fingerprint {
+func fingerprint(payer, payee core.AccountID, amount core.Paise, tenant core.TenantID) core.Fingerprint {
 	const rot = 32
-	h := NewSplitMix64(uint64(payer) ^ (uint64(payee)<<rot | uint64(payee)>>rot) ^ uint64(amount)*fnvPrime)
+	h := NewSplitMix64(uint64(payer) ^ (uint64(payee)<<rot | uint64(payee)>>rot) ^ uint64(amount)*fnvPrime ^
+		uint64(tenant)*splitMixMul2)
 	return core.Fingerprint(h.Uint64())
 }

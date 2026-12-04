@@ -209,7 +209,8 @@ func checkCell(t *testing.T, f *fixture, st core.PSPState, in input) {
 		if len(sent) != 0 {
 			t.Fatalf("terminal state sent %+v", sent)
 		}
-		if in.timer == core.TimerNone && (len(events) != 1 || events[0].Kind != core.EvIgnored) {
+		if (in.timer == core.TimerNone || in.timer == core.TimerClientDeadline) &&
+			(len(events) != 1 || events[0].Kind != core.EvIgnored) {
 			t.Fatalf("events %+v", events)
 		}
 	case in.name == inUnknown.name || in.name == inPoll.name:
@@ -448,3 +449,35 @@ func (discard) Send(*core.Message)            {}
 func (discard) Observe(*core.Event)           {}
 func (discard) Now() core.Time                { return 0 }
 func (discard) Arm(core.Duration, core.Timer) {}
+
+// zeroIDs is an IDSource that returns transaction 0.
+type zeroIDs struct{}
+
+func (zeroIDs) NextTxn() core.TxnID { return 0 }
+
+func TestRefusesTxnZero(t *testing.T) {
+	f := newFixture(t)
+	f.rig.Env.IDs = zeroIDs{}
+	f.restart()
+	updates := f.rig.Store.Updates
+	m := clientPay(clientID, 1)
+	if err := f.p.Handle(&m); !errors.Is(err, psp.ErrNoTxnID) {
+		t.Fatalf("err = %v, want ErrNoTxnID", err)
+	}
+	if f.rig.Store.Updates != updates || len(f.rig.Net.Take()) != 0 || len(f.rig.Obs.Take()) != 0 {
+		t.Fatal("a refused request persisted, sent, or observed something")
+	}
+}
+
+func TestStaleClientDeadlineIgnored(t *testing.T) {
+	f := newFixture(t)
+	f.drive(core.PSPPending)
+	f.rig.Net.Take()
+	f.rig.Obs.Take()
+	f.apply(inDeadline)
+	events := f.rig.Obs.Take()
+	if len(events) != 1 || events[0].Kind != core.EvIgnored || events[0].Msg != core.MsgNone ||
+		events[0].Result != core.Result(core.TimerClientDeadline) || events[0].Txn != txn {
+		t.Fatalf("events %+v", events)
+	}
+}

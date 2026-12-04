@@ -3,7 +3,10 @@
 Status: accepted
 
 Decision: `tools/detlint` and the depguard import allowlist check the
-non-test files of `internal/core/**` and `internal/sim/**`. Test files may use
+non-test files of `internal/core/**` and `internal/sim/**`. `tools/detlint`
+also checks `internal/invariant/**` and `internal/trace/**`, which consume
+the simulator's events and produce the trace and state hash, and it runs
+with and without the `mutation` build tag. Test files may use
 `testing`, `rapid`, `math/big`, and other packages.
 
 Why: tests run outside the simulation and do not affect traces. Forbidding

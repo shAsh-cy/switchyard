@@ -12,7 +12,7 @@ const (
 	// Emitted by core actors.
 	EvTransition EventKind = 1 // Node changed Txn from StateFrom to StateTo
 	EvPosting    EventKind = 2 // Node posted Amount from Account to Account2 for Txn; Msg is the step's request kind
-	EvIgnored    EventKind = 3 // Node ignored a stale, fenced, or unauthenticated message; Msg and MsgID identify it
+	EvIgnored    EventKind = 3 // Node ignored a stale, fenced, or unauthenticated message (Msg and MsgID identify it) or a stale deadline (see IgnoredTimer)
 
 	// Emitted by the environment.
 	EvSend      EventKind = 10 // Node sent message MsgID of kind Msg to Peer
@@ -81,6 +81,13 @@ type Event struct {
 // observers are attached. Implementations must not retain e.
 type Observer interface {
 	Observe(e *Event)
+}
+
+// IgnoredTimer returns the Ignored event of an actor at node for a deadline
+// timer that no longer applies. Msg is MsgNone, Peer is the node itself, and
+// Result carries the TimerKind, as in a Timer event.
+func IgnoredTimer(node NodeID, t Timer) Event {
+	return Event{Kind: EvIgnored, Node: node, Peer: node, Txn: t.Txn, Result: Result(t.Kind)}
 }
 
 // Fanout is an Observer that forwards each event to several observers in

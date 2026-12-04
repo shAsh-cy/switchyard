@@ -63,6 +63,7 @@ The number of records is `(len - 64) / 64`. A file whose length is not
 | Transition | actor | | txn | | | from, to | | |
 | Posting | bank | | request kind, txn | amount | from account, to account | | | |
 | Ignored | actor | sender | message | | | | message result | |
+| Ignored (stale deadline) | actor | actor | msg `None`, txn | | | | `TimerKind` | |
 | Send | sender | receiver | message | amount | payer, payee (client messages: key, fingerprint) | reason, status | message result | |
 | Deliver | receiver | sender | same as Send | | | | | duplicate, delayed, reordered |
 | Drop | intended receiver | sender | same as Send | | | | | |

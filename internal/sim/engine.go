@@ -40,7 +40,9 @@ type engine struct {
 	done      bool
 	err       error
 	violation *core.Violation
-	result    Result
+	// clientViol is an I10 violation that the workload found.
+	clientViol *core.Violation
+	result     Result
 }
 
 // Observe is the stamping observer handed to actors. It copies e, stamps
@@ -114,7 +116,11 @@ func (s *engine) dispatch(it *item) {
 	case itemWorkload:
 		s.wl.step()
 	case itemClientRetry:
-		s.wl.retry(int(it.aux2))
+		if it.aux == retryOpen {
+			s.wl.retryOpenReq(int(it.aux2))
+		} else {
+			s.wl.retry(int(it.aux2))
+		}
 	case itemPhase:
 		s.phaseEvent(core.Phase(it.aux))
 	case itemLateWrite:
@@ -183,3 +189,24 @@ func (s *engine) factory(id core.NodeID) core.Factory {
 
 // sendClient implements clientEnv.
 func (s *engine) sendClient(m *core.Message) { s.send(core.NodeClient, m) }
+
+// clientViolation implements clientEnv. The violation is exposed by the
+// event being handled.
+func (s *engine) clientViolation(node core.NodeID, amount core.Paise, detail string) {
+	if s.clientViol == nil {
+		s.clientViol = &core.Violation{
+			Invariant: core.InvI10, Seq: s.seq, Time: s.nowG, Node: node, Amount: amount,
+			Detail: detail + " (I10)",
+		}
+	}
+}
+
+// clientViolationTxn implements clientEnv for the final audit.
+func (s *engine) clientViolationTxn(txn core.TxnID, detail string) {
+	if s.clientViol == nil {
+		s.clientViol = &core.Violation{
+			Invariant: core.InvI10, Seq: s.seq, Time: s.nowG, Node: core.NodePSP, Txn: txn,
+			Detail: detail + " (I10)",
+		}
+	}
+}

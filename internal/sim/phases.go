@@ -117,6 +117,9 @@ func (s *engine) drained() bool {
 func (s *engine) checkViolation() bool {
 	v := s.cfg.Monitor.Violation()
 	if v == nil {
+		v = s.clientViol
+	}
+	if v == nil {
 		return false
 	}
 	s.violation = v
@@ -150,6 +153,9 @@ func (s *engine) finish() {
 		return
 	}
 	s.cfg.Monitor.Final(s.views)
+	if s.cfg.Monitor.Violation() == nil {
+		s.wl.auditTenants(s.views.PSP)
+	}
 	if !s.checkViolation() {
 		s.end()
 	}

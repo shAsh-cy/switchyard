@@ -27,12 +27,17 @@ package psp
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/mutation"
 	"github.com/shAsh-cy/switchyard/internal/core/ordered"
 )
+
+// ErrNoTxnID reports that the IDSource returned transaction 0, which is not
+// a valid transaction ID. Nothing is persisted; the request may be retried.
+var ErrNoTxnID = errors.New("psp: the ID source returned transaction 0")
 
 // RecordSize is the size of an encoded idempotency record.
 const RecordSize = 64
@@ -166,6 +171,8 @@ func (p *PSP) Fire(t core.Timer) error {
 		if r.state == core.PSPSubmitted {
 			return p.move(r, core.PSPPending)
 		}
+		p.ev = core.IgnoredTimer(p.env.Node, t)
+		p.env.Observer.Observe(&p.ev)
 	case core.TimerNone, core.TimerRetry, core.TimerReserveDeadline, core.TimerCreditDeadline:
 	}
 	return nil
@@ -199,8 +206,14 @@ func (p *PSP) clientPay(m *core.Message) error {
 // submit allocates a transaction for a new key, persists the record, and
 // only then sends Pay.
 func (p *PSP) submit(m *core.Message) error {
+	id := p.env.IDs.NextTxn()
+	if id == 0 {
+		// Transaction 0 means "none" everywhere, so nothing is persisted
+		// and the request fails; the client retries it.
+		return fmt.Errorf("psp: key %d: %w", m.Key, ErrNoTxnID)
+	}
 	r := &request{
-		key: m.Key, fp: m.Fingerprint, txn: p.env.IDs.NextTxn(),
+		key: m.Key, fp: m.Fingerprint, txn: id,
 		amount: m.Amount, payer: m.Payer, payee: m.Payee, tenant: m.Tenant, clientID: m.ID,
 	}
 	if err := p.move(r, core.PSPSubmitted); err != nil {

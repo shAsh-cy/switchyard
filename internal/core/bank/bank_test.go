@@ -420,13 +420,28 @@ func TestOpenAccount(t *testing.T) {
 		t.Fatalf("events = %+v", events)
 	}
 	updates := f.rig.Store.Updates
-	repeat := open
-	repeat.Amount = 900
-	f.send(repeat)
+	f.send(open)
 	if sent := f.rig.Net.Take(); len(sent) != 1 || sent[0].Result != core.ResultOpened || f.rig.Store.Updates != updates {
 		t.Fatalf("repeat: %+v", sent)
 	}
+	for name, change := range map[string]func(*core.Message){
+		"other amount": func(m *core.Message) { m.Amount = 900 },
+		"other tenant": func(m *core.Message) { m.Tenant = 4 },
+	} {
+		conflict := open
+		change(&conflict)
+		f.send(conflict)
+		sent := f.rig.Net.Take()
+		if len(sent) != 1 || sent[0].Result != core.ResultDeclined || sent[0].Reason != core.ReasonIdemMismatch ||
+			f.rig.Store.Updates != updates {
+			t.Fatalf("%s: %+v", name, sent)
+		}
+	}
 	f.restart()
+	f.send(open)
+	if sent := f.rig.Net.Take(); len(sent) != 1 || sent[0].Result != core.ResultOpened {
+		t.Fatalf("repeat after restart: %+v", sent)
+	}
 	if f.balance(acct) != 500 {
 		t.Fatalf("balance after restart = %d", f.balance(acct))
 	}

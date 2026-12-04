@@ -30,3 +30,6 @@ without the `mutation` tag.
 `docs/MUTATIONS.md`. `TestMutationCorpusHasTableExamples` checks that it
 matches `web/src/gen/mutations.json`, so update both together after
 `make mutation-table`.
+
+`regressions.txt` holds seeds that once exposed a gap in the simulator or a
+bug, with the reason in its comments.

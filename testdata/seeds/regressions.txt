@@ -1,15 +1,26 @@
 # Seeds that once exposed a gap in the simulator. Format: see README.md.
-# Before the quiesce phase drained in-flight messages, these runs settled and
-# were audited while a late Credit was still queued, so M05 went unnoticed.
-203 swarm M05:I3   # cancel without tombstone, caught after the drain
-245 swarm M05:I3   # cancel without tombstone, caught after the drain
+#
+# Drain before the audit: these M05 runs settle while a late Credit is still
+# queued, so they are caught only because the quiesce phase drains in-flight
+# messages first (checked by disabling the drain for seeds 400 to 2000).
+# Seeds 203 and 245 were the examples when the drain was added; after the
+# later workload and fault-model changes 203 no longer fires with M05 and is
+# replaced by 633, and 245 fires with or without the drain.
+633 swarm M05:I3   # cancel without tombstone, caught after the drain
+849 swarm M05:I3   # cancel without tombstone, caught after the drain
+245 swarm M05:I3   # cancel without tombstone
+#
 # Late writes from a lost storage connection (ADR 0015). Without the fence
-# these crashy seeds violated I5, I2, I8, I1, I4, and I6; they must now run
-# clean. Seed 85 with M13 (no fence) credits after a void.
+# (M13) these crashy seeds violate I2, I5, and I1; with it they must run
+# clean. Seeds 5 to 152 were the violating seeds when the fault model was
+# added and are kept as clean crashy seeds.
+1 crashy
+7 crashy
+15 crashy
 5 crashy
 8 crashy
 11 crashy
 34 crashy
 41 crashy
 152 crashy
-85 swarm M13:I3    # write before recovery lands after it
+23 swarm M13:I3    # no fence: a debit is voided after its credit was applied

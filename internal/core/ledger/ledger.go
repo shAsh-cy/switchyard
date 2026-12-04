@@ -17,10 +17,15 @@
 //
 // All integers are little-endian.
 //
-// Account value (key SpaceAccount, ID = AccountID), 16 bytes:
+// Account value (key SpaceAccount, ID = AccountID), 24 bytes:
 //
-//	offset 0  int64   balance in paise
-//	offset 8  uint64  tenant
+//	offset 0   int64   balance in paise
+//	offset 8   uint64  tenant
+//	offset 16  int64   opening balance in paise, as requested when the
+//	                   account was opened (0 for system accounts)
+//
+// A 16-byte value written before the opening balance was recorded is still
+// read; its opening balance is unknown.
 //
 // Journal head (key SpaceMeta, ID = HeadID), 40 bytes:
 //
@@ -64,7 +69,10 @@ const HeadID uint64 = 1
 // Encoding sizes.
 const (
 	// AccountValueSize is the size of an encoded account value.
-	AccountValueSize = 16
+	AccountValueSize = 24
+	// legacyAccountValueSize is the size of an account value written
+	// before the opening balance was recorded.
+	legacyAccountValueSize = 16
 	// HeadValueSize is the size of the encoded journal head.
 	HeadValueSize = 8 + sha256.Size
 	// RecordSize is the size of one journal record.
@@ -98,7 +106,11 @@ type Posting struct {
 type account struct {
 	balance core.Paise
 	tenant  core.TenantID
+	opening core.Paise // unknownOpening for a legacy value
 }
+
+// unknownOpening marks the opening balance of a legacy account value.
+const unknownOpening core.Paise = -1
 
 // Ledger is one bank's double-entry ledger. It is not safe for concurrent use;
 // actors are single-threaded.
@@ -171,6 +183,13 @@ func (l *Ledger) Tenant(a core.AccountID) (core.TenantID, bool) {
 	return acc.tenant, ok
 }
 
+// Opening returns the opening balance recorded when a was opened, and
+// whether it is known: a exists and its value records it.
+func (l *Ledger) Opening(a core.AccountID) (core.Paise, bool) {
+	acc, ok := l.accounts[a]
+	return acc.opening, ok && acc.opening != unknownOpening
+}
+
 // Seq returns the sequence number of the last journal record.
 func (l *Ledger) Seq() uint64 { return l.seq }
 
@@ -182,9 +201,10 @@ func (l *Ledger) Balances(visit func(a core.AccountID, balance core.Paise)) {
 	}
 }
 
-// Open creates customer account a with a zero balance for tenant and stages
-// it into b. Post the opening balance separately.
-func (l *Ledger) Open(a core.AccountID, tenant core.TenantID, b *core.Batch) error {
+// Open creates customer account a with a zero balance for tenant, recording
+// the opening balance it is opened with, and stages it into b. Post the
+// opening balance separately.
+func (l *Ledger) Open(a core.AccountID, tenant core.TenantID, opening core.Paise, b *core.Batch) error {
 	if a.Bank() != l.bank {
 		return fmt.Errorf("ledger: open %d: %w", uint64(a), ErrCrossBank)
 	}
@@ -194,7 +214,7 @@ func (l *Ledger) Open(a core.AccountID, tenant core.TenantID, b *core.Batch) err
 	if l.Exists(a) {
 		return fmt.Errorf("ledger: open %d: %w", uint64(a), ErrAccountExists)
 	}
-	l.accounts[a] = account{tenant: tenant}
+	l.accounts[a] = account{tenant: tenant, opening: opening}
 	l.stageAccount(a, b)
 	return nil
 }
@@ -266,17 +286,23 @@ func (l *Ledger) stageAccount(a core.AccountID, b *core.Batch) {
 	acc := l.accounts[a]
 	l.buf = binary.LittleEndian.AppendUint64(l.buf[:0], uint64(acc.balance))
 	l.buf = binary.LittleEndian.AppendUint64(l.buf, uint64(acc.tenant))
+	l.buf = binary.LittleEndian.AppendUint64(l.buf, uint64(acc.opening))
 	b.Put(core.Key{Space: core.SpaceAccount, ID: uint64(a)}, l.buf)
 }
 
 func decodeAccount(v []byte) (account, error) {
-	if len(v) != AccountValueSize {
+	if len(v) != AccountValueSize && len(v) != legacyAccountValueSize {
 		return account{}, core.ErrCorrupt
 	}
-	return account{
+	acc := account{
 		balance: core.Paise(binary.LittleEndian.Uint64(v)),
 		tenant:  core.TenantID(binary.LittleEndian.Uint64(v[8:])),
-	}, nil
+		opening: unknownOpening,
+	}
+	if len(v) == AccountValueSize {
+		acc.opening = core.Paise(binary.LittleEndian.Uint64(v[16:]))
+	}
+	return acc, nil
 }
 
 // Record is a decoded journal record.

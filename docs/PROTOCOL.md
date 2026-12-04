@@ -74,7 +74,7 @@ carries the `msg_id` of its request.
 | switch to remitter | `DebitVoid` | 5 | `VoidReply` | `VOIDED` |
 | switch to beneficiary | `CreditCancel` | 6 | `CancelReply` | `CANCELLED`, `ALREADY_CREDITED` |
 
-| client to bank | `OpenAccount` | | `OpenReply` | `OPENED` (sandbox only; posts the opening balance from funding) |
+| client to bank | `OpenAccount` | | `OpenReply` | `OPENED`, `DECLINED` with `INVALID` or `IDEM_MISMATCH` (posts the opening balance from funding) |
 
 Client messages use the client's request id as `msg_id`; they are not part of
 the inter-actor protocol and carry `Key` (idempotency key) and `Fingerprint`.
@@ -193,10 +193,22 @@ a bug in the API cannot move money across sandboxes.
 ### Opening accounts
 
 `OpenAccount` from the client carries the new account id in `Payer`, the
-opening balance in `Amount`, and the tenant. If the account does not exist the
-bank posts the opening balance from its funding account and records the
-tenant. A repeat replies `OPENED` without posting. Opening balances are
-counted in the initial total for I1 and I7.
+opening balance in `Amount`, and the tenant. The bank answers:
+
+- `DECLINED` with `INVALID` if the account is not a customer account of this
+  bank, the opening balance is negative, or the funding account cannot
+  cover it.
+- If the account does not exist, `OPENED`: the bank posts the opening
+  balance from its funding account and records the tenant and the opening
+  balance with the account.
+- If it exists with the same tenant and opening balance, `OPENED` without
+  posting: the request is a repeat.
+- If it exists with another tenant or opening balance, `DECLINED` with
+  `IDEM_MISMATCH`, without posting. An account written before opening
+  balances were recorded compares the tenant only.
+
+The simulator's workload and the sandbox both open accounts. The first
+opening posting of each account counts in the initial total for I1 and I7.
 
 ### Inbox
 
