@@ -4,7 +4,7 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { FIT_ZOOM, TimelineViewport, clampZoom, paymentWindow } from "../../engine/timeline/viewport.ts";
+import { FIT_ZOOM, TimelineViewport, clampZoom, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
 
@@ -30,6 +30,10 @@ export interface TimelineProps {
   readonly fit?: Store<number>;
   /** Numbered freeze-frame steps by seq. */
   readonly steps?: ReadonlyMap<number, number> | null;
+  /** Events to fit into view whenever this changes, for example a freeze-frame's first and last step. */
+  readonly fitTo?: SeqRange | null;
+  /** Receives the seqs of the first and last event in the visible window after each draw. */
+  readonly visible?: Store<SeqRange | null>;
   /** Draws messages in flight at the playhead; off under reduced motion. */
   readonly animate?: boolean;
 }
@@ -54,7 +58,7 @@ interface Pointer {
  * window, and turns wheel, drag, and pinch into zoom and pan.
  */
 export function Timeline(props: TimelineProps) {
-  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, animate = true } = props;
+  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, fitTo = null, visible, animate = true } = props;
   const rendererRef = useRef<CanvasTimelineRenderer | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -62,6 +66,8 @@ export function Timeline(props: TimelineProps) {
   const onPickRef = useRef(onPick);
   const stepsRef = useRef(steps);
   const redrawRef = useRef<(() => void) | null>(null);
+  const fitRef = useRef<((r: SeqRange) => void) | null>(null);
+  const fitToRef = useRef(fitTo);
   const [unsupported, setUnsupported] = useState(false);
 
   useEffect(() => {
@@ -97,19 +103,14 @@ export function Timeline(props: TimelineProps) {
     let anchor: number | null = null;
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
-    /** Fits the selected payment: at a readable scale around the playhead, or whole when `whole`. */
-    const refit = (whole = false) => {
+    /** Fits the whole selected payment, or without one the run or the events around the playhead. */
+    const refit = () => {
       const f = controller.frame;
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      if (events !== null && events.length > 0 && f.selectedTxn !== null) {
-        const first = model.timeOf(events[0] ?? 1);
-        const last = model.timeOf(events.at(-1) ?? 1);
-        const [a, b] = whole
-          ? [first, last]
-          : paymentWindow(first, last, model.timeOf(Math.max(1, f.seq)), model.typicalHop(f.selectedTxn), vp.plotWidth);
-        vp.fit(a, b);
+      if (events !== null && events.length > 0) {
+        vp.fit(model.timeOf(events[0] ?? 1), model.timeOf(events.at(-1) ?? 1));
       } else if (model.length <= SMALL_RUN) {
         vp.fit(model.startNs, model.endNs);
       } else {
@@ -153,12 +154,21 @@ export function Timeline(props: TimelineProps) {
         palette,
       };
       viewRef.current = v;
-      renderer.render(v);
+      const stats = renderer.render(v);
+      const shown = visible?.get();
+      if (visible !== undefined && (shown?.from !== stats.from || shown.to !== stats.to)) visible.set({ from: stats.from, to: stats.to });
     };
     const schedule = () => {
       if (pending === 0) pending = requestAnimationFrame(draw);
     };
     redrawRef.current = schedule;
+    fitRef.current = (r: SeqRange) => {
+      const [a, b] = seqRange(model, r);
+      base = zoom.get();
+      vp.fit(a, b);
+      lastPosition = Number.NaN;
+      schedule();
+    };
     const resize = () => {
       width = wrap.clientWidth;
       renderer.resize(width, wrap.clientHeight, window.devicePixelRatio || 1);
@@ -169,6 +179,8 @@ export function Timeline(props: TimelineProps) {
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
     resize();
+    // A viewport rebuilt while a freeze-frame is up fits its steps again.
+    if (fitToRef.current !== null) fitRef.current(fitToRef.current);
 
     const onZoom = () => {
       const plotX = anchor ?? Math.max(0, Math.min(vp.plotWidth, vp.x(viewRef.current?.playheadNs ?? vp.t0)));
@@ -260,12 +272,17 @@ export function Timeline(props: TimelineProps) {
     }
     const offs = [
       controller.subscribe(schedule),
-      focus.subscribe(schedule),
+      // A picked event, from a list or a freeze-frame step, comes into view.
+      focus.subscribe(() => {
+        const s = focus.get();
+        if (s !== null && s >= 1) vp.ensureVisible(model.timeOf(s), 0.04, 0.5);
+        schedule();
+      }),
       chain.subscribe(schedule),
       zoom.subscribe(onZoom),
       allTraffic?.subscribe(schedule) ?? (() => undefined),
       fit?.subscribe(() => {
-        refit(true);
+        refit();
         schedule();
       }) ?? (() => undefined),
       theme.subscribe(() => {
@@ -285,8 +302,19 @@ export function Timeline(props: TimelineProps) {
       for (const off of offs) off();
       rendererRef.current = null;
       redrawRef.current = null;
+      fitRef.current = null;
     };
-  }, [model, index, controller, focus, chain, zoom, theme, lanes, allTraffic, fit, animate]);
+  }, [model, index, controller, focus, chain, zoom, theme, lanes, allTraffic, fit, animate, visible]);
+
+  // Declared after the effect that builds the viewport, so on mount it fits the new one.
+  const fitFrom = fitTo?.from ?? 0;
+  const fitUntil = fitTo?.to ?? 0;
+  useEffect(() => {
+    fitToRef.current = fitFrom > 0 ? { from: fitFrom, to: fitUntil } : null;
+    if (fitToRef.current !== null) fitRef.current?.(fitToRef.current);
+  }, [fitFrom, fitUntil]);
+
+
 
   return (
     <div ref={wrapRef} className="relative w-full overflow-hidden rounded-sm border border-border" style={{ height }}>

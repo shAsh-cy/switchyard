@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatAxisTime, niceStep, timeTicks } from "./axis.ts";
 import { LabelPlacer, clampInto, overlaps } from "./labels.ts";
-import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, READABLE_HOP_PX, TimelineViewport, paymentWindow, zoomStep } from "./viewport.ts";
+import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, seqRange, zoomStep } from "./viewport.ts";
 
 const MS = 1_000_000;
 const S = 1_000_000_000;
@@ -158,27 +158,25 @@ describe("TimelineViewport", () => {
   });
 });
 
-describe("paymentWindow", () => {
-  it("fits the whole payment when its hops are long enough to label", () => {
-    // 1 s payment, 50 ms hops on 1000 px: a hop is about 44 px at full fit.
-    expect(paymentWindow(0, 0.2 * S, 0, 50 * MS, 1000)).toEqual([0, 0.2 * S]);
-    expect(paymentWindow(0, S, 0, 0, 1000)).toEqual([0, S]);
+describe("fitting a payment or a freeze-frame", () => {
+  // Event times: a payment whose hops take 3 ms and whose deadline fires 2 s later.
+  const times = [10 * S, 10 * S + 3 * MS, 10 * S + 6 * MS, 12 * S, 12 * S + 3 * MS];
+  const model = { timeOf: (seq: number) => times[seq - 1] ?? 0 };
+
+  it("orders the times of a range's ends", () => {
+    expect(seqRange(model, { from: 1, to: 5 })).toEqual([10 * S, 12 * S + 3 * MS]);
+    expect(seqRange(model, { from: 4, to: 2 })).toEqual([10 * S + 3 * MS, 12 * S]);
   });
 
-  it("zooms to a readable window around the playhead when hops are short", () => {
-    // 3 ms hops inside a 2 s payment.
-    const [a, b] = paymentWindow(10 * S, 12 * S, 10.5 * S, 3 * MS, 1000);
-    const usable = 1000 * 0.88;
-    expect(((3 * MS) / (b - a)) * usable).toBeCloseTo(READABLE_HOP_PX, 6);
-    expect(a).toBeLessThan(10.5 * S);
-    expect(b).toBeGreaterThan(10.5 * S);
-    expect(10.5 * S - a).toBeCloseTo((b - a) * 0.35, 0);
-  });
-
-  it("keeps the window inside the payment", () => {
-    const [a] = paymentWindow(10 * S, 12 * S, 10 * S, 3 * MS, 1000);
-    expect(a).toBe(10 * S);
-    const [, b] = paymentWindow(10 * S, 12 * S, 12 * S, 3 * MS, 1000);
-    expect(b).toBe(12 * S);
+  it("shows the first and last event of the range at the default zoom", () => {
+    const v = new TimelineViewport(0, 20 * S);
+    v.setWidth(1000);
+    const [a, b] = seqRange(model, { from: 1, to: 5 });
+    v.fit(a, b);
+    for (const t of times) {
+      expect(v.x(t)).toBeGreaterThan(0);
+      expect(v.x(t)).toBeLessThan(1000);
+    }
   });
 });
+
