@@ -16,6 +16,7 @@ const statements: Readonly<Record<number, { readonly text: string; readonly when
   [InvariantID.InvI8]: { when: "quiescence", text: "Every transaction is terminal at the switch, and the PSP agrees." },
   [InvariantID.InvI9]: { when: "quiescence", text: "COMPLETED means the debit was committed and the credit applied exactly once. FAILED and REVERSED mean no net movement." },
   [InvariantID.InvI10]: { when: "client", text: "A payment moves money only between accounts of the tenant it names, and a bank opens an account on one set of terms only." },
+  [InvariantID.InvI11]: { when: "every event", text: "A bank never answers the same request, the same (sender, msg_id), two different ways." },
 };
 
 export const checkedWhenText: Readonly<Record<CheckedWhen, string>> = {

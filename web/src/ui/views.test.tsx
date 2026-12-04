@@ -106,12 +106,13 @@ describe("views", () => {
   it("bug gallery marks and explains an undetected mutation from its data", () => {
     const base = mutationTable.mutations[0];
     if (base === undefined) throw new Error("empty table");
-    const missed = { ...base, id: "M03", detected: 0, median_ms: null, median_seeds: null, fired: {}, notes: "Only a crash between the two writes shows it." };
+    const missed = { ...base, id: "M03", detected: 0, median_ms: null, median_seeds: null, fired: {}, notes: "Only a crash between the two writes shows it; see ADR 0017." };
     const caught = { ...base, id: "M04", detected: 20, median_ms: 5, median_seeds: 2, fired: { I3: 20 } };
     const el = render(<BugGallery table={{ ...mutationTable, measured: true, mutations: [missed, caught] }} />);
     expect(el.querySelector("[data-testid='bug-M03']")?.getAttribute("data-undetected")).toBe("true");
     expect(el.querySelector("[data-testid='bug-M04']")?.getAttribute("data-undetected")).toBeNull();
-    expect(el.querySelector("[data-testid='reason-M03']")?.textContent).toBe("Only a crash between the two writes shows it.");
+    expect(el.querySelector("[data-testid='reason-M03']")?.textContent).toBe("Only a crash between the two writes shows it; see ADR 0017.");
+    expect(el.querySelector("[data-testid='reason-M03'] a[data-adr='0017']")?.getAttribute("href")).toMatch(/docs\/adr$/);
     expect(el.querySelector("[data-testid='undetected']")?.textContent).toContain("1 mutation went undetected");
   });
 

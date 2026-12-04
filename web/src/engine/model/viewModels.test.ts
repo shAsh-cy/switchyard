@@ -8,7 +8,7 @@ import type { HuntLane } from "../sim/engine.ts";
 import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
 import { Cell, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { invariantCards } from "./invariantCards.ts";
-import { actorOf, diffFiles, firedCounts, formatMs, matches, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { actorOf, diffFiles, firedCounts, formatMs, matches, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
 import { happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
@@ -132,6 +132,11 @@ describe("mutationFacets", () => {
     expect(undetectedReason(t, { ...row({}), notes: " Redundant with the state table. " } as MutationRow)).toBe("Redundant with the state table.");
     expect(undetectedReason(t, row({}))).toBe("No invariant fired in 20 searches of up to 1,000 seeds each; I2 was expected to.");
   });
+
+  it("splits out decision record references so the view can link them", () => {
+    expect(reasonParts("Kept, see ADR 0017. I11 checks it.")).toEqual([{ text: "Kept, see " }, { text: "ADR 0017", adr: "0017" }, { text: ". I11 checks it." }]);
+    expect(reasonParts("No record.")).toEqual([{ text: "No record." }]);
+  });
 });
 
 describe("invariantCards", () => {
@@ -156,8 +161,11 @@ describe("sequence", () => {
   });
 
   it("adds the terminal status push once the constants name one", () => {
-    expect(statusPush({ ...Step }, { ...MsgKind })).toBeNull();
-    expect(statusPush({ ...Step, StepPush: 8 }, { ...MsgKind })).toEqual({ label: "StatusReply" });
+    const before = Object.fromEntries(Object.entries(Step).filter(([k]) => k !== "StepNotify"));
+    expect(statusPush(before, { ...MsgKind })).toBeNull();
+    expect(statusPush({ ...before, StepPush: 8 }, { ...MsgKind })).toEqual({ label: "StatusReply" });
+    // The generated constants name it StepNotify (ADR 0016).
+    expect(statusPush()).toEqual({ label: "StatusReply" });
     const items = happyPath({ label: "StatusReply" });
     const push = items.findIndex((i) => !isNote(i) && i.hint === true);
     const done = items.findIndex((i) => isNote(i));

@@ -84,6 +84,25 @@ export function undetectedReason(t: MutationTable, row: MutationRow): string {
   return `No invariant fired in ${String(row.searches)} searches of up to ${t.max_seeds.toLocaleString("en-US")} seeds each; ${expected} ${row.expected.length === 1 ? "was" : "were"} expected to.`;
 }
 
+/** A piece of explanation text: plain, or a reference to an architecture decision record. */
+export type ReasonPart = { readonly text: string; readonly adr?: undefined } | { readonly text: string; readonly adr: string };
+
+/** Splits text at every "ADR nnnn" so the view can link each decision record. */
+export function reasonParts(text: string): ReasonPart[] {
+  const parts: ReasonPart[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/ADR (\d{4})/g)) {
+    const at = m.index;
+    const id = m[1];
+    if (id === undefined) continue;
+    if (at > last) parts.push({ text: text.slice(last, at) });
+    parts.push({ text: m[0], adr: id });
+    last = at + m[0].length;
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) });
+  return parts;
+}
+
 export interface GalleryFilter {
   readonly actor: Actor | null;
   /** An invariant code; a row matches when it is expected or fired. */

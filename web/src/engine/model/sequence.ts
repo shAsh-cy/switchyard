@@ -30,13 +30,13 @@ const status = (s: number) => statusNames[s] ?? `status ${String(s)}`;
 
 /**
  * The terminal status push from the switch to the PSP, when the generated
- * constants name it: a Step or a MsgKind whose name contains "Push". Polling
+ * constants name it: a Step or a MsgKind whose name contains "Push" or "Notify". Polling
  * stays, so the diagram shows both.
  */
 export function statusPush(steps: Readonly<Record<string, number>> = Step, kinds: Readonly<Record<string, number>> = MsgKind): { readonly label: string } | null {
-  const kind = Object.entries(kinds).find(([k]) => /push/i.test(k));
+  const kind = Object.entries(kinds).find(([k]) => /push|notify/i.test(k));
   if (kind !== undefined) return { label: msg(kind[1]) };
-  if (Object.keys(steps).some((k) => /push/i.test(k))) return { label: msg(MsgKind.MsgStatusReply) };
+  if (Object.keys(steps).some((k) => /push|notify/i.test(k))) return { label: msg(MsgKind.MsgStatusReply) };
   return null;
 }
 

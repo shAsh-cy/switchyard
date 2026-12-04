@@ -9,6 +9,7 @@ import {
   matches,
   tableInvariants,
   undetected,
+  reasonParts,
   undetectedReason,
   type Actor,
   type GalleryFilter,
@@ -19,6 +20,24 @@ import { formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { DiffView } from "./DiffView.tsx";
+import { REPO } from "../how/links.ts";
+
+/** An undetected mutation's explanation, with each "ADR nnnn" linked to the decision records. */
+function Reason({ text }: { readonly text: string }) {
+  return (
+    <>
+      {reasonParts(text).map((p, i) =>
+        p.adr === undefined ? (
+          <span key={i}>{p.text}</span>
+        ) : (
+          <a key={i} className="text-accent underline-offset-2 hover:underline" href={`${REPO}/tree/main/docs/adr`} data-adr={p.adr}>
+            {p.text}
+          </a>
+        ),
+      )}
+    </>
+  );
+}
 
 /** The columns of the table, shared by its header and its rows. */
 const COLUMNS = "md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,12rem)_5.5rem_6rem_9.5rem] xl:grid-cols-[minmax(0,1fr)_11rem_minmax(0,14rem)_6rem_6.5rem_10rem]";
@@ -107,7 +126,7 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
             {missed.map((m) => (
               <li key={m.id} className="max-w-prose">
                 <span className="num font-semibold">{m.id}</span> <span className="font-semibold">{m.title}.</span>{" "}
-                <span className="text-muted" data-testid={`reason-${m.id}`}>{undetectedReason(t, m)}</span>
+                <span className="text-muted" data-testid={`reason-${m.id}`}><Reason text={undetectedReason(t, m)} /></span>
               </li>
             ))}
           </ul>
@@ -242,7 +261,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
         <div id={panel} className="grid gap-4 px-4 pb-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid={`detail-${row.id}`}>
           <div className="space-y-2 text-sm">
             <p className="text-muted">{row.description}</p>
-            {missed && <p data-testid={`detail-reason-${row.id}`}><Status tone="violation">Why it was missed</Status> <span className="text-muted">{undetectedReason(table, row)}</span></p>}
+            {missed && <p data-testid={`detail-reason-${row.id}`}><Status tone="violation">Why it was missed</Status> <span className="text-muted"><Reason text={undetectedReason(table, row)} /></span></p>}
             <p className="text-muted">
               Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
             </p>
