@@ -9,14 +9,17 @@
 //
 // An actor's loop takes up to Config.MaxDrain queued inputs (messages and
 // fired timers) and hands them to the actor one at a time, exactly as the
-// simulator does. During this drain the actor's Storage is a buffer: every
-// Storage.Update the actor makes is appended to one merged batch and returns
-// nil at once. Every message the actor sends, every timer it arms, every
-// event it observes, and every event it staged in a batch with Batch.Emit
-// (ADR 0013) is buffered too, in step order. When the drain ends, the merged batch
-// is written with a single Update on the real Storage (one PostgreSQL
-// transaction). Only after that Update succeeds are the buffered effects
-// released, in this order: observations, messages, timers.
+// simulator does. The drain is one group of internal/groupcommit, the same
+// code the simulator runs and searches (ADR 0018): during the drain the
+// actor's Storage and Network are the group, every Storage.Update the actor
+// makes is merged into one batch and returns nil at once, and every message
+// the actor sends, every timer it arms, every event it observes, and every
+// event it staged in a batch with Batch.Emit (ADR 0013) is buffered in step
+// order. When the drain ends, the group writes the merged batch with a
+// single Update on the real Storage (one PostgreSQL transaction). Only after
+// that Update succeeds are the buffered effects released, in this order:
+// observations, messages, timers. Only the mailbox and the wall-clock
+// timers are specific to the runtime.
 //
 // This keeps the "effects after commit" rule of docs/PROTOCOL.md §7. Each
 // step's state changes are durable before any of its effects leave the

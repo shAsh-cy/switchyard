@@ -30,17 +30,17 @@ func (SystemTime) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
 func CoreTime(t time.Time) core.Time { return core.Time(t.UnixNano()) }
 
 // nodeClock is the core.Clock of one actor. Now reads the wall clock. Arm
-// buffers the timer as an effect of the current drain; the loop schedules it
-// only after the drain commits.
+// buffers the timer in the current drain's group; it is scheduled only
+// after the drain commits.
 type nodeClock struct {
-	time Timebase
-	fx   *effects
+	time  Timebase
+	group *group
 }
 
 func (c *nodeClock) Now() core.Time { return CoreTime(c.time.Now()) }
 
 func (c *nodeClock) Arm(d core.Duration, t core.Timer) {
-	c.fx.arms = append(c.fx.arms, armed{after: time.Duration(d), timer: t})
+	c.group.Arm(armed{after: time.Duration(d), timer: t})
 }
 
 // CryptoRand is a core.Rand backed by crypto/rand.

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/core/mutation"
+	"github.com/shAsh-cy/switchyard/internal/groupcommit"
 )
 
 // NodeSpec describes one actor of the deployment.
@@ -25,40 +27,39 @@ type node struct {
 	rt     *Runtime
 	spec   NodeSpec
 	box    *mailbox
-	store  groupStore
-	fx     effects
+	group  *group
 	cause  Cause
 	actor  core.Actor
 	inputs []input
 	// parts are the transactions the current drain touched, for stage
 	// timings; empty when Deps.Timings is nil.
-	parts  []drainStage
+	parts []drainStage
+	// sent are the transactions of the messages the current drain sent, for
+	// stage timings; empty when Deps.Timings is nil.
+	sent   []core.TxnID
 	ready  atomic.Bool
 	starts int
 }
 
 func newNode(rt *Runtime, spec NodeSpec) *node {
 	n := &node{rt: rt, spec: spec, box: newMailbox(rt.cfg.MailboxSize)}
-	n.store.real = spec.Store
-	n.store.staged = n.observer()
+	// Staged events go to the buffered observer, which holds them with the
+	// drain's other observations until the merged write is durable
+	// (ADR 0013). The runtime is never built with mutations.
+	n.group = groupcommit.New[Observation, armed](commitStore{Storage: spec.Store, n: n},
+		bufferedObserver{n: n}, mutation.Set{})
 	n.inputs = make([]input, 0, rt.cfg.MaxDrain)
 	return n
-}
-
-// observer returns the drain's buffered observer, which stamps each event
-// with the wall time and the current cause.
-func (n *node) observer() core.Observer {
-	return &bufferedObserver{time: n.rt.deps.Time, fx: &n.fx, cause: &n.cause}
 }
 
 func (n *node) env() core.Env {
 	return core.Env{
 		Node:     n.spec.ID,
-		Clock:    &nodeClock{time: n.rt.deps.Time, fx: &n.fx},
+		Clock:    &nodeClock{time: n.rt.deps.Time, group: n.group},
 		Rand:     n.rt.deps.Rand,
-		Net:      &bufferedNet{fx: &n.fx},
-		Store:    &n.store,
-		Observer: n.observer(),
+		Net:      groupNet{n: n},
+		Store:    n.group,
+		Observer: bufferedObserver{n: n},
 		IDs:      n.rt.deps.IDs,
 		Auth:     n.rt.deps.Auth,
 		Config:   n.rt.cfg.Protocol,
@@ -112,7 +113,8 @@ func (n *node) process() error {
 		start = time.Now()
 	}
 	for i := range n.inputs {
-		sent := len(n.fx.sends)
+		n.group.Step()
+		sent := len(n.sent)
 		if err := n.step(&n.inputs[i]); err != nil {
 			return err
 		}
@@ -140,8 +142,8 @@ func (n *node) touch(in *input, start time.Time, sent int) {
 		n.addPart(txn, queue)
 		return
 	}
-	for i := sent; i < len(n.fx.sends); i++ {
-		if t := n.fx.sends[i].Txn; t != 0 {
+	for _, t := range n.sent[sent:] {
+		if t != 0 {
 			n.addPart(t, queue)
 		}
 	}
@@ -178,36 +180,31 @@ func (n *node) step(in *input) error {
 }
 
 // commit writes the drain's merged batch and, only if that succeeds,
-// releases the buffered effects: observations, then messages, then timers.
+// releases the buffered effects: observations, then messages, then timers
+// (groupcommit.Group.Commit, with the node as the Releaser).
 func (n *node) commit() error {
-	wrote := n.store.merged.Len() > 0
-	start := time.Now()
-	err := n.store.flush()
-	if t := n.rt.deps.Timings; t != nil && err == nil && len(n.parts) > 0 {
-		end := time.Now()
-		role := RoleOf(n.spec.ID)
-		t.recordQueue(role, n.parts)
-		if wrote {
-			t.recordCommit(role, n.parts, end.Sub(start), end)
-		}
+	if t := n.rt.deps.Timings; t != nil && !n.group.Pending() && len(n.parts) > 0 {
+		t.recordQueue(RoleOf(n.spec.ID), n.parts)
 	}
+	err := n.group.Commit(n)
 	n.parts = n.parts[:0]
+	n.sent = n.sent[:0]
 	if err != nil {
 		return fmt.Errorf("runtime: %s commit: %w", n.spec.ID, err)
 	}
-	for i := range n.fx.events {
-		n.rt.record(&n.fx.events[i])
-	}
-	for i := range n.fx.sends {
-		n.rt.transport.send(&n.fx.sends[i])
-	}
-	gen := n.box.generation()
-	for _, a := range n.fx.arms {
-		t := a.timer
-		n.rt.deps.Time.AfterFunc(a.after, func() { n.postTimer(gen, t) })
-	}
-	n.fx.reset()
 	return nil
+}
+
+// recordStages records the stage timings of the drain whose merged write
+// took commit and ended at end.
+func (n *node) recordStages(commit time.Duration, end time.Time) {
+	t := n.rt.deps.Timings
+	if t == nil || len(n.parts) == 0 {
+		return
+	}
+	role := RoleOf(n.spec.ID)
+	t.recordQueue(role, n.parts)
+	t.recordCommit(role, n.parts, commit, end)
 }
 
 // postTimer queues a fired timer, counting it as queued before it becomes
@@ -230,8 +227,8 @@ func (n *node) fail(err error) {
 	n.rt.deps.Log.Error("actor failed; rebuilding from storage", "node", n.spec.ID.String(), "err", err)
 	n.ready.Store(false)
 	n.parts = n.parts[:0]
-	n.fx.reset()
-	n.store.discard()
+	n.sent = n.sent[:0]
+	n.group.Abort()
 	n.actor = nil
 	n.discardTimers()
 	n.rt.record(&Observation{Event: core.Event{Kind: core.EvCrash, Node: n.spec.ID}, At: n.rt.deps.Time.Now()})
@@ -287,8 +284,7 @@ func (n *node) rebuild() error {
 		err = n.commit()
 	}
 	if err != nil {
-		n.fx.reset()
-		n.store.discard()
+		n.group.Abort()
 		n.discardTimers()
 		return fmt.Errorf("runtime: %s recover: %w", n.spec.ID, err)
 	}
