@@ -59,6 +59,10 @@
     font-family: var(--font-ui);
     font-size: 100%;
     -webkit-text-size-adjust: 100%;
+    /* Subpixel glyph positions. Without them, Chromium on Linux rounds each
+       advance to whole pixels at small sizes, which opens a visible gap after
+       capital T in 12 px uppercase labels ("SWIT CH"). */
+    text-rendering: geometricPrecision;
   }
 
   body {
