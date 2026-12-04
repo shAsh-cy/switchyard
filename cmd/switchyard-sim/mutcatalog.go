@@ -151,6 +151,17 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"the account was opened on terms it was not opened on, which the client reports when " +
 			"it sees OPENED for two sets of terms.",
 	},
+	mutation.M16: {
+		title: "Terminal status pushed before durable commit",
+		description: "The switch sends the PSP its terminal notification before the commit that makes the " +
+			"terminal state durable, so a crash in that commit leaves the PSP with an outcome the switch " +
+			"does not hold.",
+		expected: []string{"I5"},
+		notes: "Only the push path can show the bug: a poll answer is built from the durable state. " +
+			"It needs a switch storage crash inside a terminal commit. The PSP then reports the " +
+			"outcome to its client while the restarted switch is still in the previous state, " +
+			"which I5 reports when the client reply is sent.",
+	},
 }
 
 // writeChanges documents the workload and fault-profile changes made to

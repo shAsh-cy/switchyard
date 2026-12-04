@@ -276,8 +276,14 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 
 // settle commits s.next and then, if it is terminal, notifies the PSP. The
 // notification is sent only after the commit, so the PSP never learns an
-// outcome that a crash could still undo.
+// outcome that a crash could still undo. Mutation M16 notifies first.
 func (s *Switch) settle(id core.TxnID) error {
+	if s.env.Mut.Has(mutation.M16) {
+		// The outcome is decided, so tell the PSP while the commit is
+		// written.
+		s.notify(id, s.next.state)
+		return s.commit(id, &s.next)
+	}
 	if err := s.commit(id, &s.next); err != nil {
 		return err
 	}

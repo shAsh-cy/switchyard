@@ -123,3 +123,25 @@ func TestM11ReversalReportedFailed(t *testing.T) {
 		t.Fatalf("state %s, want FAILED", f.state())
 	}
 }
+
+// TestM16NotifiesBeforeTerminalCommit shows that the notification leaves
+// even when the terminal commit then fails: the PSP holds COMPLETED while
+// the durable state, which the restarted switch reports, is CREDIT_POSTED.
+func TestM16NotifiesBeforeTerminalCommit(t *testing.T) {
+	f := mutated(t, mutation.M16)
+	f.drive(core.SwitchCreditPosted)
+	f.rig.Store.CrashNext(coretest.CrashBeforeApply)
+	m := inCommitted.msg
+	if err := f.s.Handle(&m); !errors.Is(err, core.ErrCrashed) {
+		t.Fatalf("err = %v", err)
+	}
+	sent := f.rig.Net.Take()
+	if len(sent) != 1 {
+		t.Fatalf("failed terminal commit sent %+v, want the notification", sent)
+	}
+	checkNotification(t, sent[0], core.SwitchCompleted)
+	f.restart()
+	if f.state() != core.SwitchCreditPosted {
+		t.Fatalf("state after restart %s, want CREDIT_POSTED", f.state())
+	}
+}
