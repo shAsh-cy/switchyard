@@ -68,7 +68,7 @@ function pageNow(page: Page): Promise<number> {
 }
 
 /** Measurements of this run, written to e2e/report.json once every test has run. */
-type Measurements = Record<string, { value: number; unit: string }>;
+type Measurements = Record<string, { value: number; unit: string; min?: number; max?: number; runs?: number }>;
 
 // Playwright starts a new worker after a failed test, which drops module
 // state, so measurements are kept in a file per run (keyed by the runner's
@@ -79,11 +79,24 @@ function readPending(): Measurements {
   return existsSync(pending) ? (JSON.parse(readFileSync(pending, "utf8")) as Measurements) : {};
 }
 
+const round2 = (v: number): number => Math.round(v * 100) / 100;
+
 function measure(name: string, value: number, unit: string): void {
   const m = readPending();
-  m[name] = { value: Math.round(value * 100) / 100, unit };
+  m[name] = { value: round2(value), unit };
   mkdirSync(new URL(".", pending), { recursive: true });
   writeFileSync(pending, JSON.stringify(m));
+}
+
+/** Records the median of several runs, with their range. */
+function measureRuns(name: string, values: readonly number[], unit: string): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? Number.NaN;
+  const m = readPending();
+  m[name] = { value: round2(median), unit, min: round2(sorted[0] ?? Number.NaN), max: round2(sorted.at(-1) ?? Number.NaN), runs: sorted.length };
+  mkdirSync(new URL(".", pending), { recursive: true });
+  writeFileSync(pending, JSON.stringify(m));
+  return median;
 }
 
 test.afterAll(({ browser }) => {
@@ -106,22 +119,36 @@ function collectErrors(page: Page): string[] {
   return errors;
 }
 
-test("plays the bundled story within about a second while the simulator loads", async ({ page }) => {
-  await page.goto("/");
-  await page.waitForFunction(() => {
-    const t = document.querySelector("[data-testid='position']")?.textContent ?? "";
-    return t !== "" && !t.startsWith("event 0 /");
-  });
-  const firstFrame = await pageNow(page);
-  console.log(`time to first playing frame: ${firstFrame.toFixed(0)} ms after navigation start`);
-  measure("first_playing_frame", firstFrame, "ms after navigation start");
-  expect(firstFrame).toBeLessThan(1500);
-  await expect(page.getByTestId("engine-status")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
-  const ready = await pageNow(page);
-  console.log(`WebAssembly simulator ready: ${ready.toFixed(0)} ms after navigation start`);
-  measure("wasm_ready", ready, "ms after navigation start");
-  await expect(page.getByTestId("footer")).toHaveText("All money is fake. Not NPCI-compliant and not affiliated with NPCI.");
-  await expect(page.getByTestId("first-run")).toBeVisible();
+// Cold page loads, each in a fresh browser context so no cache is warm. Other
+// workloads may share the machine, so one load is a noisy sample: the budget
+// applies to the median of the runs, and the report keeps their range.
+const COLD_LOADS = 3;
+
+test("plays the bundled story within about a second while the simulator loads", async ({ browser }) => {
+  const frames: number[] = [];
+  const readies: number[] = [];
+  for (let i = 0; i < COLD_LOADS; i++) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto("/");
+    await page.waitForFunction(() => {
+      const t = document.querySelector("[data-testid='position']")?.textContent ?? "";
+      return t !== "" && !t.startsWith("event 0 /");
+    });
+    const firstFrame = await pageNow(page);
+    console.log(`time to first playing frame: ${firstFrame.toFixed(0)} ms after navigation start`);
+    frames.push(firstFrame);
+    await expect(page.getByTestId("engine-status")).toHaveAttribute("data-state", "ready", { timeout: 20_000 });
+    const ready = await pageNow(page);
+    console.log(`WebAssembly simulator ready: ${ready.toFixed(0)} ms after navigation start`);
+    readies.push(ready);
+    await expect(page.getByTestId("footer")).toHaveText("All money is fake. Not NPCI-compliant and not affiliated with NPCI.");
+    await expect(page.getByTestId("first-run")).toBeVisible();
+    await context.close();
+  }
+  const median = measureRuns("first_playing_frame", frames, "ms after navigation start, median of cold loads");
+  measureRuns("wasm_ready", readies, "ms after navigation start, median of cold loads");
+  expect(median).toBeLessThan(1500);
 });
 
 test("replays a seed in WebAssembly, hunts a mutation, copies the link, and reloads to the same frame", async ({ page }) => {
