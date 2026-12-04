@@ -1,4 +1,4 @@
-import { measured, mutationTable } from "../../engine/model/mutationTable.ts";
+import { caughtBy, measured, mutationTable } from "../../engine/model/mutationTable.ts";
 import { isMutationName } from "../../engine/sim/params.ts";
 import { useServices } from "../services.ts";
 import { Status } from "../common/Status.tsx";
@@ -34,14 +34,26 @@ export function BugGallery() {
       <ul className="grid gap-3 md:grid-cols-2">
         {t.mutations.map((m) => {
           const nums = measured(t, m);
+          const caught = caughtBy(t, m);
           return (
             <li key={m.id} className="panel flex flex-col p-4" data-testid={`bug-${m.id}`}>
               <h2 className="font-semibold">
                 <span className="num text-dim">{m.id}</span> {m.title}
               </h2>
               <p className="mt-1 flex-1 text-dim">{m.description}</p>
-              <p className="mt-2 text-sm">
+              <p className="mt-2 text-sm" data-testid={`expected-${m.id}`}>
                 Expected to break: <span className="num">{m.expected.join(", ")}</span>
+              </p>
+              <p className="text-sm" data-testid={`caught-${m.id}`}>
+                Caught by:{" "}
+                {caught === null ? (
+                  <span className="text-dim">not yet measured</span>
+                ) : (
+                  <>
+                    <span className="num">{caught.text}</span>
+                    {caught.unexpected && <span className="text-dim"> (differs from expected)</span>}
+                  </>
+                )}
               </p>
               {m.diff !== "" && (
                 <details className="mt-2">

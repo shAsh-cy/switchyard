@@ -9,7 +9,7 @@ import { Store } from "../engine/session/store.ts";
 import { FixtureSimEngine } from "../engine/sim/fixtureEngine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
-import { measured, mutationTable } from "../engine/model/mutationTable.ts";
+import { caughtBy, measured, mutationTable } from "../engine/model/mutationTable.ts";
 import { BugGallery } from "./bugs/BugGallery.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
 import { ServicesContext, type Services } from "./services.ts";
@@ -59,6 +59,8 @@ describe("views", () => {
     for (const row of mutationTable.mutations) {
       const card = el.querySelector(`[data-testid='bug-${row.id}']`)?.textContent ?? "";
       const nums = measured(mutationTable, row);
+      const caught = el.querySelector(`[data-testid='caught-${row.id}']`)?.textContent ?? "";
+      expect(caught).toContain(caughtBy(mutationTable, row)?.text ?? "not yet measured");
       if (nums === null) {
         expect(card).toContain("Detection: not yet measured");
         expect(card).not.toMatch(/Median seeds/);
@@ -74,6 +76,19 @@ describe("views", () => {
     } else {
       expect(status).toContain("Not yet measured");
     }
+  });
+
+  it("bug gallery shows what fired next to what was expected", () => {
+    const el = render(<BugGallery />);
+    const caught = el.querySelector("[data-testid='caught-M08']")?.textContent ?? "";
+    if (!mutationTable.measured) {
+      expect(caught).toBe("Caught by: not yet measured");
+      return;
+    }
+    const m08 = mutationTable.mutations.find((r) => r.id === "M08");
+    if (m08 === undefined) throw new Error("no M08");
+    expect(el.querySelector("[data-testid='expected-M08']")?.textContent).toBe(`Expected to break: ${m08.expected.join(", ")}`);
+    for (const code of Object.keys(m08.fired)) expect(caught).toContain(code);
   });
 
   it("sandbox explains how to run the server when no API URL is set", () => {
