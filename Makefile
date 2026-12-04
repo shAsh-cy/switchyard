@@ -24,10 +24,13 @@ DET_PKGS    := ./internal/core/... ./internal/sim/... ./internal/invariant/... .
 SMOKE_SECS  ?= 60
 SOAK_SECS   ?= 3600
 SEED        ?= 1
+# Minimum Go statement coverage of internal/ in percent (make coverage).
+GO_COVERAGE_MIN := 80
 
 .PHONY: help tools check-fast check full fmt-check vet build lint detlint test determinism \
         smoke soak web-check web-install pg-test pg-parity wasm wasm-parity wasm-node-test e2e \
-        mutation-table mutation-table-reduced bench security dev sim gen gen-check hooks
+        mutation-table mutation-table-reduced bench security dev sim gen gen-check hooks \
+        coverage lighthouse
 
 help: ## list targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z][a-z0-9-]*:.*## / {printf "  %-24s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -43,7 +46,7 @@ check-fast: fmt-check vet build ## format, vet, build (< 60 s)
 
 check: check-fast lint detlint gen-check test determinism smoke web-check ## the merge gate
 
-full: check pg-test pg-parity wasm-parity e2e mutation-table-reduced bench security ## the main-branch gate
+full: check pg-test pg-parity wasm-parity e2e mutation-table-reduced bench security coverage ## the main-branch gate
 
 # ---- Go ------------------------------------------------------------------
 
@@ -144,6 +147,14 @@ PW_SYSLIBS := $(wildcard $(HOME)/.cache/ms-playwright/syslibs/root/usr/lib/x86_6
 
 e2e: wasm ## Playwright end-to-end tests
 	cd web && LD_LIBRARY_PATH="$(PW_SYSLIBS):$${LD_LIBRARY_PATH:-}" $(NPM) run e2e
+
+# ---- quality gates -------------------------------------------------------
+
+coverage: ## Go and web engine coverage, Go and TypeScript duplication; summary in coverage/summary.json
+	HAVE_PG=$(HAVE_PG) REQUIRE_PG=$(REQUIRE_PG) GO=$(GO) NPM=$(NPM) GO_MIN=$(GO_COVERAGE_MIN) ./scripts/coverage.sh
+
+lighthouse: wasm ## Lighthouse on the production build; report in web/lighthouse/report.json
+	LD_LIBRARY_PATH="$(PW_SYSLIBS):$${LD_LIBRARY_PATH:-}" NPM=$(NPM) ./scripts/lighthouse.sh
 
 # ---- security --------------------------------------------------------------
 
