@@ -24,7 +24,23 @@ export function zoomStep(level: number, dir: 1 | -1): number {
   return clampZoom(dir === 1 ? level * ZOOM_STEP : level / ZOOM_STEP);
 }
 
+/**
+ * The events a payment's default fit spans: from its first event to its last
+ * event that is not a timer firing. Timers that fire after everything else
+ * (deadlines a finished payment no longer needs) would otherwise stretch the
+ * view to seconds and squeeze the exchange itself into a few pixels. A timer
+ * followed by anything else stays inside the range.
+ */
+export function paymentFit(events: readonly number[], isTimer: (seq: number) => boolean): SeqRange | null {
+  const first = events[0];
+  if (first === undefined) return null;
+  let i = events.length - 1;
+  while (i > 0 && isTimer(events[i] ?? first)) i--;
+  return { from: first, to: events[i] ?? first };
+}
+
 /** A range of events by sequence number, both ends included. */
+
 export interface SeqRange {
   readonly from: number;
   readonly to: number;

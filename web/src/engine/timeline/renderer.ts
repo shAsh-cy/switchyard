@@ -840,8 +840,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         candidates.push({ x: clampInto(x + 6, w, g.gutter + 2, g.right - 2), y: top, w, h: CHIP_H });
         candidates.push({ x: clampInto(x - w - 6, w, g.gutter + 2, g.right - 2), y: top, w, h: CHIP_H });
       }
-      // Chips keep off arrows; the violation's label also keeps off the playhead and its own red line.
-      const soft = kind === EventKind.EvViolation ? (b: Box) => avoid.onLine(b) || avoid.crossesArrow(b) : avoid.crossesArrow;
+      // Chips keep off arrows; the violation and deadline labels, which have no border, also keep off the
+      // playhead and the violation line. State chips stay put while the playhead passes.
+      const soft = kind !== EventKind.EvTransition ? (b: Box) => avoid.onLine(b) || avoid.crossesArrow(b) : avoid.crossesArrow;
       const box = placer.placePreferring(candidates, soft);
       if (box !== null) out.push({ box, text, color, dim: this.alpha(v, s) < 1, seq: s, border, bold, size: CHIP_FONT });
     }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { formatAxisTime, niceStep, timeTicks } from "./axis.ts";
 import { LabelPlacer, clampInto, overlaps } from "./labels.ts";
-import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, seqRange, zoomStep } from "./viewport.ts";
+import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, paymentFit, seqRange, zoomStep } from "./viewport.ts";
 
 const MS = 1_000_000;
 const S = 1_000_000_000;
@@ -163,7 +163,18 @@ describe("fitting a payment or a freeze-frame", () => {
   const times = [10 * S, 10 * S + 3 * MS, 10 * S + 6 * MS, 12 * S, 12 * S + 3 * MS];
   const model = { timeOf: (seq: number) => times[seq - 1] ?? 0 };
 
+  it("fits a payment up to its last event that is not a trailing timer", () => {
+    const timers = new Set([40, 50]);
+    const isTimer = (s: number) => timers.has(s);
+    expect(paymentFit([3, 7, 12, 40, 50], isTimer)).toEqual({ from: 3, to: 12 });
+    // A timer that something follows stays inside: it is part of the story.
+    expect(paymentFit([3, 40, 45], isTimer)).toEqual({ from: 3, to: 45 });
+    expect(paymentFit([40, 50], isTimer)).toEqual({ from: 40, to: 40 });
+    expect(paymentFit([], isTimer)).toBeNull();
+  });
+
   it("orders the times of a range's ends", () => {
+
     expect(seqRange(model, { from: 1, to: 5 })).toEqual([10 * S, 12 * S + 3 * MS]);
     expect(seqRange(model, { from: 4, to: 2 })).toEqual([10 * S + 3 * MS, 12 * S]);
   });

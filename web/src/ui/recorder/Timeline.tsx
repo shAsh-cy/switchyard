@@ -4,7 +4,8 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { FIT_ZOOM, TimelineViewport, clampZoom, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
+import { EventKind } from "../../gen/constants.ts";
+import { FIT_ZOOM, TimelineViewport, clampZoom, paymentFit, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
 
@@ -103,15 +104,18 @@ export function Timeline(props: TimelineProps) {
     let anchor: number | null = null;
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
-    /** Fits the whole selected payment, or without one the run or the events around the playhead. */
+    /** Fits the selected payment (see paymentFit), or without one the run or the events around the playhead. */
     const refit = () => {
       const f = controller.frame;
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      if (events !== null && events.length > 0) {
-        vp.fit(model.timeOf(events[0] ?? 1), model.timeOf(events.at(-1) ?? 1));
-      } else if (model.length <= SMALL_RUN) {
+      const range = events === null ? null : paymentFit(events, (s) => model.decoder.kind(s) === EventKind.EvTimer);
+      if (range !== null) {
+        const [a, b] = seqRange(model, range);
+        vp.fit(a, b);
+      } else
+ if (model.length <= SMALL_RUN) {
         vp.fit(model.startNs, model.endNs);
       } else {
         const s = Math.max(1, f.seq);
