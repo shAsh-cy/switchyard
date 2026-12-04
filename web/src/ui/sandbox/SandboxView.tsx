@@ -14,9 +14,11 @@ import { Timeline } from "../recorder/Timeline.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
   none: "A normal payment.",
-  beneficiary_declines: "The beneficiary bank declines; ends REVERSED.",
-  credit_timeout: "The credit result arrives after the deadline; ends REVERSED through cancel.",
-  credit_result_lost: "The credit is applied but its result is lost; ends COMPLETED through ALREADY_CREDITED.",
+  beneficiary_declines: "The Credit is sent to an account that does not exist, so the beneficiary bank declines; ends REVERSED.",
+  credit_timeout:
+    "The Credit is held in transit until the switch's credit deadline sends CreditCancel. The cancel reaches the bank first, so the bank refuses the late Credit; ends REVERSED.",
+  credit_result_lost:
+    "The credit is applied but every credit reply is dropped, so the switch sends CreditCancel and the bank answers ALREADY_CREDITED; ends COMPLETED.",
 };
 
 export function SandboxView() {
@@ -35,7 +37,8 @@ export function SandboxView() {
       <section className="panel p-4">
         <h1 className="text-lg font-semibold">Sandbox API</h1>
         <p className="max-w-prose text-dim">
-          The same protocol code runs behind an HTTP API with PostgreSQL storage. Create a throwaway sandbox, send payments
+          The same protocol code runs behind an HTTP API. The server stores state in PostgreSQL when it has a database URL
+          and in memory otherwise. Create a throwaway sandbox, send payments
           between its accounts, and pick a scenario to force a specific protocol path. Every action shows its curl command.
         </p>
         <p className="mt-2 text-sm" data-testid="connection">
@@ -245,8 +248,10 @@ set -a; . ./.env; set +a
 go run ./cmd/switchyard-server
 VITE_API_URL=http://localhost:8080 npm --prefix web run dev`}</pre>
       <p className="text-sm text-dim">
-        The server needs SWITCHYARD_DATABASE_URL, SWITCHYARD_KEY_PEPPER, SWITCHYARD_LINK_KEY, SWITCHYARD_ADDR, and
-        SWITCHYARD_WEB_ORIGIN (see .env.example). The recorder, hunt, and bug gallery work without it.
+        The server needs SWITCHYARD_KEY_PEPPER and SWITCHYARD_LINK_KEY, or the -dev flag to generate them for one
+        process. SWITCHYARD_WEB_ORIGIN must name this app&apos;s origin for the browser to call it. Without
+        SWITCHYARD_DATABASE_URL it keeps state in memory, lost when it exits; SWITCHYARD_ADDR defaults to :8080 (see
+        .env.example). The recorder, hunt, and bug gallery work without the server.
       </p>
     </section>
   );
