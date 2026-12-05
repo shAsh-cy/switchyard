@@ -3,7 +3,9 @@ import { SYNTHETIC_PARAMS, m05Story } from "../fixtures/stories.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { describeEvent } from "./describe.ts";
+import { describeEvent, withoutNode } from "./describe.ts";
+import { TraceWriter, emptyRecord } from "../trace/writer.ts";
+import { EventKind, MsgKind, NodeID, Result, TimerKind } from "../../gen/constants.ts";
 import { explainViolation } from "./explain.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "./units.ts";
 
@@ -20,6 +22,25 @@ describe("explainViolation", () => {
     expect(e.detail).toMatch(/without recording a CREDIT_CANCELLED tombstone/);
     expect(e.rule).toMatch(/ever both credited and voided/);
     expect(describeEvent(d, seq)).toBe("violation of I3 atomicity at bank2, txn 1");
+  });
+});
+
+describe("describeEvent", () => {
+  it("names a stale deadline that a node ignores, and an ignored message with its result", () => {
+    const w = new TraceWriter({ seed: 1n, mutationBits: 0n, profileDigest: 0n, nodeCount: 4, bankCount: 2 });
+    const sw = NodeID.NodeSwitch;
+    w.push({ ...emptyRecord, kind: EventKind.EvIgnored, node: sw, peer: sw, txn: 1n, msg: MsgKind.MsgNone, result: TimerKind.TimerCreditDeadline });
+    w.push({ ...emptyRecord, kind: EventKind.EvIgnored, node: sw, peer: NodeID.FirstBank, txn: 1n, msg: MsgKind.MsgReserveReply, result: Result.ResultReserved });
+    const d = new BinaryTraceDecoder(w.finish());
+    expect(describeEvent(d, 1)).toBe("switch ignores a stale timer: CreditDeadline for txn 1, the payment has moved on");
+    expect(describeEvent(d, 1)).not.toMatch(/msg 0|DECLINED/);
+    expect(describeEvent(d, 2)).toBe("switch ignores ReserveReply RESERVED from bank1");
+  });
+
+  it("drops the leading node name for a table whose node column shows it", () => {
+    expect(withoutNode("bank2 posts credit 1.00 INR from bank2/receivable to bank2/16", "bank2")).toBe("posts credit 1.00 INR from bank2/receivable to bank2/16");
+    expect(withoutNode("network drops Credit from switch to bank2", "bank2")).toBe("network drops Credit from switch to bank2");
+    expect(withoutNode("bank12 restarts", "bank1")).toBe("bank12 restarts");
   });
 });
 

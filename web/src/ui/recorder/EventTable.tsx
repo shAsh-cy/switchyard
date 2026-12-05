@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EventKind } from "../../gen/constants.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
-import { describeEvent } from "../../engine/model/describe.ts";
+import { describeEvent, withoutNode } from "../../engine/model/describe.ts";
 import { nodeName } from "../../engine/model/ids.ts";
 import { formatTimeNs } from "../../engine/model/units.ts";
 import { TextButton } from "../components/index.ts";
@@ -108,7 +108,9 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
             const violation = d.kind(s) === EventKind.EvViolation;
             const dim = selectedTxn !== null && d.txn(s) !== selectedTxn;
             const node = d.kind(s) === EventKind.EvPhase || d.kind(s) === EventKind.EvEnd ? "run" : nodeName(d.node(s));
-            const text = describeEvent(d, s);
+            const full = describeEvent(d, s);
+            // The node is in its own column (or before the text when stacked), so the line starts with the verb.
+            const text = withoutNode(full, node);
             return (
               <tr
                 key={s}
@@ -131,13 +133,13 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
                 {stacked ? (
                   <td className="px-2 py-1 align-top">
                     <span className="block truncate text-muted">{formatTimeNs(d.timeNs(s))}, {node}</span>
-                    <span className="line-clamp-2 break-words" title={text}>{text}</span>
+                    <span className="line-clamp-2 break-words" title={full}>{text}</span>
                   </td>
                 ) : (
                   <>
                     <td className="truncate px-2">{formatTimeNs(d.timeNs(s))}</td>
                     <td className="truncate px-2">{node}</td>
-                    <td className="truncate px-2" title={text}>{text}</td>
+                    <td className="truncate px-2" title={full}>{text}</td>
                   </>
                 )}
               </tr>

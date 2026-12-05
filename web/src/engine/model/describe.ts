@@ -106,6 +106,15 @@ function messageLabel(d: TraceDecoder, seq: number): string {
   return isNotification(d, seq) ? `${label} (notification)` : label;
 }
 
+/**
+ * An event's line without the leading node name, for a table whose node
+ * column already names it: "posts credit ... to bank2/16" rather than
+ * "bank2 posts credit ...", so the end of a long line is not cut.
+ */
+export function withoutNode(text: string, node: string): string {
+  return text.startsWith(`${node} `) ? text.slice(node.length + 1) : text;
+}
+
 /** One line in plain language for an event, for the event table and inspector. */
 export function describeEvent(d: TraceDecoder, seq: number): string {
   const node = nodeName(d.node(seq));
@@ -123,6 +132,10 @@ export function describeEvent(d: TraceDecoder, seq: number): string {
       return `${node} posts ${step} ${formatPaise(d.amount(seq))} INR from ${accountLabel(d.account(seq))} to ${accountLabel(d.account2(seq))}`;
     }
     case EventKind.EvIgnored: {
+      // A stale deadline (no message): result carries the timer kind, not a reply result.
+      if (d.msg(seq) === MsgKind.MsgNone) {
+        return `${node} ignores a stale timer: ${timerNames[d.result(seq)] ?? d.result(seq)}${d.txn(seq) !== 0n ? ` for txn ${d.txn(seq)}` : ""}, the payment has moved on`;
+      }
       const result = d.result(seq) === Result.ResultNone ? "" : (resultNames[d.result(seq)] ?? "");
       return `${node} ignores ${msgName(d.msg(seq))} ${result} from ${peer}`.replace("  ", " ");
     }
