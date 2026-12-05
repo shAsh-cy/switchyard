@@ -20,7 +20,7 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
       {/* On phones the stories scroll sideways in one row, so the timeline stays near the top. */}
       <div className="flex min-w-0 items-center gap-2 sm:flex-wrap">
         <span className="ui-label mb-0 shrink-0">Stories</span>
-        <ol className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0" data-testid="story-list">
+        <ol className="ui-hscroll-sm flex min-w-0 flex-1 gap-2 pb-1 sm:flex-wrap sm:pb-0" data-testid="story-list">
           {stories.map((s, i) => (
             <li key={s.id} className="min-w-0 shrink-0 sm:shrink">
 

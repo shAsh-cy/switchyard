@@ -392,13 +392,16 @@
       color var(--dur-fast) var(--ease-out),
       background-color var(--dur-fast) var(--ease-out);
   }
-  .ui-navlink:hover {
+  /* One look for the current view: an accent tint and an accent underline.
+     Hover and focus on the other links only brighten the text and add a
+     neutral underline, so they never read as a second current view. */
+  .ui-navlink:hover:not([aria-current="page"]) {
     color: var(--text);
-    background: var(--surface-2);
+    box-shadow: inset 0 -2px 0 var(--control-border);
   }
   .ui-navlink[aria-current="page"] {
     color: var(--text);
-    background: var(--surface-2);
+    background: var(--accent-bg);
     box-shadow: inset 0 -2px 0 var(--accent);
   }
   .ui-nav-list {
@@ -444,6 +447,37 @@
     }
   }
 
+  /* Sideways strip on phones ------------------------------------------------ */
+  /* Below 640 px a row of items scrolls sideways, snaps to whole items, and
+     fades its right edge until it is scrolled to the end, so an item cut by
+     the edge reads as "more this way", not as a clipped word. */
+  @media (max-width: 639.98px) {
+    .ui-hscroll-sm {
+      overflow-x: auto;
+      scroll-snap-type: x proximity;
+      scrollbar-width: none;
+      mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    }
+    .ui-hscroll-sm > * {
+      scroll-snap-align: start;
+    }
+    @supports (animation-timeline: scroll()) {
+      .ui-hscroll-sm {
+        animation: ui-hscroll-end linear both;
+        animation-timeline: scroll(self inline);
+      }
+    }
+  }
+  @keyframes ui-hscroll-end {
+    0%,
+    96% {
+      mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+    }
+    100% {
+      mask-image: none;
+    }
+  }
+
   /* Scroll fade ------------------------------------------------------------ */
   .ui-scroll-fade {
     position: relative;
@@ -451,10 +485,27 @@
     flex-direction: column;
     min-height: 0;
   }
+  /* Positioned, so absolutely placed descendants (screen-reader text) stay
+     inside the scrolling box instead of stretching the page. */
   .ui-scroll-fade-body {
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
     overflow: auto;
+  }
+  /* The top edge fades while lines are scrolled away above, so a half line
+     under a heading reads as cut off, not as text. */
+  .ui-scroll-fade-top {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 24px;
+    background: linear-gradient(to top, transparent, var(--fade-bg, var(--surface)) 70%);
+    pointer-events: none;
+  }
+  .ui-scroll-fade-top[hidden] {
+    display: none;
   }
   .ui-scroll-fade-cue {
     position: absolute;
