@@ -210,14 +210,16 @@ export class TimelineModel {
   }
 
   /**
-   * Lanes for a payment's path: PSP, switch, remitter, beneficiary. Without a
-   * known path every bank gets a lane.
+   * Lanes for a payment's path: PSP, switch, then its banks in bank order,
+   * so a bank keeps its place whichever side of a payment it is on; the
+   * role says which. Without a known path every bank gets a lane. The switch
+   * has no role: its name says it.
    */
   lanesFor(txn: bigint | null): Lane[] {
     const path = txn === null ? null : this.pathOf(txn);
     const lanes: Lane[] = [
       { nodes: [NodeID.NodePSP], label: "psp", role: "payer PSP" },
-      { nodes: [NodeID.NodeSwitch], label: "switch", role: "switch" },
+      { nodes: [NodeID.NodeSwitch], label: "switch", role: "" },
     ];
     if (path === null) {
       for (let i = 0; i < this.bankCount; i++) {
@@ -227,13 +229,17 @@ export class TimelineModel {
       return lanes;
     }
     if (path.remitter === path.beneficiary) {
-      lanes.push({ nodes: [path.remitter], label: nodeName(path.remitter), role: "remitter and beneficiary" });
-    } else {
-      lanes.push({ nodes: [path.remitter], label: nodeName(path.remitter), role: "remitter" });
-      lanes.push({ nodes: [path.beneficiary], label: nodeName(path.beneficiary), role: "beneficiary" });
+      lanes.push({ nodes: [path.remitter], label: nodeName(path.remitter), role: "payer and payee bank" });
+      return lanes;
     }
+    const banks = [
+      { node: path.remitter, role: "payer bank" },
+      { node: path.beneficiary, role: "payee bank" },
+    ].sort((a, b) => a.node - b.node);
+    for (const b of banks) lanes.push({ nodes: [b.node], label: nodeName(b.node), role: b.role });
     return lanes;
   }
+
 
   /**
    * Lanes for a payment drawn over all traffic: its own lanes first, then a

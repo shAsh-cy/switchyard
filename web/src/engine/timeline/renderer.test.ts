@@ -60,11 +60,13 @@ describe("TimelineModel", () => {
     expect(model.crashes).toHaveLength(1);
     expect(model.lanesFor(1n).map((l) => `${l.label}:${l.role}`)).toEqual([
       "psp:payer PSP",
-      "switch:switch",
-      "bank1:remitter",
-      "bank2:beneficiary",
+      "switch:",
+      "bank1:payer bank",
+      "bank2:payee bank",
     ]);
-    expect(model.lanesFor(2n).map((l) => l.label)).toEqual(["psp", "switch", "bank2", "bank1"]);
+    // A payment the other way keeps the banks in their places and swaps their roles.
+    expect(model.lanesFor(2n).map((l) => `${l.label}:${l.role}`)).toEqual(["psp:payer PSP", "switch:", "bank1:payee bank", "bank2:payer bank"]);
+
   });
 
   it("returns long flights that span the whole window", () => {

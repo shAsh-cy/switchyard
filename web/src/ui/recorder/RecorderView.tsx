@@ -299,7 +299,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, []);
 
-  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => `${l.label} (${l.role})`).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
   const below = legend ? 256 : 216;
