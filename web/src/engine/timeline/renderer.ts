@@ -272,6 +272,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
+    // Resizing a canvas clears it and drops the cached scene: skip it when nothing changed.
+    if (cssWidth === this.width && cssHeight === this.height && dpr === this.dpr && cssWidth > 0) return;
     this.width = cssWidth;
     this.height = cssHeight;
     this.dpr = dpr;

@@ -101,6 +101,7 @@ export function Timeline(props: TimelineProps) {
     const vp = new TimelineViewport(model.startNs, model.endNs);
     let palette = readPalette();
     let pending = 0;
+    let seen: { seq: number; playing: boolean; txn: bigint | null } = { seq: -1, playing: false, txn: null };
     let base = zoom.get();
     let width = 1;
     let fittedTxn: bigint | null | undefined;
@@ -135,8 +136,11 @@ export function Timeline(props: TimelineProps) {
       if (f.selectedTxn !== fittedTxn) refit();
       const events = paymentEvents(f.selectedTxn);
       const focusOnly = f.selectedTxn !== null && allTraffic?.get() !== true;
-      const playheadNs = model.timeAt(f.position, focusOnly ? events : null);
-      if (f.position !== lastPosition) {
+      // The picture changes only at events: playback between two events moves
+      // nothing on the canvas, so the timeline is drawn at the event rate.
+      const position = f.seq;
+      const playheadNs = model.timeAt(position, focusOnly ? events : null);
+      if (position !== lastPosition) {
         // Follow the playhead, but within the selected payment only, so its
         // whole story stays framed while playback crosses other traffic.
         let target = playheadNs;
@@ -144,7 +148,7 @@ export function Timeline(props: TimelineProps) {
           target = Math.max(model.timeOf(events[0] ?? 1), Math.min(model.timeOf(events.at(-1) ?? 1), playheadNs));
         }
         vp.ensureVisible(target);
-        lastPosition = f.position;
+        lastPosition = position;
       }
       const fseq = focus.get();
       // One set per highlighted chain, so frames between events reuse the drawn scene.
@@ -154,7 +158,7 @@ export function Timeline(props: TimelineProps) {
         chainSet = chainOf === null ? null : new Set(index.causalChain(chainOf));
       }
       const v: TimelineViewState = {
-        position: f.position,
+        position,
         playheadNs,
         t0: vp.t0,
         nsPerPx: vp.nsPerPx,
@@ -293,7 +297,13 @@ export function Timeline(props: TimelineProps) {
       document.fonts.addEventListener("loadingdone", remeasure);
     }
     const offs = [
-      controller.subscribe(schedule),
+      // Playback emits a frame on every animation frame; only a new event, a
+      // pause, or another payment changes what is drawn.
+      controller.subscribe((f) => {
+        if (f.seq === seen.seq && f.playing === seen.playing && f.selectedTxn === seen.txn) return;
+        seen = { seq: f.seq, playing: f.playing, txn: f.selectedTxn };
+        schedule();
+      }),
       // A picked event, from a list or a freeze-frame step, comes into view.
       focus.subscribe(() => {
         const s = focus.get();

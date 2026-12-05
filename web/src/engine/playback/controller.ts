@@ -172,7 +172,10 @@ export class TracePlaybackController implements PlaybackController {
       steps === null
         ? Math.min(this.state.position + (dt / 1000) * BASE_RATE * this.state.speed, this.state.length)
         : this.advanceThrough(steps, this.state.position, (dt / 1000) * PAYMENT_RATE * this.state.speed);
-    const seq = Math.floor(position);
+    // Stepping through a payment, the current event is the payment's last
+    // event reached, not whichever other event lies under the position, so
+    // the page updates once per event of the payment.
+    const seq = steps === null ? Math.floor(position) : Math.max(this.state.seq, steps[upperBound(steps, position) - 1] ?? 0);
     const violation = this.index.violationIn(this.state.seq, seq);
     if (violation !== null) {
       this.emit({ seq: violation, position: violation, playing: false, frozenOn: violation });
