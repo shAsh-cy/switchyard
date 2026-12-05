@@ -4,8 +4,8 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { EventKind } from "../../gen/constants.ts";
-import { FIT_ZOOM, TimelineViewport, clampZoom, paymentFit, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
+import { defaultFit } from "../../engine/timeline/fit.ts";
+import { FIT_ZOOM, TimelineViewport, clampZoom, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
 
@@ -66,6 +66,7 @@ export function Timeline(props: TimelineProps) {
   const viewRef = useRef<TimelineViewState | null>(null);
   const onPickRef = useRef(onPick);
   const stepsRef = useRef(steps);
+  const lanesRef = useRef(lanes);
   const redrawRef = useRef<(() => void) | null>(null);
   const fitRef = useRef<((r: SeqRange) => void) | null>(null);
   const fitToRef = useRef(fitTo);
@@ -75,11 +76,15 @@ export function Timeline(props: TimelineProps) {
     onPickRef.current = onPick;
   }, [onPick]);
 
-  // Steps change without moving the window, so they do not rebuild the renderer.
+  // Steps and lanes change without moving the window, so they do not rebuild the renderer.
   useEffect(() => {
     stepsRef.current = steps;
     redrawRef.current?.();
   }, [steps]);
+  useEffect(() => {
+    lanesRef.current = lanes;
+    redrawRef.current?.();
+  }, [lanes]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -102,21 +107,20 @@ export function Timeline(props: TimelineProps) {
     let lastPosition = Number.NaN;
     /** Plot x the next zoom keeps still, set by the wheel and pinch; null means the playhead or centre. */
     let anchor: number | null = null;
+    let chainSeq: number | null = null;
+    let chainSet: ReadonlySet<number> | null = null;
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
-    /** Fits the selected payment (see paymentFit), or without one the run or the events around the playhead. */
+    /** Fits the selected payment (see defaultFit), or without one the run or the events around the playhead. */
     const refit = () => {
       const f = controller.frame;
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      const idle = (s: number) => model.decoder.kind(s) === EventKind.EvTimer || model.decoder.kind(s) === EventKind.EvIgnored;
-      const range = events === null ? null : paymentFit(events, idle);
+      const range = events === null ? null : defaultFit(model, events, vp.plotWidth, f.seq);
       if (range !== null) {
-        const [a, b] = seqRange(model, range);
-        vp.fit(a, b);
-      } else
- if (model.length <= SMALL_RUN) {
+        vp.fit(range[0], range[1]);
+      } else if (model.length <= SMALL_RUN) {
         vp.fit(model.startNs, model.endNs);
       } else {
         const s = Math.max(1, f.seq);
@@ -143,17 +147,23 @@ export function Timeline(props: TimelineProps) {
         lastPosition = f.position;
       }
       const fseq = focus.get();
+      // One set per highlighted chain, so frames between events reuse the drawn scene.
+      const chainOf = chain.get() && fseq !== null ? fseq : null;
+      if (chainOf !== chainSeq) {
+        chainSeq = chainOf;
+        chainSet = chainOf === null ? null : new Set(index.causalChain(chainOf));
+      }
       const v: TimelineViewState = {
         position: f.position,
         playheadNs,
         t0: vp.t0,
         nsPerPx: vp.nsPerPx,
-        lanes,
+        lanes: lanesRef.current,
         selectedTxn: f.selectedTxn,
         paymentEvents: events,
         allTraffic: allTraffic?.get() === true,
         focus: fseq,
-        chain: chain.get() && fseq !== null ? new Set(index.causalChain(fseq)) : null,
+        chain: chainSet,
         steps: stepsRef.current,
         inFlight: animate,
         palette,
@@ -268,12 +278,19 @@ export function Timeline(props: TimelineProps) {
     canvas.addEventListener("pointerup", onUp);
     canvas.addEventListener("pointercancel", onCancel);
 
-    // Labels are drawn in the self-hosted mono face; redraw once it has loaded.
+    // Labels are drawn in the self-hosted mono face. A canvas does not ask
+    // for a web font by itself, so ask for it, and once any face has loaded
+    // measure the labels again: boxes sized for the fallback face would cut
+    // or overlap the real glyphs.
     let live = true;
+    const remeasure = () => {
+      if (!live) return;
+      renderer.clearTextCache();
+      schedule();
+    };
     if ("fonts" in document) {
-      void document.fonts.ready.then(() => {
-        if (live) schedule();
-      });
+      void document.fonts.load(`600 11px ${palette.font}`).then(remeasure, remeasure);
+      document.fonts.addEventListener("loadingdone", remeasure);
     }
     const offs = [
       controller.subscribe(schedule),
@@ -297,6 +314,7 @@ export function Timeline(props: TimelineProps) {
     ];
     return () => {
       live = false;
+      if ("fonts" in document) document.fonts.removeEventListener("loadingdone", remeasure);
       ro.disconnect();
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("pointerdown", onDown);
@@ -309,7 +327,7 @@ export function Timeline(props: TimelineProps) {
       redrawRef.current = null;
       fitRef.current = null;
     };
-  }, [model, index, controller, focus, chain, zoom, theme, lanes, allTraffic, fit, animate, visible]);
+  }, [model, index, controller, focus, chain, zoom, theme, allTraffic, fit, animate, visible]);
 
   // Declared after the effect that builds the viewport, so on mount it fits the new one.
   const fitFrom = fitTo?.from ?? 0;

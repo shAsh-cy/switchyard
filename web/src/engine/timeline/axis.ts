@@ -56,15 +56,31 @@ export function formatAxisTime(ns: number, stepNs: number, maxNs: number = ns): 
   return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
 }
 
+/** The next smaller round step: 5 to 2, 2 to 1, 1 to 0.5 of the decade. */
+function smallerStep(step: number): number {
+  const decade = 10 ** Math.floor(Math.log10(step) + 1e-9);
+  const m = Math.round(step / decade);
+  return m >= 5 ? 2 * decade : m >= 2 ? decade : decade / 2;
+}
+
 /**
  * Round ticks for the window [fromNs, toNs] with at least `minGapPx` between
  * neighbours at `nsPerPx`. Ticks are whole multiples of a 1-2-5 step, so
- * they never repeat and read as round numbers.
+ * they never repeat and read as round numbers. When that leaves fewer than
+ * `minTicks` ticks, the step shrinks through the 1-2-5 sequence while the
+ * ticks stay at least `floorPx` apart, so a short window still gets a
+ * readable ruler.
  */
-export function timeTicks(fromNs: number, toNs: number, nsPerPx: number, minGapPx: number): { step: number; ticks: Tick[] } {
-  const step = niceStep(nsPerPx * minGapPx);
+export function timeTicks(fromNs: number, toNs: number, nsPerPx: number, minGapPx: number, minTicks = 1, floorPx = minGapPx): { step: number; ticks: Tick[] } {
+  let step = niceStep(nsPerPx * minGapPx);
   const ticks: Tick[] = [];
   if (!(toNs >= fromNs)) return { step, ticks };
+  const count = (s: number) => Math.floor(toNs / s) - Math.ceil(fromNs / s) + 1;
+  for (;;) {
+    const next = smallerStep(step);
+    if (count(step) >= minTicks || next / nsPerPx < floorPx || next < 1) break;
+    step = next;
+  }
   const first = Math.ceil(fromNs / step);
   const last = Math.floor(toNs / step);
   for (let i = first; i <= last; i++) {

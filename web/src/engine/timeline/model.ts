@@ -235,6 +235,21 @@ export class TimelineModel {
     return lanes;
   }
 
+  /**
+   * Lanes for a payment drawn over all traffic: its own lanes first, then a
+   * lane for every other bank, so other payments' messages to those banks
+   * have somewhere to land.
+   */
+  lanesWithOthers(txn: bigint | null): Lane[] {
+    const lanes = this.lanesFor(txn);
+    const shown = new Set(lanes.flatMap((l) => l.nodes));
+    for (let i = 0; i < this.bankCount; i++) {
+      const node = NodeID.FirstBank + i;
+      if (!shown.has(node)) lanes.push({ nodes: [node], label: nodeName(node), role: "other payments" });
+    }
+    return lanes;
+  }
+
   /** Remitter and beneficiary from the payment's Pay message, if recorded. */
   pathOf(txn: bigint): { remitter: number; beneficiary: number } | null {
     if (this.paths === null) {
