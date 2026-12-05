@@ -17,8 +17,10 @@ export interface ViolationCardProps {
 /** The freeze-frame card shown while playback is stopped on a violation. */
 export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied }: ViolationCardProps) {
   return (
-    <Card edge="violation" aria-labelledby="violation-title" data-testid="violation-card" className="flex min-h-0 flex-1 flex-col">
-      <ScrollFade className="flex-1">
+    // The card is as tall as its text, with the actions directly under the
+    // rule; only when the column is shorter than that does the text scroll.
+    <Card edge="violation" aria-labelledby="violation-title" data-testid="violation-card" className="flex min-h-0 flex-col">
+      <ScrollFade className="flex-initial">
         <h2 id="violation-title" className="flex items-start gap-2 text-base font-semibold">
           <span className="mt-1.5"><Shape tone="violation" size={12} /></span>
           <span>{text.headline}</span>
