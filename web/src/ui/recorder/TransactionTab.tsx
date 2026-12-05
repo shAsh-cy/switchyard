@@ -46,9 +46,9 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
         <dd>{t.payee === 0n ? "unknown" : accountLabel(t.payee)}</dd>
         <dt className="text-muted">Switch</dt>
         <dd data-testid="switch-state">{stateName(t.switchState)}</dd>
-        <dt className="text-muted">Debit side ({t.remitter === 0 ? "remitter" : nodeName(t.remitter)})</dt>
+        <dt className="text-muted">Debit side ({t.remitter === 0 ? "payer bank" : nodeName(t.remitter)})</dt>
         <dd>{stateName(t.debitState)}</dd>
-        <dt className="text-muted">Credit side ({t.beneficiary === 0 ? "beneficiary" : nodeName(t.beneficiary)})</dt>
+        <dt className="text-muted">Credit side ({t.beneficiary === 0 ? "payee bank" : nodeName(t.beneficiary)})</dt>
         <dd>{stateName(t.creditState)}</dd>
         <dt className="text-muted">PSP</dt>
         <dd>{stateName(t.pspState)}</dd>

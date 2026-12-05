@@ -103,7 +103,7 @@ export function HowPage() {
               {push !== null && " After the terminal commit the switch also pushes the status to the PSP, a best-effort hint; polling stays."}
             </p>
           </div>
-          <SequenceDiagram items={items} label="Happy-path sequence between the client, PSP, switch, remitter bank, and beneficiary bank" />
+          <SequenceDiagram items={items} label="Happy-path sequence between the client, the payer PSP, the switch, bank1 (the payer bank), and bank2 (the payee bank)" />
           <ol className="sr-only">
             {items.map((it, i) => (
               <li key={i}>{isNote(it) ? `${it.over} reaches ${it.label}` : `${it.from} to ${it.to}: ${it.label}`}</li>

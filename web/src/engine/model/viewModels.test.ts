@@ -11,7 +11,7 @@ import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
 import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, neverFired, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
-import { happyPath, isNote, statusPush } from "./sequence.ts";
+import { PARTICIPANTS, ROLES, happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
 import { transitionKey, transitionStories } from "./transitionStories.ts";
 
@@ -213,6 +213,23 @@ describe("sequence", () => {
     expect(items.filter(isNote).map((n) => n.label)).toEqual(["COMPLETED"]);
     expect(items.some((i) => !isNote(i) && i.label === "DebitReserve")).toBe(true);
     expect(items.some((i) => !isNote(i) && i.hint === true)).toBe(false);
+  });
+
+  it("names the banks and the replies as the recorder does", () => {
+    const items = happyPath({ label: "StatusReply" });
+    const labels = items.filter((i) => !isNote(i)).map((i) => i.label);
+    expect(labels).toEqual(expect.arrayContaining([
+      "StatusReply PENDING", "ReserveReply RESERVED", "CreditReply CREDITED", "CommitReply COMMITTED",
+      "notify COMPLETED", "StatusReply COMPLETED", "ClientReply COMPLETED",
+    ]));
+    expect(PARTICIPANTS).toEqual(["client", "psp", "switch", "bank1", "bank2"]);
+    expect([ROLES.psp, ROLES.bank1, ROLES.bank2]).toEqual(["payer PSP", "payer bank", "payee bank"]);
+    // The reserve and commit go to the payer bank, the credit to the payee bank.
+    const to = (label: string) => items.find((i) => !isNote(i) && i.label === label);
+    expect(to("DebitReserve")).toMatchObject({ to: "bank1" });
+    expect(to("Credit")).toMatchObject({ to: "bank2" });
+    expect(to("DebitCommit")).toMatchObject({ to: "bank1" });
+    expect(JSON.stringify(items)).not.toMatch(/remitter|beneficiary/);
   });
 
   it("adds the terminal status push once the constants name one", () => {

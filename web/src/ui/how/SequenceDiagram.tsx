@@ -1,14 +1,14 @@
-import { isNote, type Participant, type SequenceItem } from "../../engine/model/sequence.ts";
-import { SEQ_FONT, SEQ_HEAD_FONT, monoWidth, sequenceLayout } from "../../engine/model/sequenceLayout.ts";
+import { ROLES, isNote, type Participant, type SequenceItem } from "../../engine/model/sequence.ts";
+import { SEQ_FONT, SEQ_HEAD_FONT, SEQ_ROLE_FONT, monoWidth, sequenceLayout } from "../../engine/model/sequenceLayout.ts";
 import { useContainerWidth } from "./useContainerWidth.ts";
 
-/** Lane accents by role: the remitter and beneficiary are the two banks of the recorder's lanes. */
+/** Lane accents as in the recorder: each bank keeps its lane colour. */
 const ACCENT: Readonly<Record<Participant, string>> = {
   client: "var(--text-muted)",
   psp: "var(--lane-psp)",
   switch: "var(--lane-switch)",
-  remitter: "var(--lane-bank1)",
-  beneficiary: "var(--lane-bank2)",
+  bank1: "var(--lane-bank1)",
+  bank2: "var(--lane-bank2)",
 };
 
 /**
@@ -53,7 +53,14 @@ export function SequenceDiagram({ items, label }: { readonly items: readonly Seq
           <g key={h.p}>
             <line x1={h.x} x2={h.x} y1={h.y + l.headH} y2={l.height - 4} stroke="var(--border)" strokeWidth="1.5" strokeDasharray="3 4" />
             <rect x={h.x - h.w / 2} y={h.y} width={h.w} height={l.headH} rx="6" fill="var(--surface-2)" stroke={ACCENT[h.p]} strokeWidth="1.5" />
-            <text x={h.x} y={h.y + l.headH / 2} dy="0.35em" textAnchor="middle" fontSize={SEQ_HEAD_FONT} fontWeight="600" fill="var(--text)">{h.p}</text>
+            {ROLES[h.p] === undefined ? (
+              <text x={h.x} y={h.y + l.headH / 2} dy="0.35em" textAnchor="middle" fontSize={SEQ_HEAD_FONT} fontWeight="600" fill="var(--text)">{h.p}</text>
+            ) : (
+              <>
+                <text x={h.x} y={h.y + l.headH / 2 - 7} dy="0.35em" textAnchor="middle" fontSize={SEQ_HEAD_FONT} fontWeight="600" fill="var(--text)">{h.p}</text>
+                <text x={h.x} y={h.y + l.headH / 2 + 8} dy="0.35em" textAnchor="middle" fontSize={SEQ_ROLE_FONT} fill="var(--text-muted)">{ROLES[h.p]}</text>
+              </>
+            )}
           </g>
         ))}
         {l.rows.map(({ item, y, x1, x2, labelX }, i) => {

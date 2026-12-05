@@ -111,7 +111,7 @@ export function curlLog(calls: readonly LoggedCall[]): CurlEntry[] {
  */
 export const scenarioNames: Readonly<Record<Scenario, string>> = {
   none: "Normal payment",
-  beneficiary_declines: "Beneficiary bank declines",
+  beneficiary_declines: "Payee bank declines",
   credit_timeout: "Credit times out",
   credit_result_lost: "Credit reply lost",
 };

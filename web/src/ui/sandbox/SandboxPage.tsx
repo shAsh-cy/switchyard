@@ -11,7 +11,7 @@ import { PaymentSequence } from "./PaymentSequence.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
   none: "A normal payment: reserve, credit, commit; ends COMPLETED.",
-  beneficiary_declines: "The Credit is sent to an account that does not exist, so the beneficiary bank declines; ends REVERSED.",
+  beneficiary_declines: "The Credit is sent to an account that does not exist, so the payee bank declines; ends REVERSED.",
   credit_timeout:
     "The Credit is held in transit until the switch's credit deadline sends CreditCancel. The cancel reaches the bank first, so the bank refuses the late Credit; ends REVERSED.",
   credit_result_lost:
@@ -264,7 +264,7 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
             disabled={payerAccount === undefined}
             onClick={() => {
               if (payerAccount === undefined) return;
-              // One rupee more than the payer has, so the remitter bank declines the reserve.
+              // One rupee more than the payer has, so the payer bank declines the reserve.
               setAmount(formatPaise(BigInt(payerAccount.available) + 100n).replaceAll(",", ""));
               setScenario("none");
             }}
