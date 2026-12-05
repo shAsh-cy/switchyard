@@ -280,7 +280,7 @@ class Narrator {
     const n = this.attempt(s);
     if (n > 1) {
       const lead = this.afterRestart(s) ? `After restarting, ${object(from)} sends` : `${actor(from)} sends`;
-      return { seq: s, text: `${lead} the ${name} to ${object(to)} again (copy ${n}).`, tone: "fault" };
+      return { seq: s, text: `${lead} the ${name} to ${object(to)} for the ${ordinal(n)} time.`, tone: "fault" };
     }
     const amount = this.f === null ? "" : inr(this.f.amount);
     switch (msg) {
@@ -420,4 +420,11 @@ function crashDetail(flags: number): string {
   if ((flags & FlagTorn) !== 0) return " with a torn write";
   if ((flags & FlagMidStep) !== 0) return " in the middle of a step";
   return "";
+}
+
+/** An ordinal in figures: 2nd, 3rd, 10th, 21st, 112th. */
+export function ordinal(n: number): string {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${String(n)}${suffix}`;
 }

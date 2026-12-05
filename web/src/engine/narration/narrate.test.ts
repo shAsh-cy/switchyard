@@ -9,7 +9,7 @@ import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { explainViolation } from "../model/explain.ts";
-import { captionIndexAt, narrate } from "./narrate.ts";
+import { captionIndexAt, narrate, ordinal } from "./narrate.ts";
 import { freezeSteps } from "./steps.ts";
 
 function load(buf: ArrayBuffer) {
@@ -53,7 +53,7 @@ describe("narrate", () => {
     const t = texts(timeoutStory(SYNTHETIC_PARAMS.timeout));
     expect(t).toContain("The network cuts the switch off from bank2.");
     expect(t).toContain("The network loses the Credit from the switch to bank2.");
-    expect(t).toContain("The switch sends the Credit to bank2 again (copy 2).");
+    expect(t).toContain("The switch sends the Credit to bank2 for the 2nd time.");
     expect(t).toContain("The switch's credit deadline fires: all 3 copies of the Credit were lost.");
     expect(t).toContain("bank2 answers CANCELLED (CancelReply).");
     expect(t).toContain("The switch moves the payment to REVERSED.");
@@ -166,5 +166,11 @@ describe("narrate over the bundled stories", () => {
     const next = captions.slice(restart + 1).find((c) => d.kind(c.seq) === EventKind.EvSend && d.node(c.seq) === d.node(captions[restart]?.seq ?? 0));
     expect(next?.text).toMatch(/^After restarting, the switch /);
     expect(captions.filter((c) => c.text.startsWith("After restarting, the switch ") && !c.text.includes("again"))).toHaveLength(1);
+  });
+});
+
+describe("ordinal", () => {
+  it("writes ordinals in figures, with the teens as th", () => {
+    expect([1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 103, 112].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "10th", "11th", "12th", "13th", "21st", "22nd", "103rd", "112th"]);
   });
 });
