@@ -49,6 +49,15 @@ function violationSeq(s: Story): number {
   return violation(s).seq;
 }
 
+/** The first record of a kind in a bundled trace, by sequence number. */
+function firstSeq(s: Story, kind: number): number {
+  const b = readFileSync(new URL(s.file, fixtures));
+  for (let off = TraceHeaderSize; off < b.length; off += TraceRecordSize) {
+    if (b[off + TraceRecordOffset.kind] === kind) return (off - TraceHeaderSize) / TraceRecordSize + 1;
+  }
+  throw new Error(`${s.file} has no record of kind ${String(kind)}`);
+}
+
 /** What the native Go CLI reports for a seed, to compare with the browser. */
 function nativeRun(seed: number, profile: string): { events: number; stateHash: string } {
   const r = spawnSync("go", ["run", "-tags", "mutation", "./cmd/switchyard-sim", "run", "--seed", String(seed), "--profile", profile, "--json"], {
@@ -302,6 +311,7 @@ test("captures the recorder states at three widths in both themes", async ({ pag
   const focusUrl = `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.47)}&txn=${timeout.focusTxn}`;
   const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
   // The bug story runs five payments, so drawing all traffic adds the other four behind the focused one.
+
   const trafficUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${Math.floor(violationSeq(bug) * 0.8)}&txn=${bug.focusTxn}`;
   const widths = [
     { width: 1440, height: 900 },
@@ -368,6 +378,29 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("position")).toContainText(`event ${target} /`);
     }
+  }
+});
+
+test("captures the recovery story's node-down band", async ({ page }) => {
+  const recovery = story("recovery");
+  // The playhead just after the crash, so the band and its name are in view.
+  const url = `/?seed=${recovery.seed}&profile=${recovery.profile}&at=${firstSeq(recovery, EventKind.EvCrash) + 1}&txn=${recovery.focusTxn}`;
+  for (const { width, height, theme } of [
+    { width: 1366, height: 768, theme: "dark" },
+    { width: 1440, height: 900, theme: "light" },
+    { width: 390, height: 844, theme: "dark" },
+    { width: 390, height: 844, theme: "light" },
+  ]) {
+    await page.addInitScript((t) => {
+      localStorage.setItem("switchyard.theme", t);
+      localStorage.setItem("switchyard.firstRun", "done");
+    }, theme);
+    await page.setViewportSize({ width, height });
+    await page.goto(url);
+    await expect(page.getByTestId("caption")).not.toBeEmpty();
+    await parkPointer(page);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/recorder-recovery-${String(width)}-${theme}.png` });
   }
 });
 
