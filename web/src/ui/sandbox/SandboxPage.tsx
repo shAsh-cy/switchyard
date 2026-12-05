@@ -326,6 +326,17 @@ function AccountName({ id, accounts }: { readonly id: string; readonly accounts:
   );
 }
 
+/**
+ * A shadow at the right edge of a box that scrolls sideways, while more lies
+ * to the right: a cover that scrolls with the content hides the fixed shadow
+ * once the end is reached. CSS only, so it costs no script or layout reads.
+ */
+const SCROLL_SHADOW = [
+  "linear-gradient(to left, var(--bg) 40%, transparent) right / 32px 100% no-repeat local",
+  "linear-gradient(to left, color-mix(in srgb, var(--text) 28%, transparent), transparent) right / 16px 100% no-repeat scroll",
+  "var(--bg)",
+].join(", ");
+
 /** The curl panel shows the newest calls; the rest on request. */
 const RECENT_CALLS = 4;
 
@@ -375,8 +386,8 @@ function Calls({ state }: { readonly state: SandboxState }) {
                 {copied === e.command ? "Copied" : "Copy"}
               </Button>
             </div>
-            {/* Long commands come with backslash continuations; a token longer than the panel wraps where it must. */}
-            <pre className="rounded-sm border border-border bg-bg p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="curl-command">
+            {/* Long commands come one option per line with backslash continuations; a line still wider than the panel scrolls sideways, never breaking inside a token. */}
+            <pre className="overflow-x-auto rounded-sm border border-border p-2 text-xs whitespace-pre" style={{ background: SCROLL_SHADOW }} data-testid="curl-command">
               {e.display}
             </pre>
           </li>
