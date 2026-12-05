@@ -431,6 +431,44 @@ describe("views", () => {
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
   });
 
+  it("sandbox names accounts by label, marks a payee equal to the payer, and wraps long curl commands", () => {
+    const sandbox = new SandboxSession({ baseUrl: "http://x", fetch: () => Promise.resolve(new Response("{}", { status: 200 })) });
+    const accounts = [
+      { id: "acc_0000000000000001", bank: "bank1" as const, label: "bank1 savings", available: 1_000_000 },
+      { id: "acc_0000000000000002", bank: "bank2" as const, label: "bank2 savings", available: 1_000_000 },
+    ];
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    act(() => {
+      sandbox.state.set({
+        ...sandbox.state.get(),
+        sandbox: { sandbox_id: "sbx_1", api_key: "sk_sbx_1", expires_at: "2026-01-02T00:00:00Z", accounts },
+        accounts,
+        calls: [
+          { method: "POST", url: "http://x/v1/payments?wait=5s", headers: { Authorization: "Bearer k", "Idempotency-Key": "k1" }, body: '{"payer":"acc_0000000000000001"}', status: 202 },
+        ],
+        payment: { id: "txn_1", status: "COMPLETED", payer: accounts[0]?.id ?? "", payee: accounts[1]?.id ?? "", amount: 100, created_at: "2026-01-01T00:00:00Z", transitions: [] },
+      });
+    });
+    const rows = [...el.querySelectorAll("[data-testid='accounts'] tbody tr")];
+    expect(rows[0]?.textContent).toContain("bank1 savings");
+    expect(rows[0]?.textContent).toContain("acc_0000000000000001");
+    expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
+    expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
+    expect(el.querySelector("[data-testid='payee-error']")).toBeNull();
+    const payee = el.querySelector<HTMLSelectElement>("#pay-payee");
+    if (payee === null) throw new Error("no payee field");
+    act(() => {
+      // React tracks the element's own value setter; the prototype's makes it see a change.
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      set?.call(payee, "acc_0000000000000001");
+      payee.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(payee.getAttribute("aria-invalid")).toBe("true");
+    expect(payee.getAttribute("aria-describedby")).toBe("payee-error");
+    expect(el.querySelector("#payee-error")?.textContent).toBe("Payer and payee must differ.");
+  });
+
   it("how it works links each transition a bundled story takes to that story in the recorder", async () => {
     // jsdom has no matchMedia; the view asks it for reduced motion.
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;

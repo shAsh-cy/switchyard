@@ -57,17 +57,40 @@ function q(v: string): string {
   return `'${v.replaceAll("'", `'\\''`)}'`;
 }
 
-/** The curl command for a call. The API key is shown as $SWITCHYARD_API_KEY. */
-export function curlFor(call: ApiCall): string {
+/** The words of the curl command for a call. The API key is shown as $SWITCHYARD_API_KEY. */
+function curlParts(call: ApiCall): string[] {
   const parts = ["curl", "-sS"];
-  if (call.method !== "GET") parts.push("-X", call.method);
+  if (call.method !== "GET") parts.push(`-X ${call.method}`);
   for (const [k, v] of Object.entries(call.headers)) {
     // The key is shown once at sandbox creation; keep it out of copied commands.
-    parts.push("-H", k === "Authorization" ? `"Authorization: Bearer $SWITCHYARD_API_KEY"` : q(`${k}: ${v}`));
+    parts.push(`-H ${k === "Authorization" ? `"Authorization: Bearer $SWITCHYARD_API_KEY"` : q(`${k}: ${v}`)}`);
   }
-  if (call.body !== undefined) parts.push("-d", q(call.body));
+  if (call.body !== undefined) parts.push(`-d ${q(call.body)}`);
   parts.push(q(call.url));
-  return parts.join(" ");
+  return parts;
+}
+
+/** The curl command for a call, on one line. */
+export function curlFor(call: ApiCall): string {
+  return curlParts(call).join(" ");
+}
+
+/** Commands up to this long stay on one line. */
+const ONE_LINE = 72;
+
+/**
+ * The curl command for display and copying: on one line when short, else one
+ * option per line with backslash continuations, so it reads in a narrow
+ * panel and still pastes into a shell as one command.
+ */
+export function curlDisplay(call: ApiCall): string {
+  const parts = curlParts(call);
+  const line = parts.join(" ");
+  if (line.length <= ONE_LINE) return line;
+  // curl, -sS, and the method share the first line.
+  const head = parts.filter((w) => w === "curl" || w === "-sS" || w.startsWith("-X "));
+  const rest = parts.slice(head.length);
+  return [head.join(" "), ...rest].join(" \\\n  ");
 }
 
 export function isTerminal(p: Payment): boolean {

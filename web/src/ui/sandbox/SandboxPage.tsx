@@ -1,7 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { SCENARIOS, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
-import { accountOption, curlLog, defaultPayee, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
+import { accountLabel, accountOption, curlLog, defaultPayee, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
 import type { SandboxError, SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
@@ -162,8 +162,8 @@ function SandboxCard({ state }: { readonly state: SandboxState }) {
       </p>
       <div className="mt-3">
         <p className="ui-label">API key, shown once</p>
-        <div className="flex min-w-0 items-center gap-2">
-          <code className="num min-w-0 flex-1 truncate rounded-sm border border-border bg-bg px-2 py-1 text-xs" data-testid="api-key">{sb.api_key}</code>
+        <div className="flex min-w-0 items-start gap-2">
+          <code className="num min-w-0 flex-1 rounded-sm border border-border bg-bg px-2 py-1 text-xs break-all" data-testid="api-key">{sb.api_key}</code>
           <Button
             size="sm"
             icon="copy"
@@ -184,17 +184,18 @@ function SandboxCard({ state }: { readonly state: SandboxState }) {
           <tr className="text-left text-xs text-muted">
             <th scope="col" className="py-1 font-semibold">Account</th>
             <th scope="col" className="py-1 font-semibold">Bank</th>
-            <th scope="col" className="hidden py-1 font-semibold sm:table-cell">Label</th>
             <th scope="col" className="py-1 text-right font-semibold">Available (INR)</th>
           </tr>
         </thead>
         <tbody>
           {state.accounts.map((a) => (
             <tr key={a.id} className="border-t border-border">
-              <td className="num max-w-[9rem] truncate py-1 sm:max-w-none" title={a.id}>{a.id}</td>
-              <td className="py-1">{a.bank}</td>
-              <td className="hidden py-1 sm:table-cell">{a.label}</td>
-              <td className="num py-1 text-right">{formatPaise(BigInt(a.available))}</td>
+              <td className="py-1" title={a.id}>
+                {a.label}
+                <span className="num block text-xs break-all text-muted">{a.id}</span>
+              </td>
+              <td className="py-1 align-top">{a.bank}</td>
+              <td className="num py-1 text-right align-top">{formatPaise(BigInt(a.available))}</td>
             </tr>
           ))}
         </tbody>
@@ -211,6 +212,7 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
   const [scenario, setScenario] = useState<Scenario>("none");
   const paise = /^\d{1,9}(\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
   const payerAccount = accounts.find((a) => a.id === payer);
+  const same = payer !== "" && payer === payee;
 
   const submit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -227,7 +229,19 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
       <h2 id="pay-title" className="text-md font-semibold">Send a payment</h2>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submit} data-testid="payment-form">
         <Select id="pay-payer" label="Payer" className="min-w-0" value={payer} onChange={(e) => { setPayer(e.target.value); }}>{accountOptions}</Select>
-        <Select id="pay-payee" label="Payee" className="min-w-0" value={payee} onChange={(e) => { setPayee(e.target.value); }}>{accountOptions}</Select>
+        <div className="min-w-0">
+          <Select
+            id="pay-payee"
+            label="Payee"
+            value={payee}
+            onChange={(e) => { setPayee(e.target.value); }}
+            aria-invalid={same}
+            aria-describedby={same ? "payee-error" : undefined}
+          >
+            {accountOptions}
+          </Select>
+          {same && <p id="payee-error" className="mt-1 text-sm text-violation" data-testid="payee-error">Payer and payee must differ.</p>}
+        </div>
         <TextInput
           id="pay-amount"
           label="Amount (INR)"
@@ -286,8 +300,8 @@ function PaymentResult({ payment, accounts, polling }: { readonly payment: Payme
             </span>
           }
         />
-        <Stat label="Payer" value={<span className="num block truncate text-sm" title={payment.payer}>{payment.payer}</span>} />
-        <Stat label="Payee" value={<span className="num block truncate text-sm" title={payment.payee}>{payment.payee}</span>} />
+        <Stat label="Payer" value={<AccountName id={payment.payer} accounts={accounts} />} />
+        <Stat label="Payee" value={<AccountName id={payment.payee} accounts={accounts} />} />
       </dl>
       <div>
         <h3 className="text-sm font-semibold">Timeline</h3>
@@ -298,6 +312,17 @@ function PaymentResult({ payment, accounts, polling }: { readonly payment: Payme
         <PaymentSequence payment={payment} accounts={accounts} pending={!isTerminal(payment)} />
       </div>
     </Card>
+  );
+}
+
+/** An account by its label, as the payment form names it, with its id below. */
+function AccountName({ id, accounts }: { readonly id: string; readonly accounts: readonly AccountSummary[] }) {
+  const a = accounts.find((x) => x.id === id);
+  return (
+    <span className="block font-sans text-base" title={id}>
+      {a === undefined ? id : accountLabel(a)}
+      {a !== undefined && <span className="num block truncate text-xs font-normal text-muted">{id}</span>}
+    </span>
   );
 }
 
@@ -317,7 +342,8 @@ function Calls({ state }: { readonly state: SandboxState }) {
           <h2 id="curl-title" className="text-sm font-semibold">Equivalent curl commands</h2>
           <p className="text-xs text-muted">
             Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. The calls of this sandbox: the latest
-            payment first, then the rest newest first; repeats are counted.
+            payment first, then the rest newest first. The same call repeated in a row with the same answer is shown once,
+            with its count.
           </p>
         </div>
         {log.length > RECENT_CALLS && (
@@ -343,15 +369,15 @@ function Calls({ state }: { readonly state: SandboxState }) {
                 className="ml-auto"
                 aria-label={`Copy command ${String(i + 1)}`}
                 onClick={() => {
-                  void svc.copy(e.command).then((ok) => { setCopied(ok ? e.command : null); });
+                  void svc.copy(e.display).then((ok) => { setCopied(ok ? e.command : null); });
                 }}
               >
                 {copied === e.command ? "Copied" : "Copy"}
               </Button>
             </div>
-            {/* One line, scrolled sideways: a command never breaks inside a token. */}
-            <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-2 text-xs whitespace-pre">
-              {e.command}
+            {/* Long commands come with backslash continuations; a token longer than the panel wraps where it must. */}
+            <pre className="rounded-sm border border-border bg-bg p-2 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="curl-command">
+              {e.display}
             </pre>
           </li>
         ))}
@@ -365,8 +391,8 @@ function CallTags({ entry: e }: { readonly entry: CurlEntry }) {
   return (
     <>
       {e.pinned && (e.rejected ? <Chip tone="warning" shape>rejected payment</Chip> : <Chip tone="accent">latest payment</Chip>)}
-      {!e.pinned && e.rejected && <Chip tone="warning" shape>rejected</Chip>}
-      {e.status === null && <Chip><span className="num">no answer</span></Chip>}
+      {!e.pinned && e.rejected && e.status !== null && <Chip tone="warning" shape>rejected</Chip>}
+      {e.status === null && <Chip tone="warning" shape>no answer</Chip>}
       {e.status !== undefined && e.status !== null && <Chip tone={e.rejected ? "warning" : "muted"}><span className="num">HTTP {e.status}</span></Chip>}
       {e.count > 1 && <Chip><span className="num">{"×"}{e.count}</span></Chip>}
     </>
