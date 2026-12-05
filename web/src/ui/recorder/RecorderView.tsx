@@ -304,8 +304,26 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, [narrow]);
 
-  // While a freeze-frame holds the column beside the timeline, the inspector moves down beside the events.
-  const inspectorBeside = wide && !(frozen !== null && steps !== null);
+  const violationCard =
+    frozen === null || steps === null ? null : (
+      <ViolationCard
+        seq={frozen.seq}
+        text={frozen.text}
+        steps={steps}
+        onStep={goTo}
+        onCause={() => {
+          recorder.stepToCause();
+        }}
+        onReplay={() => {
+          recorder.replay();
+        }}
+        onCopy={() => void onShareLink()}
+        copied={copied}
+        tight={wide}
+      />
+    );
+  // The inspector is beside the timeline (xl) or beside the events, the same in every state.
+  const inspectorBeside = wide;
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
@@ -395,37 +413,27 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
           {/* While the full legend is closed, a one-line key names the glyphs met first. */}
           {legend ? <Legend id={LEGEND_ID} /> : !narrow && <Legend compact />}
         </Card>
-        <aside className="min-w-0 xl:relative" aria-label={frozen !== null ? "Violation" : wide ? "Inspector" : "Story of the payment"}>
-          <div className={`flex flex-col xl:absolute xl:inset-0 xl:max-h-none ${frozen !== null && narrow ? "" : "max-h-[28rem]"}`}>
-            {frozen !== null && steps !== null ? (
-              <ViolationCard
-                seq={frozen.seq}
-                text={frozen.text}
-                steps={steps}
-                onStep={goTo}
-                onCause={() => {
-                  recorder.stepToCause();
-                }}
-                onReplay={() => {
-                  recorder.replay();
-                }}
-                onCopy={() => void onShareLink()}
-                copied={copied}
-              />
-            ) : wide ? (
+        <aside className="min-w-0 xl:relative" aria-label={frozen !== null ? (wide ? "Violation and inspector" : "Violation") : wide ? "Inspector" : "Story of the payment"}>
+          {/* On a phone the column flows at its full height in the page: no box scrolls inside the scrolling page. */}
+          <div className={`flex flex-col xl:absolute xl:inset-0 xl:max-h-none ${narrow ? "" : "max-h-[28rem]"}`}>
+            {wide ? (
+              // Beside the timeline the inspector keeps its place in every state; a
+              // freeze-frame's card goes above it and the inspector folds to its tabs.
               <div className="flex min-h-0 flex-1 flex-col gap-2">
-                {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
-                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill />
+                {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
+                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} />
               </div>
             ) : (
+              violationCard ?? (
               <Card className="flex min-h-0 flex-1 flex-col gap-2">
                 <h2 className="text-sm font-semibold">
                   {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
                   {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} steps</span>}
                 </h2>
                 {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
-                <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} />
+                <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />
               </Card>
+              )
             )}
           </div>
         </aside>

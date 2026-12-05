@@ -1,6 +1,6 @@
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { FreezeStep } from "../../engine/narration/steps.ts";
-import { Button, Card, IconButton, ScrollFade, Shape, TextButton } from "../components/index.ts";
+import { Button, Card, ScrollFade, Shape, TextButton } from "../components/index.ts";
 
 export interface ViolationCardProps {
   readonly seq: number;
@@ -12,10 +12,17 @@ export interface ViolationCardProps {
   readonly onReplay: () => void;
   readonly onCopy: () => void;
   readonly copied: boolean;
+  /**
+   * Beside the timeline, above the folded inspector: the "How it happened"
+   * line is for assistive technology only (the position readout names the
+   * event it stopped at), so the steps, the explanation, the rule, and the
+   * actions fit a 768 px high screen.
+   */
+  readonly tight?: boolean;
 }
 
 /** The freeze-frame card shown while playback is stopped on a violation. */
-export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied }: ViolationCardProps) {
+export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, tight = false }: ViolationCardProps) {
   return (
     // The card is as tall as its text, with the actions directly under the
     // rule; only when the column is shorter than that does the text scroll.
@@ -25,11 +32,11 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
           <span className="mt-1.5"><Shape tone="violation" size={12} /></span>
           <span>{text.headline}</span>
         </h2>
-        <h3 className="mt-1.5 flex items-baseline justify-between gap-2">
+        <h3 className={tight ? "sr-only" : "mt-1.5 flex items-baseline justify-between gap-2"}>
           <span className="ui-label">How it happened</span>
           <span className="text-xs text-muted">stopped at event <span className="num text-text">{seq}</span></span>
         </h3>
-        <ol className="mt-1 space-y-0.5 text-xs leading-snug" data-testid="violation-steps">
+        <ol className="mt-1.5 space-y-0.5 text-xs leading-snug" data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">
               <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-on-highlight)]" aria-hidden="true">
@@ -55,7 +62,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" icon="step-back" onClick={onCause} data-testid="step-to-cause">Step back to cause</Button>
         <Button size="sm" icon="jump-start" onClick={onReplay}>Replay</Button>
-        <IconButton size="sm" variant="secondary" icon="copy" label={copied ? "Link copied" : "Copy link"} onClick={onCopy} />
+        <Button size="sm" icon="copy" onClick={onCopy} data-testid="copy-link">{copied ? "Link copied" : "Copy link"}</Button>
       </div>
 
     </Card>
