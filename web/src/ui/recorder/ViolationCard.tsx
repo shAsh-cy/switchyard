@@ -30,7 +30,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
         <ol className="mt-1 space-y-0.5 text-xs leading-snug" data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">
-              <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-bg)]" aria-hidden="true">
+              <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-on-highlight)]" aria-hidden="true">
                 {s.n}
               </span>
               <span className="min-w-0 flex-1">

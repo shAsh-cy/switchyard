@@ -10,6 +10,7 @@ import {
   Result,
   Step,
   SwitchState,
+  TimerKind,
   eventKindNames,
   invariantNames,
   msgKindNames,
@@ -26,6 +27,19 @@ import { formatPaise } from "./units.ts";
 
 export function msgName(kind: number): string {
   return msgKindNames[kind] ?? `msg ${kind}`;
+}
+
+const timerLabels: Readonly<Record<number, string>> = {
+  [TimerKind.TimerRetry]: "retry",
+  [TimerKind.TimerReserveDeadline]: "reserve deadline",
+  [TimerKind.TimerCreditDeadline]: "credit deadline",
+  [TimerKind.TimerClientDeadline]: "client deadline",
+  [TimerKind.TimerStatusPoll]: "status poll",
+};
+
+/** A timer's name as the timeline labels it: "retry", "credit deadline". */
+export function timerName(kind: number): string {
+  return timerLabels[kind] ?? "timer";
 }
 
 export function stateName(code: number): string {

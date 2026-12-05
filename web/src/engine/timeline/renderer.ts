@@ -1,9 +1,9 @@
-import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState, TimerKind } from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName } from "../model/describe.ts";
+import { Duration, EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState } from "../../gen/constants.ts";
+import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
 import { formatTimeNs } from "../model/units.ts";
-import { formatAxisPoint, formatSpan, timeTicks, unitSuffix, type Tick } from "./axis.ts";
-import { LabelPlacer, clampInto, clusterXs, layoutBadges, moveOffLines, overlaps, segmentHitsBox, type Badge, type Box, type Segment } from "./labels.ts";
+import { finestStep, formatAxisPoint, formatAxisTime, formatSpan, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
+import { LabelPlacer, boxToSegment, clampInto, nearestOnBox, clusterXs, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Gap, type Segment } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
@@ -22,6 +22,10 @@ export interface TimelinePalette {
   readonly delayed: string;
   readonly violation: string;
   readonly highlight: string;
+  /** Dark outline around the causal chain's arrows and the step badges, so the highlight reads on either theme. */
+  readonly halo: string;
+  /** Text on a step badge. */
+  readonly onHighlight: string;
   readonly playhead: string;
   readonly partition: string;
   readonly crash: string;
@@ -106,38 +110,47 @@ const LABEL_H = 15;
 const NOTE_H = LABEL_H + 6;
 const FUTURE_ALPHA = 0.3;
 const BACKGROUND_ALPHA = 0.5;
+/** The most arrowheads drawn on the other payments' messages in one frame. */
+const BACKGROUND_HEADS = 2000;
 /** Labels avoid crossing arrows only while at most this many arrows are in view. */
 const SEGMENT_BUDGET = 300;
 /** Radius of a freeze-frame step badge. */
 const BADGE_R = 8;
 /** Height of one tooth of an axis break's zigzag edge. */
 const ZIGZAG = 6;
-/** Length of the stubs an arrow that crosses an axis break is drawn as, leaving its sender and reaching its receiver. */
-const STUB_PX = 44;
 /** An arrow passing a lane it does not touch leaves this much of a gap either side of the lane's line. */
 const LANE_GAP_PX = 7;
 /** How far a delayed message's clock sits from its sender along the arrow. */
 const CLOCK_PX = 22;
 const TICK_GAP_PX = 120;
-/** The ruler aims for at least this many ticks, each at least TICK_FLOOR_PX apart. */
+/** Tick labels keep this far from an axis break's zigzag. */
+const BREAK_CLEAR_PX = 4;
+/** About the width of a tick's label (\"0.125\"). */
+const TICK_LABEL_PX = 28;
+/** A stretch of the axis shorter than this is one instant (allotWidths): it gets no ticks. */
+const INSTANT_NS = 50_000;
+/** The most decimals a tick label carries, in the run's unit. */
+const MAX_DECIMALS = 5;
+/** The ruler aims for this many ticks, shared among its stretches by width. */
 const MIN_TICKS = 5;
-const TICK_FLOOR_PX = 64;
-/**
- * When the ticks TICK_FLOOR_PX apart are fewer than MIN_TICKS, they may come
- * this close: a bare number ("140") and a gap. The playhead's label hides
- * one or two, and at least three stay labelled even on a phone.
- */
+/** The fewest ticks the ruler keeps when its stretches have room for them. */
+const RULER_TICKS = 3;
+/** The closest two ticks may come: a bare number ("140") and a gap. */
 const TICK_NARROW_PX = 30;
 /** Arrows without room for a label, closer than this many pixels, share one "+N unlabelled" note. */
 const SUMMARY_GAP_PX = 48;
 /** Arrows with the same label closer than this many pixels share one label with a count. */
 const REPEAT_GAP_PX = 220;
-/** Up to this many arrows in view, a label without room beside its arrow may sit further off with a leader. */
+/** Up to this many arrows in view, crowded arrow labels are given their places first in a few more layouts. */
 const FEW_ARROWS = 40;
 /** With few arrows, how many more times the labels are laid out to give crowded arrow labels room. */
 const RELAYOUTS = 3;
-/** How far, beside the middle of its arrow, a label with a leader may sit. */
-const LEADER_REACH_PX = 160;
+/** The longest leader line from a label to its arrow. */
+const LEADER_MAX_PX = 24;
+/** How far from an arrow's ends its leader may meet it. */
+const LEADER_END_PX = 6;
+/** The shortest part of an arrow before its first break that its label keeps to. */
+const NEAR_PART_PX = 48;
 /** On a narrow plot only this many arrows nearest the playhead carry a label. */
 const NEAR_ARROWS = 3;
 /** Alpha of the selected payment's arrows that are not on a freeze-frame's chain. */
@@ -151,6 +164,22 @@ const SHORT_ROLES: Readonly<Record<string, string>> = {
 /** Width of the lane-label gutter for a canvas width. */
 export function gutterFor(width: number): number {
   return width < NARROW ? 84 : 116;
+}
+
+/**
+ * Height of the note row under the lanes for a canvas width: two rows on a
+ * narrow plot, where the break notes and the "+N unlabelled" ones do not
+ * fit in one.
+ */
+export function noteHeightFor(width: number): number {
+  return width < NARROW ? 2 * NOTE_H : NOTE_H;
+}
+
+/** The y of each row of the note row's labels, under the lanes at `bottom`. */
+function noteRows(bottom: number, height: number): number[] {
+  const out: number[] = [];
+  for (let y = bottom + 3; y + LABEL_H <= height; y += NOTE_H) out.push(y);
+  return out;
 }
 
 /** Width of the time plot for a canvas width: what a viewport must span. */
@@ -172,6 +201,8 @@ interface Geometry {
   /** Seq range whose times fall in the window, with a little slack. */
   readonly from: number;
   readonly to: number;
+  /** Time of the run's last event: the ruler and the playhead use one unit for the whole run. */
+  readonly runEnd: number;
 }
 
 interface FlightGeo extends Segment {
@@ -206,6 +237,8 @@ interface ArrowLabel {
   readonly onChain: boolean;
   readonly full: string;
   readonly short: string;
+  /** The message's name alone, for a narrow plot where the short form finds no room. */
+  readonly bare: string;
   readonly color: string;
   /** Not yet reached by the playhead, or off the causal chain: drawn muted. */
   readonly dim: boolean;
@@ -244,11 +277,19 @@ interface PlacedText {
   readonly leader?: { readonly x: number; readonly y: number };
 }
 
-/** Soft obstacles a label should not sit on: arrows, and the violation lines. */
+/** Obstacles a label must not sit on: arrows, the violation lines, and axis breaks. */
 interface Avoid {
-  /** Whether a box crosses an arrow in view; the pieces of message `own` (a send seq) do not count. */
-  readonly crossesArrow: (b: Box, own?: number) => boolean;
+  /**
+   * Whether a box crosses an arrow in view; the pieces of message `own` (a
+   * send seq) do not count, nor do arrows that start or end at `at` (a
+   * chip's event).
+   */
+  readonly crossesArrow: (b: Box, own?: number, at?: { readonly x: number; readonly y: number }) => boolean;
+  /** Whether a line (a leader) crosses an arrow other than message `own`'s. */
+  readonly lineCrosses: (s: Segment, own: number) => boolean;
   readonly onLine: (b: Box) => boolean;
+  /** On the violation's line only. */
+  readonly onViolation: (b: Box) => boolean;
 }
 
 /** Which labels a frame asks for (CanvasTimelineRenderer.labelMode). */
@@ -261,8 +302,8 @@ interface Placing {
   /** x of each label that found no room, for the "+N unlabelled" notes. */
   readonly missed: number[];
   readonly mode: LabelMode;
-  /** Event labels: state chips and the violation, or deadlines. */
-  readonly which: "violation" | "states" | "deadlines";
+  /** Event labels: state chips and the violation, or timers. */
+  readonly which: "violation" | "states" | "timers";
 }
 
 /** A node-down or partition band in view. */
@@ -272,9 +313,13 @@ interface BandView {
   readonly top: number;
   readonly h: number;
   readonly label: string;
+  /** For a node-down band, the canvas x of the crash. */
+  readonly crash?: number;
 }
 
 const ARROW_FONT = 11;
+/** An arrow that starts or ends this close to a chip's event belongs to it, so the chip may touch it. */
+const CHIP_REACH_PX = 6;
 const CHIP_FONT = 10;
 
 const terminalStates = new Set<number>([
@@ -286,13 +331,6 @@ const terminalStates = new Set<number>([
   PSPState.PSPReversed,
 ]);
 
-const deadlineTimers = new Set<number>([TimerKind.TimerReserveDeadline, TimerKind.TimerCreditDeadline, TimerKind.TimerClientDeadline]);
-
-const timerLabels: Readonly<Record<number, string>> = {
-  [TimerKind.TimerReserveDeadline]: "reserve deadline",
-  [TimerKind.TimerCreditDeadline]: "credit deadline",
-  [TimerKind.TimerClientDeadline]: "client deadline",
-};
 
 const faultSuffix: Readonly<Record<FlightStatus, string>> = {
   [FlightStatus.Delivered]: "",
@@ -333,17 +371,23 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private readonly widths = new Map<string, number>();
   /** Chips drawn in the last frame, so a click on one picks its event. */
   private chips: PlacedText[] = [];
+  /** The other payments' messages drawn behind the selected one in this frame, for the note that counts them. */
+  private others: { messages: number; payments: number } | null = null;
   /** Freeze-frame step badges drawn in the last frame. */
   private badges: readonly Badge[] = [];
   /** Flights of the last scene, for the in-flight dots. */
   private flights: readonly number[] = [];
-  private tickCache: { t0: number; nsPerPx: number; gutter: number; right: number; warp: TimeWarp; ticks: readonly Tick[] } | null = null;
+  private tickCache: { t0: number; nsPerPx: number; gutter: number; right: number; warp: TimeWarp; runEnd: number; ticks: readonly Tick[] } | null = null;
   /** Tick labels drawn on the ruler in the last frame. */
   private tickTexts: readonly string[] = [];
   /** Lost and delayed messages' glyphs drawn in the last frame, at their centres. */
   private faultMarks: { readonly send: number; readonly x: number; readonly y: number }[] = [];
   /** The drawn parts of the arrows of the last frame. */
   private pieces: readonly Piece[] = [];
+  /** The axis breaks drawn in the last frame, by canvas x. */
+  private breakSpans: readonly { readonly x0: number; readonly x1: number }[] = [];
+  /** Boxes of the glyphs of the last frame (events, arrowheads, crosses, clocks), which no label covers. */
+  private glyphBoxes: readonly Box[] = [];
 
   constructor(ctx: CanvasRenderingContext2D, layers: (() => CanvasRenderingContext2D | null) | null = null) {
     this.ctx = ctx;
@@ -369,7 +413,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /** Text drawn on the plot in the last frame: state chips, deadline and violation labels, arrow labels. */
-  get texts(): readonly { readonly box: Box; readonly text: string; readonly seq: number; readonly flight?: number }[] {
+  get texts(): readonly { readonly box: Box; readonly text: string; readonly seq: number; readonly flight?: number; readonly leader?: { readonly x: number; readonly y: number }; readonly border: string | null }[] {
     return this.chips;
   }
 
@@ -393,11 +437,22 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     return this.pieces;
   }
 
+  /** The axis breaks in the last frame, by canvas x. */
+  get breaksDrawn(): readonly { readonly x0: number; readonly x1: number }[] {
+    return this.breakSpans;
+  }
+
+  /** The glyphs of the last frame that labels keep off: events, arrowheads, crosses, clocks. */
+  get glyphs(): readonly Box[] {
+    return this.glyphBoxes;
+  }
+
   /** The lane a canvas y lies in for the last frame's lanes: -1 for the client lane, null above it or below the lanes. */
   laneAt(y: number, lanes: number): number | null {
     const top = RULER + CLIENT_H;
-    const laneH = (this.height - NOTE_H - top) / Math.max(1, lanes);
-    if (y < RULER || y > this.height - NOTE_H) return null;
+    const bottom = this.height - noteHeightFor(this.width);
+    const laneH = (bottom - top) / Math.max(1, lanes);
+    if (y < RULER || y > bottom) return null;
     return y < top ? -1 : Math.min(lanes - 1, Math.floor((y - top) / laneH));
   }
 
@@ -421,7 +476,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const m = this.model;
     const gutter = gutterFor(this.width);
     const right = this.width - RIGHT_PAD;
-    const bottom = this.height - NOTE_H;
+    const bottom = this.height - noteHeightFor(this.width);
     const top = RULER + CLIENT_H;
     const laneH = (bottom - top) / Math.max(1, v.lanes.length);
     const warp = v.warp ?? TimeWarp.IDENTITY;
@@ -430,7 +485,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const tTo = warp.t(v.t0 + (right - gutter) * v.nsPerPx + slack);
     const from = m === null ? 1 : Math.max(1, m.firstAtOrAfter(tFrom));
     const to = m === null ? 0 : Math.min(m.length, m.lastAtOrBefore(tTo));
-    return { gutter, top, warp, right, bottom, laneH, t0: v.t0, nsPerPx: v.nsPerPx, from, to };
+    return { gutter, top, warp, right, bottom, laneH, t0: v.t0, nsPerPx: v.nsPerPx, from, to, runEnd: m?.endNs ?? 0 };
   }
 
   /** Plot x of virtual time t. */
@@ -564,6 +619,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.rect(g.gutter, RULER, g.right - g.gutter, this.height - RULER);
     ctx.clip();
     let background = 0;
+    this.others = null;
     if (v.selectedTxn !== null && v.allTraffic) background = this.drawBackground(g, v, model);
     const fg = v.selectedTxn !== null ? this.paymentLayer(g, v, model) : this.trafficLayer(g, v, model);
     ctx.restore();
@@ -679,7 +735,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const lane = this.lane(b.node);
       const s = span(b.start, b.end);
       if (lane < 0 || s === null) continue;
-      out.push({ x0: s[0], x1: s[1], top: g.top + g.laneH * lane + 2, h: g.laneH - 4, label: `${nodeName(b.node)} down` });
+      const down = b.end > m.length ? "" : `, ${formatSpan(m.timeOf(b.end) - m.timeOf(b.start))}`;
+      out.push({ x0: s[0], x1: s[1], top: g.top + g.laneH * lane + 2, h: g.laneH - 4, label: `${nodeName(b.node)} down${down}`, crash: this.x(g, m.timeOf(b.start)) });
     }
     return out;
   }
@@ -703,24 +760,39 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       ctx.moveTo(b.x0, Math.round(b.top) + 0.5);
       ctx.lineTo(b.x1, Math.round(b.top) + 0.5);
       ctx.stroke();
+      // The crash itself: a bar across the lane with a cross at its top, where the node went down.
+      if (b.crash !== undefined && b.crash >= g.gutter && b.crash <= g.right) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = p.dropped;
+        ctx.fillRect(b.crash - 1, b.top, 2, b.h);
+        ctx.strokeStyle = p.dropped;
+        cross(ctx, b.crash, b.top + 5, 3.5);
+      }
     }
     ctx.globalAlpha = 1;
   }
 
-  /** The names of the bands in view, inside the band at its left (or at the plot's left edge), drawn without a pill. */
-  private placeBandLabels(g: Geometry, v: TimelineViewState, m: TimelineModel, placer: LabelPlacer): PlacedText[] {
+  /**
+   * The names of the bands in view ("switch down, 33 ms"), inside the band
+   * where it is wide enough, else beside its start, clear of arrows, drawn
+   * on a pill of the background.
+   */
+  private placeBandLabels(g: Geometry, v: TimelineViewState, m: TimelineModel, placer: LabelPlacer, avoid: Avoid): PlacedText[] {
     const out: PlacedText[] = [];
     const font = `500 ${CHIP_FONT}px ${v.palette.font}`;
     for (const b of this.bandsInView(g, m)) {
       const w = this.textWidth(b.label, font) + 6;
       const x = Math.max(g.gutter + 2, b.x0 + 2);
       const end = Math.min(b.x1, g.right);
-      // Inside the band where it is wide enough, else starting at it; at its top, its bottom, or its middle.
-      const xs = x + w <= end ? [x, end - w - 2, (x + end - w) / 2] : [x];
+      const xs: number[] = [];
+      if (x + w <= end) for (let cx = x; cx + w <= end; cx += 8) xs.push(cx);
+      xs.push(x, x - w + 4, end - 4);
       const ys = [b.top + 2, b.top + b.h - LABEL_H - 2, b.top + (b.h - LABEL_H) / 2];
-      const box = placer.place(xs.flatMap((cx) => ys.map((cy) => ({ x: cx, y: cy, w, h: LABEL_H }))));
-
-      if (box !== null) out.push({ box, text: b.label, color: v.palette.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT, plain: true });
+      const box = placer.placeClear(
+        ys.flatMap((cy) => xs.map((cx) => ({ x: clampInto(cx, w, g.gutter + 2, g.right - 2), y: cy, w, h: LABEL_H }))),
+        (c) => avoid.crossesArrow(c) || avoid.onLine(c),
+      );
+      if (box !== null) out.push({ box, text: b.label, color: v.palette.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT });
     }
     return out;
   }
@@ -774,7 +846,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           box.x >= g.gutter &&
           box.x + w <= this.width &&
           !drawn.some((d) => overlaps(box, d, 4)) &&
-          !breaks.some((b) => box.x < b.x1 + 2 && box.x + w > b.x0 - 2);
+          !breaks.some((b) => box.x < b.x1 + BREAK_CLEAR_PX && box.x + w > b.x0 - BREAK_CLEAR_PX);
         if (clear) {
           ctx.fillText(t.label, bx, row);
           drawn.push(box);
@@ -833,46 +905,95 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /**
-   * Round ticks for the window: in each stretch between axis breaks,
-   * TICK_GAP_PX apart, or closer (down to TICK_FLOOR_PX) to give the
-   * stretch its share of MIN_TICKS. Stretches are disjoint, so no two ticks
-   * repeat a value.
+   * Ticks for the window. Each stretch of linear axis between two breaks
+   * gets round ticks at a 1-2-5 step, TICK_GAP_PX apart or closer (down to
+   * TICK_NARROW_PX) so that every stretch wide enough has one and the ruler
+   * has MIN_TICKS; a segment of one instant gets one tick at that instant.
+   * Every label has the number of decimals the finest step needs, in the
+   * run's unit, so the ruler reads with one precision. Stretches are
+   * disjoint, so no two ticks repeat a value. Before and after the fitted
+   * extent the scale is another: those stretches get ticks only when no
+   * stretch inside it is in view.
    */
   private ticks(g: Geometry): readonly Tick[] {
     // The ruler is drawn on every frame; its ticks change only with the view.
     const c = this.tickCache;
-    if (c !== null && c.t0 === g.t0 && c.nsPerPx === g.nsPerPx && c.gutter === g.gutter && c.right === g.right && c.warp === g.warp) return c.ticks;
+    if (c !== null && c.t0 === g.t0 && c.nsPerPx === g.nsPerPx && c.gutter === g.gutter && c.right === g.right && c.warp === g.warp && c.runEnd === g.runEnd) return c.ticks;
     const plot = g.right - g.gutter;
     const uTo = g.t0 + plot * g.nsPerPx;
-    const stretches: [number, number][] = [];
-    let start = g.t0;
-    g.warp.breaks.forEach((_, i) => {
-      const a = g.warp.axisFrom(i);
-      if (a > start && start < uTo) stretches.push([start, Math.min(a, uTo)]);
-      start = Math.max(start, a + g.warp.width);
-    });
-    if (start < uTo) stretches.push([start, uTo]);
-    // One unit for the whole ruler, named once beside it (rulerUnit), so tick labels are bare numbers.
-    const unitMax = this.timeAtX(g, g.right);
-    let ticks: Tick[] = [];
-    // Too few ticks: closer, down to TICK_NARROW_PX.
-    for (const floor of [TICK_FLOOR_PX, TICK_NARROW_PX]) {
-      ticks = [];
-      for (const [a, b] of stretches) {
-        const want = Math.max(1, Math.round((MIN_TICKS * (b - a)) / g.nsPerPx / plot));
-        for (const t of timeTicks(g.warp.t(a), g.warp.t(b), g.nsPerPx, TICK_GAP_PX, want, floor, unitMax).ticks) {
-          ticks.push({ ns: t.ns, label: t.label.slice(0, t.label.lastIndexOf(" ")) });
-        }
+    const w = g.warp;
+    const e = w.extent;
+    const lo = e === null ? -Infinity : w.u(e.from);
+    const hi = e === null ? Infinity : w.u(e.to);
+    // Whole stretches between the breaks and the extent's ends, in axis positions, each marked inner or outer.
+    const cuts = [lo, ...w.breaks.flatMap((_, i) => [w.axisFrom(i), w.axisFrom(i) + w.width]), hi];
+    const whole: { a: number; b: number; inner: boolean }[] = [{ a: -Infinity, b: lo, inner: false }];
+    for (let i = 0; i + 1 < cuts.length; i += 2) whole.push({ a: cuts[i] ?? 0, b: cuts[i + 1] ?? 0, inner: true });
+    whole.push({ a: hi, b: Infinity, inner: false });
+    const visible = whole.map((s) => ({ ...s, va: Math.max(s.a, g.t0), vb: Math.min(s.b, uTo) })).filter((s) => s.vb - s.va > 0);
+    const unitMax = g.runEnd;
+    const out: { ns: number; step: number }[] = [];
+    const instants: number[] = [];
+    // Each stretch wide enough for a label, narrowed so its ticks' labels keep clear of the breaks at its ends.
+    const runs: { from: number; to: number; px: number; local: number }[] = [];
+    const stretch = (s: (typeof visible)[number]) => {
+      const ta = w.t(s.va);
+      const tb = w.t(s.vb);
+      if (Number.isFinite(s.a) && Number.isFinite(s.b) && w.t(s.b) - w.t(s.a) < INSTANT_NS) {
+        // A segment of one instant: one tick at it, when its middle is in view.
+        const mid = w.t((s.a + s.b) / 2);
+        if (mid >= ta && mid <= tb) instants.push(mid);
+        return;
       }
-      if (ticks.length >= MIN_TICKS) break;
+      if ((s.vb - s.va) / g.nsPerPx < TICK_LABEL_PX + 2 * BREAK_CLEAR_PX) return;
+      const pad = (TICK_LABEL_PX / 3 + BREAK_CLEAR_PX) * g.nsPerPx;
+      let va = s.a > -Infinity && s.va === s.a ? s.va + pad : s.va;
+      let vb = s.b < Infinity && s.vb === s.b ? s.vb - pad : s.vb;
+      if (vb - va < 4 * g.nsPerPx) {
+        // A short stretch: one tick near its middle.
+        const mid = (s.va + s.vb) / 2;
+        va = mid - 2 * g.nsPerPx;
+        vb = mid + 2 * g.nsPerPx;
+      }
+      // Virtual nanoseconds per pixel in this stretch.
+      runs.push({ from: w.t(va), to: w.t(vb), px: (vb - va) / g.nsPerPx, local: g.nsPerPx / (w.gainAt((ta + tb) / 2) || 1) });
+    };
+    // MIN_TICKS shared by width, one at least per stretch; when that leaves the ruler short, the widest stretches take more.
+    const share = (from: number) => {
+      const part = runs.slice(from);
+      const want = part.map((r) => Math.max(1, Math.round((MIN_TICKS * r.px) / plot)));
+      const byWidth = part.map((_, i) => i).sort((i, j) => (part[j]?.px ?? 0) - (part[i]?.px ?? 0));
+      for (let k = 0; out.length + want.reduce((x, y) => x + y, 0) + instants.length < RULER_TICKS && k < byWidth.length; k++) {
+        const i = byWidth[k] ?? 0;
+        want[i] = Math.max(want[i] ?? 1, Math.floor((part[i]?.px ?? 0) / TICK_NARROW_PX) + 1);
+      }
+      part.forEach((r, i) => {
+        const t = timeTicks(r.from, r.to, r.local, TICK_GAP_PX, want[i] ?? 1, TICK_NARROW_PX, unitMax, finestStep(unitMax) / 10 ** (MAX_DECIMALS - 3));
+        for (const x of t.ticks) out.push({ ns: x.ns, step: t.step });
+      });
+    };
+    for (const s of visible) if (s.inner) stretch(s);
+    share(0);
+    // Outside the fitted extent, at another scale, only when the stretches inside it leave the ruler short.
+    if (out.length + instants.length < RULER_TICKS) {
+      const inner = runs.length;
+      for (const s of visible) if (!s.inner) stretch(s);
+      share(inner);
     }
-    this.tickCache = { t0: g.t0, nsPerPx: g.nsPerPx, gutter: g.gutter, right: g.right, warp: g.warp, ticks };
-    return ticks;
+    const finest = out.length === 0 ? finestStep(unitMax) : Math.min(...out.map((t) => t.step));
+    const label = (ns: number) => {
+      const l = formatAxisTime(ns, finest, unitMax);
+      return l.slice(0, l.lastIndexOf(" "));
+    };
+    const ticks = [...out.map((t) => ({ ns: t.ns, label: label(t.ns) })), ...instants.map((ns) => ({ ns, label: label(ns) }))].sort((a, b) => a.ns - b.ns);
+    const unique = ticks.filter((t, i) => ticks.findIndex((x) => x.label === t.label) === i);
+    this.tickCache = { t0: g.t0, nsPerPx: g.nsPerPx, gutter: g.gutter, right: g.right, warp: g.warp, runEnd: g.runEnd, ticks: unique };
+    return unique;
   }
 
   /** The unit of the ruler's numbers, from the latest time in view. */
   private rulerUnit(g: Geometry): string {
-    return unitSuffix(this.timeAtX(g, g.right));
+    return unitSuffix(g.runEnd);
   }
 
   /**
@@ -886,7 +1007,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const side: -1 | 0 | 1 = x < g.gutter ? -1 : x > g.right ? 1 : 0;
     const seq = Math.floor(v.position);
     const ns = seq >= 1 ? m.timeOf(seq) : v.playheadNs;
-    const time = formatAxisPoint(ns, this.timeAtX(g, g.right));
+    const time = formatAxisPoint(ns, g.runEnd);
     const text = side === -1 ? `< playhead ${time}` : side === 1 ? `playhead ${time} >` : time;
     const w = this.textWidth(text, font) + 10;
     const bx = side === -1 ? g.gutter + 2 : side === 1 ? this.width - w - 2 : clampInto(x - w / 2, w, g.gutter, this.width);
@@ -921,17 +1042,34 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     if (g.to - g.from > BACKGROUND_BUDGET) return this.drawDensity(g, v, m);
     ctx.globalAlpha = BACKGROUND_ALPHA;
     ctx.strokeStyle = p.textDim;
+    ctx.fillStyle = p.textDim;
     ctx.lineWidth = 1;
     ctx.beginPath();
+    const heads: { x: number; y: number; angle: number }[] = [];
+    const payments = new Set<bigint>();
+    let messages = 0;
     m.forEachFlight(g.from, g.to, (i) => {
       const send = m.flightSend[i] ?? 0;
-      if (d.txn(send) === txn) return;
+      const t = d.txn(send);
+      if (t === txn) return;
       const geo = this.flightGeometry(g, m, i);
       if (geo === null) return;
       ctx.moveTo(geo.x0, geo.y0);
       ctx.lineTo(geo.x1, geo.y1);
+      // Each with a small head, so the other payments' traffic reads as messages, with a direction.
+      if (heads.length < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) heads.push({ x: geo.x1, y: geo.y1, angle: Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0) });
+      messages++;
+      if (t !== 0n) payments.add(t);
     });
     ctx.stroke();
+    ctx.beginPath();
+    for (const h of heads) {
+      ctx.moveTo(h.x - 5 * Math.cos(h.angle - 0.45), h.y - 5 * Math.sin(h.angle - 0.45));
+      ctx.lineTo(h.x, h.y);
+      ctx.lineTo(h.x - 5 * Math.cos(h.angle + 0.45), h.y - 5 * Math.sin(h.angle + 0.45));
+    }
+    ctx.stroke();
+    this.others = messages > 0 ? { messages, payments: payments.size } : null;
     ctx.fillStyle = p.textDim;
     let n = 0;
     for (let s = g.from; s <= g.to; s++) {
@@ -1076,24 +1214,24 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // arrowhead, or an event's glyph. Above the budgets labels are not attempted, so markers are not needed.
     const marks: Box[] | null = labelled && geos.length <= SEGMENT_BUDGET ? [] : null;
     this.faultMarks = [];
+    // Axis breaks cover what lies behind them (other payments' traffic); the selected payment has nothing in
+    // them but the arrows that cross them, drawn over them, dashed. Labels keep off them.
+    const breaks = this.breaksInView(g);
+    for (const b of breaks) this.drawBreak(v.palette, b.x0, b.x1, RULER, g.bottom);
+    this.breakSpans = breaks.map((b) => ({ x0: b.x0, x1: b.x1 }));
     const arrows = geos.map((geo) => this.drawFlight(v, m, geo, g, mode, marks));
     this.pieces = arrows.flatMap((a) => a.pieces);
-    const avoid = this.obstacles(g, m, events, this.pieces);
+    const avoid = this.obstacles(g, m, events, this.pieces, breaks);
     const drawn = this.drawEventGlyphs(g, v, m, events, mode, marks);
-    // Axis breaks cover what lies in them; labels keep off them.
-    const breaks = this.breaksInView(g);
-    for (const b of breaks) {
-      this.drawBreak(v.palette, b.x0, b.x1, RULER, g.bottom);
-      placer.block({ x: b.x0, y: RULER, w: b.x1 - b.x0, h: g.bottom - RULER });
-    }
     // Then hard obstacles: step badges, markers, and the playhead line.
     const badges = this.layoutSteps(g, v, m, arrows);
     for (const b of badges) placer.block(badgeBox(b));
     for (const b of marks ?? []) placer.block(b);
+    this.glyphBoxes = marks ?? [];
     const head = this.x(g, v.playheadNs);
     if (head >= g.gutter && head <= g.right) placer.block({ x: head - 1, y: RULER, w: 2, h: g.bottom - RULER });
     // Labels claim space in order of importance: bands, the violation, state chips and deadlines, then arrows.
-    const bands = labelled ? this.placeBandLabels(g, v, m, placer) : [];
+    const bands = labelled ? this.placeBandLabels(g, v, m, placer, avoid) : [];
     // One layout of the labels; `first` are arrows whose labels go before the state chips.
     const layout = (first: ReadonlySet<number>) => {
       const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states" };
@@ -1103,11 +1241,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const pre = this.placeArrowLabels(g, v, arrows, o, (a) => mode === "near" || first.has(a.send), []);
       const states = [...violation, ...(mode === "near" ? [] : pass("states"))];
       // Deadline labels sit on their timer's dot with few places to go, so they go before the other arrows.
-      const deadlines = mode === "near" ? [] : pass("deadlines");
+      const deadlines = mode === "near" ? [] : pass("timers");
       const rest = this.placeArrowLabels(g, v, arrows, o, (a) => mode !== "near" && !first.has(a.send), pre.texts);
       if (mode === "near") {
         states.push(...pass("states"));
-        deadlines.push(...pass("deadlines"));
+        deadlines.push(...pass("timers"));
       }
       const arrowTexts = {
         texts: [...pre.texts, ...rest.texts],
@@ -1138,14 +1276,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     let summaries: PlacedText[] = [];
     const wanted = clusterXs(missed, SUMMARY_GAP_PX).length;
     for (const compact of [false, true]) {
-      const notePlacer = new LabelPlacer({ x: g.gutter + 2, y: g.bottom + 1, w: g.right - g.gutter - 4, h: NOTE_H - 1 });
-      if (head >= g.gutter && head <= g.right) notePlacer.block({ x: head - 1, y: g.bottom, w: 2, h: NOTE_H });
+      const noteH = this.height - g.bottom;
+      const notePlacer = new LabelPlacer({ x: g.gutter + 2, y: g.bottom + 1, w: g.right - g.gutter - 4, h: noteH - 1 });
+      if (head >= g.gutter && head <= g.right) notePlacer.block({ x: head - 1, y: g.bottom, w: 2, h: noteH });
       // The edge notes take the ends of the row; a break's note may move along to clear them.
       const edges = outside === null ? [] : this.placeEdgeNotes(g, v, m, outside, notePlacer, compact);
-      const cut = this.placeBreakNotes(g, v, m, breaks, notePlacer, compact);
-      const n = [...cut, ...edges];
+      const cut = this.placeBreakNotes(g, v, breaks, notePlacer);
+      const others = this.placeOthersNote(g, v.palette, notePlacer, compact);
+      const n = [...cut, ...edges, ...others];
       const s = this.placeSummaries(g, v.palette, missed, notePlacer);
-      const noted = (outside === null ? 0 : Number(outside.before.length > 0) + Number(outside.after.length > 0)) + breaks.length;
+      const noted = (outside === null ? 0 : Number(outside.before.length > 0) + Number(outside.after.length > 0)) + breaks.length + Number(this.others !== null);
       // The short forms only when they make room for an edge or break note, or else for a summary.
       if (!compact || n.length > notes.length || (n.length === notes.length && s.length > summaries.length)) {
         notes = n;
@@ -1170,8 +1310,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * Labels the arrows that ask for one (see labelMode), nearest the playhead
    * first. Arrows with the same label close together share one label with a
    * count ("×3"), placed on the one nearest the playhead. Only the arrows
-   * `only` picks are labelled; `prior` are labels already placed. `crowded`
-   * lists the arrows whose label found no room clear of the other arrows.
+   * `only` picks are labelled; `prior` are labels already placed. A label
+   * that finds no room beside its own arrow, clear of every other, is left
+   * out and counted; `crowded` lists those arrows.
    */
   private placeArrowLabels(
     g: Geometry,
@@ -1183,35 +1324,26 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   ): { texts: PlacedText[]; labels: number; unlabelled: number; crowded: number[] } {
     const pos = Math.floor(v.position);
     const dist = (a: ArrowLabel) => Math.min(Math.abs(a.send - pos), Math.abs(a.end - pos));
-    let wanted = o.mode === "chain" ? arrows.filter((a) => a.onChain) : [...arrows];
+    // Only arrows with a part in view: a label beside nothing names nothing.
+    const shown = arrows.filter((a) => a.pieces.length > 0);
+    let wanted = o.mode === "chain" ? shown.filter((a) => a.onChain) : shown;
     if (o.mode === "near") wanted = wanted.sort((a, b) => dist(a) - dist(b) || a.send - b.send).slice(0, NEAR_ARROWS);
     wanted = collapseRepeats(wanted, (a) => this.visibleMid(a, g), dist).filter(only);
     wanted.sort((a, b) => Number(b.onChain) - Number(a.onChain) || dist(a) - dist(b) || a.send - b.send);
     const texts: PlacedText[] = [];
     let labels = 0;
     let unlabelled = 0;
-    // With few labels asked for (a narrow plot, a freeze-frame, a short payment), a label may sit further off
-    // with a leader line.
-    const leaders = o.mode !== "all" || wanted.length <= FEW_ARROWS;
     // A label never sits near another that reads the same, so a repeat is never read as one message.
     const twin = (b: Box, text: string) => [...prior, ...texts].some((t) => t.text === text && Math.abs(t.box.x - b.x) <= REPEAT_GAP_PX);
-    // First every label that finds room clear of the other arrows, then, on a line, those that did not.
-    const later: ArrowLabel[] = [];
+    const crowded: number[] = [];
     for (const a of wanted.slice(0, LABEL_BUDGET)) {
-      const placed = this.placeArrowLabel(v, a, o.placer, o.avoid, leaders, true, twin);
-      if (placed === null) later.push(a);
-      else {
-        texts.push(placed);
-        labels++;
-      }
+      // The notes at a broken end first: they sit beside that end, where the label would otherwise go.
       for (const edge of [this.placeEndNote(v, a, a.dest, a.destAt, true, o.placer, o.avoid), this.placeEndNote(v, a, a.origin, a.originAt, false, o.placer, o.avoid)]) {
         if (edge !== null) texts.push(edge);
       }
-    }
-    const crowded = later.map((a) => a.send);
-    for (const a of later) {
-      const placed = this.placeArrowLabel(v, a, o.placer, o.avoid, leaders, false, twin);
+      const placed = this.placeArrowLabel(v, a, o.placer, o.avoid, twin);
       if (placed === null) {
+        crowded.push(a.send);
         unlabelled++;
         const mid = this.visibleMid(a, g);
         if (mid !== null) o.missed.push(mid);
@@ -1240,16 +1372,41 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private placeSummaries(g: Geometry, p: TimelinePalette, missed: readonly number[], placer: LabelPlacer): PlacedText[] {
     const out: PlacedText[] = [];
     const font = `600 ${CHIP_FONT}px ${p.font}`;
-    const y = g.bottom + 3;
     for (const c of clusterXs(missed, SUMMARY_GAP_PX)) {
       const text = `+${String(c.n)} unlabelled`;
       const w = this.textWidth(text, font) + 8;
       const candidates: Box[] = [];
-      for (const dx of [0, w / 2 + 4, -w / 2 - 4, w + 8, -w - 8]) candidates.push({ x: c.x - w / 2 + dx, y, w, h: LABEL_H });
+      // Under the cluster, else the nearest free place along the first row, then the second.
+      for (const ry of noteRows(g.bottom, this.height)) {
+        const row: Box[] = [];
+        for (let x = g.gutter + 2; x + w <= g.right - 2; x += 4) row.push({ x, y: ry, w, h: LABEL_H });
+        candidates.push(...row.sort((a, b) => Math.abs(a.x + w / 2 - c.x) - Math.abs(b.x + w / 2 - c.x)));
+      }
       const box = placer.place(candidates);
       if (box !== null) out.push({ box, text, color: p.textDim, dim: false, seq: 0, border: p.textDim, bold: false, size: CHIP_FONT });
     }
     return out;
+  }
+
+  /**
+   * With all traffic shown, how many of the other payments' messages are
+   * drawn behind the selected one: "+38 messages from 3 other payments",
+   * so the dimmed lines read as traffic and the toggle as working.
+   */
+  private placeOthersNote(g: Geometry, p: TimelinePalette, placer: LabelPlacer, compact: boolean): PlacedText[] {
+    const o = this.others;
+    if (o === null) return [];
+    const font = `600 ${CHIP_FONT}px ${p.font}`;
+    const msgs = `+${String(o.messages)} ${o.messages === 1 ? "message" : "messages"}`;
+    const forms = [`${msgs} from ${String(o.payments)} other ${o.payments === 1 ? "payment" : "payments"}`, `${msgs} of others`];
+    for (const text of compact ? forms.slice(1) : forms) {
+      const w = this.textWidth(text, font) + 8;
+      const candidates: Box[] = [];
+      for (const y of noteRows(g.bottom, this.height)) for (let x = g.right - 2 - w; x >= g.gutter + 2; x -= 8) candidates.push({ x, y, w, h: LABEL_H });
+      const box = placer.place(candidates);
+      if (box !== null) return [{ box, text, color: p.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT }];
+    }
+    return [];
   }
 
   /**
@@ -1301,39 +1458,30 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /**
-   * Under each axis break in view, how much time it cuts: "2.0 s idle" when
-   * the selected payment has no event in it, else with the number of its
-   * events the break hides ("0.45 s, 6 events"), which the event table
-   * lists. Placed after the edge notes and before the summaries, so a break
-   * is explained whenever the row has room.
+   * Under each axis break in view, how much idle time it cuts ("2.00 s
+   * idle"): a break never holds an event of the selected payment. Placed
+   * after the edge notes and before the summaries, so a break is explained
+   * whenever the row has room.
    */
-  private placeBreakNotes(
-    g: Geometry,
-    v: TimelineViewState,
-    m: TimelineModel,
-    breaks: readonly { readonly b: AxisBreak; readonly x0: number; readonly x1: number }[],
-    placer: LabelPlacer,
-    compact: boolean,
-  ): PlacedText[] {
+  private placeBreakNotes(g: Geometry, v: TimelineViewState, breaks: readonly { readonly b: AxisBreak; readonly x0: number; readonly x1: number }[], placer: LabelPlacer): PlacedText[] {
     const p = v.palette;
     const font = `600 ${CHIP_FONT}px ${p.font}`;
     const out: PlacedText[] = [];
+    // Every break of the axis in one unit and precision, so their notes compare at a glance.
+    const all = g.warp.breaks;
+    const spans = formatSpans(all.map((b) => b.to - b.from));
     for (const { b, x0, x1 } of breaks) {
-      const hidden = (v.paymentEvents ?? []).filter((s) => {
-        const t = m.timeOf(s);
-        return t > b.from && t < b.to;
-      }).length;
-      const span = formatSpan(b.to - b.from);
-      const events = `${String(hidden)} ${eventsWord(hidden)}`;
-      const forms = hidden === 0 ? [`${span} idle`] : [`${span}, ${events}`, events];
-      for (const text of compact ? forms.slice(-1) : forms) {
+      const span = spans[all.indexOf(b)] ?? formatSpan(b.to - b.from);
+      for (const text of [`${span} idle`]) {
         const w = this.textWidth(text, font) + 8;
-        const candidates = [0, -0.5, 0.5, -1, 1, -1.5, -2].map((k) => k * (w + 8)).map((dx) => ({
-          x: clampInto((x0 + x1) / 2 - w / 2 + dx, w, g.gutter + 2, g.right - 2),
-          y: g.bottom + 3,
-          w,
-          h: LABEL_H,
-        }));
+        const candidates = noteRows(g.bottom, this.height).flatMap((y) =>
+          [0, -0.25, 0.25, -0.5, 0.5, -1, 1, -1.5, -2].map((k) => k * (w + 8)).map((dx) => ({
+            x: clampInto((x0 + x1) / 2 - w / 2 + dx, w, g.gutter + 2, g.right - 2),
+            y,
+            w,
+            h: LABEL_H,
+          })),
+        );
         const box = placer.place(candidates);
         if (box !== null) {
           out.push({ box, text, color: p.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT });
@@ -1345,28 +1493,33 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /** The arrows in view and the violation lines, as soft obstacles for labels. */
-  private obstacles(g: Geometry, m: TimelineModel, events: readonly number[], geos: readonly Piece[]): Avoid {
+  private obstacles(g: Geometry, m: TimelineModel, events: readonly number[], geos: readonly Piece[], breaks: readonly { readonly x0: number; readonly x1: number }[]): Avoid {
     const segments = geos.length <= SEGMENT_BUDGET ? geos : [];
     const lines: number[] = [];
     if (events.length <= LABEL_BUDGET * 2) {
       for (const s of events) if (m.decoder.kind(s) === EventKind.EvViolation) lines.push(this.x(g, m.timeOf(s)));
     }
+    const near = (x: number, y: number, at: { readonly x: number; readonly y: number }) => Math.abs(x - at.x) <= CHIP_REACH_PX && Math.abs(y - at.y) <= CHIP_REACH_PX;
+    const mine = (seg: Piece, at: { readonly x: number; readonly y: number } | undefined) => at !== undefined && (near(seg.x0, seg.y0, at) || near(seg.x1, seg.y1, at));
     return {
-      crossesArrow: (b, own) => segments.some((seg) => seg.send !== own && segmentHitsBox(seg, b)),
-      onLine: (b) => lines.some((x) => x > b.x - 3 && x < b.x + b.w + 3),
+      crossesArrow: (b, own, at) => segments.some((seg) => seg.send !== own && !mine(seg, at) && segmentHitsBox(seg, b)),
+      lineCrosses: (l, own) => segments.some((seg) => seg.send !== own && segmentsCross(seg, l)),
+      // The violation's line, and the zigzags of the axis breaks: a label there would read as cut.
+      onLine: (b) => lines.some((x) => x > b.x - 3 && x < b.x + b.w + 3) || breaks.some((k) => b.x < k.x1 + 2 && b.x + b.w > k.x0 - 2),
+      onViolation: (b) => lines.some((x) => x > b.x - 3 && x < b.x + b.w + 3),
     };
   }
 
   /**
    * Draws one message. Its arrow runs from the sender's lane to the
    * receiver's, with a gap where it passes the line of a lane it does not
-   * touch. An arrow that crosses an axis break is drawn as two stubs, one
-   * leaving the sender and one reaching the receiver, each broken at its open
-   * end and noted with where and when the other end is; an arrow that leaves
-   * or enters the window is broken at the edge, or, when it would pass
-   * another lane before the edge, before that lane. A lost message's cross
-   * sits in its destination's lane, and a delayed message's clock near its
-   * sender, so neither reads as part of a lane in between.
+   * touch. An arrow that crosses an axis break stays one arrow: solid in the
+   * segments, dashed across each break, and its label names how long it was
+   * in flight. An arrow that leaves or enters the window is broken at the
+   * edge, or, when it would pass another lane before the edge, before that
+   * lane, and noted with where and when its other end is. A lost message's
+   * cross sits in its destination's lane, and a delayed message's clock near
+   * its sender, so neither reads as part of a lane in between.
    */
   private drawFlight(v: TimelineViewState, m: TimelineModel, geo: FlightGeo, g: Geometry, mode: LabelMode, marks: Box[] | null): ArrowLabel {
     const ctx = this.ctx;
@@ -1399,73 +1552,85 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const x = x0 + dx * f;
       return x >= g.gutter && x <= g.right;
     };
-    // The parts drawn, as fractions of the full arrow, and where each open end is broken.
+    // The part drawn, as fractions of the full arrow, and where an open end at the window's edge is broken.
     let lo = 0;
     let hi = stopAt;
     let leaveAt: number | null = null;
     let arriveAt: number | null = null;
     const tEnd = end > m.length ? m.endNs : m.timeOf(end);
+    // The breaks the message crosses, as fractions of the arrow: dashed there.
     const crossed = g.warp.breaks.filter((b) => b.from >= m.timeOf(send) && b.to <= tEnd);
-    const firstBreak = crossed[0];
-    const lastBreak = crossed.at(-1);
-    if (firstBreak !== undefined && lastBreak !== undefined) {
-      leaveAt = Math.max(0, Math.min(stopAt, fAtX(Math.min(x0 + STUB_PX, this.x(g, firstBreak.from) - 4))));
-      arriveAt = Math.max(leaveAt, Math.min(stopAt, fAtX(Math.max(x0 + dx * stopAt - STUB_PX, this.x(g, lastBreak.from) + g.warp.width / g.nsPerPx + 4))));
-    }
+    const dashes = crossed.map((b) => [fAtX(this.x(g, b.from)), fAtX(this.x(g, b.to))] as const);
     // The window's edges: an arrow that leaves by the right breaks there, or before the first lane it would pass.
-    if (x0 + dx * stopAt > g.right + 2 && x0 < g.right - MIN_ARROW_PX && (arriveAt === null || at(arriveAt).x > g.right)) {
+    if (x0 + dx * stopAt > g.right + 2 && x0 < g.right - MIN_ARROW_PX) {
       const pass = passes.find((f) => f > fAtX(Math.max(x0, g.gutter)) && inView(f));
-      const cut = pass === undefined ? fAtX(g.right - 8) : pass - 2 * gapF;
-      if (arriveAt === null) {
-        hi = cut;
-        leaveAt = cut;
-      } else if (cut < (leaveAt ?? 1)) {
-        leaveAt = cut;
-      }
+      hi = pass === undefined ? fAtX(g.right - 8) : pass - 2 * gapF;
+      leaveAt = hi;
     }
-    if (x0 < g.gutter && x1 > g.gutter + MIN_ARROW_PX && (leaveAt === null || at(leaveAt).x < g.gutter)) {
+    if (x0 < g.gutter && x1 > g.gutter + MIN_ARROW_PX) {
       const pass = [...passes].reverse().find((f) => f < fAtX(Math.min(x0 + dx * stopAt, g.right)) && inView(f));
-      const cut = pass === undefined ? fAtX(g.gutter) : pass + 2 * gapF;
-      if (leaveAt === null) {
-        lo = cut;
-        arriveAt = cut;
-      } else if (cut > (arriveAt ?? 0)) {
-        arriveAt = cut;
-      }
+      lo = pass === undefined ? fAtX(g.gutter) : pass + 2 * gapF;
+      arriveAt = lo;
     }
-    const runs: [number, number][] = leaveAt !== null && arriveAt !== null && leaveAt < arriveAt ? [[lo, leaveAt], [arriveAt, hi]] : [[lo, hi]];
     ctx.globalAlpha = alpha;
+    const pieces: Piece[] = [];
+    if (hi > lo) {
+      const pa = at(lo);
+      const pb = at(hi);
+      if (Math.max(pa.x, pb.x) >= g.gutter - 2 && Math.min(pa.x, pb.x) <= this.width) pieces.push({ send, end, x0: pa.x, y0: pa.y, x1: pb.x, y1: pb.y });
+    }
+    // The runs drawn solid, and those across a break, dashed; each with gaps where it passes another lane.
+    const solid: [number, number][] = [];
+    const across: [number, number][] = [];
+    let from = lo;
+    for (const [a, b] of dashes) {
+      if (b <= lo || a >= hi) continue;
+      solid.push([from, Math.max(from, a)]);
+      across.push([Math.max(lo, a), Math.min(hi, b)]);
+      from = Math.min(hi, b);
+    }
+    solid.push([from, hi]);
+    const stroke = (runs: readonly (readonly [number, number])[]) => {
+      ctx.beginPath();
+      for (const [a, b] of runs) {
+        if (b <= a) continue;
+        let f0 = a;
+        for (const f of passes) {
+          if (f - gapF <= f0 || f + gapF >= b) continue;
+          ctx.moveTo(at(f0).x, at(f0).y);
+          ctx.lineTo(at(f - gapF).x, at(f - gapF).y);
+          f0 = f + gapF;
+        }
+        ctx.moveTo(at(f0).x, at(f0).y);
+        ctx.lineTo(at(b).x, at(b).y);
+      }
+      ctx.stroke();
+    };
+    const width = onChain ? 2.5 : quiet ? 1 : 1.5;
+    const dash = status === FlightStatus.Undelivered ? [1, 3] : reply ? [6, 3] : [];
+    if (onChain) {
+      // The chain's arrows carry a dark halo, so the highlight reads on either theme and over other lines.
+      ctx.strokeStyle = p.halo;
+      ctx.lineWidth = width + 3;
+      ctx.setLineDash(dash);
+      stroke(solid);
+      ctx.setLineDash([2, 4]);
+      stroke(across);
+    }
     ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = onChain ? 2.5 : quiet ? 1 : 1.5;
-    if (status === FlightStatus.Undelivered) ctx.setLineDash([1, 3]);
-    else if (reply) ctx.setLineDash([6, 3]);
-    const pieces: Piece[] = [];
-    ctx.beginPath();
-    for (const [a, b] of runs) {
-      if (b <= a) continue;
-      const pa = at(a);
-      const pb = at(b);
-      if (Math.max(pa.x, pb.x) < g.gutter - 2 || Math.min(pa.x, pb.x) > this.width) continue;
-      pieces.push({ send, end, x0: pa.x, y0: pa.y, x1: pb.x, y1: pb.y });
-      // Gaps where the arrow passes a lane it does not touch.
-      let from = a;
-      for (const f of passes) {
-        if (f - gapF <= from || f + gapF >= b) continue;
-        ctx.moveTo(at(from).x, at(from).y);
-        ctx.lineTo(at(f - gapF).x, at(f - gapF).y);
-        from = f + gapF;
-      }
-      ctx.moveTo(at(from).x, at(from).y);
-      ctx.lineTo(pb.x, pb.y);
-    }
-    ctx.stroke();
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    stroke(solid);
+    ctx.lineWidth = Math.max(1, width - 0.5);
+    ctx.setLineDash([2, 4]);
+    stroke(across);
     ctx.setLineDash([]);
+    ctx.lineWidth = width;
     const angle = Math.atan2(y1 - y0, dx);
     const mark = (x: number, y: number, r: number) => marks?.push({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
-    const ends = hi >= stopAt;
     const e = at(stopAt);
-    if (ends) {
+    if (hi >= stopAt) {
       switch (status) {
         case FlightStatus.Dropped:
           cross(ctx, e.x, e.y, 4.5);
@@ -1486,38 +1651,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           break;
       }
     }
-    // A delayed message's clock sits near its sender, on the first part of the arrow in view.
-    const first = runs.find(([a, b]) => b > a && (inView(a) || inView(b)));
-    if (status === FlightStatus.Delayed && first !== undefined) {
-      const startF = Math.max(first[0], fAtX(g.gutter));
-      const endF = Math.min(first[1], fAtX(g.right));
-      // In the lane of the sender or the receiver, never on a lane the message passes.
-      const own = (f: number, inset: number) => {
-        const y = at(f).y;
-        return [geo.a, geo.b].some((lane) => {
-          const band = this.laneBand(g, lane);
-          return y >= band.top + inset && y <= band.bottom - inset;
-        });
-      };
-      const step = 4 / len;
-      const scan = (inset: number) => {
-        for (let k = startF; k <= endF; k += step) if (own(k, inset)) return k;
-        return null;
-      };
-      const preferred = endF - startF > (2.5 * CLOCK_PX) / len ? startF + CLOCK_PX / len : (startF + endF) / 2;
-      // Well inside the lane, else at least at its edge. When the part in view lies only in lanes the message
-      // passes, the clock is left out; the label still says "(delayed)".
-      const f = own(preferred, 4) ? preferred : (scan(4) ?? scan(0));
-      if (f !== null) {
-        const c = at(f);
-        clock(ctx, c.x, c.y, 5, p.bg);
-        mark(c.x, c.y, 6);
-        this.faultMarks.push({ send, x: c.x, y: c.y });
-      }
-    }
-    const leave = leaveAt === null ? null : at(leaveAt);
-    const arrive = arriveAt === null ? null : at(arriveAt);
-    for (const b of [leave, arrive]) {
+    // The part of the arrow near its sender: up to the first break it crosses, inside the plot;
+    // the whole arrow in view when that part is too short to hold a label beside it.
+    const firstCut = dashes.find(([a, b]) => b > lo && a < hi)?.[0] ?? hi;
+    const nearLo = Math.max(lo, fAtX(g.gutter));
+    const viewHi = Math.max(nearLo, Math.min(hi, fAtX(g.right)));
+    const cutHi = Math.max(nearLo, Math.min(firstCut, viewHi));
+    const nearHi = (cutHi - nearLo) * len < NEAR_PART_PX ? viewHi : cutHi;
+    // A delayed message's clock sits near its sender, on that part of the arrow.
+    if (status === FlightStatus.Delayed && nearHi > nearLo) this.delayClock(g, geo, at, nearLo, nearHi, len, p, mark, send);
+    for (const b of [leaveAt === null ? null : at(leaveAt), arriveAt === null ? null : at(arriveAt)]) {
       if (b === null || b.x < g.gutter - 4 || b.x > g.right + 4) continue;
       this.breakMark(b.x, b.y, angle, color, p.bg);
       mark(b.x, b.y, 6);
@@ -1527,28 +1670,27 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const outcome = reply ? messageOutcome(d, send) : null;
     // The switch's terminal push to the PSP reads apart from an answer to a poll.
     const notice = isNotification(d, send);
-    const suffix = faultSuffix[status];
     // A message that passes a lane on its way, or is lost, names where it was going; so does one to the client.
     const peer = d.peer(send);
     const to = peer === NodeID.NodeClient ? " to client" : lost || span >= 2 ? ` to ${nodeName(peer)}` : "";
     const arrives = status === FlightStatus.Undelivered ? "never delivered" : formatTimeNs(tEnd);
-    // The label goes on the first part of the arrow in view: near its sender.
-    const [la0, la1] = first ?? [lo, hi];
-    // The part of it inside the plot.
-    const la = at(Math.max(la0, Math.min(la1, fAtX(g.gutter))));
-    const lb = at(Math.min(la1, Math.max(la0, fAtX(g.right))));
+    const flight = crossed.length > 0 && status !== FlightStatus.Undelivered ? flightNote(status, tEnd - m.timeOf(send)) : null;
+    const suffix = flight === null ? faultSuffix[status] : `, ${flight}`;
+    const la = at(nearLo);
+    const lb = at(nearHi);
     return {
       send,
       end,
       onChain,
       pieces,
       bands: [this.laneBand(g, geo.a), this.laneBand(g, geo.b)],
-      dest: leave === null ? null : `to ${nodeName(peer)}, ${arrives}`,
-      destAt: leave,
-      origin: arrive === null ? null : `from ${nodeName(d.node(send))}, ${formatTimeNs(m.timeOf(send))}`,
-      originAt: arrive,
+      dest: leaveAt === null ? null : `to ${nodeName(peer)}, ${arrives}`,
+      destAt: leaveAt === null ? null : at(leaveAt),
+      origin: arriveAt === null ? null : `from ${nodeName(d.node(send))}, ${formatTimeNs(m.timeOf(send))}`,
+      originAt: arriveAt === null ? null : at(arriveAt),
       full: notice ? `notify ${outcome ?? ""}${suffix}` : `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}`,
       short: notice ? `notify${suffix}` : `${name}${suffix}`,
+      bare: notice ? "notify" : name,
       color: onChain ? p.text : status === FlightStatus.Delivered ? p.text : color,
       dim: alpha < 1,
       x0: la.x,
@@ -1556,6 +1698,45 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       x1: lb.x,
       y1: lb.y,
     };
+  }
+
+  /**
+   * A delayed message's clock, on the part of its arrow from `startF` to
+   * `endF` (fractions of the arrow): near the sender, in the lane of the
+   * sender or the receiver, never on a lane the message passes. When that
+   * part lies only in lanes the message passes, the clock is left out; the
+   * label still says "delayed".
+   */
+  private delayClock(
+    g: Geometry,
+    geo: FlightGeo,
+    at: (f: number) => { x: number; y: number },
+    startF: number,
+    endF: number,
+    len: number,
+    p: TimelinePalette,
+    mark: (x: number, y: number, r: number) => void,
+    send: number,
+  ): void {
+    const own = (f: number, inset: number) => {
+      const y = at(f).y;
+      return [geo.a, geo.b].some((lane) => {
+        const band = this.laneBand(g, lane);
+        return y >= band.top + inset && y <= band.bottom - inset;
+      });
+    };
+    const step = 4 / len;
+    const scan = (inset: number) => {
+      for (let k = startF; k <= endF; k += step) if (own(k, inset)) return k;
+      return null;
+    };
+    const preferred = endF - startF > (2.5 * CLOCK_PX) / len ? startF + CLOCK_PX / len : (startF + endF) / 2;
+    const f = own(preferred, 4) ? preferred : (scan(4) ?? scan(0));
+    if (f === null) return;
+    const c = at(f);
+    clock(this.ctx, c.x, c.y, 5, p.bg);
+    mark(c.x, c.y, 6);
+    this.faultMarks.push({ send, x: c.x, y: c.y });
   }
 
   /** Two short strokes across an arrow with a gap between them: the arrow continues elsewhere. */
@@ -1605,19 +1786,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /**
-   * A label for one arrow: beside it, else (with `leaders`) further off with
-   * a leader line; `clear` asks for a place clear of the other arrows, and
-   * without it a place on one of them will do.
+   * A label for one arrow, on the part of it near its sender: along it or
+   * beside it, else at most LEADER_MAX_PX away with a leader line to its
+   * nearest point that crosses no other arrow. Never on another arrow, a
+   * glyph, or another label; null when no such place is free.
    */
-  private placeArrowLabel(
-    v: TimelineViewState,
-    a: ArrowLabel,
-    placer: LabelPlacer,
-    avoid: Avoid,
-    leaders: boolean,
-    clear: boolean,
-    twin: (b: Box, text: string) => boolean,
-  ): PlacedText | null {
+  private placeArrowLabel(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer, avoid: Avoid, twin: (b: Box, text: string) => boolean): PlacedText | null {
     const font = `600 ${ARROW_FONT}px ${v.palette.font}`;
     const candidates: Box[] = [];
     const texts: string[] = [];
@@ -1632,10 +1806,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
           { x: cx - w / 2, y: cy + 3 },
           { x: cx + 4, y: cy - LABEL_H / 2 },
           { x: cx - w - 4, y: cy - LABEL_H / 2 },
-          { x: cx + 16, y: cy - LABEL_H / 2 },
-          { x: cx - w - 16, y: cy - LABEL_H / 2 },
-          { x: cx - w / 2, y: cy - 2 * LABEL_H - 5 },
-          { x: cx - w / 2, y: cy + LABEL_H + 5 },
+          { x: cx + 12, y: cy - LABEL_H / 2 },
+          { x: cx - w - 12, y: cy - LABEL_H / 2 },
         ]) {
           const box = { ...c, w, h: LABEL_H };
           // Never on a lane the message does not touch.
@@ -1645,44 +1817,73 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         }
       }
     }
-    const textOf = (b: Box) => texts[candidates.indexOf(b)] ?? a.short;
-    const nearTwin = (b: Box) => twin(b, textOf(b));
-    const farTwin = (b: Box) => twin(b, a.short);
-    const blocked = (b: Box) => avoid.onLine(b) || avoid.crossesArrow(b, a.send);
-    const near = (box: Box): PlacedText => {
-      return { box, text: textOf(box), color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: true, size: ARROW_FONT };
-    };
-    if (clear) {
-      const beside = placer.placeClear(candidates, (b) => nearTwin(b) || blocked(b));
-      if (beside !== null) return near(beside);
-    }
-    // Further off, the short name with a thin leader to the middle of the arrow's labelled part.
-    const cx = a.x0 + dx / 2;
-    const cy = a.y0 + (a.y1 - a.y0) / 2;
-    const w = this.textWidth(a.short, font) + 6;
-    const far: Box[] = [];
-    if (leaders) {
-      // A grid over the message's lanes around the arrow, nearest first.
-      for (const band of a.bands) {
-        for (let y = band.top + 2; y + LABEL_H <= band.bottom - 2; y += 5) {
-          for (let x = cx - w - LEADER_REACH_PX; x <= cx + LEADER_REACH_PX; x += 12) {
-            const b = { x, y, w, h: LABEL_H };
-            if (Math.abs(y + LABEL_H / 2 - cy) > LABEL_H || x > cx + 2 || x + w < cx - 2) far.push(b);
-          }
+    // A leader meets the arrow off its ends, where other arrows meet it at the same dot.
+    const len = Math.hypot(a.x1 - a.x0, a.y1 - a.y0);
+    const k = len > 4 * LEADER_END_PX ? LEADER_END_PX / len : 0.25;
+    const inner: Segment = { x0: a.x0 + (a.x1 - a.x0) * k, y0: a.y0 + (a.y1 - a.y0) * k, x1: a.x1 - (a.x1 - a.x0) * k, y1: a.y1 - (a.y1 - a.y0) * k };
+    // On a narrow plot, last, on the arrow itself: the label's background covers its own line there.
+    if (this.width < NARROW) {
+      for (const text of a.bare === a.short ? [a.short] : [a.short, a.bare]) {
+        const w = this.textWidth(text, font) + 6;
+        for (const f of [0.5, 0.3, 0.7, 0.15, 0.85]) {
+          const box = { x: a.x0 + dx * f - w / 2, y: a.y0 + (a.y1 - a.y0) * f - LABEL_H / 2, w, h: LABEL_H };
+          if (!this.inBands(box, a.bands)) continue;
+          candidates.push(box);
+          texts.push(text);
         }
       }
-      const d = (b: Box) => Math.hypot(Math.max(0, b.x - cx, cx - b.x - b.w), b.y + LABEL_H / 2 - cy);
-      far.sort((p, q) => d(p) - d(q));
     }
-    const lead = (box: Box): PlacedText => ({ box, text: a.short, color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: true, size: ARROW_FONT, leader: { x: cx, y: cy } });
-    if (clear) {
-      const off = placer.placeClear(far, (b) => farTwin(b) || blocked(b));
-      return off === null ? null : lead(off);
+    const textOf = (b: Box) => texts[candidates.indexOf(b)] ?? a.short;
+    // On a narrow plot an arrow's label may cover a break's zigzag: its background hides it, and the segments are too narrow otherwise.
+    const blocked = (b: Box) => (this.width < NARROW ? avoid.onViolation(b) : avoid.onLine(b)) || avoid.crossesArrow(b, a.send);
+    const beside = placer.placeClear(candidates, (b) => twin(b, textOf(b)) || blocked(b));
+    if (beside !== null) return { box: beside, text: textOf(beside), color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: true, size: ARROW_FONT };
+    // A little further off, the short name with a leader to the nearest point of the arrow; on a narrow plot, the name alone.
+    const forms = this.width < NARROW && a.bare !== a.short ? [a.short, a.bare] : [a.short];
+    for (const text of forms) {
+      const placed = this.placeWithLeader(a, text, font, inner, placer, avoid, twin, blocked);
+      if (placed !== null) return placed;
     }
-    const any = placer.placeClear(candidates, nearTwin);
-    if (any !== null) return near(any);
-    const anyFar = placer.placeClear(far, farTwin);
-    return anyFar === null ? null : lead(anyFar);
+    return null;
+  }
+
+  /** A label for arrow `a` off it, within LEADER_MAX_PX of `inner` (the arrow less its ends), with a leader that crosses no other arrow. */
+  private placeWithLeader(
+    a: ArrowLabel,
+    text: string,
+    font: string,
+    inner: Segment,
+    placer: LabelPlacer,
+    avoid: Avoid,
+    twin: (b: Box, text: string) => boolean,
+    blocked: (b: Box) => boolean,
+  ): PlacedText | null {
+    const w = this.textWidth(text, font) + 6;
+    const far: { box: Box; gap: Gap }[] = [];
+    const lo = Math.min(a.x0, a.x1) - w - LEADER_MAX_PX;
+    const hi = Math.max(a.x0, a.x1) + LEADER_MAX_PX;
+    for (const band of a.bands) {
+      for (let y = band.top + 2; y + LABEL_H <= band.bottom - 2; y += 4) {
+        for (let x = lo; x <= hi; x += 6) {
+          const box = { x, y, w, h: LABEL_H };
+          const gap = boxToSegment(box, inner);
+          if (gap.length > 4 && gap.length <= LEADER_MAX_PX) far.push({ box, gap });
+        }
+      }
+    }
+    far.sort((p, q) => p.gap.length - q.gap.length);
+    const gapOf = new Map(far.map((f) => [f.box, f.gap]));
+    const leaderCrosses = (b: Box) => {
+      const gap = gapOf.get(b);
+      return gap === undefined || avoid.lineCrosses({ x0: gap.from.x, y0: gap.from.y, x1: gap.to.x, y1: gap.to.y }, a.send);
+    };
+    const off = placer.placeClear(
+      far.map((f) => f.box),
+      (b) => twin(b, text) || blocked(b) || leaderCrosses(b),
+    );
+    const gap = off === null ? undefined : gapOf.get(off);
+    if (off === null || gap === undefined) return null;
+    return { box: off, text, color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: true, size: ARROW_FONT, leader: gap.to };
   }
 
   /**
@@ -1696,17 +1897,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const w = this.textWidth(text, `${CHIP_FONT}px ${v.palette.font}`) + 6;
     const left = gutterFor(this.width) + 2;
     const right = this.width - RIGHT_PAD - 2;
-    const xs = leaving ? [p.x - w + 6, p.x - w / 2, p.x - 6] : [p.x - 6, p.x - w / 2, p.x - w + 6];
+    const xs = leaving ? [p.x - w + 6, p.x - w / 2, p.x - 6, p.x - w - 8, p.x + 8] : [p.x - 6, p.x - w / 2, p.x - w + 6, p.x + 8, p.x - w - 8];
     const candidates: Box[] = [];
     // Beside the broken end, else at the edge of the nearer lane of the message when the end lies in a lane it passes.
     const edges = a.bands.flatMap((e) => [e.top + 2 - p.y, e.bottom - LABEL_H - 2 - p.y]).sort((u, w2) => Math.abs(u) - Math.abs(w2));
-    for (const dy of [-LABEL_H - 6, 6, -2 * LABEL_H - 8, LABEL_H + 8, ...edges]) {
+    for (const dy of [-LABEL_H - 6, 6, -LABEL_H / 2, -2 * LABEL_H - 8, LABEL_H + 8, -LABEL_H - 14, 14, ...edges]) {
       for (const x of xs) {
         const b = { x: clampInto(x, w, left, right), y: p.y + dy, w, h: LABEL_H };
-        if (this.inBands(b, a.bands)) candidates.push(b);
+        // Within a leader's reach of its arrow, so the note reads as that arrow's.
+        const near = a.pieces.some((q) => boxToSegment(b, q).length <= LEADER_MAX_PX);
+        if (near && this.inBands(b, a.bands)) candidates.push(b);
       }
     }
-    const box = placer.placePreferring(candidates, (b) => avoid.onLine(b) || avoid.crossesArrow(b, a.send));
+    const box = placer.placeClear(candidates, (b) => avoid.onLine(b) || avoid.crossesArrow(b, a.send));
     return box === null ? null : { box, text, color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: false, size: CHIP_FONT };
   }
 
@@ -1715,15 +1918,18 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const d = m.decoder;
     const kind = d.kind(s);
     if (kind === EventKind.EvViolation || o.which === "violation") return kind === EventKind.EvViolation && o.which === "violation";
-    const fits = o.which === "states" ? kind === EventKind.EvTransition : kind === EventKind.EvTimer && deadlineTimers.has(d.result(s));
+    const fits = o.which === "states" ? kind === EventKind.EvTransition : kind === EventKind.EvTimer;
     if (!fits) return false;
     return o.mode !== "chain" || (v.chain?.has(s) ?? false);
   }
 
   /**
    * Places one group of event labels: the violation and state chips
-   * ("states"), or deadline labels ("deadlines"), nearest the playhead first.
-   * An event outside the window gets no label: the edge notes count it.
+   * ("states"), or timer labels ("timers"), nearest the playhead first. A
+   * state chip spans its event's x, just above or below its dot; chips that
+   * collide stack, one above and one below, and along a lane they keep the
+   * order of their events in time. An event outside the window gets no
+   * label: the edge notes count it.
    */
   private placeEventTexts(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], o: Placing): PlacedText[] {
     const d = m.decoder;
@@ -1732,10 +1938,21 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const font = `600 10px ${p.font}`;
     const pos = Math.floor(v.position);
     const order = events.filter((s) => this.wantsText(v, m, s, o)).sort((a, b) => rank(d.kind(a)) - rank(d.kind(b)) || Math.abs(a - pos) - Math.abs(b - pos) || a - b);
+    /** Chips placed, by lane: their event's time and seq, and their box, to keep their order in time. */
+    const placed: { lane: number; t: number; seq: number; box: Box }[] = [];
+    const inOrder = (lane: number, t: number, seq: number, b: Box) =>
+      placed.every((c) => {
+        if (c.lane !== lane) return true;
+        const mid = b.x + b.w / 2;
+        const cm = c.box.x + c.box.w / 2;
+        const before = c.t < t || (c.t === t && c.seq < seq);
+        return before ? cm <= mid : cm >= mid;
+      });
     for (const s of order) {
       const kind = d.kind(s);
       const lane = this.lane(d.node(s));
-      const x = this.x(g, m.timeOf(s));
+      const t = m.timeOf(s);
+      const x = this.x(g, t);
       if (lane < 0 || x < g.gutter || x > g.right) continue;
       const y = this.laneY(g, lane);
       let text: string;
@@ -1752,45 +1969,37 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         border = p.violation;
         bold = true;
       } else {
-        text = timerLabels[d.result(s)] ?? "deadline";
+        text = timerName(d.result(s));
         color = p.textDim;
-        // A deadline that fires again close by is already named: its clock glyph is enough.
-        if (out.some((t) => t.text === text && Math.abs(t.box.x - x) < REPEAT_GAP_PX)) continue;
       }
-
       const w = this.textWidth(text, font) + (border === null ? 4 : 10);
       const chip = kind === EventKind.EvTransition;
-      // A state chip is pinned to its dot: just above or below it, spanning its x, inside its lane.
-      const rows = chip ? [y - 9 - CHIP_H, y + 9] : border === null ? [y + 9, y - 9 - CHIP_H, y + 12 + CHIP_H] : [y - 8 - CHIP_H, y + 8, y + 12, y - 10 - 2 * CHIP_H, y + 10 + CHIP_H, y - 12 - 3 * CHIP_H];
-      // Near an edge of the plot a chip moves inside it, still spanning its dot.
+      // A state chip spans its dot's x, just above or below it, inside its lane; a timer's or the violation's
+      // label sits beside its glyph.
+      const rows = chip ? [y - 9 - CHIP_H, y + 9] : border === null ? [y + 9, y - 9 - CHIP_H, y - CHIP_H / 2] : [y - 8 - CHIP_H, y + 8, y + 12, y - 10 - 2 * CHIP_H, y + 10 + CHIP_H, y - 12 - 3 * CHIP_H];
       const inside = (left: number) => Math.min(x - 5, Math.max(x - w + 5, clampInto(left, w, g.gutter + 2, g.right - 2)));
-      const lefts = chip ? [x - 5, x - w + 5, x - w / 2].map(inside) : [x - 5, x + 6, x - w - 6, x - w / 2, inside(x - w / 2)];
+      const lefts = chip ? [x - 5, x - w + 5, x - w / 2].map(inside) : border === null ? [x - w / 2, x + 8, x - w - 8, x - 5, x - w + 5] : [x - 5, x + 6, x - w - 6, x - w / 2, inside(x - w / 2)];
       const band = this.laneBand(g, lane);
       const candidates: Box[] = [];
       for (const top of rows) {
         for (const left of lefts) {
-          if (!chip || (top >= band.top && top + CHIP_H <= band.bottom)) candidates.push({ x: left, y: top, w, h: CHIP_H });
+          const b = { x: left, y: top, w, h: CHIP_H };
+          if (top < band.top || top + CHIP_H > band.bottom) continue;
+          if (chip && !inOrder(lane, t, s, b)) continue;
+          candidates.push(b);
         }
       }
-      // Chips keep off arrows; the violation and deadline labels, which have no border, also keep off the
-      // violation line.
-      const soft = kind !== EventKind.EvTransition ? (b: Box) => o.avoid.onLine(b) || o.avoid.crossesArrow(b) : o.avoid.crossesArrow;
-      const box = o.placer.placePreferring(candidates, soft);
-      if (box !== null) {
-        out.push({ box, text, color, dim: this.alpha(v, s) < 1, seq: s, border, bold, size: CHIP_FONT });
+      // Never on an arrow that does not start or end at this event, and the violation's and timers' labels
+      // also keep off the violation's line.
+      const at = { x, y };
+      const blocked = chip ? (b: Box) => o.avoid.crossesArrow(b, undefined, at) : (b: Box) => o.avoid.onLine(b) || o.avoid.crossesArrow(b, undefined, at);
+      const box = o.placer.placeClear(candidates, blocked);
+      if (box === null) {
+        o.missed.push(x);
         continue;
       }
-      // A chip with no room at its dot sits further along its lane, tied to the dot by a leader.
-      const far: Box[] = [];
-      if (chip) {
-        for (const top of rows) {
-          if (top < band.top || top + CHIP_H > band.bottom) continue;
-          for (let k = 1; k * 8 <= LEADER_REACH_PX; k++) far.push({ x: x - 5 + k * 8, y: top, w, h: CHIP_H }, { x: x - w + 5 - k * 8, y: top, w, h: CHIP_H });
-        }
-      }
-      const off = o.placer.placePreferring(far, soft);
-      if (off !== null) out.push({ box: off, text, color, dim: this.alpha(v, s) < 1, seq: s, border, bold, size: CHIP_FONT, leader: { x, y } });
-      else o.missed.push(x);
+      out.push({ box, text, color, dim: this.alpha(v, s) < 1, seq: s, border, bold, size: CHIP_FONT });
+      if (chip) placed.push({ lane, t, seq: s, box });
     }
     return out;
   }
@@ -1806,12 +2015,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const ctx = this.ctx;
     const b = t.box;
     if (t.leader !== undefined) {
-      const lx = Math.max(b.x + 4, Math.min(b.x + b.w - 4, t.leader.x));
+      const from = nearestOnBox(b, t.leader.x, t.leader.y);
       ctx.globalAlpha = 0.7;
       ctx.strokeStyle = t.color;
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(lx, t.leader.y < b.y ? b.y : b.y + b.h);
+      ctx.moveTo(from.x, from.y);
       ctx.lineTo(t.leader.x, t.leader.y);
       ctx.stroke();
     }
@@ -2001,6 +2210,15 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const byEnd = new Map(arrows.map((a) => [a.end, a]));
     const box = (x: number, y: number): Box => ({ x: x - BADGE_R, y: y - BADGE_R, w: 2 * BADGE_R, h: 2 * BADGE_R });
     const steps = [...v.steps].sort((a, b) => a[1] - b[1]);
+    // The violation's diamonds first, so no badge on an arrow covers one.
+    for (const [seq] of steps) {
+      if (seq < 1 || seq > m.length || d.kind(seq) !== EventKind.EvViolation) continue;
+      const lane = this.laneOrClient(d.node(seq));
+      if (lane === null) continue;
+      const x = this.x(g, m.timeOf(seq));
+      const y = this.laneY(g, lane);
+      diamonds.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
+    }
     for (const [seq, n] of steps) {
       if (seq < 1 || seq > m.length) continue;
       const kind = d.kind(seq);
@@ -2008,7 +2226,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const own = kind === EventKind.EvSend ? bySend.get(seq) : kind === EventKind.EvDeliver || kind === EventKind.EvDrop ? byEnd.get(seq) : undefined;
       const piece = kind === EventKind.EvSend ? own?.pieces[0] : own?.pieces.at(-1);
       if (own !== undefined && piece !== undefined) {
-        const along = this.badgeOnPiece(piece, kind === EventKind.EvSend, (x, y) => !onArrows.some((b) => overlaps(box(x, y), box(b.x, b.y), 2)), g);
+        const clear = (x: number, y: number) => !onArrows.some((b) => overlaps(box(x, y), box(b.x, b.y), 2)) && !diamonds.some((dm) => overlaps(box(x, y), dm, 1));
+        const along = this.badgeOnPiece(piece, kind === EventKind.EvSend, clear, g);
         if (along !== null) {
           onArrows.push({ ...along, n });
           continue;
@@ -2021,7 +2240,6 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const y = this.laneY(g, lane);
       points.push({ x, y, n });
       seqOf.set(n, seq);
-      if (kind === EventKind.EvViolation) diamonds.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
     }
     const laid = layoutBadges(points, BADGE_R, [...diamonds, ...onArrows.map((b) => box(b.x, b.y))], g.gutter, g.right);
     const lines = this.pieces.length <= SEGMENT_BUDGET ? this.pieces : [];
@@ -2074,13 +2292,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     for (const { x, y, n } of badges) {
       ctx.globalAlpha = 1;
       ctx.fillStyle = p.highlight;
-      ctx.strokeStyle = p.bg;
+      ctx.strokeStyle = p.halo;
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x, y, BADGE_R, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = p.bg;
+      ctx.fillStyle = p.onHighlight;
       ctx.font = `700 10px ${p.font}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
@@ -2173,6 +2391,15 @@ function badgeBox(b: Badge): Box {
   return { x: b.x - inset, y: b.y - inset, w: 2 * inset, h: 2 * inset };
 }
 
+/** How a message that crosses an axis break was in flight: "delayed 1.0 s", "lost after 0.30 s", "arrives after 0.52 s". */
+function flightNote(status: FlightStatus, ns: number): string {
+  // To three digits, so a delay reads against the times on the ruler: "1.02 s", "0.377 s", "35.2 ms".
+  const span = ns >= Duration.Second ? `${(ns / Duration.Second).toFixed(2)} s` : ns >= 100 * Duration.Millisecond ? `${(ns / Duration.Second).toFixed(3)} s` : formatSpan(ns);
+  if (status === FlightStatus.Delayed) return `delayed ${span}`;
+  if (status === FlightStatus.Dropped) return `lost after ${span}`;
+  return `arrives after ${span}`;
+}
+
 /**
  * Arrows with the same label whose middles lie within REPEAT_GAP_PX of each
  * other share one label with a count ("×3"), kept on the member nearest the
@@ -2197,7 +2424,7 @@ function collapseRepeats(arrows: readonly ArrowLabel[], mid: (a: ArrowLabel) => 
     let lastX = -Infinity;
     const flush = () => {
       const keep = run.reduce<ArrowLabel | null>((best, a) => (best === null || dist(a) < dist(best) ? a : best), null);
-      if (keep !== null) out.push(run.length === 1 ? keep : { ...keep, full: `${keep.full} ×${String(run.length)}`, short: `${keep.short} ×${String(run.length)}` });
+      if (keep !== null) out.push(run.length === 1 ? keep : { ...keep, full: `${keep.full} ×${String(run.length)}`, short: `${keep.short} ×${String(run.length)}`, bare: `${keep.bare} ×${String(run.length)}` });
       run = [];
     };
     for (const { a, x } of list) {

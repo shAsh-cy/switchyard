@@ -71,6 +71,8 @@ const PAIRS: readonly Pair[] = [
   ...each(["tl-delivered", "tl-dropped", "tl-duplicate", "tl-delayed", "tl-violation", "tl-highlight", "tl-playhead"], TL_SURFACES, UI, "timeline mark"),
   // The scrubber draws violations and the playhead on the lane background.
   ...each(["tl-violation", "tl-playhead"], ["tl-lane"], UI, "scrubber mark"),
+  // A freeze-frame step badge: its number on the highlight.
+  { fg: "tl-on-highlight", bg: "tl-highlight", min: TEXT, what: "step badge number" },
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */
@@ -79,6 +81,7 @@ const DECORATIVE: Readonly<Record<string, string>> = {
   "tl-grid": "ruler grid lines and the density histogram behind the scrubber",
   "tl-partition": "band fill; the band also has a dashed outline and a label",
   "tl-crash": "band fill; the band also has a dashed outline and a label",
+  "tl-halo": "outline that parts the causal chain's line from the lines it crosses; the line itself is a tested mark",
   "elev-1": "shadow",
   "elev-2": "shadow",
   "elev-3": "shadow",

@@ -4,7 +4,7 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { chainFit, defaultFit, wholeFit, type ViewFit } from "../../engine/timeline/fit.ts";
+import { chainFit, defaultFit, onLanes, wholeFit, type ViewFit } from "../../engine/timeline/fit.ts";
 import { FIT_ZOOM, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
 import { TimeWarp } from "../../engine/timeline/warp.ts";
 import type { Theme } from "../theme.ts";
@@ -135,7 +135,10 @@ export function Timeline(props: TimelineProps) {
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      const range = events === null ? null : whole ? wholeFit(model, events, vp.plotWidth) : defaultFit(model, events, vp.plotWidth, f.seq);
+      // The playhead's time is never inside a break.
+      const at = events === null ? undefined : model.timeAt(f.seq, allTraffic?.get() === true ? null : events);
+      const source = onLanes(model, lanesRef.current, f.selectedTxn);
+      const range = events === null ? null : whole ? wholeFit(source, events, vp.plotWidth, at) : defaultFit(source, events, vp.plotWidth, f.seq, at);
       if (range !== null) {
         apply(range);
       } else if (model.length <= SMALL_RUN) {
@@ -156,7 +159,9 @@ export function Timeline(props: TimelineProps) {
       // The picture changes only at events: playback between two events moves
       // nothing on the canvas, so the timeline is drawn at the event rate.
       const position = f.seq;
-      const playheadNs = model.timeAt(position, focusOnly ? events : null);
+      // Playback that moves on into an axis break waits at its edge: a break holds idle time only.
+      const at = model.timeAt(position, focusOnly ? events : null);
+      const playheadNs = warp.breakAt(at)?.from ?? at;
       if (position !== lastPosition) {
         // Follow the playhead, but within the selected payment only, so its
         // whole story stays framed while playback crosses other traffic.
@@ -206,7 +211,7 @@ export function Timeline(props: TimelineProps) {
       const frozen = stepsRef.current;
       const links = frozen === null || frozen.size === 0 ? new Set<number>() : index.linkingChain([...frozen.keys()]);
       const chainSeqs = [...links, r.from, r.to].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
-      const fit = chainFit(model, chainSeqs, vp.plotWidth);
+      const fit = chainFit(onLanes(model, lanesRef.current, controller.frame.selectedTxn), chainSeqs, vp.plotWidth, paymentEvents(controller.frame.selectedTxn) ?? chainSeqs);
       base = zoom.get();
       if (fit !== null) apply(fit);
       lastPosition = Number.NaN;
