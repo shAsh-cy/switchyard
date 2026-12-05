@@ -399,6 +399,15 @@
     color: var(--text);
     box-shadow: inset 0 -2px 0 var(--control-border);
   }
+  /* A view the engine cannot serve (Hunt without WebAssembly): dimmed like a
+     disabled control, with the reason in its title and accessible name. */
+  .ui-navlink[aria-disabled="true"],
+  .ui-navlink[aria-disabled="true"]:hover {
+    color: var(--text-muted);
+    opacity: 0.5;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
   .ui-navlink[aria-current="page"] {
     color: var(--text);
     background: var(--accent-bg);

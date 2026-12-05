@@ -4,7 +4,7 @@ import { formatUrlState, type View } from "../engine/url/urlState.ts";
 import { BugGallery } from "./bugs/BugGallery.tsx";
 import { HowItWorks, REPO } from "./how/HowItWorks.tsx";
 import { HuntView } from "./hunt/HuntView.tsx";
-import { useEngineStatus, useStore } from "./hooks.ts";
+import { HUNT_UNAVAILABLE, useEngineStatus, useStore, useWasmFailed } from "./hooks.ts";
 import { SEED_INPUT_ID } from "./recorder/RunControls.tsx";
 import { RecorderView } from "./recorder/RecorderView.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
@@ -23,6 +23,7 @@ const NAV: readonly { view: View; label: string; short: string; icon: IconName }
 
 export function App() {
   const svc = useServices();
+  const wasmFailed = useWasmFailed(svc.engine);
   const route = useStore(svc.nav.route);
   const theme = useStore(svc.theme.theme);
   const announcement = useStore(svc.announcer);
@@ -94,20 +95,28 @@ export function App() {
           </p>
           <nav aria-label="Views" className="ui-bottom-nav md:flex-1">
             <ul className="ui-nav-list">
-              {NAV.map((n) => (
-                <li key={n.view}>
-                  <a
-                    className="ui-navlink"
-                    href={formatUrlState({ ...route, view: n.view }) || "?"}
-                    aria-current={route.view === n.view ? "page" : undefined}
-                    onClick={go(n.view)}
-                  >
-                    <Icon name={n.icon} />
-                    <span className="lg:hidden">{n.short}</span>
-                    <span className="hidden lg:inline">{n.label}</span>
-                  </a>
-                </li>
-              ))}
+              {NAV.map((n) => {
+                // Without WebAssembly hunting is unavailable: the tab says so instead of opening a page that cannot search.
+                const off = n.view === "hunt" && wasmFailed && route.view !== "hunt";
+                return (
+                  <li key={n.view}>
+                    <a
+                      className="ui-navlink"
+                      href={formatUrlState({ ...route, view: n.view }) || "?"}
+                      aria-current={route.view === n.view ? "page" : undefined}
+                      aria-disabled={off ? "true" : undefined}
+                      title={off ? HUNT_UNAVAILABLE : undefined}
+                      data-testid={`nav-${n.view}`}
+                      onClick={off ? (e) => { e.preventDefault(); } : go(n.view)}
+                    >
+                      <Icon name={n.icon} />
+                      <span className="lg:hidden">{n.short}</span>
+                      <span className="hidden lg:inline">{n.label}</span>
+                      {off && <span className="sr-only">, unavailable: {HUNT_UNAVAILABLE}</span>}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </nav>
           <div className="ml-auto flex items-center gap-1">

@@ -16,6 +16,9 @@ import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
 import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
+import { App } from "./App.tsx";
+import { RunControls, RUN_UNAVAILABLE } from "./recorder/RunControls.tsx";
+import { HUNT_UNAVAILABLE } from "./hooks.ts";
 import { InvariantID } from "../gen/constants.ts";
 import { isMutationName } from "../engine/sim/params.ts";
 import { formatUtcDay } from "../engine/model/dates.ts";
@@ -559,6 +562,55 @@ describe("views", () => {
     for (const m of mutationTable.mutations) {
       for (const code of Object.keys(m.fired)) expect(el.querySelector(`[data-testid='inv-${code}-${m.id}']`)).not.toBeNull();
     }
+  });
+
+  it("shows the run form, the Hunt tab, and the gallery's Hunt buttons disabled with the reason when WebAssembly failed", () => {
+    window.history.replaceState(null, "", "/?view=bugs");
+    const svc = services();
+    // useSyncExternalStore needs the same object on every read.
+    const status = { state: "wasm-failed", error: "Simulated failure" } as const;
+    const engine: SimEngine = {
+      capabilities: svc.engine.capabilities,
+      status: () => status,
+      subscribe: () => () => undefined,
+      stories: () => svc.engine.stories(),
+      replay: (r, s) => svc.engine.replay(r, s),
+      hunt: (r, p, s) => svc.engine.hunt(r, p, s),
+    };
+    const failed = { ...svc, engine };
+    const form = render(<RunControls initial={null} busy={false} onRun={() => undefined} onShare={() => undefined} shareLink={null} copied={false} />, failed);
+    for (const id of ["seed-input", "profile-select", "mutation-select"]) {
+      const field = form.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      expect(field?.disabled, id).toBe(true);
+      expect(field?.getAttribute("aria-describedby"), id).toContain("run-unavailable");
+    }
+    expect(form.querySelector<HTMLButtonElement>("[data-testid='run']")?.disabled).toBe(true);
+    expect(form.querySelector("[data-testid='share']")?.hasAttribute("disabled")).toBe(false);
+    expect(form.querySelector("#run-unavailable")?.textContent).toBe(RUN_UNAVAILABLE);
+    form.remove();
+
+    const app = render(<App />, failed);
+    const hunt = app.querySelector("[data-testid='nav-hunt']");
+    expect(hunt?.getAttribute("aria-disabled")).toBe("true");
+    expect(hunt?.getAttribute("title")).toBe(HUNT_UNAVAILABLE);
+    expect(hunt?.textContent).toContain(HUNT_UNAVAILABLE);
+    act(() => {
+      hunt?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    expect(failed.nav.route.get().view).toBe("bugs");
+    expect(app.querySelector("[data-testid='nav-bugs']")?.hasAttribute("aria-disabled")).toBe(false);
+    app.remove();
+
+    const gallery = render(<BugGallery />, failed);
+    const button = gallery.querySelector<HTMLButtonElement>("button[aria-label='Hunt M02']");
+    expect(button?.disabled).toBe(true);
+    expect(button?.title).toBe(HUNT_UNAVAILABLE);
+  });
+
+  it("keeps the run form and the Hunt tab enabled while the simulator is available", () => {
+    const form = render(<RunControls initial={null} busy={false} onRun={() => undefined} onShare={() => undefined} shareLink={null} copied={false} />);
+    expect(form.querySelector<HTMLInputElement>("#seed-input")?.disabled).toBe(false);
+    expect(form.querySelector("#run-unavailable")).toBeNull();
   });
 
   it("theme controller toggles the document theme", () => {

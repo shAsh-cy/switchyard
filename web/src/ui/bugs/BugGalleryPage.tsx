@@ -21,6 +21,7 @@ import { mutationTable, type MutationRow, type MutationTable } from "../../engin
 import { isMutationName } from "../../engine/sim/params.ts";
 import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
+import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
 import { ChipKey, NotDetectedChip, firedText } from "./ChipKey.tsx";
@@ -269,7 +270,9 @@ function FiredChips({ row, fired }: { readonly row: MutationRow; readonly fired:
 }
 
 function BugRow({ row, table }: { readonly row: MutationRow; readonly table: MutationTable }) {
-  const { nav } = useServices();
+  const { nav, engine } = useServices();
+  // Hunting needs the WebAssembly simulator, as the Hunt tab says.
+  const huntOff = useWasmFailed(engine);
   const [open, setOpen] = useState(false);
   const missed = undetected(table, row);
   const fired = firedCounts(row);
@@ -332,7 +335,8 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <Button
             size="sm"
             icon="hunt"
-            disabled={mutation === null}
+            disabled={mutation === null || huntOff}
+            title={huntOff ? HUNT_UNAVAILABLE : undefined}
             onClick={() => {
               if (mutation !== null) nav.go({ view: "hunt", mutations: [mutation], seed: null, profile: null, at: null, txn: null });
             }}
