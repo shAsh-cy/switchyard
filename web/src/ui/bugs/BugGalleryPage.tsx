@@ -85,8 +85,9 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
               breaks; the table shows which check caught each bug, and how quickly.
             </p>
           </div>
+          {/* Three columns at every width; on a phone a label may take two lines rather than one stat a row of its own. */}
           {t.measured && (
-            <dl className="flex flex-wrap gap-x-6 gap-y-2 [&_dd]:whitespace-nowrap [&_dt]:whitespace-nowrap" data-testid="gallery-summary">
+            <dl className="grid grid-cols-[repeat(3,auto)] justify-start gap-x-6 gap-y-2 [&_dd]:whitespace-nowrap sm:[&_dt]:whitespace-nowrap" data-testid="gallery-summary">
               <Stat label="Mutations" value={t.mutations.length} />
               <Stat label="Detected" value={`${String(detected)} of ${String(t.mutations.length)}`} />
               <Stat label="Searches each" value={t.searches} />
@@ -160,7 +161,7 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
       {missedShown.length > 0 && (
         <Card edge="violation" aria-labelledby="missed-title" data-testid="undetected">
           <h2 id="missed-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
-            <Status tone="violation">{missedShown.length === 1 ? "1 mutation went undetected" : `${String(missedShown.length)} mutations went undetected`}</Status>
+            <Status tone="violation">{missedTitle(missedShown.length)}</Status>
           </h2>
           <ul className="mt-3 space-y-4">
             {missedShown.map((m) => (
@@ -208,21 +209,26 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
   );
 }
 
+function missedTitle(n: number): string {
+  return n === 1 ? "1 mutation went undetected" : `${String(n)} mutations went undetected`;
+}
+
 function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly measured: boolean }) {
   if (!measured) return <span className="text-sm text-muted">not yet measured</span>;
   const frac = row.searches === 0 ? 0 : row.detected / row.searches;
   const tone = frac === 1 ? "ok" : frac === 0 ? "violation" : "warning";
+  // A bar is drawn only for a bug some searches missed: a full bar on every row says no more than "20 of 20".
   return (
-    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`}>
-      <span
+    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar={frac === 1 ? undefined : "true"}>
+      {frac < 1 && <span
         className="relative h-2 w-full max-w-[7rem] min-w-[3rem] overflow-hidden rounded-full bg-surface-3"
         role="img"
         aria-label={`detected in ${String(row.detected)} of ${String(row.searches)} searches`}
         style={frac === 0 ? { outline: "1px solid var(--violation)" } : undefined}
       >
         <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(frac * 100)}%`, background: `var(--${tone})` }} />
-      </span>
-      <span className="num text-sm whitespace-nowrap" style={frac === 0 ? { color: "var(--violation)" } : undefined}>
+      </span>}
+      <span className="num text-sm whitespace-nowrap" style={frac === 1 ? undefined : { color: `var(--${tone})` }}>
         {row.detected} of {row.searches}
       </span>
     </span>
@@ -247,9 +253,10 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
       className="border-b border-border last:border-0"
       data-testid={`bug-${row.id}`}
       data-undetected={missed ? "true" : undefined}
-      style={missed ? { boxShadow: "inset 4px 0 0 var(--violation)", background: "var(--violation-bg)" } : undefined}
+      style={missed ? { boxShadow: "inset 4px 0 0 var(--violation)" } : undefined}
     >
-      <div className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 md:items-center ${COLUMNS}`}>
+      {/* The undetected tint covers the summary row only, so the diff's removed lines keep their contrast below it. */}
+      <div className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 md:items-center ${COLUMNS}`} style={missed ? { background: "var(--violation-bg)" } : undefined}>
         <div className="col-span-2 min-w-0 md:col-span-1">
           <h2 className="flex items-baseline gap-2 font-semibold">
             <span className="num shrink-0">{row.id}</span>
@@ -297,7 +304,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
         </div>
         <div className="col-span-2 flex flex-wrap gap-2 md:col-span-1 md:justify-end">
           <Button size="sm" icon={open ? "chevron-up" : "chevron-down"} aria-expanded={open} aria-controls={panel} onClick={() => { setOpen(!open); }} data-testid={`toggle-${row.id}`}>
-            {open ? "Less" : "Diff"}
+            {open ? "Hide diff" : "Diff"}
           </Button>
           <Button
             size="sm"
@@ -318,7 +325,10 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
             <p className="text-muted">{row.description}</p>
             {missed && (
               <p data-testid={`detail-reason-${row.id}`}>
-                <span className="font-semibold">Why it was missed</span> <span className="text-muted"><Reason text={undetectedReason(table, row)} /></span>
+                <span className="font-semibold">Why it was missed</span>{" "}
+                <span className="text-muted">
+                  explained under <a href="#missed-title">{missedTitle(1)}</a> above.
+                </span>
               </p>
             )}
             {!missed && mutationNotes(row) !== null && (

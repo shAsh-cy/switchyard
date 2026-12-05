@@ -159,6 +159,26 @@ describe("views", () => {
     const diff = el.querySelector(`[data-testid='detail-${row.id}'] [data-testid='diff']`);
     expect(diff?.querySelectorAll("[data-kind='add'], [data-kind='del']").length).toBeGreaterThan(0);
     expect(diff?.querySelectorAll("[data-token='keyword']").length).toBeGreaterThan(0);
+    expect(el.querySelector(`[data-testid='toggle-${row.id}']`)?.textContent).toBe("Hide diff");
+  });
+
+  it("bug gallery draws a detection bar only for a bug some searches missed, and states a miss once", () => {
+    const el = render(<BugGallery />);
+    for (const m of mutationTable.mutations) {
+      const bar = el.querySelector(`[data-testid='detection-${m.id}']`)?.getAttribute("data-bar") ?? null;
+      expect(bar, m.id).toBe(m.detected === m.searches ? null : "true");
+    }
+    const missed = mutationTable.mutations.find((m) => m.detected === 0);
+    if (missed === undefined) return;
+    act(() => {
+      el.querySelector<HTMLButtonElement>(`[data-testid='toggle-${missed.id}']`)?.click();
+    });
+    // The reason is written once, in the undetected callout; the row's detail points to it.
+    const reason = el.querySelector(`[data-testid='reason-${missed.id}']`)?.textContent ?? "";
+    expect(reason.length).toBeGreaterThan(0);
+    const detail = el.querySelector(`[data-testid='detail-reason-${missed.id}']`)?.textContent ?? "";
+    expect(detail).not.toContain(reason);
+    expect(el.querySelector(`[data-testid='detail-reason-${missed.id}'] a`)?.getAttribute("href")).toBe("#missed-title");
   });
 
   it("hunt announces state changes, not counters", () => {
