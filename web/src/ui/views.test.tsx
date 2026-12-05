@@ -525,6 +525,8 @@ describe("views", () => {
     expect(rows[0]?.textContent).toContain("acc_0000000000000001");
     expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
     expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
+    // The key instruction appears once a sandbox, and so a key, exists.
+    expect(el.querySelector("[data-testid='curl-intro']")?.textContent).toContain("SWITCHYARD_API_KEY");
     expect(el.querySelector("[data-testid='payee-error']")).toBeNull();
     // The form's rupees and the API's paise are tied together where the amount is entered.
     const amount = el.querySelector<HTMLInputElement>("#pay-amount")?.value ?? "";

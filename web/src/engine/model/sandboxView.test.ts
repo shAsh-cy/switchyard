@@ -83,6 +83,13 @@ describe("curlLog", () => {
     expect(curlLog([create, create, create, create]).map((e) => e.count)).toEqual([4]);
   });
 
+  it("leaves out the page's health checks, answered or not", () => {
+    const health = (status: number | null): ApiCall & { status: number | null } => ({ method: "GET", url: "http://x/healthz", headers: {}, status });
+    const log = curlLog([{ ...create, status: 201 }, health(200), health(null), { ...get("a"), status: 200 }]);
+    expect(log.map((e) => e.command).some((c) => c.includes("healthz"))).toBe(false);
+    expect(log).toHaveLength(2);
+  });
+
   it("marks a refused or unanswered call as rejected, and never collapses it into an accepted one", () => {
     const log = curlLog([{ ...create, status: 201 }, { ...pay, status: 202 }, { ...pay, status: 422 }]);
     // The refused payment is the latest one, so it is pinned, and tagged rejected rather than as an accepted payment.

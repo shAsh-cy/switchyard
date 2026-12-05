@@ -352,21 +352,14 @@ function Calls({ state }: { readonly state: SandboxState }) {
   const shown = all ? log : log.slice(0, RECENT_CALLS);
   return (
     <Card aria-labelledby="curl-title" data-testid="curl">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id="curl-title" className="text-sm font-semibold">Equivalent curl commands</h2>
-          <p className="text-xs text-muted">
-            Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. The calls of this sandbox: the latest
-            payment first, then the rest newest first. The same call repeated in a row with the same answer is shown once,
-            with its count.
-          </p>
-        </div>
-        {log.length > RECENT_CALLS && (
-          <Button size="sm" aria-expanded={all} onClick={() => { setAll(!all); }}>
-            {all ? "Show the newest" : `Show all ${String(log.length)}`}
-          </Button>
+      <h2 id="curl-title" className="text-md font-semibold">Equivalent curl commands</h2>
+      <p className="mt-1 text-xs text-muted" data-testid="curl-intro">
+        {state.sandbox !== null && (
+          <>Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. </>
         )}
-      </div>
+        The calls of this sandbox: the latest payment first, then the rest newest first. The same call repeated in a row with
+        the same answer is shown once, with its count.
+      </p>
       <ol className="mt-2 space-y-2">
         {shown.map((e, i) => (
           <li
@@ -397,6 +390,12 @@ function Calls({ state }: { readonly state: SandboxState }) {
           </li>
         ))}
       </ol>
+      {/* Always under the list, so the button stays in one place whatever the commands' length. */}
+      {log.length > RECENT_CALLS && (
+        <Button size="sm" className="mt-2" aria-expanded={all} onClick={() => { setAll(!all); }} data-testid="curl-all">
+          {all ? "Show the newest" : `Show all ${String(log.length)}`}
+        </Button>
+      )}
     </Card>
   );
 }
