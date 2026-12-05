@@ -14,18 +14,29 @@ const ACCENT: Readonly<Record<Participant, string>> = {
 /**
  * A sequence diagram drawn from data: participants as lifelines, requests
  * solid, replies dashed. It is drawn at its natural size for the container,
- * so the text keeps its font size on a phone.
+ * so the text keeps its font size on a phone; a container narrower than the
+ * diagram's minimum scrolls it sideways, with a note saying so. Each label
+ * sits on a patch of the card colour, so no lifeline runs through its text.
  */
 export function SequenceDiagram({ items, label }: { readonly items: readonly SequenceItem[]; readonly label: string }) {
   const [box, containerWidth] = useContainerWidth<HTMLDivElement>();
   const l = sequenceLayout(containerWidth, items);
+  const scrolls = containerWidth > 0 && l.width > containerWidth;
   return (
     <div ref={box} className="min-w-0">
+      {scrolls && (
+        <p className="mb-1 text-xs text-muted" data-testid="sequence-scroll-note">
+          Scroll sideways for the whole diagram.
+        </p>
+      )}
+      {/* A scrolling region must be reachable by keyboard. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <div className="overflow-x-auto" tabIndex={scrolls ? 0 : undefined} aria-label={scrolls ? `${label}, scrolls sideways` : undefined} role={scrolls ? "region" : undefined}>
       <svg
         viewBox={`0 0 ${String(l.width)} ${String(l.height)}`}
         width={l.width}
         height={l.height}
-        className="mx-auto block h-auto max-w-full"
+        className="mx-auto block h-auto max-w-none"
         role="img"
         aria-label={label}
         data-testid="sequence-diagram"
@@ -69,6 +80,14 @@ export function SequenceDiagram({ items, label }: { readonly items: readonly Seq
                 strokeDasharray={item.reply ? "5 4" : undefined}
                 markerEnd={item.hint === true ? "url(#seq-arrow-hint)" : "url(#seq-arrow)"}
               />
+              <rect
+                x={labelX - monoWidth(item.label) / 2 - 3}
+                y={y - SEQ_FONT}
+                width={monoWidth(item.label) + 6}
+                height={SEQ_FONT + 4}
+                rx="2"
+                fill="var(--surface)"
+              />
               <text
                 x={labelX}
                 y={y}
@@ -87,6 +106,7 @@ export function SequenceDiagram({ items, label }: { readonly items: readonly Seq
           );
         })}
       </svg>
+      </div>
     </div>
   );
 }
