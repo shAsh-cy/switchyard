@@ -21,6 +21,16 @@ export async function setTheme(page: Page, theme: ThemeName): Promise<void> {
 }
 
 /**
+ * Moves the test pointer off every control (to the right edge, just under
+ * the header), so a capture never shows a hover state left by the last click.
+ */
+export async function parkPointer(page: Page): Promise<void> {
+  const size = page.viewportSize();
+  if (size === null) return;
+  await page.mouse.move(size.width - 1, 52);
+}
+
+/**
  * Captures the current page at every size in both themes, without reloading.
  * `settle` runs after each resize, for example to wait for a layout or a canvas.
  */
@@ -30,6 +40,7 @@ export async function captureAll(page: Page, view: string, state: string, settle
     for (const size of SIZES) {
       await page.setViewportSize(size);
       await settle();
+      await parkPointer(page);
       // Let the resize observers and canvases repaint.
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       await page.screenshot({ path: `${SHOTS}/${view}-${state}-${String(size.width)}-${theme}.png`, fullPage: true });
