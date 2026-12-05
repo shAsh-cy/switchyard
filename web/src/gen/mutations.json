@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "measured": true,
-  "generated_at": "2026-12-04T22:36:24Z",
-  "commit": "0972f4ba767c0f4df9fdcc25bff4c7088ca65524-dirty",
+  "generated_at": "2026-12-05T06:47:14Z",
+  "commit": "648ad1657feab1c130a22689fbf3e5af58f2edc9",
   "command": "switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json",
   "searches": 20,
   "max_seeds": 200000,
@@ -36,7 +36,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 193,
+      "median_ms": 131,
       "fired": {
         "I8": 20
       },
@@ -54,7 +54,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 358,
+      "median_ms": 247,
       "fired": {
         "I7": 20
       },
@@ -72,7 +72,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 439,
+      "median_ms": 235,
       "fired": {
         "I3": 20
       },
@@ -90,7 +90,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 6,
-      "median_ms": 714,
+      "median_ms": 278,
       "fired": {
         "I3": 20
       },
@@ -109,7 +109,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 219,
+      "median_ms": 87,
       "fired": {
         "I3": 17,
         "I7": 1,
@@ -129,7 +129,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 1,
+      "median_ms": 5,
       "fired": {
         "I6": 20
       },
@@ -147,7 +147,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 2,
-      "median_ms": 455,
+      "median_ms": 248,
       "fired": {
         "I8": 20
       },
@@ -165,7 +165,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 106,
+      "median_ms": 56,
       "fired": {
         "I1": 9,
         "I4": 4,
@@ -185,7 +185,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 4,
-      "median_ms": 269,
+      "median_ms": 155,
       "fired": {
         "I8": 20
       },
@@ -203,7 +203,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 74,
+      "median_ms": 41,
       "fired": {
         "I9": 20
       },
@@ -221,7 +221,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 3,
+      "median_ms": 1,
       "fired": {
         "I11": 2,
         "I2": 18
@@ -243,7 +243,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 3,
-      "median_ms": 147,
+      "median_ms": 107,
       "fired": {
         "I1": 1,
         "I2": 10,
@@ -265,7 +265,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 60,
+      "median_ms": 47,
       "fired": {
         "I10": 20
       },
@@ -283,7 +283,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 1,
-      "median_ms": 18,
+      "median_ms": 11,
       "fired": {
         "I10": 20
       },
@@ -301,7 +301,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 4,
-      "median_ms": 226,
+      "median_ms": 122,
       "fired": {
         "I5": 20
       },
@@ -320,7 +320,7 @@
       "detected": 20,
       "searches": 20,
       "median_seeds": 3,
-      "median_ms": 152,
+      "median_ms": 90,
       "fired": {
         "I3": 7,
         "I5": 12,
