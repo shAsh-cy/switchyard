@@ -137,7 +137,12 @@ export class TracePlaybackController implements PlaybackController {
   play(): void {
     if (this.state.playing) return;
     const last = this.steps()?.at(-1) ?? this.state.length;
-    const restart = this.state.seq >= Math.min(last, this.state.length) ? { seq: 0, position: 0, frozenOn: null } : {};
+    const from = this.state.seq >= Math.min(last, this.state.length) ? 0 : this.state.seq;
+    // Stepping through a payment starts on its first event, not after a
+    // step's wait on the events before it.
+    const first = this.steps()?.[0];
+    const start = first !== undefined && from < first ? first : from;
+    const restart = start !== this.state.seq ? { seq: start, position: start } : {};
     this.emit({ ...restart, playing: true, frozenOn: null });
     this.lastTick = null;
     this.handle = this.scheduler.request(this.tick);

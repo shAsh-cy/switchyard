@@ -164,9 +164,9 @@ describe("TracePlaybackController", () => {
     clean.c.play();
     for (let i = 0; i < 400 && clean.c.frame.playing; i++) clean.sched.advance(250);
     expect(clean.c.frame).toMatchObject({ seq: last, playing: false });
-    // Playing again from the end of the payment starts over.
+    // Playing again from the end of the payment starts over, on its first event.
     clean.c.play();
-    expect(clean.c.frame.seq).toBe(0);
+    expect(clean.c.frame).toMatchObject({ seq: cleanIndex.eventsOf(1n)[0], playing: true });
   });
 
   it("without a selected payment, payment playback walks every event", () => {
