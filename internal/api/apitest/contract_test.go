@@ -52,7 +52,7 @@ func TestCheckValidatesAResponseOfTheContract(t *testing.T) {
 		rec := httptest.NewRecorder()
 		rec.Header().Set("Content-Type", "application/json")
 		rec.WriteHeader(http.StatusOK)
-		rec.WriteString(body)
+		_, _ = rec.WriteString(body) // a ResponseRecorder write cannot fail
 		return rec
 	}
 	req := httptest.NewRequest(http.MethodGet, "http://localhost:8080/healthz", nil)
