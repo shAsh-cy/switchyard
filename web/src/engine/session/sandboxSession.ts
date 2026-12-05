@@ -3,8 +3,8 @@ import {
   SandboxApi,
   isTerminal,
   type AccountSummary,
-  type ApiCall,
   type FetchFn,
+  type LoggedCall,
   type Payment,
   type PaymentRequest,
   type SandboxCreated,
@@ -40,8 +40,12 @@ export interface SandboxState {
   readonly busy: "creating" | "paying" | "polling" | "refreshing" | null;
   readonly payment: Payment | null;
   readonly error: SandboxError | null;
-  /** Every call made, newest last, for the curl panel. */
-  readonly calls: readonly ApiCall[];
+  /**
+   * The calls made for the current sandbox (from the request that created
+   * it), with their outcomes, newest last, for the curl panel. Before the
+   * first sandbox, every call made.
+   */
+  readonly calls: readonly LoggedCall[];
 }
 
 /** How long a health check may take before the UI says the server is waking. */
@@ -91,9 +95,16 @@ export class SandboxSession {
 
   constructor(opts: SandboxSessionOptions) {
     const base = opts.baseUrl?.trim() ?? "";
-    this.api = base === "" ? null : new SandboxApi(base, opts.fetch, (c) => {
-      this.patch({ calls: [...this.state.get().calls, c] });
-    });
+    this.api = base === "" ? null : new SandboxApi(
+      base,
+      opts.fetch,
+      (c) => {
+        this.patch({ calls: [...this.state.get().calls, c] });
+      },
+      (c, status) => {
+        this.patch({ calls: this.state.get().calls.map((x) => (x === c ? { ...c, status } : x)) });
+      },
+    );
     this.newKey = opts.newKey ?? (() => crypto.randomUUID());
     this.wakingAfterMs = opts.wakingAfterMs ?? WAKING_AFTER_MS;
     this.wakeWindowMs = opts.wakeWindowMs ?? WAKE_WINDOW_MS;
@@ -168,9 +179,14 @@ export class SandboxSession {
     }
   }
 
+  /** Creates a sandbox; the curl history then starts again from the request that created it. */
   async createSandbox(): Promise<void> {
+    const from = this.state.get().calls.length;
     const created = await this.run("creating", (api, signal) => api.createSandbox(signal));
-    if (created !== null) this.patch({ sandbox: created, accounts: created.accounts, payment: null, connection: { kind: "online" } });
+    if (created !== null) {
+      const calls = this.state.get().calls.slice(from);
+      this.patch({ sandbox: created, accounts: created.accounts, payment: null, connection: { kind: "online" }, calls });
+    }
   }
 
   async refreshAccounts(): Promise<void> {

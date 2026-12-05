@@ -1,7 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { SCENARIOS, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
-import { accountOption, curlLog, defaultPayee, sentence } from "../../engine/model/sandboxView.ts";
+import { accountOption, curlLog, defaultPayee, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
 import type { SandboxError, SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
@@ -239,7 +239,7 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
           aria-invalid={paise === null || paise < 1}
         />
         <Select id="pay-scenario" label="Scenario" className="min-w-0" value={scenario} onChange={(e) => { setScenario(e.target.value as Scenario); }} aria-describedby="scenario-help">
-          {SCENARIOS.map((x) => <option key={x} value={x}>{x}</option>)}
+          {SCENARIOS.map((x) => <option key={x} value={x}>{scenarioNames[x]} ({x})</option>)}
         </Select>
         <p id="scenario-help" className="text-sm text-muted sm:col-span-2">{scenarioHelp[scenario]}</p>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
@@ -256,7 +256,7 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
             }}
             data-testid="overdraw"
           >
-            Use more than the payer has
+            Send more than the balance
           </Button>
         </div>
         <p id="amount-help" className="text-sm text-muted sm:col-span-2">
@@ -277,7 +277,15 @@ function PaymentResult({ payment, accounts, polling }: { readonly payment: Payme
       </div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
         <Stat label="Amount" value={formatPaise(BigInt(payment.amount))} unit="INR" />
-        <Stat label="Scenario" value={<span className="text-base">{payment.scenario ?? "none"}</span>} />
+        <Stat
+          label="Scenario"
+          value={
+            <span className="block font-sans text-base" data-testid="payment-scenario">
+              {scenarioNames[payment.scenario ?? "none"]}
+              <span className="num block text-xs font-normal text-muted">{payment.scenario ?? "none"}</span>
+            </span>
+          }
+        />
         <Stat label="Payer" value={<span className="num block truncate text-sm" title={payment.payer}>{payment.payer}</span>} />
         <Stat label="Payee" value={<span className="num block truncate text-sm" title={payment.payee}>{payment.payee}</span>} />
       </dl>
@@ -308,8 +316,8 @@ function Calls({ state }: { readonly state: SandboxState }) {
         <div>
           <h2 id="curl-title" className="text-sm font-semibold">Equivalent curl commands</h2>
           <p className="text-xs text-muted">
-            Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. The latest payment first, then the
-            rest newest first; repeats are counted.
+            Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. The calls of this sandbox: the latest
+            payment first, then the rest newest first; repeats are counted.
           </p>
         </div>
         {log.length > RECENT_CALLS && (
@@ -320,12 +328,19 @@ function Calls({ state }: { readonly state: SandboxState }) {
       </div>
       <ol className="mt-2 space-y-2">
         {shown.map((e, i) => (
-          <li key={i} className="flex min-w-0 items-start gap-2" data-testid="curl-entry" data-pinned={e.pinned ? "true" : undefined}>
-            <pre className="min-w-0 flex-1 rounded-sm border border-border bg-bg p-2 text-xs break-all whitespace-pre-wrap">{e.command}</pre>
-            <div className="flex shrink-0 flex-col items-end gap-1">
+          <li
+            key={i}
+            className="min-w-0 space-y-1"
+            data-testid="curl-entry"
+            data-pinned={e.pinned ? "true" : undefined}
+            data-rejected={e.rejected ? "true" : undefined}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <CallTags entry={e} />
               <Button
                 size="sm"
                 icon="copy"
+                className="ml-auto"
                 aria-label={`Copy command ${String(i + 1)}`}
                 onClick={() => {
                   void svc.copy(e.command).then((ok) => { setCopied(ok ? e.command : null); });
@@ -333,13 +348,28 @@ function Calls({ state }: { readonly state: SandboxState }) {
               >
                 {copied === e.command ? "Copied" : "Copy"}
               </Button>
-              {e.count > 1 && <Chip><span className="num">x{e.count}</span></Chip>}
-              {e.pinned && <Chip tone="accent">latest payment</Chip>}
             </div>
+            {/* One line, scrolled sideways: a command never breaks inside a token. */}
+            <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-2 text-xs whitespace-pre">
+              {e.command}
+            </pre>
           </li>
         ))}
       </ol>
     </Card>
+  );
+}
+
+/** What a curl entry was: the latest payment or a rejected one, its HTTP status, and how often it repeated. */
+function CallTags({ entry: e }: { readonly entry: CurlEntry }) {
+  return (
+    <>
+      {e.pinned && (e.rejected ? <Chip tone="warning" shape>rejected payment</Chip> : <Chip tone="accent">latest payment</Chip>)}
+      {!e.pinned && e.rejected && <Chip tone="warning" shape>rejected</Chip>}
+      {e.status === null && <Chip><span className="num">no answer</span></Chip>}
+      {e.status !== undefined && e.status !== null && <Chip tone={e.rejected ? "warning" : "muted"}><span className="num">HTTP {e.status}</span></Chip>}
+      {e.count > 1 && <Chip><span className="num">{"×"}{e.count}</span></Chip>}
+    </>
   );
 }
 

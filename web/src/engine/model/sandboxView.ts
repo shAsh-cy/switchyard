@@ -1,4 +1,4 @@
-import { curlFor, type AccountSummary, type ApiCall, type Payment, type SwitchStateName } from "../api/sandbox.ts";
+import { curlFor, failed, type AccountSummary, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
 import { formatPaise } from "./units.ts";
 
 /**
@@ -66,10 +66,14 @@ export function formatOffset(ms: number): string {
 
 export interface CurlEntry {
   readonly command: string;
-  /** Consecutive identical calls shown once. */
+  /** Consecutive identical calls with the same outcome shown once. */
   readonly count: number;
   /** The latest payment request, shown first whatever came after it. */
   readonly pinned: boolean;
+  /** The server refused the call (HTTP 4xx or 5xx) or never answered. */
+  readonly rejected: boolean;
+  /** The HTTP status, null when no answer came, absent while in flight. */
+  readonly status?: number | null;
 }
 
 /**
@@ -77,20 +81,37 @@ export interface CurlEntry {
  * the latest payment POST moved to the top, since it is the request the
  * reader just made; the account reads that follow it would push it away.
  */
-export function curlLog(calls: readonly ApiCall[]): CurlEntry[] {
+export function curlLog(calls: readonly LoggedCall[]): CurlEntry[] {
   const newest = [...calls].reverse();
   const pinIndex = newest.findIndex((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/v1/payments"));
   const pinned = pinIndex < 0 ? null : newest[pinIndex];
   const rest = pinIndex < 0 ? newest : newest.filter((_, i) => i !== pinIndex);
-  const out: CurlEntry[] = pinned === null || pinned === undefined ? [] : [{ command: curlFor(pinned), count: 1, pinned: true }];
+  const entry = (c: LoggedCall, isPinned: boolean): CurlEntry => {
+    const e = { command: curlFor(c), count: 1, pinned: isPinned, rejected: failed(c) };
+    return c.status === undefined ? e : { ...e, status: c.status };
+  };
+  const out: CurlEntry[] = pinned === null || pinned === undefined ? [] : [entry(pinned, true)];
   for (const c of rest) {
-    const command = curlFor(c);
+    const e = entry(c, false);
     const last = out.at(-1);
-    if (last !== undefined && !last.pinned && last.command === command) out[out.length - 1] = { ...last, count: last.count + 1 };
-    else out.push({ command, count: 1, pinned: false });
+    if (last !== undefined && !last.pinned && last.command === e.command && last.status === e.status) out[out.length - 1] = { ...last, count: last.count + 1 };
+    else out.push(e);
   }
   return out;
 }
+
+/**
+ * What each scenario does, in words, for the picker and the payment header;
+ * the API's identifier is shown beside it. A Record over the generated
+ * Scenario type, so a scenario added to api/openapi.yaml fails the typecheck
+ * until it has a name here.
+ */
+export const scenarioNames: Readonly<Record<Scenario, string>> = {
+  none: "Normal payment",
+  beneficiary_declines: "Beneficiary bank declines",
+  credit_timeout: "Credit times out",
+  credit_result_lost: "Credit reply lost",
+};
 
 /** "bank1 savings (9,500.00)": the label, with the bank only when the label does not already name it. */
 export function accountOption(a: AccountSummary): string {

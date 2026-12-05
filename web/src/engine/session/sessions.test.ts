@@ -202,6 +202,28 @@ describe("SandboxSession", () => {
       "GET http://x/v1/payments/txn_0000000000000001?wait=5s",
       "GET http://x/v1/accounts/acc_a",
     ]);
+    expect(st.calls.map((c) => c.status)).toEqual([200, 200, 200, 200]);
     expect(st.busy).toBeNull();
+  });
+
+  it("starts the call history again with each new sandbox and records refused calls", async () => {
+    const sandbox = (id: string) => ({ sandbox_id: id, api_key: "sk_sbx_1_2", expires_at: "2026-01-02T00:00:00Z", accounts: [{ id: `acc_${id}`, bank: "bank1", label: "Asha", available: 1000 }] });
+    const problem = { type: "about:blank", title: "Unprocessable", status: 422, code: "validation_failed", detail: "payer and payee are the same" };
+    const replies: Response[] = [
+      new Response(JSON.stringify(sandbox("one")), { status: 201 }),
+      new Response(JSON.stringify(problem), { status: 422 }),
+      new Response(JSON.stringify(sandbox("two")), { status: 201 }),
+    ];
+    const fetchFn: FetchFn = () => Promise.resolve(replies.shift() ?? new Response("", { status: 500 }));
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, newKey: () => "k1" });
+    await s.createSandbox();
+    await s.sendPayment({ payer: "acc_one", payee: "acc_one", amount: 100, scenario: "none" });
+    expect(s.state.get().calls.map((c) => `${c.method} ${c.url} ${String(c.status)}`)).toEqual([
+      "POST http://x/v1/sandboxes 201",
+      "POST http://x/v1/payments?wait=5s 422",
+    ]);
+    await s.createSandbox();
+    expect(s.state.get().sandbox?.sandbox_id).toBe("two");
+    expect(s.state.get().calls.map((c) => `${c.method} ${c.url} ${String(c.status)}`)).toEqual(["POST http://x/v1/sandboxes 201"]);
   });
 });
