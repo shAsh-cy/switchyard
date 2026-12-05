@@ -346,10 +346,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             onPick={goTo}
           />
           </div>
-          {/* On a phone the caption sits directly under the timeline, so the picture and
-              the words describing it fit on one screen while stepping the story. */}
-          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />}
-          <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />
+          {/* On a phone the transport and the caption sit directly under the timeline, so
+              the picture, its controls, and the words describing it fit on the first screen. */}
+          {!narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
           <Transport
             run={run}
             cursor={cursor}
@@ -362,6 +361,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
+          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />}
+          {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
+
           <div className="flex items-start gap-2">
             {!narrow && (
               <div className="min-w-0 flex-1">
