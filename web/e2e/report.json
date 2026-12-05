@@ -1,31 +1,31 @@
 {
-  "measured_at": "2026-12-05T03:26:37.343Z",
-  "commit": "46101c6c9374d58ae935fed13b6948d75bace786",
+  "measured_at": "2026-12-05T05:06:16.241Z",
+  "commit": "e5c2ce7ced6ccba4fb638a5d3733bddf24948e59",
   "browser": "chromium 159.0.8154.6",
   "first_playing_frame": {
-    "value": 541.9,
+    "value": 399.3,
     "unit": "ms after navigation start, median of cold loads",
-    "min": 367.3,
-    "max": 1289.4,
+    "min": 391.5,
+    "max": 425.9,
     "runs": 3
   },
   "wasm_ready": {
-    "value": 813.4,
+    "value": 667.6,
     "unit": "ms after navigation start, median of cold loads",
-    "min": 736.6,
-    "max": 1464.1,
+    "min": 647.2,
+    "max": 669.9,
     "runs": 3
   },
   "hunt_throughput": {
-    "value": 73.73,
+    "value": 65.63,
     "unit": "seeds per second (M09, calm profile, 4 workers)"
   },
   "timeline_frame_mean": {
-    "value": 1.41,
+    "value": 1.7,
     "unit": "ms per frame, 106459 events, all traffic behind a payment"
   },
   "timeline_frame_p95": {
-    "value": 1.9,
+    "value": 2.5,
     "unit": "ms per frame, 106459 events, all traffic behind a payment"
   }
 }
