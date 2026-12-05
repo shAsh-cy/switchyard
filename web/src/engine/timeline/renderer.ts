@@ -218,8 +218,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * event is passed or the window moves: the lanes and grid below the
    * playhead, and the messages, glyphs, and labels above it. Playback frames
    * between two events only copy them and draw the playhead, the messages in
-   * flight, and the ruler. Null where no canvas can be created (tests): then
-   * every frame draws everything.
+   * flight, and the ruler. Off unless the caller passes a layer factory
+   * (offscreenLayer): the recorder draws only when the current event
+   * changes, so each of its draws is a new scene and layers would only add
+   * copies. Without layers every frame draws everything.
    */
   private layers: { readonly below: CanvasRenderingContext2D; readonly above: CanvasRenderingContext2D } | null;
   /** The view the layers were drawn for, and what that draw reported. */
@@ -238,7 +240,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private flights: readonly number[] = [];
   private tickCache: { t0: number; nsPerPx: number; gutter: number; right: number; ticks: ReturnType<typeof timeTicks> } | null = null;
 
-  constructor(ctx: CanvasRenderingContext2D, layers: (() => CanvasRenderingContext2D | null) | null = defaultLayer) {
+  constructor(ctx: CanvasRenderingContext2D, layers: (() => CanvasRenderingContext2D | null) | null = null) {
     this.ctx = ctx;
     this.main = ctx;
     const below = layers?.() ?? null;
@@ -1408,7 +1410,7 @@ interface LayerStats {
 }
 
 /** An off-screen canvas for a scene layer, or null outside a browser. */
-function defaultLayer(): CanvasRenderingContext2D | null {
+export function offscreenLayer(): CanvasRenderingContext2D | null {
   if (typeof document === "undefined") return null;
   return document.createElement("canvas").getContext("2d");
 }

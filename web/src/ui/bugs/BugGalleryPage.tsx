@@ -21,7 +21,7 @@ import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
-import { ChipKey } from "./ChipKey.tsx";
+import { ChipKey, NotDetectedChip, firedText } from "./ChipKey.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { REPO } from "../how/links.ts";
 
@@ -38,6 +38,20 @@ function Reason({ text }: { readonly text: string }) {
           </a>
         ),
       )}
+    </>
+  );
+}
+
+/** Invariant codes in monospace, separated by proportional commas so the list keeps even spacing. */
+function Codes({ codes }: { readonly codes: readonly string[] }) {
+  return (
+    <>
+      {[...codes].sort(byInvariant).map((c, i) => (
+        <span key={c}>
+          {i > 0 && ", "}
+          <span className="num">{c}</span>
+        </span>
+      ))}
     </>
   );
 }
@@ -140,7 +154,7 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
             Showing {shown.length} of {t.mutations.length}
           </p>
         </div>
-        {t.measured && <ChipKey />}
+        {t.measured && <ChipKey variant="gallery" searches={t.searches} />}
       </Card>
 
       {missedShown.length > 0 && (
@@ -148,11 +162,22 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
           <h2 id="missed-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
             <Status tone="violation">{missedShown.length === 1 ? "1 mutation went undetected" : `${String(missedShown.length)} mutations went undetected`}</Status>
           </h2>
-          <ul className="mt-2 space-y-2">
+          <ul className="mt-3 space-y-4">
             {missedShown.map((m) => (
-              <li key={m.id} className="max-w-prose">
-                <span className="num font-semibold">{m.id}</span> <span className="font-semibold">{m.title}.</span>{" "}
-                <span className="text-muted" data-testid={`reason-${m.id}`}><Reason text={undetectedReason(t, m)} /></span>
+              <li key={m.id} className="grid gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+                <div className="min-w-0">
+                  <p className="flex items-baseline gap-2 font-semibold">
+                    <span className="num shrink-0">{m.id}</span>
+                    <span>{m.title}</span>
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                    <NotDetectedChip />
+                    <span>
+                      {m.detected} of {m.searches} searches; should break <Codes codes={m.expected} />
+                    </span>
+                  </p>
+                </div>
+                <p className="max-w-[90ch] text-sm text-muted" data-testid={`reason-${m.id}`}><Reason text={undetectedReason(t, m)} /></p>
               </li>
             ))}
           </ul>
@@ -233,9 +258,9 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
             <Chip>{actor}</Chip>
             <span data-testid={`expected-${row.id}`}>
-              Should break <span className="num">{row.expected.join(", ")}</span>
+              Should break <Codes codes={row.expected} />
             </span>
-            {missed && <Chip tone="violation" shape>Not detected</Chip>}
+            {missed && <NotDetectedChip />}
           </p>
         </div>
         <div>
@@ -249,11 +274,15 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           ) : fired.length === 0 ? (
             <span className="text-sm" style={{ color: "var(--violation)" }}>none</span>
           ) : (
-            <span className="flex flex-wrap gap-1">
-              {fired.map((f) => (
-                <Chip key={f.code} tone={f.expected ? "accent" : "muted"} title={`${codeName(f.code)} fired first in ${String(f.count)} of ${String(row.searches)} searches${f.expected ? "" : "; not one of the expected invariants"}`}>
-                  <span className="num">{f.code} x{f.count}</span>
-                </Chip>
+            <span className="flex flex-wrap items-center gap-1">
+              {/* Expected invariants first; the rest after "also", so the difference does not rest on colour. */}
+              {[...fired.filter((f) => f.expected), ...fired.filter((f) => !f.expected)].map((f, i, all) => (
+                <span key={f.code} className="inline-flex items-center gap-1">
+                  {!f.expected && (i === 0 || all[i - 1]?.expected === true) && <span className="text-xs text-muted">also</span>}
+                  <Chip tone={f.expected ? "accent" : "muted"} title={`${codeName(f.code)} fired first in ${String(f.count)} of ${String(row.searches)} searches${f.expected ? "" : "; not one of the expected invariants"}`}>
+                    <span className="num">{firedText(f.code, f.count)}</span>
+                  </Chip>
+                </span>
               ))}
             </span>
           )}
@@ -287,9 +316,13 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
         <div id={panel} className="grid gap-4 px-4 pb-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid={`detail-${row.id}`}>
           <div className="space-y-2 text-sm">
             <p className="text-muted">{row.description}</p>
-            {missed && <p className="text-muted" data-testid={`detail-reason-${row.id}`}>Why it was missed is explained in the box above the table.</p>}
+            {missed && (
+              <p data-testid={`detail-reason-${row.id}`}>
+                <span className="font-semibold">Why it was missed</span> <span className="text-muted"><Reason text={undetectedReason(table, row)} /></span>
+              </p>
+            )}
             {!missed && mutationNotes(row) !== null && (
-              <p data-testid={`detail-notes-${row.id}`}><Status tone="muted">How it shows</Status> <span className="text-muted"><Reason text={mutationNotes(row) ?? ""} /></span></p>
+              <p data-testid={`detail-notes-${row.id}`}><span className="font-semibold">How it shows</span> <span className="text-muted"><Reason text={mutationNotes(row) ?? ""} /></span></p>
             )}
             <p className="text-muted">
               Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.

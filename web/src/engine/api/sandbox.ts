@@ -42,6 +42,16 @@ export interface ApiCall {
   readonly body?: string;
 }
 
+/** A call with its outcome: the HTTP status, null when no answer came, absent while in flight. */
+export interface LoggedCall extends ApiCall {
+  readonly status?: number | null;
+}
+
+/** A call the server refused or never answered. */
+export function failed(c: LoggedCall): boolean {
+  return c.status === null || (c.status !== undefined && c.status >= 400);
+}
+
 /** Shell-quotes a value with single quotes. */
 function q(v: string): string {
   return `'${v.replaceAll("'", `'\\''`)}'`;
@@ -72,11 +82,22 @@ export class SandboxApi {
   readonly baseUrl: string;
   private readonly fetchFn: FetchFn;
   private readonly onCall: (c: ApiCall) => void;
+  private readonly onResult: (c: ApiCall, status: number | null) => void;
 
-  constructor(baseUrl: string, fetchFn: FetchFn, onCall: (c: ApiCall) => void = () => undefined) {
+  /**
+   * onCall hears of each call as it is sent; onResult hears its HTTP status,
+   * or null when no answer came (it is not told of aborted calls).
+   */
+  constructor(
+    baseUrl: string,
+    fetchFn: FetchFn,
+    onCall: (c: ApiCall) => void = () => undefined,
+    onResult: (c: ApiCall, status: number | null) => void = () => undefined,
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.fetchFn = fetchFn;
     this.onCall = onCall;
+    this.onResult = onResult;
   }
 
   private async send<T>(call: ApiCall, signal?: AbortSignal): Promise<T> {
@@ -84,7 +105,14 @@ export class SandboxApi {
     const init: RequestInit = { method: call.method, headers: call.headers };
     if (call.body !== undefined) init.body = call.body;
     if (signal !== undefined) init.signal = signal;
-    const res = await this.fetchFn(call.url, init);
+    let res: Response;
+    try {
+      res = await this.fetchFn(call.url, init);
+    } catch (e) {
+      if (signal?.aborted !== true) this.onResult(call, null);
+      throw e;
+    }
+    this.onResult(call, res.status);
     const text = await res.text();
     const json: unknown = text === "" ? null : JSON.parse(text);
     if (!res.ok) {

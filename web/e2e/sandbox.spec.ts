@@ -65,7 +65,15 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   await expect(error).toHaveAttribute("data-kind", "validation", { timeout: 15_000 });
   await expect(error).toContainText("422");
   await expect(error).toContainText("validation_failed");
+  // The refused payment heads the curl list as rejected, not as the latest payment.
+  const first = page.getByTestId("curl-entry").first();
+  await expect(first).toHaveAttribute("data-rejected", "true");
+  await expect(first).toContainText("rejected payment");
+  await expect(first).toContainText("HTTP 422");
+  // Commands scroll sideways instead of breaking inside a token.
+  expect(await first.locator("pre").evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("pre");
   await captureAll(page, "sandbox", "error-validation");
+  const oldAccounts = await page.getByTestId("accounts").locator("tbody td[title]").evaluateAll((tds) => tds.map((td) => td.getAttribute("title") ?? ""));
 
   // Rate limit: sandbox creation allows a burst of a few per address, then 429 with Retry-After.
   for (let i = 0; i < 10; i++) {
@@ -76,5 +84,8 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   await expect(error).toHaveAttribute("data-kind", "rate-limited");
   await expect(error).toContainText("429");
   await expect(page.getByTestId("retry-after")).toContainText("seconds");
+  // The curl list belongs to the current sandbox: none of the first sandbox's accounts remain in it.
+  const curl = (await page.getByTestId("curl").textContent()) ?? "";
+  for (const id of oldAccounts) expect(curl).not.toContain(id);
   await captureAll(page, "sandbox", "error-rate-limit");
 });

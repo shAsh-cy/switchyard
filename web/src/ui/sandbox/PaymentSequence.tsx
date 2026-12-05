@@ -35,13 +35,13 @@ function span(a: number, b: number): CSSProperties {
   return { gridColumn: `${String(lo + 2)} / ${String(hi + 3)}`, gridRow: 1, marginLeft: inset, marginRight: inset };
 }
 
-/** The message as a labelled arrow from its sender's lane to the switch's: the label above, wrapping within the span. */
+/** The message as a labelled arrow from its sender's lane to the switch's: the label above, as wide as the arrow, wrapping only when the arrow is narrower. */
 function Arrow({ from, to, cause }: { readonly from: number; readonly to: number; readonly cause: Extract<Cause, { kind: "message" }> }) {
   const right = to > from;
   const reply = /Reply\b/.test(cause.label);
   return (
     <span className="relative flex min-w-0 flex-col self-end" style={span(from, to)}>
-      <span className="num relative w-max max-w-[12rem] self-center bg-surface px-1 text-center text-xs leading-4">{cause.label}</span>
+      <span className="num relative w-max max-w-full self-center bg-surface px-1 text-center text-xs leading-4">{cause.label}</span>
       <span aria-hidden="true" className="relative mt-1 mb-1 block" style={{ color: "var(--text)" }}>
         <span className="block border-t-[1.5px]" style={{ borderColor: "currentColor", borderTopStyle: reply ? "dashed" : "solid" }} />
         <svg width="8" height="8" viewBox="0 0 8 8" className="absolute top-[-3.25px]" style={right ? { right: -1 } : { left: -1 }}>

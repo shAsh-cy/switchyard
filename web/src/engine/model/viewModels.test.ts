@@ -131,6 +131,7 @@ describe("mutationFacets", () => {
     expect(actorOf(row({ diff: "+++ b/internal/core/bank/x.go\n" }))).toBe("bank");
     expect(actorOf(row({ diff: "+++ b/internal/core/psp/psp.go\n" }))).toBe("psp");
     expect(actorOf(row({ diff: "+++ b/internal/sim/wal.go\n" }))).toBe("simulator storage");
+    expect(actorOf(row({ diff: "+++ b/internal/groupcommit/groupcommit.go\n" }))).toBe("group commit");
     expect(actorOf(row({ diff: "" }))).toBe("other");
   });
 
@@ -178,6 +179,22 @@ describe("invariantCards", () => {
         expect(cards.find((c) => c.code === code)?.hits.find((h) => h.id === m.id)?.count).toBe(n);
       }
       for (const code of m.expected) expect(cards.find((c) => c.code === code)?.hits.some((h) => h.id === m.id)).toBe(true);
+    }
+  });
+
+  it("marks a mutation that no measured search detected, from the table alone", () => {
+    const base = mutationTable.mutations[0];
+    if (base === undefined) throw new Error("empty table");
+    const missed = { ...base, id: "M90", expected: ["I4"], detected: 0, median_ms: null, median_seeds: null, fired: {} };
+    const caughtElsewhere = { ...base, id: "M91", expected: ["I4"], detected: 20, median_ms: 3, median_seeds: 2, fired: { I1: 20 } };
+    const hits = (t: typeof mutationTable) => invariantCards(t).find((c) => c.code === "I4")?.hits ?? [];
+    const measuredHits = hits({ ...mutationTable, measured: true, mutations: [missed, caughtElsewhere] });
+    expect(measuredHits.map((h) => [h.id, h.undetected])).toEqual([["M90", true], ["M91", false]]);
+    // Before the table is measured nothing is known to be undetected.
+    expect(hits({ ...mutationTable, measured: false, mutations: [missed] }).map((h) => h.undetected)).toEqual([false]);
+    // In the generated table, every mutation with no detection is marked wherever it is listed.
+    for (const c of invariantCards(mutationTable)) {
+      for (const h of c.hits) expect(h.undetected).toBe(mutationTable.measured && mutationTable.mutations.find((m) => m.id === h.id)?.detected === 0);
     }
   });
 });

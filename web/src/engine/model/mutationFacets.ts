@@ -1,13 +1,15 @@
 import type { MutationRow, MutationTable } from "./mutationTable.ts";
 
 /** Where an injected bug lives, by the source file its diff changes. */
-export type Actor = "bank" | "switch" | "psp" | "simulator storage" | "other";
-export const ACTORS: readonly Actor[] = ["bank", "switch", "psp", "simulator storage", "other"];
+export type Actor = "bank" | "switch" | "psp" | "group commit" | "simulator storage" | "other";
+export const ACTORS: readonly Actor[] = ["bank", "switch", "psp", "group commit", "simulator storage", "other"];
 
 const actorDirs: readonly (readonly [RegExp, Actor])[] = [
   [/^internal\/core\/bank\//, "bank"],
   [/^internal\/core\/switching\//, "switch"],
   [/^internal\/core\/psp\//, "psp"],
+  // Shared by the runtime and the simulator: it commits every node's write batches.
+  [/^internal\/groupcommit\//, "group commit"],
   [/^internal\/(sim|memstore)\//, "simulator storage"],
 ];
 

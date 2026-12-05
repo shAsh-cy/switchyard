@@ -137,7 +137,12 @@ export class TracePlaybackController implements PlaybackController {
   play(): void {
     if (this.state.playing) return;
     const last = this.steps()?.at(-1) ?? this.state.length;
-    const restart = this.state.seq >= Math.min(last, this.state.length) ? { seq: 0, position: 0, frozenOn: null } : {};
+    const from = this.state.seq >= Math.min(last, this.state.length) ? 0 : this.state.seq;
+    // Stepping through a payment starts on its first event, not after a
+    // step's wait on the events before it.
+    const first = this.steps()?.[0];
+    const start = first !== undefined && from < first ? first : from;
+    const restart = start !== this.state.seq ? { seq: start, position: start } : {};
     this.emit({ ...restart, playing: true, frozenOn: null });
     this.lastTick = null;
     this.handle = this.scheduler.request(this.tick);
@@ -168,6 +173,15 @@ export class TracePlaybackController implements PlaybackController {
     this.lastTick = now;
     const steps = this.steps();
     const end = steps === null ? this.state.length : Math.min(this.state.length, steps.at(-1) ?? this.state.length);
+    // A payment selected after playback started (autoplay begins while the
+    // story loads) is entered on its first event, as play() does, instead of
+    // crawling through the events before it at the payment's step rate.
+    const first = steps?.[0];
+    if (first !== undefined && this.state.position < first) {
+      this.emit({ seq: first, position: first });
+      this.handle = this.scheduler.request(this.tick);
+      return;
+    }
     const position =
       steps === null
         ? Math.min(this.state.position + (dt / 1000) * BASE_RATE * this.state.speed, this.state.length)

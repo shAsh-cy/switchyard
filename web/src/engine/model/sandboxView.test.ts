@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { AccountSummary, ApiCall, Payment } from "../api/sandbox.ts";
-import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, sentence } from "./sandboxView.ts";
+import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
+import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, scenarioNames, sentence } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -73,6 +73,27 @@ describe("curlLog", () => {
 
   it("collapses a run of identical calls when there is no payment", () => {
     expect(curlLog([create, create, create, create]).map((e) => e.count)).toEqual([4]);
+  });
+
+  it("marks a refused or unanswered call as rejected, and never collapses it into an accepted one", () => {
+    const log = curlLog([{ ...create, status: 201 }, { ...pay, status: 202 }, { ...pay, status: 422 }]);
+    // The refused payment is the latest one, so it is pinned, and tagged rejected rather than as an accepted payment.
+    expect(log.map((e) => [e.pinned, e.rejected, e.status])).toEqual([
+      [true, true, 422],
+      [false, false, 202],
+      [false, false, 201],
+    ]);
+    expect(curlLog([{ ...create, status: 201 }, { ...create, status: 429 }]).map((e) => [e.rejected, e.count])).toEqual([[true, 1], [false, 1]]);
+    expect(curlLog([{ ...get("a"), status: null }])[0]?.rejected).toBe(true);
+    // In flight: no outcome yet.
+    expect(curlLog([get("a")])[0]).toEqual({ command: curlLog([get("a")])[0]?.command, count: 1, pinned: false, rejected: false });
+  });
+});
+
+describe("scenarioNames", () => {
+  it("names every scenario the API defines, and nothing else", () => {
+    expect(Object.keys(scenarioNames).sort()).toEqual([...SCENARIOS].sort());
+    for (const s of SCENARIOS) expect(scenarioNames[s]).not.toMatch(/_/);
   });
 });
 

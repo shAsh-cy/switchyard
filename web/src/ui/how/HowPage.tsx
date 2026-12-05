@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
-import { stateNames } from "../../gen/constants.ts";
 import { checkedWhenText, invariantCards } from "../../engine/model/invariantCards.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import { happyPath, isNote, statusPush } from "../../engine/model/sequence.ts";
@@ -11,7 +10,7 @@ import { useReducedMotion } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Card, Chip, Status } from "../components/index.ts";
 import { REPO } from "./links.ts";
-import { ChipKey } from "../bugs/ChipKey.tsx";
+import { ChipKey, NotDetectedChip, countText } from "../bugs/ChipKey.tsx";
 import { SequenceDiagram } from "./SequenceDiagram.tsx";
 import { StateMachine } from "./StateMachine.tsx";
 
@@ -93,35 +92,9 @@ export function HowPage() {
           <div className="mt-3">
             <StateMachine stories={stories} hrefFor={hrefFor} onPlay={play} />
           </div>
-          <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2 xl:grid-cols-3" data-testid="transition-list">
-            {diagramEdges.map((e) => {
-              const key = transitionKey(e.from, e.to);
-              const t = stories?.get(key);
-              return (
-                <li key={key} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                  <span className="num text-xs">{stateNames[e.from]} to {stateNames[e.to]}</span>
-                  {t === undefined ? (
-                    <span className="text-xs text-muted">{stories === null ? "" : "no bundled story"}</span>
-                  ) : (
-                    <a
-                      className="text-xs"
-                      href={hrefFor(t)}
-                      onClick={(ev) => {
-                        if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-                        ev.preventDefault();
-                        play(t);
-                      }}
-                    >
-                      {t.story.title}
-                    </a>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
         </Card>
 
-        <Card aria-labelledby="seq-title" className="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+        <Card aria-labelledby="seq-title" className="grid min-w-0 grid-cols-1 gap-3">
           <div className="min-w-0">
             <h2 id="seq-title" className="text-md font-semibold">A payment that completes</h2>
             <p className="mt-1 max-w-prose text-sm text-muted">
@@ -151,7 +124,7 @@ export function HowPage() {
               Each card lists the injected bugs that broke the invariant. A chip counts the searches, out of the measured total, in
               which this invariant was the first to fire.
             </p>
-            <ChipKey expected column />
+            <ChipKey variant="how" searches={mutationTable.searches} />
           </Card>
           {cards.map((c) => (
             <Card as="li" key={c.id} pad="md" className="flex min-w-0 flex-col gap-2" data-testid={`inv-${c.code}`}>
@@ -168,12 +141,14 @@ export function HowPage() {
                 ) : (
                   <ul className="space-y-1 text-sm">
                     {c.hits.map((h) => (
-                      <li key={h.id} className="flex items-baseline gap-2" data-testid={`inv-${c.code}-${h.id}`}>
+                      <li key={h.id} className="flex items-center gap-2" data-testid={`inv-${c.code}-${h.id}`} data-undetected={h.undetected ? "true" : undefined}>
                         <span className="num shrink-0 font-semibold">{h.id}</span>
                         <span className="min-w-0 flex-1 truncate" title={h.title}>{h.title}</span>
-                        {h.count > 0 ? (
+                        {h.undetected ? (
+                          <NotDetectedChip />
+                        ) : h.count > 0 ? (
                           <Chip tone={h.expected ? "accent" : "muted"} title={`fired first in ${String(h.count)} of ${String(h.searches)} searches`}>
-                            <span className="num">{h.count}/{h.searches}</span>
+                            <span className="num">{countText(h.count, h.searches)}</span>
                           </Chip>
                         ) : (
                           <Chip tone="warning" title="expected, but never fired first">expected</Chip>

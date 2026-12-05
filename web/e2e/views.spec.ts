@@ -143,6 +143,44 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   expect(await invariants.count()).toBeGreaterThanOrEqual(10);
   await captureAll(page, "how", "default");
 
+  // As drawn: no transition label overlaps another or crosses a line, at phone and desktop widths.
+  for (const width of [360, 390, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const problems = await page.getByTestId("state-machine").evaluate((svg) => {
+      interface Box { x1: number; y1: number; x2: number; y2: number }
+      const labels = [...svg.querySelectorAll<SVGTextElement>("text[data-label]")].map((t) => {
+        const b = t.getBBox();
+        return { name: t.dataset.label ?? "", box: { x1: b.x, y1: b.y, x2: b.x + b.width, y2: b.y + b.height } };
+      });
+      // The visible line of each transition (the second; the first is a wide transparent hit area).
+      const lines = [...svg.querySelectorAll("[data-transition]")].map((g) => {
+        const l = g.querySelectorAll("line")[1];
+        const n = (a: string) => Number(l?.getAttribute(a) ?? 0);
+        return { x1: n("x1"), y1: n("y1"), x2: n("x2"), y2: n("y2") };
+      });
+      const overlap = (a: Box, b: Box) => a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
+      const crosses = (s: Box, r: Box) => {
+        for (let i = 0; i <= 200; i++) {
+          const x = s.x1 + ((s.x2 - s.x1) * i) / 200;
+          const y = s.y1 + ((s.y2 - s.y1) * i) / 200;
+          if (x > r.x1 && x < r.x2 && y > r.y1 && y < r.y2) return true;
+        }
+        return false;
+      };
+      const out: string[] = [];
+      labels.forEach((a, i) => {
+        for (const b of labels.slice(i + 1)) if (overlap(a.box, b.box)) out.push(`${a.name} overlaps ${b.name}`);
+        lines.forEach((s, j) => {
+          if (crosses(s, a.box)) out.push(`${a.name} crosses line ${String(j + 1)}`);
+        });
+      });
+      return out;
+    });
+    expect(problems, `at ${String(width)} px`).toEqual([]);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   const link = page.getByTestId("state-machine").locator("a[data-transition]").first();
   await expect(link).toBeVisible();
   const href = (await link.getAttribute("href")) ?? "";
