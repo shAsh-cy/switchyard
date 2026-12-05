@@ -9,6 +9,19 @@ export function NotDetectedChip() {
   );
 }
 
+/**
+ * An invariant the bug was expected to break that never fired first: another
+ * one always caught the bug before it. The same chip and words in the bug
+ * gallery and How it works.
+ */
+export function NeverFiredChip({ code, name }: { readonly code: string; readonly name?: string }) {
+  return (
+    <Chip tone="warning" shape title={`${name ?? code} was expected to catch this bug, but another invariant always fired first`}>
+      <span className="num">{code}</span> never fired first
+    </Chip>
+  );
+}
+
 /** An invariant that fired first in n searches, as the gallery shows it: "I8 ×20". */
 export function firedText(code: string, n: number | string): string {
   return `${code} ×${String(n)}`;
@@ -23,9 +36,9 @@ export function countText(n: number | string, searches: number | string): string
  * The key to the invariant chips of the bug gallery and How it works.
  * Accent chips are invariants the bug is expected to break; muted chips
  * (after "also" in the gallery) fired although the bug was not expected to
- * break them. An expected invariant that never fired first is a warning chip:
- * "I2 never fired" in the gallery, "expected" in How it works, which also
- * adds "Not detected", a bug that no search detected.
+ * break them. An expected invariant that never fired first is the same
+ * warning chip in both, "I2 never fired first". How it works also adds "Not
+ * detected", a bug that no search detected.
  */
 export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "how"; readonly searches: number }) {
   const how = variant === "how";
@@ -43,23 +56,15 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
         <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
         <span><span className="font-semibold text-text">Not expected</span>: fired first in n of {searches} searches.</span>
       </li>
-      {!how && (
-        <li className={item}>
-          <span className="shrink-0"><Chip tone="warning" shape><span className="num">I2</span> never fired</Chip></span>
-          <span><span className="font-semibold text-text">Caught, but not by the expected invariant</span>: another one always fired first.</span>
-        </li>
-      )}
+      <li className={item}>
+        <span className="shrink-0"><NeverFiredChip code="I2" /></span>
+        <span><span className="font-semibold text-text">Caught, but not by the expected invariant</span>: another one always fired first.</span>
+      </li>
       {how && (
-        <>
-          <li className={item}>
-            <span className="shrink-0"><Chip tone="warning">expected</Chip></span>
-            <span>another invariant always fired first</span>
-          </li>
-          <li className={item}>
-            <span className="shrink-0"><NotDetectedChip /></span>
-            <span>no search detected the bug, so nothing fired</span>
-          </li>
-        </>
+        <li className={item}>
+          <span className="shrink-0"><NotDetectedChip /></span>
+          <span>no search detected the bug, so nothing fired</span>
+        </li>
       )}
     </ul>
   );

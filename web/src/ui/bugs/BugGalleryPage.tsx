@@ -24,7 +24,7 @@ import { useServices } from "../services.ts";
 import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
-import { ChipKey, NotDetectedChip, firedText } from "./ChipKey.tsx";
+import { ChipKey, NeverFiredChip, NotDetectedChip, firedText } from "./ChipKey.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { REPO } from "../how/links.ts";
 
@@ -258,9 +258,7 @@ function FiredChips({ row, fired }: { readonly row: MutationRow; readonly fired:
       {expected.map(chip)}
       {missing.map((c) => (
         <span key={c} className="inline-flex" data-testid={`never-fired-${row.id}-${c}`}>
-          <Chip tone="warning" shape title={`${codeName(c)} was expected to catch this bug but never fired first`}>
-            <span className="num">{c}</span> never fired
-          </Chip>
+          <NeverFiredChip code={c} name={codeName(c)} />
         </span>
       ))}
       {others.length > 0 && <span className="text-xs text-muted">{expected.length > 0 ? "also" : "caught by"}</span>}
