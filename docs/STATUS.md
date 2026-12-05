@@ -31,11 +31,11 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 | Item | Tier | State |
 |---|---|---|
 | Terminal status push (section 2) | P0 | done: ADR 0016 supersedes 0006; mutation M16 (pushed before the durable commit) caught by I5 in 20 of 20 searches; golden runs, corpora, fixtures, constants, and mutation table regenerated |
-| Focused story runs (4.1) | P0 | done: workload option in CLI, WASM, and URL parameters; `switchyard-sim stories` finds the shortest run per path from the trace; five stories of 49, 101, 97, 47, and 260 events (testdata/seeds/stories.txt), recorded from profiles that do not group so they stay unchanged by 4.5 |
-| UI overhaul (section 5) | P0 | 5.2 foundation, 5.3 recorder, and 5.4 other views merged. Review round 1 (fresh reviewer, 154 screenshots): 11 high, 20 medium, 9 low; every high and medium fixed and merged; finding 6 was half wrong (the evidence figures come from the unmeasured soak, so only their presentation changed); finding 32 (a gap after capital T) came from Chromium rounding glyph advances at 12 px, also with upstream Inter, fixed with subpixel positioning. 423 web unit tests, 18 e2e specs pass. Review round 2 next |
+| Focused story runs (4.1) | P0 | done: workload option in CLI, WASM, and URL parameters; `switchyard-sim stories` finds the shortest run per path from the trace, and every story's payment crosses two banks; five stories of 49, 101, 97, 47, and 273 events (testdata/seeds/stories.txt), recorded from profiles that do not group so they stay unchanged by 4.5 |
+| UI overhaul (section 5) | P0 | 5.2 foundation, 5.3 recorder, and 5.4 other views merged. Five review rounds so far, each by a fresh reviewer on about 155 screenshots from `make e2e`, each followed by a fix round: high / medium / low found 11/20/9, 8/17/10, 5/15/17, 4/14/16, 7/13/14; every high and medium of rounds 1 to 5 fixed and merged, except round 5 finding 15 (all-traffic right edge, partly). Round 5's highs came from round 4's compressed time axis (ADR 0020), amended the same day: segment widths by content, one arrow per message across a break, no break over a crash or an event of the payment, and eight layout rules checked by unit tests on every story at both canvas sizes. 530 web unit tests, 20 e2e specs. Round 6 in progress |
 | Server latency and benchmark method (section 3) | P1 | two passes merged: stage breakdown, five runs per level, the PSP no longer waits for a poll, the API writes its response and read model during the PSP commit. `make bench` at load 15.6: round trips 14.4 (met), p50 at concurrency 1 74.8 ms against a 76.7 ms limit (met), terminal commit to response 10.0 ms (missed; 4.8 ms in a short run at load 5), p99 at concurrency 16 307.3 ms (missed; switch queue and commits). Final re-run at the end |
-| Evidence gaps (4.2 to 4.4) | P1 | M01: new invariant I11 (reply stability) does not detect it; ADR 0017 keeps the inbox and records M01 as an equivalent mutation. Runs without a verdict: tight timeouts scaled retry and poll caps, so stuck payments re-sent every 2.5 ms; caps kept now (M08 seed 2: 5,000,001 events with no verdict, now 137,616 events and an I8 verdict). Stale rapid .fail file deleted. `make e2e` writes web/e2e/report.json (committed from the passing run at `524ae4a`: first playing frame 448.9 ms, WASM ready 720.6 ms, hunt 80.49 seeds/s, timeline frame mean 1.38 ms and p95 2 ms on 106,459 events). Final soak pending |
-| Coverage and duplication gates (section 6) | P1 | gates in `make coverage`, part of `make full`; first figures: Go 92.1% of statements in internal/ (only `internal/api/apitest` below 80%, at 78.6%), web engine 90.22% of lines, duplication Go 0.64% and TypeScript 0.19% (docs/QUALITY.md). Lighthouse median performance 93, accessibility 97 (budget 95, CI job added; not met yet) |
+| Evidence gaps (4.2 to 4.4) | P1 | done. M01: new invariant I11 (reply stability) does not detect it; ADR 0017 keeps the inbox and records M01 as an equivalent mutation. Runs without a verdict: tight timeouts scaled retry and poll caps, so stuck payments re-sent every 2.5 ms; caps kept now (M08 seed 2: 5,000,001 events with no verdict, now 137,616 events and an I8 verdict). Stale rapid .fail file deleted. `make e2e` writes web/e2e/report.json (median of 3 cold loads). Soak of the final simulator committed in web/src/gen/soak.json: 1,000,000 seeds, no violation, 29,283,764,055 events. Mutation table regenerated at clean `648ad16`: 16 of 17 detected in 20 of 20 searches, M01 0 of 20 |
+| Coverage and duplication gates (section 6) | P1 | done: gates in `make coverage`, part of `make full`; `internal/api/apitest` raised from 78.6% to 100% by its own tests; figures in docs/QUALITY.md. Lighthouse budget met: median performance 98, accessibility 100 (runs 89, 98, 98, 99, 99 at load about 5; report committed; CI job in .github/workflows/quality.yml). Performance on this machine ranges from 73 to 99 with load; two fixes made it pass: the footer no longer starts on the first screen and gets pushed out (CLS 0.11 to 0), and the timeline draws once on mount instead of twice |
 | Group commit and idempotency in simulation (4.5) | P2 | phase A merged: internal/groupcommit (deterministic, detlint), the simulator runs actors in groups and a crash drops the group (ADR 0018, swarm groups on about half its seeds), M17 caught 20 of 20; ADR 0019 makes the PSP record the only idempotency layer. Phase A started before the Server track merged, because it touched only Core-owned code. Phase B merged: each runtime drain is one `groupcommit` group (the runtime's own batching is deleted); the API lease, its table (migration 002), and the 409 are removed, and every request goes to the PSP record; tests cover concurrent same-body and different-body requests and a PSP crash before commit on memrepo and pgrepo with `-race` |
 
 ## Environment
@@ -63,23 +63,23 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 | Tier | Item | State |
 |---|---|---|
 | P0 | core protocol, simulator, invariants, CLI | done |
-| P0 | mutation suite | done: 15 mutations, 14 detected in 20 of 20 searches, M01 undetected and explained |
+| P0 | mutation suite | done: 17 mutations, 16 detected in 20 of 20 searches, M01 undetected and explained (ADR 0017) |
 | P0 | recorder UI on WASM | done |
 | P1 | PostgreSQL storage, with fencing across recovery | done |
 | P1 | sandbox API and UI | done |
 | P1 | native and WASM parity | done |
 | P1 | CI, deploy configuration, end-to-end tests | done; CI and deploy files are not exercised here (no remote, no Docker) |
 | P2 | browser worker pool | done |
-| P2 | Lighthouse | not done |
+| P2 | Lighthouse | done in iteration 1: budget 95 met (median 98), CI job |
 | P2 | scheduled long simulation | `.github/workflows/nightly.yml` runs scripts/soak.sh; not run here (no remote) |
 
 ## Evidence
 
 | What | Result | Command |
 |---|---|---|
-| Soak, unmutated production build | 1,000,000 seeds, no violation; 37,923,021,424 events, 26,762,238 virtual seconds, 1 h 21 min on 6 workers | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` (built without tags, commit `ad8d5f2`) |
+| Soak, unmutated production build | 1,000,000 seeds, no violation; 29,283,764,055 events, 26,737,198 virtual seconds; 5 h 38 min wall time on 6 workers at nice 19, including about 1 h stopped for browser measurements, beside unrelated jobs (web/src/gen/soak.json). The phase 3 soak at `ad8d5f2` (before status push and group commit) gave 37,923,021,424 events in 1 h 21 min | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` (built without tags, commit `74c48af`; no simulator change since) |
 | Smoke search, production build | 12,388 seeds in 60 s, no violation | `make smoke` |
-| Mutation table | 14 of 15 detected in 20 of 20 searches; M01 0 of 20 | `make mutation-table`, docs/MUTATIONS.md |
+| Mutation table | 16 of 17 detected in 20 of 20 searches; M01 0 of 20 (at `648ad16`) | `make mutation-table`, docs/MUTATIONS.md |
 | Simulator-found bug | late writes after recovery; fixed (ADR 0015) | docs/FOUND_BUGS.md |
 | Native and WASM parity | identical state hash, trace SHA-256, violating seed | `make wasm-parity` |
 | Storage parity | WAL, memstore, pgstore identical under crash-before-commit faults | `make pg-parity` |
@@ -231,7 +231,8 @@ docs and web) reported 47 findings. Fixed:
 
 ## Known issues
 
-- API p99 latency target missed (above).
+- Server targets missed: terminal commit to response (5 ms at p50) and p99
+  at concurrency 16 (100 ms); see Server targets above and docs/BENCHMARKS.md.
 - M01 (bank skips inbox dedup alone) is not detected: the per-transaction
   state table refuses a second apply, so inbox dedup is redundant for safety
   as modelled. It stays in the table as measured and is the declared
@@ -259,27 +260,40 @@ docs and web) reported 47 findings. Fixed:
 - Commit `fea359e` (mutation notes in the JSON) fails
   `go test -tags mutation ./cmd/switchyard-sim`: the committed table still
   had the old schema. Fixed in `e8bfe3f`, which regenerates it.
-- The browser numbers in Measured numbers are not in a committed report file.
+- Commit `1bbe565` fails `make check` (errcheck in a new test); fixed in
+  `217ecfd`.
+- Commit `e9425af` (timeline segments by content) is one large commit: its
+  parts depend on each other, and split commits failed the web tests.
+- Lighthouse and API latency are measured on a shared machine whose load
+  (5 to 40 from unrelated jobs) moves both by more than the margins; each
+  committed figure states the load it was measured at.
 
 ## Follow-ups
 
-1. Switch reports terminal status to the PSP (removes the poll delay; the
-   main obstacle to the 50 ms target).
-2. Prune settled actor state with a retention window, and simulate it.
-3. Run the CI workflows and the nightly soak on a real remote.
-4. Exercise the Docker image and compose file; confirm Render's forwarding
+Ranked by what they would change.
+
+1. Report COMPLETED to the PSP at the switch's CREDIT_POSTED commit and
+   send DebitCommit as cleanup (I5 would accept COMPLETED at
+   CREDIT_POSTED). Removes two of nine actor commits from the payment path;
+   the remaining route to the missed p99 and terminal-to-response targets.
+2. Measure `make bench` and Lighthouse on a dedicated, quiet machine. On this
+   shared WSL2 host the p99 at concurrency 16 has ranged from 93.7 to 834.7
+   ms and Lighthouse performance from 73 to 99 for the same code.
+3. Prune settled actor state with a retention window, and simulate it.
+4. Run the CI workflows and the nightly soak on a real remote.
+5. Exercise the Docker image and compose file; confirm Render's forwarding
    headers in a deployment.
-5. Lighthouse budget in CI (P2, not done).
-6. Write browser measurements (first frame, hunt throughput) to a committed
-   report from `make e2e`.
-7. Golden traces across Go versions and platforms in CI, not only native
+6. Golden traces across Go versions and platforms in CI, not only native
    versus WASM on one machine.
-8. Simulate the API idempotency lease layer and the runtime's group commit,
-   which only run in production today.
-9. A mutation that only inbox dedup can catch (for example replies that
-   differ between first delivery and replay), to give M01 a detector.
-10. Reduce durable commits on the happy path (for example combine the
-    switch's final transition with the PSP notification).
+7. A mutation that only inbox dedup can catch, or remove the inbox (ADR
+   0017 records M01 as equivalent under the current protocol).
+8. Make the sandbox read model durable with the journal, so it cannot miss
+   observations queued at a crash.
+9. Take the WASM compile and the first story decode off the main thread's
+   load path, to give the Lighthouse budget margin on slow phones.
+10. The UI review findings left open (listed in the last review round
+    under UI overhaul), and a review by a person who has not seen the
+    product.
 
 ## Make targets
 

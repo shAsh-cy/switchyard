@@ -178,6 +178,15 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
       return out;
     });
     expect(problems, `at ${String(width)} px`).toEqual([]);
+    // On a phone the sequence is a list that fits the width; wider, the drawing.
+    if (width < 640) {
+      const list = page.getByTestId("sequence-list");
+      await expect(list).toBeVisible();
+      await expect(page.getByTestId("sequence-diagram")).toBeHidden();
+      expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    } else {
+      await expect(page.getByTestId("sequence-diagram")).toBeVisible();
+    }
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 

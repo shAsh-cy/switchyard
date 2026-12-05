@@ -13,12 +13,78 @@ const ACCENT: Readonly<Record<Participant, string>> = {
 
 /**
  * A sequence diagram drawn from data: participants as lifelines, requests
- * solid, replies dashed. It is drawn at its natural size for the container,
- * so the text keeps its font size on a phone; a container narrower than the
- * diagram's minimum scrolls it sideways, with a note saying so. Each label
- * sits on a patch of the card colour, so no lifeline runs through its text.
+ * solid, replies dashed. On a phone five lanes do not fit with readable
+ * labels, so the same steps are a vertical list there (SequenceList); the
+ * switch is CSS, so nothing moves once the page has loaded. Wider, the
+ * diagram is drawn at its natural size for the container; a container
+ * narrower than the diagram's minimum scrolls it sideways, with a note
+ * saying so. Each label sits on a patch of the card colour, so no lifeline
+ * runs through its text.
  */
 export function SequenceDiagram({ items, label }: { readonly items: readonly SequenceItem[]; readonly label: string }) {
+  return (
+    <>
+      <div className="sm:hidden">
+        <SequenceList items={items} />
+      </div>
+      <div className="hidden sm:block">
+        <SequenceDrawing items={items} label={label} />
+      </div>
+    </>
+  );
+}
+
+/** A small arrow, solid for a request and dashed for a reply, as in the drawing. */
+function ArrowGlyph({ reply, colour }: { readonly reply: boolean; readonly colour: string }) {
+  return (
+    <svg width="22" height="8" viewBox="0 0 22 8" aria-hidden="true" className="shrink-0">
+      <line x1="1" x2="17" y1="4" y2="4" stroke={colour} strokeWidth="1.5" strokeDasharray={reply ? "3 2" : undefined} />
+      <path d="M16 0.5 21 4 16 7.5z" fill={colour} />
+    </svg>
+  );
+}
+
+function Party({ p }: { readonly p: Participant }) {
+  return (
+    <span className="inline-flex items-center gap-1 font-semibold">
+      <span className="inline-block h-3 w-1 rounded-sm" style={{ background: ACCENT[p] }} aria-hidden="true" />
+      {p}
+    </span>
+  );
+}
+
+/**
+ * The sequence as an ordered list of "from, arrow, to: message" rows, for a
+ * phone. Hidden from assistive technology, which reads the page's own text
+ * list of the steps.
+ */
+function SequenceList({ items }: { readonly items: readonly SequenceItem[] }) {
+  return (
+    <ol className="space-y-1.5 text-sm" aria-hidden="true" data-testid="sequence-list">
+      {items.map((item, i) => {
+        if (isNote(item)) {
+          return (
+            <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-1">
+              <Party p={item.over} />
+              <span className="num rounded-sm border border-[var(--ok)] bg-[var(--ok-bg)] px-1.5 text-xs font-semibold text-[var(--ok)]">{item.label}</span>
+            </li>
+          );
+        }
+        const colour = item.hint === true ? "var(--accent)" : "var(--text)";
+        return (
+          <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-1" data-step={item.label}>
+            <Party p={item.from} />
+            <ArrowGlyph reply={item.reply} colour={colour} />
+            <Party p={item.to} />
+            <span className="num text-xs" style={{ color: colour }}>{item.label}</span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function SequenceDrawing({ items, label }: { readonly items: readonly SequenceItem[]; readonly label: string }) {
   const [box, containerWidth] = useContainerWidth<HTMLDivElement>();
   const l = sequenceLayout(containerWidth, items);
   const scrolls = containerWidth > 0 && l.width > containerWidth;

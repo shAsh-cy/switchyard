@@ -321,7 +321,7 @@ describe("views", () => {
     act(() => {
       svc.hunt.status.set({ kind: "found", request, progress: { seedsExplored: 15, seedsPerSecond: 40, workers: 3, elapsedMs: 300, lanes: twoFound }, replay, violation: { seed: 14n, invariant: 3 } });
     });
-    expect(el.querySelector("[data-testid='hunt-found']")?.textContent).toContain("Worker 2");
+    expect(el.querySelector("[data-testid='hunt-found']")?.textContent).toContain("Found by worker2");
     expect(el.querySelector("[data-testid='hunt-found-others']")?.textContent).toBe("Worker 3 also hit seed 18. The search reports the lowest violating seed.");
   });
 
@@ -542,6 +542,10 @@ describe("views", () => {
     expect(rows[0]?.textContent).toContain("bank1 savings");
     expect(rows[0]?.textContent).toContain("acc_0000000000000001");
     expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
+    // The result is also summarised under the form, where Send was pressed.
+    const latest = el.querySelector("[data-testid='payment-form']")?.parentElement?.querySelector("[data-testid='latest-result']");
+    expect(latest?.getAttribute("data-status")).toBe("COMPLETED");
+    expect(latest?.textContent).toContain("1.00 INR from bank1 savings to bank2 savings");
     expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
     // The key instruction appears once a sandbox, and so a key, exists.
     expect(el.querySelector("[data-testid='curl-intro']")?.textContent).toContain("SWITCHYARD_API_KEY");

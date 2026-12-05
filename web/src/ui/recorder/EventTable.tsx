@@ -119,7 +119,8 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
                 className={`${current ? "bg-accent-bg outline-1 -outline-offset-1 outline-accent" : ""} ${dim ? "text-muted" : ""}`}
                 style={{ height: ROW_H, color: violation ? "var(--violation)" : undefined }}
               >
-                <td className="px-2">
+                {/* Stacked rows run to two or three lines; the number sits on the first. */}
+                <td className={stacked ? "px-2 py-1 align-top" : "px-2"}>
                   <TextButton
                     aria-label={`Go to event ${s}`}
                     onClick={() => {

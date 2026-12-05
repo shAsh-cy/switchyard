@@ -233,12 +233,22 @@ const titles: Readonly<Record<SandboxError["kind"], string>> = {
   server: "Request failed",
 };
 
-function kindOf(status: number): SandboxError["kind"] {
+/** The kind of error an HTTP status reports. */
+export function kindOf(status: number): SandboxError["kind"] {
   if (status === 429) return "rate-limited";
   if (status === 400 || status === 413 || status === 422) return "validation";
   if (status === 401 || status === 403 || status === 404) return "denied";
   if (status === 409 || status === 503) return "busy";
   return "server";
+}
+
+/**
+ * Whether an error is one to wait out (rate limited, server busy) rather
+ * than a refusal: shown in the warning tone, the others in the violation
+ * tone, wherever the page reports it.
+ */
+export function isSoftError(kind: SandboxError["kind"]): boolean {
+  return kind === "rate-limited" || kind === "busy";
 }
 
 /** Describes a failed request: its HTTP status, problem code, and Retry-After, if any. */
