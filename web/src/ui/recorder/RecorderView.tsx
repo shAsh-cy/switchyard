@@ -302,7 +302,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
-  const below = legend ? 256 : 216;
+  const below = legend ? 256 : 236;
+
   const height = narrow ? 320 : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
 
   return (
@@ -361,13 +362,13 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
-          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />}
+          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} seq={cursor.seq} />}
           {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
 
           <div className="flex items-start gap-2">
             {!narrow && (
               <div className="min-w-0 flex-1">
-                <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />
+                <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} seq={cursor.seq} />
               </div>
             )}
             <Button
@@ -382,7 +383,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               Legend
             </Button>
           </div>
-          {legend && <Legend id={LEGEND_ID} />}
+          {/* While the full legend is closed, a one-line key names the glyphs met first. */}
+          {legend ? <Legend id={LEGEND_ID} /> : !narrow && <Legend compact />}
         </Card>
         <aside className="min-w-0 xl:relative" aria-label={frozen === null ? "Story of the payment" : "Violation"}>
           <div className="flex max-h-[28rem] flex-col xl:absolute xl:inset-0 xl:max-h-none">
