@@ -38,8 +38,8 @@ export interface EvidenceStripProps {
  * What the simulator has shown, read from the generated soak and mutation
  * reports (src/gen), and the one main action of the page. Before the soak
  * has run, its two figures are one muted line rather than two empty stats.
- * On a phone the strip is two short lines, with the action beside the
- * mutation count.
+ * On a phone the strip is two short rows: the figures, then the action,
+ * named in full, across the card.
  */
 export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStripProps) {
   const soakMeasured = evidence.soakViolation || evidence.seedsClean.measured || evidence.events.measured;
@@ -70,15 +70,15 @@ export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStri
           </Item>
         )}
       </dl>
-      {onWatchBug !== null && (
-        <Button variant="primary" icon="play" className="sm:order-last sm:ml-auto" aria-label="Watch a bug get caught" onClick={onWatchBug} data-testid="watch-bug">
-          <span>Watch a bug<span className="hidden sm:inline"> get caught</span></span>
-        </Button>
-      )}
       {!soakMeasured && (
-        <p className="col-span-2 text-xs text-muted sm:text-sm" data-testid="evidence-soak">
+        <p className="text-xs text-muted sm:text-sm" data-testid="evidence-soak">
           Soak search: not yet measured
         </p>
+      )}
+      {onWatchBug !== null && (
+        <Button variant="primary" icon="play" className="col-span-2 sm:order-last sm:ml-auto" aria-label="Watch a bug get caught" onClick={onWatchBug} data-testid="watch-bug">
+          <span>Watch a bug get caught</span>
+        </Button>
       )}
     </Card>
   );
