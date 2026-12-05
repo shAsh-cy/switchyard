@@ -248,6 +248,14 @@ describe("views", () => {
     expect(rows[1]?.getAttribute("data-explored")).toBe("5");
     expect(rows[1]?.textContent).toContain("seeds 2, 5, 8, ...");
     expect(rows[1]?.querySelector("[data-tone='violation']")?.textContent).toBe("seed 14");
+    // When a second worker also hits a violation, the found card names it beside the lowest seed.
+    const replay = { request: { seed: 14n, profile: "swarm" as const, mutations: ["M04" as const] }, trace: new ArrayBuffer(0), focusTxn: null };
+    const twoFound = [lane(0, 4, null), lane(1, 5, 14n), lane(2, 6, 18n)];
+    act(() => {
+      svc.hunt.status.set({ kind: "found", request, progress: { seedsExplored: 15, seedsPerSecond: 40, workers: 3, elapsedMs: 300, lanes: twoFound }, replay, violation: { seed: 14n, invariant: 3 } });
+    });
+    expect(el.querySelector("[data-testid='hunt-found']")?.textContent).toContain("Worker 2");
+    expect(el.querySelector("[data-testid='hunt-found-others']")?.textContent).toBe("Worker 3 also hit seed 18. The search reports the lowest violating seed.");
   });
 
   it("hunt shows the found seed and invariant, and stays when asked", () => {

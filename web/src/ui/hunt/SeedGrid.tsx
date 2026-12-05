@@ -95,17 +95,22 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
           const next = laneNext(r.lane);
           return (
             <li key={i} data-testid={`worker-${String(i + 1)}`} data-explored={r.lane.explored}>
-              <div className="mb-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs">
-                <span className="font-semibold">Worker {i + 1}</span>
-                <span className="num text-muted">seeds {laneSeeds(r.lane)}</span>
-                <span className="num ml-auto">
+              {/* One line per worker at any width: the seed list gives way first, the counts and the chip never wrap. */}
+              <div className="mb-1 flex items-center gap-x-3 text-xs">
+                <span className="shrink-0 font-semibold whitespace-nowrap">Worker {i + 1}</span>
+                <span className="num min-w-0 truncate text-muted">seeds {laneSeeds(r.lane)}</span>
+                <span className="num ml-auto shrink-0 whitespace-nowrap">
                   <span className="text-muted">ran </span>
                   {r.lane.explored.toLocaleString("en-US")}
                   {next !== null && r.lane.explored > 0 && !r.lane.done && (
                     <span className="text-muted"> next {next.toString()}</span>
                   )}
                 </span>
-                {r.lane.found !== null && <Chip tone="violation" shape>seed <span className="num">{r.lane.found.toString()}</span></Chip>}
+                {r.lane.found !== null && (
+                  <span className="shrink-0 whitespace-nowrap">
+                    <Chip tone="violation" shape>seed <span className="num">{r.lane.found.toString()}</span></Chip>
+                  </span>
+                )}
               </div>
               <div ref={i === 0 ? wrap : undefined}>
                 <RowCanvas grid={grid} row={i} theme={theme} width={width} />
