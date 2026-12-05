@@ -11,7 +11,7 @@ import type { SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
-import { actorOf, firedCounts, formatMs } from "../engine/model/mutationFacets.ts";
+import { actorOf, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
 import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
@@ -97,6 +97,24 @@ describe("views", () => {
       expect(el.querySelector("[data-testid='table-status']")?.textContent).toContain(mutationTable.command ?? "");
     } else {
       expect(status).toContain("Not yet measured");
+    }
+  });
+
+  it("bug gallery flags a bug caught only by an invariant it was not expected to break", () => {
+    const el = render(<BugGallery />);
+    for (const row of mutationTable.mutations) {
+      const caught = el.querySelector(`[data-testid='caught-${row.id}']`)?.textContent ?? "";
+      const missing = neverFired(row);
+      for (const c of missing) expect(caught, row.id).toContain(`${c} never fired`);
+      if (missing.length === 0) expect(caught, row.id).not.toContain("never fired");
+      // "also" follows an expected chip; with none before it the list starts "caught by".
+      const expectedFired = firedCounts(row).some((f) => f.expected);
+      expect(caught.includes("caught by"), row.id).toBe(!expectedFired && firedCounts(row).length > 0);
+      if (!expectedFired) expect(caught, row.id).not.toContain("also");
+    }
+    const m08 = mutationTable.mutations.find((m) => m.id === "M08");
+    if (mutationTable.measured && m08 !== undefined && m08.detected > 0 && (m08.fired.I2 ?? 0) === 0) {
+      expect(el.querySelector("[data-testid='caught-M08']")?.textContent).toMatch(/^Invariants firedI2 never firedcaught byI8/);
     }
   });
 

@@ -59,6 +59,16 @@ export function firedCounts(row: MutationRow): FiredCount[] {
     .map(([code, count]) => ({ code, count, expected: row.expected.includes(code) }));
 }
 
+/**
+ * The expected invariants that never fired first in a detected mutation:
+ * the bug was caught, but not by the check it was expected to break.
+ * Empty for an undetected mutation, which says so on its own.
+ */
+export function neverFired(row: MutationRow): string[] {
+  if (row.detected === 0) return [];
+  return row.expected.filter((c) => (row.fired[c] ?? 0) === 0).sort(byInvariant);
+}
+
 /** Every invariant code named by the table, expected or fired, in order. */
 export function tableInvariants(t: MutationTable): string[] {
   const set = new Set<string>();

@@ -9,7 +9,7 @@ import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
 import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
-import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, neverFired, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
 import { happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
@@ -141,6 +141,14 @@ describe("mutationFacets", () => {
       { code: "I10", count: 1, expected: false },
     ]);
     expect(tableInvariants({ ...mutationTable, mutations: [row({ fired: { I10: 1 } })] })).toEqual(["I2", "I10"]);
+  });
+
+  it("lists the expected invariants that never fired in a detected mutation", () => {
+    expect(neverFired(row({ detected: 20, fired: { I8: 20 } }))).toEqual(["I2"]);
+    expect(neverFired(row({ detected: 20, expected: ["I9", "I8"], fired: { I3: 17, I8: 2 } }))).toEqual(["I9"]);
+    expect(neverFired(row({ detected: 20, fired: { I2: 18, I11: 2 } }))).toEqual([]);
+    // An undetected mutation says so with its own chip.
+    expect(neverFired(row({ detected: 0 }))).toEqual([]);
   });
 
   it("filters by actor and by expected or fired invariant", () => {

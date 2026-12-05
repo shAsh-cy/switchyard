@@ -23,8 +23,9 @@ export function countText(n: number | string, searches: number | string): string
  * The key to the invariant chips of the bug gallery and How it works.
  * Accent chips are invariants the bug is expected to break; muted chips
  * (after "also" in the gallery) fired although the bug was not expected to
- * break them. How it works adds "expected", an expected invariant that never
- * fired first, and "Not detected", a bug that no search detected.
+ * break them. An expected invariant that never fired first is a warning chip:
+ * "I2 never fired" in the gallery, "expected" in How it works, which also
+ * adds "Not detected", a bug that no search detected.
  */
 export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "how"; readonly searches: number }) {
   const how = variant === "how";
@@ -42,6 +43,12 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
         <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
         <span><span className="font-semibold text-text">Not expected</span>: fired first in n of {searches} searches.</span>
       </li>
+      {!how && (
+        <li className={item}>
+          <span className="shrink-0"><Chip tone="warning" shape><span className="num">I2</span> never fired</Chip></span>
+          <span><span className="font-semibold text-text">Caught, but not by the expected invariant</span>: another one always fired first.</span>
+        </li>
+      )}
       {how && (
         <>
           <li className={item}>
