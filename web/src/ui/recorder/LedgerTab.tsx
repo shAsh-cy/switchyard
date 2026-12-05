@@ -6,7 +6,7 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { inFlightText, meterFraction, otherAccountsLabel } from "./ledgerDisplay.ts";
+import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -57,10 +57,10 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
             </tr>
           </thead>
           <tbody>
-            {payment.map((r) => (
-              <tr key={r.role} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
-                <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{roleText[r.role]}</span></th>
-                <td className="hidden py-0.5 pr-2 font-sans text-muted sm:table-cell">{roleText[r.role]}</td>
+            {mergeByAccount(payment).map((r) => (
+              <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
+                <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
+                <td className="hidden py-0.5 pr-2 font-sans text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
                 <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
                 <td className="py-0.5 text-right" style={{ color: deltaColor(r.change) }}>{formatDelta(r.change)}</td>
               </tr>
@@ -124,13 +124,13 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
       <h3 className="mb-1 text-sm font-semibold">Conservation</h3>
       <p data-testid="conservation" className={bad ? "text-md" : ""}>
         <Status tone={tone}>{label}</Status>
-        {bad && <span className="num ml-2 font-semibold text-violation">{formatDelta(s.customerDrift)} INR</span>}
+        {bad && <span className="num ml-2 font-semibold text-violation">{formatDelta(s.customerDrift)}{"\u00a0"}INR</span>}
         {c.openPayments > 0 && <span className="ml-2 text-muted">{inFlightText(c.openPayments)}</span>}
       </p>
       {broken !== undefined && (
         <p className="mt-1 text-sm font-semibold text-violation" data-testid="ledger-violation">
           The checker recorded {invariantName(broken.invariant)} broken at event <span className="num">{broken.seq}</span>
-          {broken.amount !== 0n && <>: <span className="num">{formatPaise(broken.amount)}</span> INR</>}.
+          {broken.amount !== 0n && <>: <span className="num whitespace-nowrap">{formatPaise(broken.amount)}{"\u00a0"}INR</span></>}.
         </p>
       )}
       <div className="mt-2">
