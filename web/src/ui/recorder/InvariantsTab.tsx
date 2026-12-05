@@ -31,7 +31,7 @@ export function InvariantsTab({ run, state }: InvariantsTabProps) {
                   run.controller.seek(v.seq);
                 }}
               >
-                <Status tone="violation">violated at #{v.seq}</Status>
+                <Status tone="violation">violated at event {v.seq}</Status>
               </TextButton>
             );
           } else if (QUIESCENCE.has(id) && !(atEnd && state.violations.length === 0)) {

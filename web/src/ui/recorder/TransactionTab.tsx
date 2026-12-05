@@ -136,7 +136,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
                 run.controller.seek(s);
               }}
             >
-              #{s}
+              event {s}
             </TextButton>{" "}
             <span className="text-muted">{formatTimeNs(d.timeNs(s))}</span> {stateName(d.stateFrom(s))} to {stateName(d.stateTo(s))}
           </li>

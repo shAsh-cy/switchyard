@@ -40,7 +40,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
               {/* The event links sit in their own column, so a step's text never wraps for its link. */}
               <span className="shrink-0">
                 <TextButton aria-label={`Go to step ${s.n}, event ${s.seq}`} onClick={() => { onStep(s.seq); }} data-testid={`violation-step-${s.n}`}>
-                  <span className="num text-xs">#{s.seq}</span>
+                  <span className="num whitespace-nowrap text-xs">event {s.seq}</span>
                 </TextButton>
               </span>
             </li>

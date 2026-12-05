@@ -35,7 +35,10 @@ export interface CaptionBarProps {
   readonly current: number;
   readonly onStep: (i: number) => void;
   readonly txn: bigint | null;
-  /** The event at the playhead; when it is not the caption's own event, the caption says which event it is. */
+  /**
+   * The event at the playhead; when playback has moved past the caption's own
+   * event, the caption says it is the last step so far and names its event.
+   */
   readonly seq?: number;
 }
 
@@ -43,7 +46,9 @@ export interface CaptionBarProps {
  * The caption at the playhead, with buttons that step the playhead through
  * the payment's story. Between two steps (for example on another payment's
  * event, with all traffic drawn) the caption is the last step so far and
- * names its event, so it never reads as the event the counter shows.
+ * says so with its event number, so it never reads as the event the counter
+ * shows. Every event number here is the same sequence number the counter,
+ * the ledger, and the inspector show, written "event N".
  */
 export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarProps) {
   const c = captions[current];
@@ -67,7 +72,7 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
             <Mark tone={c.tone} />
             {seq !== undefined && seq !== c.seq && (
               <span className="num shrink-0 self-center text-xs text-muted" data-testid="caption-at">
-                at #{c.seq}
+                last step, event {c.seq}:
               </span>
             )}
             <span className="min-w-0">{c.text}</span>
@@ -131,7 +136,7 @@ export function NarrationList({ captions, current, onStep }: NarrationListProps)
             <span className="mt-1"><Mark tone={c.tone} /></span>
             <span className="min-w-0 flex-1">{c.text}</span>
             <TextButton aria-label={`Go to step ${i + 1}, event ${c.seq}`} onClick={() => { onStep(i); }}>
-              <span className="num text-xs">#{c.seq}</span>
+              <span className="num whitespace-nowrap text-xs">event {c.seq}</span>
             </TextButton>
           </li>
         ))}
