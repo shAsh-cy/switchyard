@@ -17,8 +17,10 @@ export interface ViolationCardProps {
 /** The freeze-frame card shown while playback is stopped on a violation. */
 export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied }: ViolationCardProps) {
   return (
-    <Card edge="violation" aria-labelledby="violation-title" data-testid="violation-card" className="flex min-h-0 flex-1 flex-col">
-      <ScrollFade className="flex-1">
+    // The card is as tall as its text, with the actions directly under the
+    // rule; only when the column is shorter than that does the text scroll.
+    <Card edge="violation" aria-labelledby="violation-title" data-testid="violation-card" className="flex min-h-0 flex-col">
+      <ScrollFade className="flex-initial">
         <h2 id="violation-title" className="flex items-start gap-2 text-base font-semibold">
           <span className="mt-1.5"><Shape tone="violation" size={12} /></span>
           <span>{text.headline}</span>
@@ -30,7 +32,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
         <ol className="mt-1 space-y-0.5 text-xs leading-snug" data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">
-              <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-bg)]" aria-hidden="true">
+              <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-on-highlight)]" aria-hidden="true">
                 {s.n}
               </span>
               <span className="min-w-0 flex-1">
@@ -40,7 +42,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
               {/* The event links sit in their own column, so a step's text never wraps for its link. */}
               <span className="shrink-0">
                 <TextButton aria-label={`Go to step ${s.n}, event ${s.seq}`} onClick={() => { onStep(s.seq); }} data-testid={`violation-step-${s.n}`}>
-                  <span className="num text-xs">#{s.seq}</span>
+                  <span className="num whitespace-nowrap text-xs">event {s.seq}</span>
                 </TextButton>
               </span>
             </li>

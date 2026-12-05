@@ -42,8 +42,8 @@ describe("CaptionBar", () => {
     expect(at(render(<CaptionBar captions={captions} current={1} onStep={() => undefined} txn={1n} seq={9} />))).toBeNull();
   });
 
-  it("says which event a caption describes between two steps", () => {
-    expect(at(render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />))).toBe("at #7");
+  it("says the caption is the last step so far, and names its event, between two steps", () => {
+    expect(at(render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />))).toBe("last step, event 7:");
   });
 });
 

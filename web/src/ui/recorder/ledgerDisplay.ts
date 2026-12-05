@@ -16,18 +16,6 @@ export function meterFraction(drift: bigint, reference: bigint): number {
   return (drift < 0n ? -1 : 1) * Math.max(MIN_FILL, f);
 }
 
-/**
- * The colour of a balance change: green for money in and red for money out
- * while the books balance. Once conservation is broken or an invariant has
- * fired, changes are neutral, since a green credit would read as good when
- * it may be the money that was created; the sign still shows the direction
- * and the conservation block names the violation.
- */
-export function deltaColor(d: bigint, alarm: boolean): string | undefined {
-  if (alarm || d === 0n) return undefined;
-  return d > 0n ? "var(--ok)" : "var(--violation)";
-}
-
 /** The label of the button that shows the accounts outside the payment, or null when there are none. */
 export function otherAccountsLabel(count: number, shown: boolean): string | null {
   if (count <= 0) return null;

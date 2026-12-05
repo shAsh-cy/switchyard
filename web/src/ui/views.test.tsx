@@ -108,7 +108,7 @@ describe("views", () => {
     for (const row of mutationTable.mutations) {
       const caught = el.querySelector(`[data-testid='caught-${row.id}']`)?.textContent ?? "";
       const missing = neverFired(row);
-      for (const c of missing) expect(caught, row.id).toContain(`${c} never fired`);
+      for (const c of missing) expect(caught, row.id).toContain(`${c} never fired first`);
       if (missing.length === 0) expect(caught, row.id).not.toContain("never fired");
       // "also" follows an expected chip; with none before it the list starts "caught by".
       const expectedFired = firedCounts(row).some((f) => f.expected);
@@ -117,8 +117,22 @@ describe("views", () => {
     }
     const m08 = mutationTable.mutations.find((m) => m.id === "M08");
     if (mutationTable.measured && m08 !== undefined && m08.detected > 0 && (m08.fired.I2 ?? 0) === 0) {
-      expect(el.querySelector("[data-testid='caught-M08']")?.textContent).toMatch(/^Invariants firedI2 never firedcaught byI8/);
+      expect(el.querySelector("[data-testid='caught-M08']")?.textContent).toMatch(/^Invariants firedI2 never fired firstcaught byI8/);
     }
+  });
+
+  it("names an expected invariant that never fired the same way in How it works as in the gallery", () => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const how = render(<HowItWorks />);
+    for (const row of mutationTable.mutations) {
+      if (row.detected === 0) continue;
+      for (const c of neverFired(row)) {
+        expect(how.querySelector(`[data-testid='inv-${c}-${row.id}']`)?.textContent, row.id).toContain(`${c} never fired first`);
+      }
+    }
+    // No bare "expected" chip, which read as a good result.
+    expect([...how.querySelectorAll("li[data-testid^='inv-I'] *")].some((e) => e.textContent === "expected")).toBe(false);
+    how.remove();
   });
 
   it("bug gallery never shows 0 ms", () => {

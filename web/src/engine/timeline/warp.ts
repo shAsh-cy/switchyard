@@ -6,12 +6,17 @@ export interface AxisBreak {
 }
 
 /**
- * The time axis of the timeline: linear inside each segment, with every
- * break compressed to the same width. Positions on the axis are "axis
- * nanoseconds": equal to virtual time before the first break, and shifted
- * left by what each earlier break saved after it. The viewport is linear in
- * axis nanoseconds, so a window, a zoom, and a pan work as on a linear axis.
- * With no breaks the axis is virtual time itself.
+ * The time axis of the timeline: linear inside each segment between two
+ * breaks, with every break compressed to the same width. Each segment has
+ * its own scale (its gain, axis nanoseconds per nanosecond of virtual
+ * time), so a short burst of many events can take more room than a long
+ * stretch of few (allotWidths). The gains apply inside the axis's extent
+ * (the fitted events); before and after it the gain is 1, so the rest of the
+ * run keeps the fitted linear scale. Positions on the axis are "axis
+ * nanoseconds": equal to virtual time up to the first break when every gain
+ * is 1. The viewport is linear in axis nanoseconds, so a window, a zoom, and
+ * a pan work as on a linear axis. With no breaks and gain 1 the axis is
+ * virtual time itself.
  */
 export class TimeWarp {
   static readonly IDENTITY = new TimeWarp([], 0);
@@ -20,11 +25,20 @@ export class TimeWarp {
   readonly breaks: readonly AxisBreak[];
   /** Width of each break on the axis, in axis nanoseconds. */
   readonly width: number;
-  /** Axis nanoseconds saved by the breaks before break i (index i), and by all of them (last index). */
-  private readonly saved: Float64Array;
+  /** Gain of each segment: before the first break (index 0), then after each break. */
+  readonly gains: readonly number[];
+  /** Axis position where break i starts. */
+  private readonly starts: Float64Array;
+  /** The span of virtual time the gains apply to, or null for all of it. */
+  readonly extent: AxisBreak | null;
 
-  constructor(breaks: readonly AxisBreak[], width: number) {
-    const sorted = breaks.filter((b) => b.to - b.from > width).sort((a, b) => a.from - b.from);
+  /**
+   * `gains` has one entry per segment (breaks.length + 1); it is ignored,
+   * and every gain is 1, when it has another length or when breaks had to
+   * be dropped for overlapping or being empty.
+   */
+  constructor(breaks: readonly AxisBreak[], width: number, gains: readonly number[] = [], extent: AxisBreak | null = null) {
+    const sorted = breaks.filter((b) => b.to > b.from).sort((a, b) => a.from - b.from);
     const disjoint: AxisBreak[] = [];
     for (const b of sorted) {
       const last = disjoint.at(-1);
@@ -33,9 +47,15 @@ export class TimeWarp {
     }
     this.breaks = disjoint;
     this.width = Math.max(0, width);
-    this.saved = new Float64Array(disjoint.length + 1);
+    const valid = disjoint.length === breaks.length && gains.length === disjoint.length + 1 && gains.every((g) => g > 0 && Number.isFinite(g));
+    this.gains = valid ? [...gains] : disjoint.map(() => 1).concat(1);
+    this.extent = valid && extent !== null && extent.from <= (disjoint[0]?.from ?? extent.from) && extent.to >= (disjoint.at(-1)?.to ?? extent.to) ? extent : null;
+    this.starts = new Float64Array(disjoint.length);
     disjoint.forEach((b, i) => {
-      this.saved[i + 1] = (this.saved[i] ?? 0) + (b.to - b.from - this.width);
+      const prev = disjoint[i - 1];
+      const segStart = prev === undefined ? b.from : (this.starts[i - 1] ?? 0) + this.width;
+      const origin = prev === undefined ? b.from : prev.to;
+      this.starts[i] = segStart + (this.gains[i] ?? 1) * (b.from - origin);
     });
   }
 
@@ -51,36 +71,69 @@ export class TimeWarp {
     return lo;
   }
 
+  /** Axis position and virtual time where segment k (0 before the first break) starts its linear run. */
+  private origin(k: number): { readonly u: number; readonly t: number } {
+    if (k === 0) {
+      const b = this.breaks[0];
+      return b === undefined ? { u: 0, t: 0 } : { u: b.from, t: b.from };
+    }
+    return { u: (this.starts[k - 1] ?? 0) + this.width, t: this.breaks[k - 1]?.to ?? 0 };
+  }
+
   /** Axis position of virtual time t. Inside a break, time moves across its width linearly. */
   u(t: number): number {
+    const e = this.extent;
+    if (e !== null && t < e.from) return this.inner(e.from) - (e.from - t);
+    if (e !== null && t > e.to) return this.inner(e.to) + (t - e.to);
+    return this.inner(t);
+  }
+
+  /** u() inside the extent. */
+  private inner(t: number): number {
     const k = this.countFrom(t);
     const b = this.breaks[k - 1];
-    if (b === undefined) return t;
-    const before = this.saved[k - 1] ?? 0;
-    if (t < b.to) return b.from - before + ((t - b.from) * this.width) / (b.to - b.from);
-    return t - (this.saved[k] ?? 0);
+    if (b !== undefined && t < b.to) return (this.starts[k - 1] ?? 0) + ((t - b.from) * this.width) / (b.to - b.from);
+    const o = this.origin(k);
+    return o.u + (this.gains[k] ?? 1) * (t - o.t);
   }
 
   /** Virtual time at axis position u: the inverse of u(). */
   t(u: number): number {
+    const e = this.extent;
+    if (e !== null) {
+      const lo = this.inner(e.from);
+      const hi = this.inner(e.to);
+      if (u < lo) return e.from - (lo - u);
+      if (u > hi) return e.to + (u - hi);
+    }
     let lo = 0;
     let hi = this.breaks.length;
     // The number of breaks whose axis start is at or before u.
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (this.axisFrom(mid) <= u) lo = mid + 1;
+      if ((this.starts[mid] ?? 0) <= u) lo = mid + 1;
       else hi = mid;
     }
     const b = this.breaks[lo - 1];
-    if (b === undefined) return u;
-    const start = this.axisFrom(lo - 1);
-    if (u < start + this.width) return b.from + ((u - start) * (b.to - b.from)) / Math.max(1, this.width);
-    return u + (this.saved[lo] ?? 0);
+    if (b !== undefined) {
+      const start = this.starts[lo - 1] ?? 0;
+      if (u < start + this.width) return b.from + ((u - start) * (b.to - b.from)) / Math.max(1e-9, this.width);
+    }
+    const o = this.origin(lo);
+    return o.t + (u - o.u) / (this.gains[lo] ?? 1);
   }
 
   /** Axis position where break i starts. */
   axisFrom(i: number): number {
-    return (this.breaks[i]?.from ?? 0) - (this.saved[i] ?? 0);
+    return this.starts[i] ?? 0;
+  }
+
+  /** Gain of the segment holding time t, or 0 inside a break. */
+  gainAt(t: number): number {
+    if (this.breakAt(t) !== null) return 0;
+    const e = this.extent;
+    if (e !== null && (t < e.from || t > e.to)) return 1;
+    return this.gains[this.countFrom(t)] ?? 1;
   }
 
   /** The break that contains time t strictly inside, or null. */
@@ -89,32 +142,48 @@ export class TimeWarp {
     return b !== undefined && t > b.from && t < b.to ? b : null;
   }
 
-  /** Whether two warps compress the same stretches to the same width. */
+  /** Whether two warps compress the same stretches to the same width at the same gains. */
   equals(o: TimeWarp): boolean {
     if (o === this) return true;
     if (o.width !== this.width || o.breaks.length !== this.breaks.length) return false;
-    return this.breaks.every((b, i) => {
-      const c = o.breaks[i];
-      return c?.from === b.from && c.to === b.to;
-    });
+    return (
+      this.breaks.every((b, i) => {
+        const c = o.breaks[i];
+        return c?.from === b.from && c.to === b.to;
+      }) &&
+      this.gains.every((g, i) => o.gains[i] === g) &&
+      o.extent?.from === this.extent?.from &&
+      o.extent?.to === this.extent?.to
+    );
   }
 }
 
 /** At most this many breaks, so the axis still reads as time. */
 const MAX_BREAKS = 6;
+/** A plot takes one break per this many pixels, so a phone's ruler keeps stretches wide enough for ticks. */
+const PX_PER_BREAK = 80;
 /** A gap becomes a break only when, drawn linearly, it would take this many times the room a break takes. */
 const BREAK_GAIN = 1.5;
 /** A gap is idle when it is at least this many times the median gap between the events. */
 const IDLE_RATIO = 2;
 /** The fewest pixels of linear axis between two breaks, besides their margins. */
 const MIN_STRETCH_PX = 60;
+/** The width of a segment that holds none of the weighted events, and the most of the plot it takes. */
+const EMPTY_SEGMENT_PX = 28;
+const EMPTY_SHARE = 0.04;
+/** The least width of a segment that holds weighted events. */
+const MIN_SEGMENT_PX = 40;
+/** The most of a segment's width kept after its last event for a leaving message's label. */
+const AFTER_SHARE = 0.6;
+/** The least room before a segment's single instant. */
+const INSTANT_LEAD_PX = 12;
 /** The shortest time the axis draws linearly, so a burst at one instant still has a width. */
 const MIN_LINEAR_NS = 1000;
 
 /** On-screen sizes of a break for a plot `plotPx` wide: the break itself, and the linear margin kept on each side. */
 export function breakSizes(plotPx: number): { readonly gap: number; readonly margin: number } {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-  return { gap: clamp(plotPx * 0.02, 12, 16), margin: clamp(plotPx * 0.02, 8, 16) };
+  return { gap: clamp(plotPx * 0.02, 8, 16), margin: clamp(plotPx * 0.02, 4, 16) };
 }
 
 /**
@@ -128,6 +197,19 @@ export function readableScale(marks: readonly number[], binPx: number, perBin: n
   return Math.max(MIN_LINEAR_NS / binPx, tightest / binPx);
 }
 
+/** An event that sets the width of its segment: its time, and the width of its label in pixels. */
+export interface Weight {
+  readonly t: number;
+  readonly px: number;
+}
+
+/** A message by its send and delivery times, and the width of the label it takes when it crosses a break. */
+export interface Crossing {
+  readonly from: number;
+  readonly to: number;
+  readonly px: number;
+}
+
 /** Options of chooseBreaks. */
 export interface BreakOptions {
   /** A finer scale, in nanoseconds per pixel, at which the events read (readableScale). */
@@ -136,6 +218,21 @@ export interface BreakOptions {
   readonly minStretchPx?: number;
   /** The least linear margin on each side of a break, in pixels. */
   readonly margin?: number;
+  /** Spans of time no break may cut: node-down and partition periods. */
+  readonly keep?: readonly AxisBreak[];
+  /**
+   * The events whose number sets each segment's width (allotWidths): a
+   * freeze-frame's chain, or the payment's labelled events. The widest of
+   * their labels sets the segment's least width. Without them every anchor
+   * counts, with no label.
+   */
+  readonly weights?: readonly Weight[];
+  /** Messages that, when they cross a break, need room for their label beside their sender. */
+  readonly crossings?: readonly Crossing[];
+  /** The most pixels a segment's least width may ask for, so one long label does not starve the others. */
+  readonly maxMinPx?: number;
+  /** One break at most per this many pixels of plot (default PX_PER_BREAK). */
+  readonly pxPerBreak?: number;
 }
 
 /**
@@ -147,14 +244,21 @@ export interface BreakOptions {
  * use (or the finer scale at which `scale` says the marks read), would take
  * more than BREAK_GAIN times that cost. Two bursts far apart then each get
  * room, and an evenly spread payment keeps a linear axis. A gap is taken
- * only when it is IDLE_RATIO times the median gap, and only
- * `o.minStretchPx` (default MIN_STRETCH_PX) or more from the breaks
- * already taken. `o.margin` widens the margins breakSizes gives.
+ * only when it is IDLE_RATIO times the median gap, only `o.minStretchPx`
+ * (default MIN_STRETCH_PX) or more from the breaks already taken, and never
+ * inside a span of `o.keep`, so a break holds idle time only. `o.margin`
+ * widens the margins breakSizes gives. The segments between the breaks then
+ * get their widths by content (allotWidths).
  */
 export function chooseBreaks(anchors: readonly number[], plotPx: number, o: BreakOptions = {}): TimeWarp {
+  const keep = o.keep ?? [];
+  // The edges of every kept span are anchors too, so each gap lies wholly inside or outside a kept span.
+  const all = [...anchors];
   const first = anchors[0];
   const last = anchors.at(-1);
   if (first === undefined || last === undefined || last <= first) return TimeWarp.IDENTITY;
+  for (const k of keep) for (const t of [k.from, k.to]) if (t > first && t < last) all.push(t);
+  all.sort((a, b) => a - b);
   const sizes = breakSizes(plotPx);
   const gap = sizes.gap;
   const margin = Math.max(sizes.margin, o.margin ?? 0);
@@ -162,10 +266,10 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   const minStretchPx = o.minStretchPx ?? MIN_STRETCH_PX;
   const cost = gap + 2 * margin;
   const gaps: AxisBreak[] = [];
-  for (let i = 1; i < anchors.length; i++) {
-    const from = anchors[i - 1] ?? 0;
-    const to = anchors[i] ?? 0;
-    if (to > from) gaps.push({ from, to });
+  for (let i = 1; i < all.length; i++) {
+    const from = all[i - 1] ?? 0;
+    const to = all[i] ?? 0;
+    if (to > from && !keep.some((k) => k.from < to && k.to > from)) gaps.push({ from, to });
   }
   gaps.sort((a, b) => b.to - b.from - (a.to - a.from) || a.from - b.from);
   // The typical spacing of the events: a gap is idle only when it is far longer.
@@ -175,7 +279,7 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   let linear = last - first;
   for (const g of gaps) {
     const room = plotPx - (chosen.length + 1) * cost;
-    if (chosen.length >= MAX_BREAKS || room <= 0) break;
+    if (chosen.length >= Math.min(MAX_BREAKS, Math.floor(plotPx / (o.pxPerBreak ?? PX_PER_BREAK))) || room <= 0) break;
     const len = g.to - g.from;
     const nsPerPx = Math.min(scale, Math.max(MIN_LINEAR_NS, linear) / (plotPx - chosen.length * cost));
     if (len < IDLE_RATIO * usual || len / nsPerPx < BREAK_GAIN * cost) break;
@@ -185,11 +289,137 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
     linear -= len;
   }
   if (chosen.length === 0) return TimeWarp.IDENTITY;
-  // The fitted scale with the breaks in place: the time drawn linearly over the pixels the breaks leave.
-  const nsPerPx = Math.max(MIN_LINEAR_NS, linear) / (plotPx - chosen.length * cost);
-  const m = margin * nsPerPx;
-  return new TimeWarp(
-    chosen.map((g) => ({ from: g.from + m, to: g.to - m })),
-    gap * nsPerPx,
-  );
+  chosen.sort((a, b) => a.from - b.from);
+  return allotWidths(all, chosen, plotPx, {
+    gap,
+    margin,
+    weights: o.weights ?? anchors.map((t) => ({ t, px: 0 })),
+    crossings: o.crossings ?? [],
+    maxMinPx: o.maxMinPx ?? plotPx / 3,
+  });
+}
+
+/** Sizes allotWidths works with, in pixels, and the events that weigh. */
+interface Allotment {
+  readonly gap: number;
+  readonly margin: number;
+  readonly weights: readonly Weight[];
+  readonly crossings: readonly Crossing[];
+  readonly maxMinPx: number;
+}
+
+/**
+ * Splits `total` pixels among segments in proportion to `weight`, segment i
+ * getting at least `min[i]` (water-filling: a segment whose share is below
+ * its minimum gets the minimum, and the rest share what is left). When the
+ * minimums alone exceed the total, they are scaled down to fit it.
+ */
+export function shareOut(total: number, weight: readonly number[], min: readonly number[]): number[] {
+  const n = weight.length;
+  if (n === 0) return [];
+  const floor = min.reduce((s, x) => s + x, 0);
+  if (floor >= total) return weight.map((_, i) => (total * (min[i] ?? 0)) / Math.max(1e-9, floor));
+  const fixed = new Array<boolean>(n).fill(false);
+  for (;;) {
+    let rest = total;
+    let w = 0;
+    let free = 0;
+    weight.forEach((x, i) => {
+      if (fixed[i] === true) rest -= min[i] ?? 0;
+      else {
+        w += Math.max(0, x);
+        free++;
+      }
+    });
+    const share = weight.map((x, i) => (fixed[i] === true ? (min[i] ?? 0) : w <= 0 ? rest / free : (rest * Math.max(0, x)) / w));
+    // The segment furthest below its minimum is fixed first; the others are shared again.
+    let worst = -1;
+    share.forEach((x, i) => {
+      const short = (min[i] ?? 0) - x;
+      if (fixed[i] !== true && short > 0 && (worst < 0 || short > (min[worst] ?? 0) - (share[worst] ?? 0))) worst = i;
+    });
+    if (worst < 0) return share;
+    fixed[worst] = true;
+  }
+}
+
+/** One segment between two breaks while widths are allotted. */
+interface Segment {
+  /** Times of its first and last anchor. */
+  readonly from: number;
+  readonly to: number;
+  weight: number;
+  /** The widest label of its weighted events, in pixels. */
+  label: number;
+  /** Room asked for after its last event, for the label of a message that leaves it across a break. */
+  after: number;
+}
+
+/**
+ * The axis for `breaks` (chosen gaps between the anchors, sorted) over a
+ * plot `plotPx` wide. Each segment between two breaks gets width in
+ * proportion to the weighted events it holds, and at least room for its
+ * widest label and for the label of a message that leaves it across a
+ * break (at most `maxMinPx`; the least widths take at most half the
+ * plot). Inside, it is linear at the scale that gives its events that
+ * width; a segment of one instant puts its instant where the room asked for
+ * after it still fits. A margin of `margin` pixels on each side of a break,
+ * at the scale of its segment, keeps the events beside it clear of it. A
+ * break whose margins would meet is dropped, and the rest are allotted
+ * again.
+ */
+function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], plotPx: number, a: Allotment): TimeWarp {
+  let gaps = [...breaks];
+  for (;;) {
+    const segments: Segment[] = [];
+    let start = anchors[0] ?? 0;
+    for (const g of gaps) {
+      segments.push({ from: start, to: g.from, weight: 0, label: 0, after: 0 });
+      start = g.to;
+    }
+    segments.push({ from: start, to: anchors.at(-1) ?? start, weight: 0, label: 0, after: 0 });
+    const at = (t: number) => segments.find((x) => t >= x.from && t <= x.to);
+    for (const w of a.weights) {
+      const s = at(w.t);
+      if (s === undefined) continue;
+      s.weight++;
+      s.label = Math.max(s.label, w.px);
+    }
+    for (const c of a.crossings) {
+      const s = at(c.from);
+      if (s !== undefined && c.to > s.to) s.after = Math.max(s.after, c.px);
+    }
+    const room = plotPx - gaps.length * (a.gap + 2 * a.margin);
+    const empty = Math.min(EMPTY_SEGMENT_PX, plotPx * EMPTY_SHARE);
+    const wanted = segments.map((s) => (s.weight > 0 ? Math.min(a.maxMinPx, Math.max(MIN_SEGMENT_PX, s.label + 8, s.after)) : empty));
+    // The least widths take at most half the room, so the weighted events still share most of it.
+    const floor = wanted.reduce((x, y) => x + y, 0);
+    const mins = floor <= room / 2 ? wanted : wanted.map((x) => (x * room) / 2 / floor);
+    const widths = shareOut(room, segments.map((s) => s.weight), mins);
+    // Axis nanoseconds per pixel: the linear scale the whole range would take, so axis time stays near virtual time.
+    const nsPerPx = Math.max(MIN_LINEAR_NS, (anchors.at(-1) ?? 0) - (anchors[0] ?? 0)) / Math.max(1, plotPx);
+    const layout = segments.map((s, i) => {
+      const w = widths[i] ?? 1;
+      const span = s.to - s.from;
+      if (span < MIN_LINEAR_NS) {
+        // One instant: a short linear span, placed so the room asked for after it fits, else centred.
+        // The first segment needs no room before its instant: the fit pads the plot already.
+        const afterPx = i === 0 ? w - INSTANT_LEAD_PX : Math.max(w / 2, Math.min(s.after, w - INSTANT_LEAD_PX));
+        const afterNs = (afterPx / w) * MIN_LINEAR_NS;
+        return { gain: (w * nsPerPx) / MIN_LINEAR_NS, before: MIN_LINEAR_NS - afterNs - span, after: afterNs };
+      }
+      // Room after the last event for the label of a message that leaves across the break; the events keep the rest.
+      const afterPx = Math.min(s.after, w * AFTER_SHARE);
+      const gain = ((w - afterPx) * nsPerPx) / span;
+      return { gain, before: 0, after: (afterPx * nsPerPx) / gain };
+    });
+    // The margin beside a break, in the time of the segment it belongs to, beyond any room for an instant.
+    const marginNs = (i: number) => (a.margin * nsPerPx) / (layout[i]?.gain ?? 1);
+    const out = gaps.map((g, i) => ({ from: g.from + (layout[i]?.after ?? 0) + marginNs(i), to: g.to - (layout[i + 1]?.before ?? 0) - marginNs(i + 1) }));
+    const bad = out.findIndex((b) => b.to - b.from <= 0);
+    const extent = { from: (segments[0]?.from ?? 0) - (layout[0]?.before ?? 0), to: (segments.at(-1)?.to ?? 0) + (layout.at(-1)?.after ?? 0) };
+    if (bad < 0) return new TimeWarp(out, a.gap * nsPerPx, layout.map((l) => l.gain), extent);
+    gaps = gaps.filter((_, i) => i !== bad);
+    if (gaps.length === 0) return TimeWarp.IDENTITY;
+  }
 }

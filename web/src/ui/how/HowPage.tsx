@@ -10,7 +10,7 @@ import { useReducedMotion } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Card, Chip, Status } from "../components/index.ts";
 import { REPO } from "./links.ts";
-import { ChipKey, NotDetectedChip, countText } from "../bugs/ChipKey.tsx";
+import { ChipKey, NeverFiredChip, NotDetectedChip, countText } from "../bugs/ChipKey.tsx";
 import { SequenceDiagram } from "./SequenceDiagram.tsx";
 import { StateMachine } from "./StateMachine.tsx";
 
@@ -154,7 +154,7 @@ export function HowPage() {
                             <span className="num">{countText(h.count, h.searches)}</span>
                           </Chip>
                         ) : (
-                          <Chip tone="warning" title="expected, but never fired first">expected</Chip>
+                          <NeverFiredChip code={c.code} name={c.name} />
                         )}
                       </li>
                     ))}

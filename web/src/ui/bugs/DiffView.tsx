@@ -2,16 +2,25 @@ import { useMemo } from "react";
 import { parseGoDiff, type DiffLineKind, type GoToken } from "../../engine/model/goDiff.ts";
 
 /**
- * Syntax colours. The diff borrows the lane accents, which meet 4.5:1 on the
- * diff's backgrounds in both themes (syntax.test.ts); comments are muted.
+ * Syntax colours, one per token class: keywords (also bold), called
+ * functions, types, literals, plain identifiers in the text colour, comments
+ * (also italic) and punctuation muted. Each meets 4.5:1 on the diff's
+ * backgrounds in both themes (syntax.test.ts).
  */
 export const SYNTAX: Readonly<Record<Exclude<GoToken, "plain">, string>> = {
-  keyword: "--lane-switch",
-  string: "--lane-bank1",
-  number: "--lane-bank-extra",
-  func: "--lane-psp",
-  type: "--lane-bank2",
+  keyword: "--syn-keyword",
+  func: "--syn-func",
+  type: "--syn-type",
+  string: "--syn-literal",
+  number: "--syn-literal",
+  ident: "--text",
   comment: "--text-muted",
+  punct: "--text-muted",
+};
+
+const SYNTAX_STYLE: Readonly<Partial<Record<GoToken, { fontWeight?: number; fontStyle?: string }>>> = {
+  keyword: { fontWeight: 600 },
+  comment: { fontStyle: "italic" },
 };
 
 /** Line backgrounds: added lines on the ok background, removed lines on the violation background. */
@@ -39,10 +48,11 @@ export function DiffView({ diff, label }: { readonly diff: string; readonly labe
       <figcaption className="sr-only">{label}</figcaption>
       <pre className="overflow-x-auto rounded-sm border border-border bg-bg py-2 text-xs leading-5" data-testid="diff">
         {lines.map((l, i) => (
-          // File and hunk headers wrap, so their function name is never cut; code lines scroll.
+          // File and hunk headers wrap, so their function name is never cut, with a hanging indent so a
+          // wrapped line starts after the gutter; code lines scroll.
           <span
             key={i}
-            className={l.kind === "file" || l.kind === "hunk" ? "block pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]" : "block min-w-max pr-3"}
+            className={l.kind === "file" || l.kind === "hunk" ? "block pr-3 pl-6 -indent-6 whitespace-pre-wrap [overflow-wrap:anywhere]" : "block min-w-max pr-3"}
             style={{ background: `var(${LINE_BG[l.kind]})` }}
             data-kind={l.kind}
           >
@@ -53,7 +63,7 @@ export function DiffView({ diff, label }: { readonly diff: string; readonly labe
               s.token === "plain" ? (
                 <span key={j} className={l.kind === "file" || l.kind === "hunk" ? "text-muted" : undefined}>{s.text}</span>
               ) : (
-                <span key={j} data-token={s.token} style={{ color: `var(${SYNTAX[s.token]})`, fontStyle: s.token === "comment" ? "italic" : undefined }}>
+                <span key={j} data-token={s.token} style={{ color: `var(${SYNTAX[s.token]})`, ...SYNTAX_STYLE[s.token] }}>
                   {s.text}
                 </span>
               ),

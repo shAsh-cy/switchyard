@@ -50,7 +50,7 @@ export function EventTab({ session, run, seq, chainOn }: EventTabProps) {
                   session.setFocus(s);
                 }}
               >
-                #{s}
+                event {s}
               </TextButton>{" "}
               {describeEvent(d, s)}
             </li>

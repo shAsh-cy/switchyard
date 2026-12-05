@@ -34,7 +34,7 @@ function fakeContext(): { ctx: CanvasRenderingContext2D; calls: Map<string, numb
 const palette: TimelinePalette = {
   bg: "#000", laneBg: "#111", laneBgAlt: "#121", grid: "#222", text: "#fff", textDim: "#aaa",
   lanes: ["#a00", "#0a0", "#00a", "#aa0"], delivered: "#fff", dropped: "#f00", duplicate: "#fa0",
-  delayed: "#0af", violation: "#f0f", highlight: "#ff0", playhead: "#fff", partition: "#333", crash: "#311",
+  delayed: "#0af", violation: "#f0f", highlight: "#ff0", halo: "#000", onHighlight: "#000", playhead: "#fff", partition: "#333", crash: "#311",
   font: "monospace",
 };
 
@@ -160,6 +160,16 @@ describe("CanvasTimelineRenderer", () => {
     expect(all.events).toBeGreaterThan(focus.events);
   });
 
+  it("with all traffic counts the other payments' messages behind the selected one", () => {
+    const { r } = renderer();
+    r.render(view());
+    expect(r.texts.some((t) => / other payments?$/.test(t.text))).toBe(false);
+    r.render(view({ allTraffic: true }));
+    const others = [...model.flightsOf(2n), ...model.flightsOf(3n)].length;
+    expect(others).toBeGreaterThan(0);
+    expect(r.texts.map((t) => t.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^\+\d+ messages? (from \d+ other payments?|of others)$/)]));
+  });
+
   // The synthetic payment runs its first hops within 4 ms and its deadline 2 s later.
   const start = model.timeOf(events[0] ?? 1);
   const early = viewport(start, start + 4_000_000);
@@ -192,7 +202,10 @@ describe("CanvasTimelineRenderer", () => {
       const { r } = renderer(width, 300);
       r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
       const chips = r.texts.filter((t) => t.seq > 0);
-      expect(chips.map((c) => c.text)).toEqual(expect.arrayContaining(["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED", "credit deadline"]));
+      expect(chips.map((c) => c.text), String(width)).toEqual(expect.arrayContaining(["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED"]));
+      // A timer's label with no room beside its clock clear of every arrow is counted in a "+N unlabelled" note instead (D4).
+      if (!chips.some((c) => c.text === "credit deadline")) expect(r.texts.some((t) => /^\+\d+ unlabelled$/.test(t.text)), String(width)).toBe(true);
+      if (width > 400) expect(chips.map((c) => c.text)).toContain("credit deadline");
       for (const c of chips) {
         expect(c.box.x).toBeGreaterThanOrEqual(0);
         expect(c.box.x + c.box.w).toBeLessThanOrEqual(width);
@@ -216,7 +229,7 @@ describe("CanvasTimelineRenderer", () => {
     expect(new Set(ticks).size).toBe(ticks.length);
     expect(ticks.length).toBeGreaterThan(2);
     for (const t of ticks) expect(t).toMatch(/^\d+(\.\d+)?$/);
-    const head = text.filter((t) => / (s|ms|us|ns)$/.test(t) && !t.startsWith("time"));
+    const head = text.filter((t) => /^\d+(\.\d+)? (s|ms|us|ns)$/.test(t));
     expect(head).toHaveLength(1);
     expect(head[0]?.endsWith(` ${unit?.slice(6, -1) ?? ""}`)).toBe(true);
   });
@@ -301,13 +314,13 @@ describe("CanvasTimelineRenderer", () => {
   });
 
 
-  it("labels the crash band quietly with the node's name", () => {
+  it("labels the crash band quietly with the node's name and how long it was down", () => {
     const crash = model.crashes[0];
     if (crash === undefined) throw new Error("no crash");
     const vp = viewport(model.timeOf(crash.start), model.timeOf(crash.end));
     const { r, text } = renderer();
     r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
-    expect(text).toContain("bank1 down");
+    expect(text.some((t) => /^bank1 down, \d+(\.\d+)? (s|ms)$/.test(t))).toBe(true);
   });
 
   it("labels a partition between two lanes of the payment", () => {

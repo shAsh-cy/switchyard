@@ -7,7 +7,7 @@ and several banks exchange messages to move money between accounts. The same
 Go code runs in three places:
 
 - a deterministic simulator that injects network, storage, crash, and clock
-  faults, checks ten invariants on every run, and replays any run exactly
+  faults, checks eleven invariants on every run, and replays any run exactly
   from its seed;
 - a sandbox server with a public API, backed by PostgreSQL;
 - the browser, compiled to WebAssembly, where you can replay seeds, hunt for
@@ -19,8 +19,8 @@ Go code runs in three places:
 
 | Claim | Evidence | Command |
 |---|---|---|
-| Ten invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (37.9 billion events, about 310 simulated days) | `switchyard-sim search --count 1000000 --start 100000000001` |
-| The checkers catch realistic bugs | 14 of 15 injected bugs detected in 20 of 20 searches; the one undetected bug is explained | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
+| Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (29.3 billion events, about 309 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
+| The checkers catch realistic bugs | 16 of 17 injected bugs detected in 20 of 20 searches; the undetected one (M01) is an equivalent mutation, explained in [ADR 0017](docs/adr/0017-keep-the-bank-inbox.md) | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
 | The simulator finds real bugs | a late-write bug in the storage contract, found and fixed | [docs/FOUND_BUGS.md](docs/FOUND_BUGS.md) |
 | Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and pinned golden hashes | `make determinism`, `make wasm-parity` |
 | Production storage behaves like the simulated one | identical traces with the simulator's log, an in-memory store, and PostgreSQL under crash-before-commit faults | `make pg-parity` |

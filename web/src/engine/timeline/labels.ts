@@ -288,3 +288,68 @@ export function clusterXs(xs: readonly number[], gap: number): { x: number; n: n
   }
   return out.map((c) => ({ x: c.sum / c.n, n: c.n }));
 }
+
+/** The point of a box nearest to (x, y): the point itself when it lies inside. */
+export function nearestOnBox(b: Box, x: number, y: number): { x: number; y: number } {
+  return { x: Math.max(b.x, Math.min(b.x + b.w, x)), y: Math.max(b.y, Math.min(b.y + b.h, y)) };
+}
+
+/** The point of a segment nearest to (x, y). */
+export function nearestOnSegment(s: Segment, x: number, y: number): { x: number; y: number } {
+  const dx = s.x1 - s.x0;
+  const dy = s.y1 - s.y0;
+  const l2 = dx * dx + dy * dy;
+  const f = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - s.x0) * dx + (y - s.y0) * dy) / l2));
+  return { x: s.x0 + dx * f, y: s.y0 + dy * f };
+}
+
+/** A shortest line between a box and a segment: its end on the box, its end on the segment, and its length. */
+export interface Gap {
+  readonly from: { readonly x: number; readonly y: number };
+  readonly to: { readonly x: number; readonly y: number };
+  readonly length: number;
+}
+
+/**
+ * The shortest line from a box to a segment. Both ends are one point, and
+ * the length 0, when the segment passes through the box.
+ */
+export function boxToSegment(b: Box, s: Segment): Gap {
+  if (segmentHitsBox(s, b)) {
+    const c = nearestOnSegment(s, b.x + b.w / 2, b.y + b.h / 2);
+    return { from: c, to: c, length: 0 };
+  }
+  // The nearest pair has a corner of the box or an end of the segment as one of its ends.
+  let best: Gap = { from: { x: 0, y: 0 }, to: { x: 0, y: 0 }, length: Infinity };
+  for (const c of [
+    { x: b.x, y: b.y },
+    { x: b.x + b.w, y: b.y },
+    { x: b.x, y: b.y + b.h },
+    { x: b.x + b.w, y: b.y + b.h },
+  ]) {
+    const to = nearestOnSegment(s, c.x, c.y);
+    const length = Math.hypot(to.x - c.x, to.y - c.y);
+    if (length < best.length) best = { from: c, to, length };
+  }
+  for (const e of [
+    { x: s.x0, y: s.y0 },
+    { x: s.x1, y: s.y1 },
+  ]) {
+    const from = nearestOnBox(b, e.x, e.y);
+    const length = Math.hypot(from.x - e.x, from.y - e.y);
+    if (length < best.length) best = { from, to: e, length };
+  }
+  return best;
+}
+
+/** Whether two segments cross or touch. */
+export function segmentsCross(a: Segment, b: Segment): boolean {
+  const side = (s: Segment, x: number, y: number) => (s.x1 - s.x0) * (y - s.y0) - (s.y1 - s.y0) * (x - s.x0);
+  const d1 = side(b, a.x0, a.y0);
+  const d2 = side(b, a.x1, a.y1);
+  const d3 = side(a, b.x0, b.y0);
+  const d4 = side(a, b.x1, b.y1);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  const within = (s: Segment, x: number, y: number) => x >= Math.min(s.x0, s.x1) && x <= Math.max(s.x0, s.x1) && y >= Math.min(s.y0, s.y1) && y <= Math.max(s.y0, s.y1);
+  return (d1 === 0 && within(b, a.x0, a.y0)) || (d2 === 0 && within(b, a.x1, a.y1)) || (d3 === 0 && within(a, b.x0, b.y0)) || (d4 === 0 && within(a, b.x1, b.y1));
+}
