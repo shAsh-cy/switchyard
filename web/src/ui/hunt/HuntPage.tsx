@@ -325,7 +325,8 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
               <span aria-hidden="true" className="hidden text-muted sm:inline">|</span>
               <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
             </h2>
-            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
+            {/* Seeds explored is in the Search card below, so it is not repeated here. */}
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
               <Stat label="Seed" value={v.seed.toString()} />
               {/* The code is the stat; the name is a caption under it, so a long name never sets the card's width. */}
               <Stat
@@ -343,8 +344,7 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
                   )
                 }
               />
-              <Stat label="Found by" value={<span className="font-sans text-base font-semibold">{lane >= 0 ? `Worker ${String(lane + 1)}` : "The search"}</span>} />
-              <Stat label="Seeds explored" value={status.progress.seedsExplored.toLocaleString("en-US")} />
+              {lane >= 0 && <Stat label="Found by worker" value={String(lane + 1)} />}
             </dl>
             {others.length > 0 && (
               <p className="mt-3 text-sm text-muted" data-testid="hunt-found-others">

@@ -321,7 +321,7 @@ describe("views", () => {
     act(() => {
       svc.hunt.status.set({ kind: "found", request, progress: { seedsExplored: 15, seedsPerSecond: 40, workers: 3, elapsedMs: 300, lanes: twoFound }, replay, violation: { seed: 14n, invariant: 3 } });
     });
-    expect(el.querySelector("[data-testid='hunt-found']")?.textContent).toContain("Worker 2");
+    expect(el.querySelector("[data-testid='hunt-found']")?.textContent).toContain("Found by worker2");
     expect(el.querySelector("[data-testid='hunt-found-others']")?.textContent).toBe("Worker 3 also hit seed 18. The search reports the lowest violating seed.");
   });
 

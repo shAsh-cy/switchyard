@@ -20,9 +20,10 @@ export interface SparklineProps {
 /**
  * A line of recent values across the whole width of its container, scaled
  * from zero to its own maximum, with both ends of the scale labelled at the
- * left. Until there are MIN_SAMPLES values it draws no line: while the series
- * grows it says so, and once it is final it leaves the space empty, since
- * the value it would end on is shown as text beside it.
+ * left. Until there are MIN_SAMPLES values it draws an empty frame with a
+ * note in it: the chart appears during a hunt, it starts after three
+ * samples, or the hunt was too short for one. So the space never stands
+ * empty and nothing moves when the line appears.
  */
 export function Sparkline({ values, label, unit, done }: SparklineProps) {
   const [box, width] = useContainerWidth<HTMLDivElement>();
@@ -51,9 +52,9 @@ export function Sparkline({ values, label, unit, done }: SparklineProps) {
           <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
           {last !== undefined && <circle cx={x(n - 1)} cy={y(last)} r="2.5" fill="var(--accent)" />}
         </svg>
-      ) : done ? null : (
-        <p className="flex items-center text-xs text-muted" style={{ height: h }}>
-          The rate chart starts after three samples.
+      ) : (
+        <p className="flex items-center rounded-sm border border-dashed border-border px-3 text-xs text-muted" style={{ height: h }} data-testid="sparkline-empty">
+          {!done ? "The rate chart starts after three samples." : n === 0 ? "A rate chart appears here during a hunt." : "The hunt was too short for a rate chart."}
         </p>
       )}
     </div>
