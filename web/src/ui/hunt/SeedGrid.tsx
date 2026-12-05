@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, type Grid } from "../../engine/model/huntGrid.ts";
 import type { HuntLane } from "../../engine/sim/engine.ts";
 import type { Theme } from "../theme.ts";
@@ -115,11 +115,11 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
         })}
       </ol>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" data-testid="grid-legend">
-        <Swatch color="var(--border)" /> not run
-        <Swatch color={RAN} /> ran
-        <Swatch color="var(--accent)" /> ran in the last update
-        <Swatch color="var(--violation)" /> {grid.seedsPerCell === 1 ? "violating seed" : "cell holding the violating seed"}
-        <span className="num">1 cell = {grid.seedsPerCell === 1 ? "1 seed" : `${grid.seedsPerCell.toLocaleString("en-US")} seeds`}</span>
+        <Swatch color="var(--border)">not run</Swatch>
+        <Swatch color={RAN}>ran</Swatch>
+        <Swatch color="var(--accent)">ran in the last update</Swatch>
+        <Swatch color="var(--violation)">{grid.seedsPerCell === 1 ? "violating seed" : "cell holding the violating seed"}</Swatch>
+        <span className="num whitespace-nowrap">1 cell = {grid.seedsPerCell === 1 ? "1 seed" : `${grid.seedsPerCell.toLocaleString("en-US")} seeds`}</span>
       </p>
       {range !== null && foundSeed !== null && (
         <p className="text-xs text-muted" data-testid="grid-found-range">
@@ -134,8 +134,14 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
 
 const RAN = "color-mix(in srgb, var(--accent) 45%, transparent)";
 
-function Swatch({ color }: { readonly color: string }) {
-  return <span aria-hidden="true" className="-mr-2 inline-block h-3 w-2" style={{ background: color }} />;
+/** A legend entry: the swatch and its words never wrap apart. */
+function Swatch({ color, children }: { readonly color: string; readonly children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+      <span aria-hidden="true" className="inline-block h-3 w-2 shrink-0" style={{ background: color }} />
+      {children}
+    </span>
+  );
 }
 
 function RowCanvas({ grid, row, theme, width }: { readonly grid: Grid; readonly row: number; readonly theme: Theme; readonly width: number }) {

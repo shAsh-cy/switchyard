@@ -86,7 +86,7 @@ describe("views", () => {
       expect(q("time")).not.toMatch(/^0 ms$/);
       const fired = firedCounts(row);
       if (fired.length === 0) expect(q("caught")).toContain("none");
-      for (const f of fired) expect(q("caught")).toContain(`${f.code} x${String(f.count)}`);
+      for (const f of fired) expect(q("caught")).toContain(`${f.code} \u00d7${String(f.count)}`);
     }
     if (mutationTable.measured) {
       expect(status).toContain(`Measured on ${formatUtcDay(mutationTable.generated_at ?? "")} at commit ${(mutationTable.commit ?? "").slice(0, 12)}`);
@@ -199,6 +199,32 @@ describe("views", () => {
     warned.remove();
     const quiet = render(<HuntView preset={caught.id} />);
     expect(quiet.querySelector("[data-testid='hunt-undetected']")).toBeNull();
+  });
+
+  it("marks every undetected mutation as not detected wherever a view lists it, from the table alone", () => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const missed = mutationTable.mutations.filter((m) => mutationTable.measured && m.detected === 0).map((m) => m.id);
+    const how = render(<HowItWorks />);
+    const marked = [...how.querySelectorAll("li[data-testid^='inv-I'][data-undetected='true']")];
+    // One entry per invariant the mutation is expected to break, each with the gallery's chip and never a count.
+    expect(marked.map((li) => li.getAttribute("data-testid")?.replace(/^inv-I\d+-/, "")).sort()).toEqual(
+      mutationTable.mutations.filter((m) => missed.includes(m.id)).flatMap((m) => m.expected.map(() => m.id)).sort(),
+    );
+    for (const li of marked) {
+      expect(li.querySelector("[data-not-detected='true']")?.textContent).toBe("Not detected");
+      expect(li.textContent).not.toContain("expected");
+    }
+    how.remove();
+    for (const id of missed) {
+      if (!isMutationName(id)) continue;
+      const hunt = render(<HuntView preset={id} />);
+      expect(hunt.querySelector(`#hunt-mutation option[value='${id}']`)?.textContent).toMatch(/\(not detected\)$/);
+      expect(hunt.querySelector("[data-testid='hunt-mutation-info'] [data-not-detected='true']")).not.toBeNull();
+      expect(hunt.querySelector("[data-testid='hunt-undetected'] [data-not-detected='true']")).not.toBeNull();
+      hunt.remove();
+    }
+    const gallery = render(<BugGallery />);
+    for (const id of missed) expect(gallery.querySelector(`[data-testid='bug-${id}'] [data-not-detected='true']`)).not.toBeNull();
   });
 
   it("hunt draws one row per worker from the engine's lanes, with the violating seed", () => {

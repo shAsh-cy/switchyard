@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
-import { invariantName } from "../../engine/model/describe.ts";
+import { invariantLabel, invariantName } from "../../engine/model/describe.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import type { HuntStatus } from "../../engine/session/huntSession.ts";
 import { RATE_SAMPLES } from "../../engine/session/huntSession.ts";
 import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
-import { formatMs } from "../../engine/model/mutationFacets.ts";
+import { formatMs, undetected } from "../../engine/model/mutationFacets.ts";
+import { NotDetectedChip } from "../bugs/ChipKey.tsx";
 import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useEngineStatus, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
@@ -19,6 +20,13 @@ import { Sparkline } from "./Sparkline.tsx";
 export const HANDOFF_MS = 2500;
 
 const rows = new Map(mutationTable.mutations.map((m) => [m.id, m]));
+
+/** A mutation as the picker lists it; one that no measured search detected says so, as everywhere else. */
+export function mutationOption(m: MutationName): string {
+  const row = rows.get(m);
+  if (row === undefined) return m;
+  return undetected(mutationTable, row) ? `${m} ${row.title} (not detected)` : `${m} ${row.title}`;
+}
 
 function progressOf(status: HuntStatus): HuntProgress | null {
   return status.kind === "idle" || status.kind === "error" ? null : status.progress;
@@ -43,6 +51,8 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   const [profile, setProfile] = useState<Profile>("swarm");
   // The found hunt that this page will hand to the recorder unless the reader stays.
   const [handoff, setHandoff] = useState<HuntStatus | null>(null);
+  // The explanations and the mutation card, folded away below 768 px.
+  const [details, setDetails] = useState(false);
   const running = status.kind === "running";
   const caps = svc.engine.capabilities;
   const bundled = svc.engine.stories().filter((s) => s.profile === profile).length;
@@ -88,7 +98,6 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             Pick an injected bug. Every worker runs its own seeds through the simulator until an invariant breaks; the
             violating seed then opens in the recorder, frozen on the violation.
           </p>
-          <EngineNote state={engineStatus.state} kind={caps.kind} workers={caps.maxWorkers} bundled={bundled} profile={profile} />
           <form
             className="mt-4 flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
@@ -107,7 +116,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
               }}
             >
               {MUTATIONS.map((m) => (
-                <option key={m} value={m}>{m} {rows.get(m)?.title ?? ""}</option>
+                <option key={m} value={m}>{mutationOption(m)}</option>
               ))}
             </Select>
             <Select
@@ -130,41 +139,60 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
               <Button type="submit" variant="primary" icon="hunt" data-testid="hunt">Hunt</Button>
             )}
           </form>
-          {row !== undefined && mutationTable.measured && row.detected === 0 && (
-            <p className="mt-2 max-w-prose text-sm" data-testid="hunt-undetected">
-              <Status tone="warning">Never detected</Status>{" "}
+          {row !== undefined && undetected(mutationTable, row) && (
+            <p className="mt-3 flex max-w-prose flex-wrap items-center gap-x-2 gap-y-1 text-sm" data-testid="hunt-undetected">
+              <NotDetectedChip />
               <span className="text-muted">
                 No invariant caught {row.id} in {row.searches} measured searches, so this hunt will most likely run until you cancel it
                 or it reaches {HUNT_MAX_SEEDS.toLocaleString("en-US")} seeds.
               </span>
             </p>
           )}
-          <p id="hunt-profile-help" className="mt-2 text-sm text-muted">{profileDescriptions[profile]}.</p>
-          <p className="mt-1 text-sm text-muted" data-testid="hunt-workload">
-            {workload === null
-              ? "Each seed runs the simulator's default workload."
-              : `Each seed runs the workload of the bundled story "${workload.story.title}": ${describeWorkload(workload.workload)}.`}
-          </p>
+          {/* On a phone the details fold away, so the search is on the first screen. */}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="mt-3 md:hidden"
+            icon={details ? "chevron-up" : "chevron-down"}
+            aria-expanded={details}
+            aria-controls="hunt-details"
+            onClick={() => { setDetails(!details); }}
+            data-testid="hunt-details-toggle"
+          >
+            {details ? "Hide the details" : `Details: ${row?.id ?? mutation}, ${profile}, workers, workload`}
+          </Button>
+          <div id="hunt-details" className={details ? "" : "hidden md:block"}>
+            <EngineNote state={engineStatus.state} kind={caps.kind} workers={caps.maxWorkers} bundled={bundled} profile={profile} />
+            <p id="hunt-profile-help" className="mt-2 text-sm text-muted">{profileDescriptions[profile]}.</p>
+            <p className="mt-1 text-sm text-muted" data-testid="hunt-workload">
+              {workload === null
+                ? "Each seed runs the simulator's default workload."
+                : `Each seed runs the workload of the bundled story "${workload.story.title}": ${describeWorkload(workload.workload)}.`}
+            </p>
+          </div>
         </div>
         {row !== undefined && (
-          <Card as="aside" elevation={2} pad="md" aria-label={`About ${row.id}`} data-testid="hunt-mutation-info">
-            <p className="flex flex-wrap items-center gap-2">
-              <Chip tone="accent"><span className="num">{row.id}</span></Chip>
-              <span className="font-semibold">{row.title}</span>
-            </p>
-            <p className="mt-2 text-sm text-muted">{row.description}</p>
-            <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted">Should break</span>
-              {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
-            </p>
-            <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">
-              {!mutationTable.measured
-                ? "Not yet measured."
-                : row.detected === 0
-                  ? `Not detected in ${String(row.searches)} measured searches.`
-                  : `Measured: detected in ${String(row.detected)} of ${String(row.searches)} searches, a median of ${String(row.median_seeds ?? 0)} ${row.median_seeds === 1 ? "seed" : "seeds"} and ${formatMs(row.median_ms)}.`}
-            </p>
-          </Card>
+          <div className={details ? "" : "hidden md:block"}>
+            <Card as="aside" elevation={2} pad="md" aria-label={`About ${row.id}`} data-testid="hunt-mutation-info">
+              <p className="flex flex-wrap items-center gap-2">
+                <Chip tone="accent"><span className="num">{row.id}</span></Chip>
+                <span className="font-semibold">{row.title}</span>
+                {undetected(mutationTable, row) && <NotDetectedChip />}
+              </p>
+              <p className="mt-2 text-sm text-muted">{row.description}</p>
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                <span className="text-muted">Should break</span>
+                {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
+              </p>
+              <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">
+                {!mutationTable.measured
+                  ? "Not yet measured."
+                  : row.detected === 0
+                    ? `Not detected in ${String(row.searches)} measured searches.`
+                    : `Measured: detected in ${String(row.detected)} of ${String(row.searches)} searches, a median of ${String(row.median_seeds ?? 0)} ${row.median_seeds === 1 ? "seed" : "seeds"} and ${formatMs(row.median_ms)}.`}
+              </p>
+            </Card>
+          </div>
         )}
       </Card>
       {status.kind === "found" && (
@@ -295,7 +323,22 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
             </h2>
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
               <Stat label="Seed" value={v.seed.toString()} />
-              <Stat label="Invariant" value={v.invariant === null ? "unknown" : invariantName(v.invariant)} />
+              {/* The code is the stat; the name is a caption under it, so a long name never sets the card's width. */}
+              <Stat
+                label="Invariant"
+                value={
+                  v.invariant === null ? (
+                    "unknown"
+                  ) : (
+                    <>
+                      {invariantLabel(v.invariant)}{" "}
+                      <span className="block font-sans text-sm font-normal text-muted" data-testid="hunt-found-invariant-name">
+                        {invariantName(v.invariant).replace(/^I\d+\s*/, "")}
+                      </span>
+                    </>
+                  )
+                }
+              />
               <Stat label="Found by" value={lane >= 0 ? `worker ${String(lane + 1)}` : "the search"} />
               <Stat label="Seeds explored" value={status.progress.seedsExplored.toLocaleString("en-US")} />
             </dl>
