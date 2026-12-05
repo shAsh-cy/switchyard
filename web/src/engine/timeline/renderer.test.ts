@@ -319,6 +319,7 @@ describe("CanvasTimelineRenderer", () => {
     expect(sends.length).toBeGreaterThan(0);
   });
 
+  // The budget is the per-frame assertion below; the timeout only bounds the whole run on a loaded machine.
   it("renders a 100,000-event trace within a 60 fps frame budget while scrubbing", () => {
     const big = new TimelineModel(new BinaryTraceDecoder(benchmarkTrace(2800)));
     expect(big.length).toBeGreaterThanOrEqual(100_000);
@@ -360,5 +361,5 @@ describe("CanvasTimelineRenderer", () => {
     );
     expect(results.near).toBeLessThan(16.7);
     expect(results.far).toBeLessThan(16.7);
-  });
+  }, 60_000);
 });
