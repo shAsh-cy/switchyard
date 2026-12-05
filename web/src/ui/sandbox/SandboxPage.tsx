@@ -130,7 +130,8 @@ function CreateCard({ state }: { readonly state: SandboxState }) {
         <h2 className="text-md font-semibold">Create a sandbox</h2>
         <p className="mt-1 max-w-prose text-sm text-muted">
           A sandbox is a tenant of its own with two seeded accounts in each of three banks, an API key that is shown once,
-          and an expiry. Nothing is shared with other sandboxes, and all money is fake.
+          and an expiry. Each payment moves money between two of the banks, a payer bank and a payee bank, as in the
+          recorder. Nothing is shared with other sandboxes, and all money is fake.
         </p>
       </div>
       <Button
@@ -273,8 +274,11 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
             Send more than the balance
           </Button>
         </div>
-        <p id="amount-help" className="text-sm text-muted sm:col-span-2">
-          Insufficient funds is not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.
+        <p id="amount-help" className="text-sm text-muted sm:col-span-2" data-testid="amount-help">
+          The API takes amounts in paise, so{" "}
+          <span className="num">{paise === null || paise < 1 ? "500.00" : formatPaise(BigInt(paise))}</span> INR is sent as{" "}
+          <span className="num">&quot;amount&quot;:{paise === null || paise < 1 ? "50000" : String(paise)}</span>. Insufficient funds is
+          not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.
         </p>
       </form>
     </Card>

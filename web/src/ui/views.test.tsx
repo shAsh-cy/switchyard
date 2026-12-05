@@ -526,6 +526,10 @@ describe("views", () => {
     expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
     expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
     expect(el.querySelector("[data-testid='payee-error']")).toBeNull();
+    // The form's rupees and the API's paise are tied together where the amount is entered.
+    const amount = el.querySelector<HTMLInputElement>("#pay-amount")?.value ?? "";
+    const paise = String(Math.round(Number(amount) * 100));
+    expect(el.querySelector("[data-testid='amount-help']")?.textContent).toContain(`"amount":${paise}`);
     const payee = el.querySelector<HTMLSelectElement>("#pay-payee");
     if (payee === null) throw new Error("no payee field");
     act(() => {
