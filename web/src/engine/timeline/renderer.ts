@@ -236,6 +236,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private badges: readonly Badge[] = [];
   /** Flights of the last scene, for the in-flight dots. */
   private flights: readonly number[] = [];
+  private tickCache: { t0: number; nsPerPx: number; gutter: number; right: number; ticks: ReturnType<typeof timeTicks> } | null = null;
 
   constructor(ctx: CanvasRenderingContext2D, layers: (() => CanvasRenderingContext2D | null) | null = defaultLayer) {
     this.ctx = ctx;
@@ -596,7 +597,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   /** Round ticks for the window: TICK_GAP_PX apart, or closer (down to TICK_FLOOR_PX) to make MIN_TICKS. */
   private ticks(g: Geometry): ReturnType<typeof timeTicks> {
-    return timeTicks(g.t0, g.t0 + (g.right - g.gutter) * g.nsPerPx, g.nsPerPx, TICK_GAP_PX, MIN_TICKS, TICK_FLOOR_PX);
+    // The ruler is drawn on every frame; its ticks change only with the view.
+    const c = this.tickCache;
+    if (c !== null && c.t0 === g.t0 && c.nsPerPx === g.nsPerPx && c.gutter === g.gutter && c.right === g.right) return c.ticks;
+    const ticks = timeTicks(g.t0, g.t0 + (g.right - g.gutter) * g.nsPerPx, g.nsPerPx, TICK_GAP_PX, MIN_TICKS, TICK_FLOOR_PX);
+    this.tickCache = { t0: g.t0, nsPerPx: g.nsPerPx, gutter: g.gutter, right: g.right, ticks };
+    return ticks;
   }
 
   /**

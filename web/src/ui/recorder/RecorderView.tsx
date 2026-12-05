@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { sameRequest, type ReplayRequest } from "../../engine/sim/engine.ts";
 import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
@@ -21,8 +21,15 @@ import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
 import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
+import { formatAmountsIn } from "../../engine/model/units.ts";
 
 const TABLE_ID = "event-table";
+
+// The panes under the timeline re-render only when their own props change, and
+// they follow the playhead one render behind it (see useDeferredValue below).
+const LaggingInspector = memo(Inspector);
+const LaggingEventTable = memo(EventTable);
+const LaggingNarration = memo(NarrationList);
 const LEGEND_ID = "timeline-legend";
 
 export function RecorderView() {
@@ -108,7 +115,7 @@ export function RecorderView() {
               }
         }
       />
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+      <div id="recorder-picker" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} />
         {narrow && (
           <Button size="sm" icon={runOpen ? "chevron-up" : "chevron-down"} aria-expanded={runOpen} aria-controls="run-controls" onClick={() => { setRunOpen(!runOpen); }}>
@@ -135,7 +142,7 @@ export function RecorderView() {
         <ReadyRecorder
           key={status.run.id}
           run={status.run}
-          summary={stories.find((s) => s.id === currentStory)?.summary ?? null}
+          summary={summaryOf(stories.find((s) => s.id === currentStory))}
           onShareLink={shareLink}
           copied={share?.copied ?? false}
         />
@@ -159,6 +166,11 @@ export function RecorderView() {
       )}
     </div>
   );
+}
+
+/** A story's summary with its amounts grouped like every other amount in the recorder. */
+function summaryOf(story: StoryInfo | undefined): string | null {
+  return story === undefined ? null : formatAmountsIn(story.summary);
 }
 
 interface Frozen {
@@ -188,7 +200,11 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
   const allTraffic = useStore(allTrafficStore);
   const [legend, setLegend] = useState(() => window.matchMedia("(min-width: 1024px) and (min-height: 860px)").matches);
-  const lanes = useMemo(() => run.model.lanesFor(cursor.selectedTxn), [run, cursor.selectedTxn]);
+  // All traffic adds a lane for every bank the payment does not touch, so other payments show in full.
+  const lanes = useMemo(
+    () => (allTraffic ? run.model.lanesWithOthers(cursor.selectedTxn) : run.model.lanesFor(cursor.selectedTxn)),
+    [run, cursor.selectedTxn, allTraffic],
+  );
   const txn = cursor.selectedTxn;
   const captions = useMemo(() => (txn === null ? [] : narrate(run.decoder, run.index, txn)), [run, txn]);
   const current = captionIndexAt(captions, cursor.seq);
@@ -236,14 +252,27 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     if (explanation !== null) svc.announcer.set(`Violation at event ${explanation.seq}. ${explanation.text.headline}`);
   }, [svc.announcer, explanation]);
 
-  const goTo = (seq: number) => {
-    run.controller.seek(seq);
-    recorder.setFocus(seq);
-  };
-  const stepCaption = (i: number) => {
-    const c = captions[Math.max(0, Math.min(captions.length - 1, i))];
-    if (c !== undefined) goTo(c.seq);
-  };
+  const goTo = useCallback(
+    (seq: number) => {
+      run.controller.seek(seq);
+      recorder.setFocus(seq);
+    },
+    [run, recorder],
+  );
+  const stepCaption = useCallback(
+    (i: number) => {
+      const c = captions[Math.max(0, Math.min(captions.length - 1, i))];
+      if (c !== undefined) goTo(c.seq);
+    },
+    [captions, goTo],
+  );
+  // The timeline, transport, and caption follow every event at once. The
+  // inspector, the event table, and the story list render at a lower priority
+  // that React can interrupt, so a playback step never blocks the page for
+  // long; they catch up within a frame or two.
+  const laggingSeq = useDeferredValue(cursor.seq);
+  const laggingInspected = useDeferredValue(focus ?? cursor.seq);
+  const laggingCurrent = useDeferredValue(current);
 
   // Where the timeline starts on the page, so it can fill the rest of the first screen.
   const topRef = useRef<HTMLDivElement>(null);
@@ -257,8 +286,12 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       setViewportHeight(window.innerHeight);
     };
     measure();
+    // Only what sits above the timeline moves it: the header, a status banner,
+    // the evidence strip, and the story picker. Watching the whole page would
+    // measure again (a forced layout) whenever the inspector or the event table
+    // changed height during playback.
     const ro = new ResizeObserver(measure);
-    ro.observe(document.body);
+    for (const el of document.querySelectorAll("header, [data-testid='engine-status'], [data-testid='evidence'], #recorder-picker")) ro.observe(el);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
@@ -266,7 +299,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, []);
 
-  const inspected = focus ?? cursor.seq;
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => `${l.label} (${l.role})`).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
@@ -327,15 +359,18 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
-          <div className="flex flex-col items-start gap-2 sm:flex-row">
-            <div className="w-full min-w-0 sm:flex-1">
+          {/* On a phone the caption sticks to the bottom of the screen, above the tab bar, while
+              the timeline is in view, so stepping the story keeps the picture and its words together.
+              The row dissolves there (display: contents) so the caption can stick within the card. */}
+          <div className="flex items-start gap-2 max-sm:contents">
+            <div className="w-full min-w-0 sm:flex-1 max-sm:sticky max-sm:bottom-[calc(56px+env(safe-area-inset-bottom))] max-sm:z-10 max-sm:-mx-3 max-sm:bg-surface max-sm:px-3 max-sm:py-1">
               <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />
             </div>
             <Button
               size="sm"
               variant="ghost"
               icon={legend ? "chevron-up" : "chevron-down"}
-              className="sm:mt-2"
+              className="mt-2"
               aria-expanded={legend}
               aria-controls={LEGEND_ID}
               onClick={() => { setLegend(!legend); }}
@@ -369,17 +404,17 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
                   {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} steps</span>}
                 </h2>
                 {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
-                <NarrationList captions={captions} current={current} onStep={stepCaption} />
+                <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} />
               </Card>
             )}
           </div>
         </aside>
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
-        <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />
+        <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
-          <EventTable id={TABLE_ID} session={recorder} run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />
+          <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />
 
         </section>
       </div>

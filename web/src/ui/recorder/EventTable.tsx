@@ -35,14 +35,21 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
   const d = run.decoder;
   const total = d.length;
 
+  // The scroll offset as last reported by a scroll event. Reading scrollTop
+  // after each playback step would force a layout; this copy does not.
+  const scrolled = useRef(0);
+
   // Keep the current event in view as the playhead moves.
   useEffect(() => {
     const el = scrollRef.current;
     if (el === null || seq < 1) return;
     const y = (seq - 1) * ROW_H;
-    if (y < el.scrollTop || y + ROW_H > el.scrollTop + view) {
-      el.scrollTop = Math.max(0, y - view / 2);
-      setTop(el.scrollTop);
+    const at = scrolled.current;
+    if (y < at || y + ROW_H > at + view) {
+      const next = Math.max(0, y - view / 2);
+      el.scrollTop = next;
+      scrolled.current = next;
+      setTop(next);
     }
   }, [seq, view, ROW_H]);
 
@@ -58,7 +65,8 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
       className="ui-card overflow-auto"
       style={{ height: view }}
       onScroll={(e) => {
-        setTop(e.currentTarget.scrollTop);
+        scrolled.current = e.currentTarget.scrollTop;
+        setTop(scrolled.current);
       }}
       role="region"
       aria-label="Event table"
