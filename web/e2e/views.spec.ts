@@ -63,7 +63,7 @@ test("hunt: idle, mid-search, and a found violation that opens in the recorder",
   await page.getByTestId("hunt-stay").click();
   const found = page.getByTestId("hunt-found");
   await expect(found).toContainText(/I\d+ [a-z]/);
-  await expect(page.getByTestId("hunt-status")).toContainText("Violation found at seed");
+  await expect(page.getByTestId("hunt-status")).toContainText("Stopped at seed");
   await expect(page.locator("[data-testid^='worker-'] [data-tone='violation']").first()).toBeVisible();
   await page.waitForTimeout(3000);
   await expect(page).toHaveURL(/view=hunt/);

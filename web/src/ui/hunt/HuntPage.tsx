@@ -228,9 +228,10 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           )}
           {status.kind === "found" && (
             <p>
+              {/* The card above is headed "Violation found"; this line says why the search stopped. */}
               <Status tone="violation">
-                Violation found at seed {status.violation.seed.toString()}
-                {status.violation.invariant !== null && `: ${invariantName(status.violation.invariant)}`}
+                Stopped at seed {status.violation.seed.toString()}
+                {status.violation.invariant !== null && `, which broke ${invariantName(status.violation.invariant)}`}
               </Status>
             </p>
           )}

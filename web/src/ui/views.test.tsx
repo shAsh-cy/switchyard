@@ -330,7 +330,9 @@ describe("views", () => {
       const found = el.querySelector("[data-testid='hunt-found']")?.textContent ?? "";
       expect(found).toContain("14");
       expect(found).toContain("I3 atomicity");
-      expect(el.querySelector("[data-testid='hunt-status']")?.textContent).toBe("Violation found at seed 14: I3 atomicity");
+      // "Violation found" heads the found card; the status line says why the search stopped, so the phrase is not repeated.
+      expect(el.querySelector("[data-testid='hunt-status']")?.textContent).toBe("Stopped at seed 14, which broke I3 atomicity");
+      expect(el.textContent.split("Violation found").length - 1).toBeLessThanOrEqual(1);
       // A status set from outside a hunt started here is not handed off.
       expect(el.querySelector("[data-testid='hunt-stay']")).toBeNull();
       act(() => {
