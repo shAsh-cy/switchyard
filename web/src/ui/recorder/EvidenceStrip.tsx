@@ -17,12 +17,16 @@ function Value({ f }: { readonly f: Figure }) {
   );
 }
 
-/** One figure of the strip: the same label at every width, its value beside it. */
+/**
+ * One figure of the strip: the same label at every width. On a phone the
+ * three figures share one row, each its value over its label in small
+ * wrapping text; from sm up the label sits before the value on one line.
+ */
 function Item({ label, children, testId }: { readonly label: string; readonly children: ReactNode; readonly testId: string }) {
   return (
-    <div className="flex min-w-0 flex-col whitespace-nowrap sm:flex-row sm:items-baseline sm:gap-x-2" data-testid={testId}>
-      <dt className="ui-label mb-0">{label}</dt>
-      <dd className="num text-sm">{children}</dd>
+    <div className="flex min-w-0 flex-col-reverse justify-end sm:flex-row sm:items-baseline sm:gap-x-2 sm:whitespace-nowrap" data-testid={testId}>
+      <dt className="ui-label mb-0 text-[0.625rem] leading-tight sm:text-xs">{label}</dt>
+      <dd className="num whitespace-nowrap text-sm">{children}</dd>
     </div>
   );
 }
@@ -38,19 +42,19 @@ export interface EvidenceStripProps {
  * What the simulator has shown, read from the generated soak and mutation
  * reports (src/gen), and the one main action of the page. Before the soak
  * has run, its two figures are one muted line rather than two empty stats.
- * On a phone the strip is two short rows: the figures, then the action,
- * named in full, across the card.
+ * On a phone the strip is two short rows: the three figures side by side,
+ * then the action, named in full, across the card.
  */
 export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStripProps) {
   const soakMeasured = evidence.soakViolation || evidence.seedsClean.measured || evidence.events.measured;
   return (
     <Card
       pad="sm"
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:flex sm:flex-wrap sm:gap-x-6"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-6"
       aria-label="Evidence"
       data-testid="evidence"
     >
-      <dl className="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1">
+      <dl className="col-span-2 grid min-w-0 grid-cols-3 gap-x-3 sm:col-span-1 sm:flex sm:flex-wrap sm:items-baseline sm:gap-x-6 sm:gap-y-1">
         <Item label="Mutations caught" testId="evidence-mutations">
           <span className="font-semibold">{evidence.mutationsCaught}</span>
           <span className="text-muted"> of {evidence.mutationsTotal}</span>
