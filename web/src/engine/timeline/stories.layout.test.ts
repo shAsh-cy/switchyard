@@ -133,7 +133,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     const texts = r.texts.map((t) => t.text);
     if (stats.after > 0) expect(texts.some((t) => t.startsWith(`${String(stats.after)} more`))).toBe(true);
     // Arrows without room for a label are summarised.
-    if (stats.unlabelled > 0) expect(texts.some((t) => /^\+\d+ more$/.test(t))).toBe(true);
+    if (stats.unlabelled > 0) expect(texts.some((t) => /^\+\d+ unlabelled$/.test(t))).toBe(true);
   });
 
   it.each(SIZES)("opens a link to a later event with that event in view at $name px", (size) => {
@@ -157,7 +157,56 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       vp.ensureVisible(l.model.timeOf(seq));
       const { r } = draw(l, s, size, vp, { position: seq, playheadNs: l.model.timeOf(seq) });
       expectClear(r.texts, size.width, size.height);
+      const head = gutterFor(size.width) + vp.x(l.model.timeOf(seq));
+      for (const t of r.texts) {
+        // No label sits on the playhead line.
+        expect(head <= t.box.x - 1 || head >= t.box.x + t.box.w + 1, `${t.text} at event ${String(seq)}`).toBe(true);
+        // A chip names an event inside the window: nothing is pinned to an edge.
+        if (t.seq > 0 && l.d.kind(t.seq) === EventKind.EvTransition && !/earlier|more/.test(t.text)) {
+          const x = l.model.timeOf(t.seq);
+          expect(x, t.text).toBeGreaterThanOrEqual(vp.t0);
+          expect(x, t.text).toBeLessThanOrEqual(vp.t1);
+        }
+      }
     }
+  });
+});
+
+describe("the timeline on a phone", () => {
+  it("labels only the arrows nearest the playhead", () => {
+    const s = STORIES.find((x) => x.id === "timeout");
+    if (s === undefined) throw new Error("no timeout story");
+    const l = load(s);
+    const size = SIZES[1];
+    const fit = defaultFit(l.model, l.events, plotWidthFor(size.width));
+    if (fit === null) throw new Error("no fit");
+    const vp = viewport(l, size.width, fit[0], fit[1]);
+    for (const seq of l.events) {
+      vp.ensureVisible(l.model.timeOf(seq));
+      const { stats } = draw(l, s, size, vp, { position: seq, playheadNs: l.model.timeOf(seq) });
+      expect(stats.labels + stats.unlabelled).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
+describe("repeated messages", () => {
+  it("share one label with a count", () => {
+    const s = STORIES.find((x) => x.id === "timeout");
+    if (s === undefined) throw new Error("no timeout story");
+    const l = load(s);
+    const size = SIZES[0];
+    const fit = defaultFit(l.model, l.events, plotWidthFor(size.width));
+    if (fit === null) throw new Error("no fit");
+    const vp = viewport(l, size.width, fit[0], fit[1]);
+    const { r } = draw(l, s, size, vp, { position: 50, playheadNs: l.model.timeOf(50) });
+    const texts = r.texts.map((t) => t.text);
+    expect(texts.some((t) => / x\d+$/.test(t))).toBe(true);
+    // No two arrow labels close together read the same.
+    const arrows = r.texts.filter((t) => t.seq === 0 && !/unlabelled|more|earlier/.test(t.text));
+    for (const a of arrows) {
+      for (const b of arrows) if (a !== b && a.text === b.text) expect(Math.abs(a.box.x - b.box.x), a.text).toBeGreaterThan(150);
+    }
+
   });
 });
 
@@ -172,6 +221,54 @@ describe("the caught bug's freeze-frame", () => {
   const text = explainViolation(v, state, l.index);
   const steps = freezeSteps(l.d, narrate(l.d, l.index, s.focusTxn), l.index.causalChain(vseq), text.cites);
   const seqs = steps.map((x) => x.seq);
+  // The recorder highlights every link between the steps (Timeline).
+  const chain = l.index.linkingChain(seqs);
+
+  it("joins every step to the next by highlighted links", () => {
+    for (const q of seqs) expect(chain.has(q)).toBe(true);
+    // Every message whose delivery is on the chain was sent on it too, so the chain has no gaps.
+    for (const q of chain) {
+      if (l.d.kind(q) === EventKind.EvDeliver) expect(chain.has(l.d.causeSeq(q)), `delivery ${String(q)}`).toBe(true);
+    }
+  });
+
+  it.each(SIZES)("labels only its chain, and keeps each badge off the lines of other steps at $name px", (size) => {
+    const [a, b] = seqRange(l.model, { from: Math.min(...seqs), to: Math.max(...seqs) });
+    const vp = viewport(l, size.width, a, b);
+    const { r, stats } = draw(l, s, size, vp, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain });
+    // Chips name chain events only.
+    for (const t of r.texts) if (t.seq > 0 && l.d.kind(t.seq) === EventKind.EvTransition) expect(chain.has(t.seq), t.text).toBe(true);
+    // The chain's messages in view: each is labelled or counted.
+    const flights = [...l.model.flightsOf(s.focusTxn)].filter((i) => chain.has(l.model.flightSend[i] ?? 0) && chain.has(l.model.flightEnd[i] ?? 0));
+    expect(stats.labels + stats.unlabelled).toBe(flights.length);
+    if (size.name === "1366") expect(stats.unlabelled).toBe(0);
+    // A badge that sits on its own event is not crossed by another step's message there.
+    for (const badge of r.stepBadges) {
+      if (badge.ax !== undefined) continue;
+      const seq = steps.find((x) => x.n === badge.n)?.seq ?? 0;
+      const x = l.model.timeOf(seq);
+      for (const i of flights) {
+        const send = l.model.flightSend[i] ?? 0;
+        const end = l.model.flightEnd[i] ?? 0;
+        if (send === seq || end === seq) continue;
+        const t0 = l.model.timeOf(send);
+        const t1 = l.model.timeOf(end);
+        // Lines that pass the badge's lane at its time, within a badge's width.
+        const lanes = l.model.lanesFor(s.focusTxn);
+        const laneOf = (n: number) => lanes.findIndex((ln) => ln.nodes.includes(n));
+        const ya = laneOf(l.d.node(send));
+        const yb = laneOf(l.d.peer(send));
+        const yl = laneOf(l.d.node(seq));
+        if (t1 === t0 || Math.min(ya, yb) > yl || Math.max(ya, yb) < yl || ya === yb) continue;
+        const tAt = t0 + ((t1 - t0) * (yl - ya)) / (yb - ya);
+        // A message that starts or ends at the badge's event meets it there rather than crossing it.
+        if ((ya === yl && Math.abs(t0 - x) / vp.nsPerPx < 10) || (yb === yl && Math.abs(t1 - x) / vp.nsPerPx < 10)) continue;
+
+        expect(Math.abs(tAt - x) / vp.nsPerPx > 10, `badge ${String(badge.n)} on message ${String(send)}`).toBe(true);
+      }
+    }
+  });
+
 
   it.each(SIZES)("numbers its chain in order and labels it without overlaps at $name px", (size) => {
     const [a, b] = seqRange(l.model, { from: Math.min(...seqs), to: Math.max(...seqs) });
