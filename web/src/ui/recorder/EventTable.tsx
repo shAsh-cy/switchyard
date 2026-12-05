@@ -3,7 +3,7 @@ import { EventKind } from "../../gen/constants.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { describeEvent, withoutNode } from "../../engine/model/describe.ts";
 import { nodeName } from "../../engine/model/ids.ts";
-import { formatTimeNs } from "../../engine/model/units.ts";
+import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { TextButton } from "../components/index.ts";
 
 const ROW = 28;
@@ -133,12 +133,12 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
                 </td>
                 {stacked ? (
                   <td className="px-2 py-1 align-top">
-                    <span className="block truncate text-muted">{formatTimeNs(d.timeNs(s))}, {node}</span>
+                    <span className="block truncate text-muted">{formatAxisPoint(d.timeNs(s), run.model.endNs)}, {node}</span>
                     <span className="line-clamp-2 break-words" title={full}>{text}</span>
                   </td>
                 ) : (
                   <>
-                    <td className="truncate px-2">{formatTimeNs(d.timeNs(s))}</td>
+                    <td className="truncate px-2">{formatAxisPoint(d.timeNs(s), run.model.endNs)}</td>
                     <td className="truncate px-2">{node}</td>
                     <td className="truncate px-2" title={full}>{text}</td>
                   </>

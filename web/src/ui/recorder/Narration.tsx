@@ -37,18 +37,18 @@ export interface CaptionBarProps {
   readonly txn: bigint | null;
   /**
    * The event at the playhead; when playback has moved past the caption's own
-   * event, the caption says it is the last step so far and names its event.
+   * event, the caption names its event.
    */
   readonly seq?: number;
 }
 
 /**
  * The caption at the playhead, with buttons that step the playhead through
- * the payment's story. Between two steps (for example on another payment's
- * event, with all traffic drawn) the caption is the last step so far and
- * says so with its event number, so it never reads as the event the counter
- * shows. Every event number here is the same sequence number the counter,
- * the ledger, and the inspector show, written "event N".
+ * the payment's story. The step count and the playhead's event are in the
+ * one position readout under the timeline; between two steps the caption
+ * names its own event ("event 7:"), so it never reads as the event the
+ * readout shows. Every event number here is the same sequence number the
+ * readout, the ledger, and the inspector show, written "event N".
  */
 export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarProps) {
   const c = captions[current];
@@ -72,17 +72,13 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
             <Mark tone={c.tone} />
             {seq !== undefined && seq !== c.seq && (
               <span className="num shrink-0 self-center text-xs text-muted" data-testid="caption-at">
-                last step, event {c.seq}:
+                event {c.seq}:
               </span>
             )}
             <span className="min-w-0">{c.text}</span>
           </>
-
         )}
       </p>
-      <span className="num hidden text-xs text-muted sm:inline" data-testid="caption-count">
-        {n > 0 ? `${Math.max(0, current + 1)} / ${n}` : ""}
-      </span>
       <IconButton
         icon="chevron-right"
         label="Next step of the story"

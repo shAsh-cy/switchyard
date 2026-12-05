@@ -3,17 +3,22 @@ import type { TraceDecoder } from "../trace/decoder.ts";
 import { flagNames, invariantName, kindName, msgName, stateName } from "./describe.ts";
 import { accountLabel, msgStep, nodeName } from "./ids.ts";
 import { formatPaise, formatTimeNs } from "./units.ts";
+import { formatAxisPoint } from "../timeline/axis.ts";
 
 export type FieldRow = readonly [label: string, value: string];
 
 const hex = (v: bigint) => `0x${v.toString(16)}`;
 
-/** The fields of one record, named and decoded as TRACE_FORMAT.md describes for its kind. */
-export function eventFields(d: TraceDecoder, seq: number): FieldRow[] {
+/**
+ * The fields of one record, named and decoded as TRACE_FORMAT.md describes
+ * for its kind. With `unitMaxNs` (the run's end) the time is in the unit of
+ * the time axis, as everywhere else in the recorder.
+ */
+export function eventFields(d: TraceDecoder, seq: number, unitMaxNs?: number): FieldRow[] {
   const e = d.event(seq);
   const rows: FieldRow[] = [
     ["seq", String(seq)],
-    ["time", `${formatTimeNs(d.timeNs(seq))} (${e.time.toString()} ns)`],
+    ["time", `${unitMaxNs === undefined ? formatTimeNs(d.timeNs(seq)) : formatAxisPoint(d.timeNs(seq), unitMaxNs)} (${e.time.toString()} ns)`],
     ["kind", kindName(e.kind)],
     ["cause", e.cause === 0n ? "root" : `#${e.cause.toString()}`],
   ];

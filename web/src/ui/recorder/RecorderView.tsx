@@ -364,6 +364,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             zoomValue={zoom}
             allTraffic={allTraffic}
             onAllTraffic={(on) => { allTrafficStore.set(on); }}
+            step={txn === null ? null : { index: current, count: captions.length }}
             onFit={() => {
               recorder.zoom.set(DEFAULT_ZOOM);
               fitStore.update((n) => n + 1);

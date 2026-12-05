@@ -142,8 +142,8 @@ test("plays the bundled story within about a second while the simulator loads", 
     const page = await context.newPage();
     await page.goto("/");
     await page.waitForFunction(() => {
-      const t = document.querySelector("[data-testid='position']")?.textContent ?? "";
-      return t !== "" && !t.startsWith("event 0 /");
+      const seq = document.querySelector("[data-testid='position']")?.getAttribute("data-seq") ?? "0";
+      return seq !== "0";
     });
     const firstFrame = await pageNow(page);
     console.log(`time to first playing frame: ${firstFrame.toFixed(0)} ms after navigation start`);
@@ -170,7 +170,7 @@ test("replays a seed in WebAssembly, hunts a mutation, copies the link, and relo
   await page.getByLabel("Mutation").selectOption("none");
   await page.getByTestId("run").click();
   // Not a bundled run: only the Go simulator in WebAssembly can produce it.
-  await expect(page.getByTestId("position")).toContainText(`/ ${native.events} `, { timeout: 30_000 });
+  await expect(page.getByTestId("position")).toHaveAttribute("data-events", String(native.events), { timeout: 30_000 });
   await expect(page).toHaveURL(/seed=42&profile=lossy/);
   await expect(page.getByTestId("engine-status")).toHaveAttribute("data-state", "ready");
 
@@ -188,7 +188,8 @@ test("replays a seed in WebAssembly, hunts a mutation, copies the link, and relo
 
   await page.getByTestId("step-to-cause").click();
   const cause = violation(bug).cause;
-  await expect(page.getByTestId("position")).toContainText(`event ${cause} / ${bug.events}`);
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", String(cause));
+  await expect(page.getByTestId("position")).toHaveAttribute("data-events", String(bug.events));
   await page.getByTestId("share").click();
   const link = await page.getByTestId("share-link").inputValue();
   const w = bug.workload;
@@ -210,7 +211,7 @@ test("replays a seed in WebAssembly, hunts a mutation, copies the link, and relo
 test("a link to a seed that only WebAssembly can run reloads to the same frame", async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto("/?seed=42&profile=lossy&at=500");
-  await expect(page.getByTestId("position")).toContainText("event 500 /", { timeout: 30_000 });
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "500", { timeout: 30_000 });
   const before = await position(page);
   await page.getByRole("tab", { name: "Event" }).click();
   const fields = await page.getByTestId("event-fields").textContent();
@@ -243,11 +244,11 @@ test("measures hunt throughput in the browser", async ({ page }) => {
 test("keyboard: space plays, arrows step, slash focuses the seed, ? opens the sheet", async ({ page }) => {
   const clean = story("clean");
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=10&txn=${clean.focusTxn}`);
-  await expect(page.getByTestId("position")).toContainText("event 10 /");
+  await expect(page.getByTestId("position")).toContainText(/\bevent 10,/);
   await page.locator("body").press("ArrowRight");
-  await expect(page.getByTestId("position")).toContainText("event 11 /");
+  await expect(page.getByTestId("position")).toContainText(/\bevent 11,/);
   await page.locator("body").press("Shift+ArrowRight");
-  await expect(page.getByTestId("position")).not.toContainText("event 11 /");
+  await expect(page.getByTestId("position")).not.toContainText(/\bevent 11,/);
   await page.locator("body").press("/");
   await expect(page.getByLabel("Seed", { exact: true })).toBeFocused();
   // Typing "?" into the seed field must not open the sheet; outside it, it does.
@@ -376,7 +377,7 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       // By keyboard: on a phone the fixed bottom navigation can sit over the button after scrolling.
       await first.focus();
       await page.keyboard.press("Enter");
-      await expect(page.getByTestId("position")).toContainText(`event ${target} /`);
+      await expect(page.getByTestId("position")).toHaveAttribute("data-seq", target);
     }
   }
 });

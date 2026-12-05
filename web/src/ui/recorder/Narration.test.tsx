@@ -42,8 +42,12 @@ describe("CaptionBar", () => {
     expect(at(render(<CaptionBar captions={captions} current={1} onStep={() => undefined} txn={1n} seq={9} />))).toBeNull();
   });
 
-  it("says the caption is the last step so far, and names its event, between two steps", () => {
-    expect(at(render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />))).toBe("last step, event 7:");
+  it("names the step's event, without a second counter, between two steps", () => {
+    const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
+    expect(at(el)).toBe("event 7:");
+    // The step count is in the position readout only.
+    expect(el.querySelector("[data-testid='caption-count']")).toBeNull();
+    expect(el.textContent).not.toMatch(/\d+ \/ \d+|last step/);
   });
 });
 
