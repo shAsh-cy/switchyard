@@ -86,7 +86,8 @@ describe("curlLog", () => {
     expect(curlLog([{ ...create, status: 201 }, { ...create, status: 429 }]).map((e) => [e.rejected, e.count])).toEqual([[true, 1], [false, 1]]);
     expect(curlLog([{ ...get("a"), status: null }])[0]?.rejected).toBe(true);
     // In flight: no outcome yet.
-    expect(curlLog([get("a")])[0]).toEqual({ command: curlLog([get("a")])[0]?.command, count: 1, pinned: false, rejected: false });
+    const inFlight = curlLog([get("a")])[0];
+    expect(inFlight).toEqual({ command: inFlight?.command, display: inFlight?.command, count: 1, pinned: false, rejected: false });
   });
 });
 

@@ -4,7 +4,6 @@ import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.
 import { invariantLabel, invariantName } from "../../engine/model/describe.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import type { HuntStatus } from "../../engine/session/huntSession.ts";
-import { RATE_SAMPLES } from "../../engine/session/huntSession.ts";
 import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
 import { formatMs, undetected } from "../../engine/model/mutationFacets.ts";
@@ -214,7 +213,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
           <Stat label="Seeds/s" value={(rates.at(-1) ?? progress?.seedsPerSecond ?? 0).toFixed(1)} />
           <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">
-            <Sparkline values={rates} slots={RATE_SAMPLES} label="Seeds per second over the last samples" />
+            <Sparkline values={rates} unit="/s" done={status.kind !== "running"} label="Seeds per second over the hunt" />
           </div>
         </dl>
         {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
@@ -306,6 +305,8 @@ function EngineNote({ state, kind, workers, bundled, profile }: { readonly state
 function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extract<HuntStatus, { kind: "found" }>; readonly pending: boolean; readonly onOpen: () => void; readonly onStay: () => void }) {
   const v = status.violation;
   const lane = status.progress.lanes?.findIndex((l) => l.found === v.seed) ?? -1;
+  // Other workers can hit a higher violating seed before the search stops; the lowest is reported.
+  const others = (status.progress.lanes ?? []).flatMap((l, i) => (l.found === null || l.found === v.seed ? [] : [{ worker: i + 1, seed: l.found }]));
   const ref = useRef<HTMLDivElement>(null);
   // On a phone the card starts below the fold, under the explanation: bring it into view once.
   useEffect(() => {
@@ -319,6 +320,7 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
           <div className="min-w-0 flex-1">
             <h2 id="hunt-found-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
               <Status tone="violation">Violation found</Status>
+              <span aria-hidden="true" className="text-muted">|</span>
               <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
             </h2>
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
@@ -339,9 +341,15 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
                   )
                 }
               />
-              <Stat label="Found by" value={lane >= 0 ? `worker ${String(lane + 1)}` : "the search"} />
+              <Stat label="Found by" value={<span className="font-sans text-base font-semibold">{lane >= 0 ? `Worker ${String(lane + 1)}` : "The search"}</span>} />
               <Stat label="Seeds explored" value={status.progress.seedsExplored.toLocaleString("en-US")} />
             </dl>
+            {others.length > 0 && (
+              <p className="mt-3 text-sm text-muted" data-testid="hunt-found-others">
+                {others.map((o) => `Worker ${String(o.worker)} also hit seed ${o.seed.toString()}`).join("; ")}. The search reports the
+                lowest violating seed.
+              </p>
+            )}
           </div>
           <div className="flex flex-col items-start gap-2">
             <div className="flex flex-wrap gap-2">

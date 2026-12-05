@@ -37,6 +37,16 @@ function spanFrom(model: FitSource, events: readonly number[], from: number, to:
 }
 
 /**
+ * The whole payment, from its first event to its last that is not trailing
+ * idle time (see paymentFit), however dense: what "Fit the payment" shows.
+ * Null for a payment without events.
+ */
+export function wholeFit(model: FitSource, events: readonly number[]): [number, number] | null {
+  const range = paymentFit(events, (s) => isIdle(model.decoder.kind(s)));
+  return range === null ? null : [model.timeOf(range.from), model.timeOf(range.to)];
+}
+
+/**
  * The time range a selected payment opens on, for a plot `plotPx` wide:
  * the whole payment (without trailing idle deadlines, see paymentFit) when
  * it can be drawn legibly, else its opening, as long as readableSpan allows.

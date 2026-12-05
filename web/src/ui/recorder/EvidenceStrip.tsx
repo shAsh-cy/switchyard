@@ -20,7 +20,7 @@ function Value({ f }: { readonly f: Figure }) {
 /** One figure of the strip: the same label at every width, its value beside it. */
 function Item({ label, children, testId }: { readonly label: string; readonly children: ReactNode; readonly testId: string }) {
   return (
-    <div className="flex min-w-0 items-baseline gap-x-2 whitespace-nowrap" data-testid={testId}>
+    <div className="flex min-w-0 flex-col whitespace-nowrap sm:flex-row sm:items-baseline sm:gap-x-2" data-testid={testId}>
       <dt className="ui-label mb-0">{label}</dt>
       <dd className="num text-sm">{children}</dd>
     </div>
@@ -36,19 +36,26 @@ export interface EvidenceStripProps {
 
 /**
  * What the simulator has shown, read from the generated soak and mutation
- * reports (src/gen), and the one main action of the page. The soak's two
- * figures keep their places before the soak has run, each saying it is not
- * yet measured.
+ * reports (src/gen), and the one main action of the page. Before the soak
+ * has run, its two figures are one muted line rather than two empty stats.
+ * On a phone the strip is two short lines, with the action beside the
+ * mutation count.
  */
 export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStripProps) {
+  const soakMeasured = evidence.soakViolation || evidence.seedsClean.measured || evidence.events.measured;
   return (
-    <Card pad="sm" className="flex flex-wrap items-center gap-x-6 gap-y-2" aria-label="Evidence" data-testid="evidence">
-      <dl className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-6 gap-y-1">
+    <Card
+      pad="sm"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 sm:flex sm:flex-wrap sm:gap-x-6"
+      aria-label="Evidence"
+      data-testid="evidence"
+    >
+      <dl className="flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1">
         <Item label="Mutations caught" testId="evidence-mutations">
           <span className="font-semibold">{evidence.mutationsCaught}</span>
           <span className="text-muted"> of {evidence.mutationsTotal}</span>
         </Item>
-        {evidence.soakViolation ? (
+        {!soakMeasured ? null : evidence.soakViolation ? (
           <Item label="Seeds searched" testId="evidence-seeds">
             <Status tone="violation">soak found a violation</Status>
           </Item>
@@ -57,14 +64,21 @@ export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStri
             <Value f={evidence.seedsClean} />
           </Item>
         )}
-        <Item label="Events simulated" testId="evidence-events">
-          <Value f={evidence.events} />
-        </Item>
+        {soakMeasured && (
+          <Item label="Events simulated" testId="evidence-events">
+            <Value f={evidence.events} />
+          </Item>
+        )}
       </dl>
       {onWatchBug !== null && (
-        <Button variant="primary" icon="play" className="w-full sm:w-auto" onClick={onWatchBug} data-testid="watch-bug">
-          Watch a bug get caught
+        <Button variant="primary" icon="play" className="sm:order-last sm:ml-auto" aria-label="Watch a bug get caught" onClick={onWatchBug} data-testid="watch-bug">
+          <span>Watch a bug<span className="hidden sm:inline"> get caught</span></span>
         </Button>
+      )}
+      {!soakMeasured && (
+        <p className="col-span-2 text-xs text-muted sm:text-sm" data-testid="evidence-soak">
+          Soak search: not yet measured
+        </p>
       )}
     </Card>
   );

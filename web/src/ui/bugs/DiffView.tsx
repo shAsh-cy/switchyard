@@ -39,7 +39,13 @@ export function DiffView({ diff, label }: { readonly diff: string; readonly labe
       <figcaption className="sr-only">{label}</figcaption>
       <pre className="overflow-x-auto rounded-sm border border-border bg-bg py-2 text-xs leading-5" data-testid="diff">
         {lines.map((l, i) => (
-          <span key={i} className="block min-w-max pr-3" style={{ background: `var(${LINE_BG[l.kind]})` }} data-kind={l.kind}>
+          // File and hunk headers wrap, so their function name is never cut; code lines scroll.
+          <span
+            key={i}
+            className={l.kind === "file" || l.kind === "hunk" ? "block pr-3 whitespace-pre-wrap [overflow-wrap:anywhere]" : "block min-w-max pr-3"}
+            style={{ background: `var(${LINE_BG[l.kind]})` }}
+            data-kind={l.kind}
+          >
             <span className="inline-block w-6 text-center select-none" style={{ color: `var(${SIGN_COLOR[l.kind]})` }} aria-hidden={l.kind === "context"}>
               {l.sign === " " ? "" : l.sign}
             </span>

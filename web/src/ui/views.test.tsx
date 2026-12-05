@@ -159,6 +159,26 @@ describe("views", () => {
     const diff = el.querySelector(`[data-testid='detail-${row.id}'] [data-testid='diff']`);
     expect(diff?.querySelectorAll("[data-kind='add'], [data-kind='del']").length).toBeGreaterThan(0);
     expect(diff?.querySelectorAll("[data-token='keyword']").length).toBeGreaterThan(0);
+    expect(el.querySelector(`[data-testid='toggle-${row.id}']`)?.textContent).toBe("Hide diff");
+  });
+
+  it("bug gallery draws a detection bar only for a bug some searches missed, and states a miss once", () => {
+    const el = render(<BugGallery />);
+    for (const m of mutationTable.mutations) {
+      const bar = el.querySelector(`[data-testid='detection-${m.id}']`)?.getAttribute("data-bar") ?? null;
+      expect(bar, m.id).toBe(m.detected === m.searches ? null : "true");
+    }
+    const missed = mutationTable.mutations.find((m) => m.detected === 0);
+    if (missed === undefined) return;
+    act(() => {
+      el.querySelector<HTMLButtonElement>(`[data-testid='toggle-${missed.id}']`)?.click();
+    });
+    // The reason is written once, in the undetected callout; the row's detail points to it.
+    const reason = el.querySelector(`[data-testid='reason-${missed.id}']`)?.textContent ?? "";
+    expect(reason.length).toBeGreaterThan(0);
+    const detail = el.querySelector(`[data-testid='detail-reason-${missed.id}']`)?.textContent ?? "";
+    expect(detail).not.toContain(reason);
+    expect(el.querySelector(`[data-testid='detail-reason-${missed.id}'] a`)?.getAttribute("href")).toBe("#missed-title");
   });
 
   it("hunt announces state changes, not counters", () => {
@@ -248,6 +268,14 @@ describe("views", () => {
     expect(rows[1]?.getAttribute("data-explored")).toBe("5");
     expect(rows[1]?.textContent).toContain("seeds 2, 5, 8, ...");
     expect(rows[1]?.querySelector("[data-tone='violation']")?.textContent).toBe("seed 14");
+    // When a second worker also hits a violation, the found card names it beside the lowest seed.
+    const replay = { request: { seed: 14n, profile: "swarm" as const, mutations: ["M04" as const] }, trace: new ArrayBuffer(0), focusTxn: null };
+    const twoFound = [lane(0, 4, null), lane(1, 5, 14n), lane(2, 6, 18n)];
+    act(() => {
+      svc.hunt.status.set({ kind: "found", request, progress: { seedsExplored: 15, seedsPerSecond: 40, workers: 3, elapsedMs: 300, lanes: twoFound }, replay, violation: { seed: 14n, invariant: 3 } });
+    });
+    expect(el.querySelector("[data-testid='hunt-found']")?.textContent).toContain("Worker 2");
+    expect(el.querySelector("[data-testid='hunt-found-others']")?.textContent).toBe("Worker 3 also hit seed 18. The search reports the lowest violating seed.");
   });
 
   it("hunt shows the found seed and invariant, and stays when asked", () => {
@@ -429,6 +457,44 @@ describe("views", () => {
     expect(states[2]?.textContent).toContain("+2.00 s");
     expect(states[2]?.textContent).toContain("timer CreditDeadline");
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
+  });
+
+  it("sandbox names accounts by label, marks a payee equal to the payer, and wraps long curl commands", () => {
+    const sandbox = new SandboxSession({ baseUrl: "http://x", fetch: () => Promise.resolve(new Response("{}", { status: 200 })) });
+    const accounts = [
+      { id: "acc_0000000000000001", bank: "bank1" as const, label: "bank1 savings", available: 1_000_000 },
+      { id: "acc_0000000000000002", bank: "bank2" as const, label: "bank2 savings", available: 1_000_000 },
+    ];
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    act(() => {
+      sandbox.state.set({
+        ...sandbox.state.get(),
+        sandbox: { sandbox_id: "sbx_1", api_key: "sk_sbx_1", expires_at: "2026-01-02T00:00:00Z", accounts },
+        accounts,
+        calls: [
+          { method: "POST", url: "http://x/v1/payments?wait=5s", headers: { Authorization: "Bearer k", "Idempotency-Key": "k1" }, body: '{"payer":"acc_0000000000000001"}', status: 202 },
+        ],
+        payment: { id: "txn_1", status: "COMPLETED", payer: accounts[0]?.id ?? "", payee: accounts[1]?.id ?? "", amount: 100, created_at: "2026-01-01T00:00:00Z", transitions: [] },
+      });
+    });
+    const rows = [...el.querySelectorAll("[data-testid='accounts'] tbody tr")];
+    expect(rows[0]?.textContent).toContain("bank1 savings");
+    expect(rows[0]?.textContent).toContain("acc_0000000000000001");
+    expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
+    expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
+    expect(el.querySelector("[data-testid='payee-error']")).toBeNull();
+    const payee = el.querySelector<HTMLSelectElement>("#pay-payee");
+    if (payee === null) throw new Error("no payee field");
+    act(() => {
+      // React tracks the element's own value setter; the prototype's makes it see a change.
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
+      set?.call(payee, "acc_0000000000000001");
+      payee.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(payee.getAttribute("aria-invalid")).toBe("true");
+    expect(payee.getAttribute("aria-describedby")).toBe("payee-error");
+    expect(el.querySelector("#payee-error")?.textContent).toBe("Payer and payee must differ.");
   });
 
   it("how it works links each transition a bundled story takes to that story in the recorder", async () => {

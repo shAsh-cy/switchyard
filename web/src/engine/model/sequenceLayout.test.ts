@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { happyPath, isNote, PARTICIPANTS } from "./sequence.ts";
-import { SEQ_MAX_WIDTH, SEQ_MIN_WIDTH, monoWidth, sequenceLayout } from "./sequenceLayout.ts";
+import { SEQ_MAX_WIDTH, monoWidth, sequenceLayout, sequenceMinWidth } from "./sequenceLayout.ts";
 
 const items = happyPath();
 
 describe("sequenceLayout", () => {
-  it.each([280, 304, 334, 600, 880, 1300])("keeps every head and label inside a %i px container", (w) => {
+  it.each([280, 304, 334, 600, 880, 1300])("keeps every head and label inside the drawing for a %i px container", (w) => {
     const l = sequenceLayout(w, items);
-    expect(l.width).toBeLessThanOrEqual(Math.max(w, SEQ_MIN_WIDTH));
+    expect(l.width).toBeLessThanOrEqual(Math.max(w, sequenceMinWidth(items)));
     for (const h of l.heads) {
       expect(h.x - h.w / 2).toBeGreaterThanOrEqual(0);
       expect(h.x + h.w / 2).toBeLessThanOrEqual(l.width);
@@ -19,19 +19,33 @@ describe("sequenceLayout", () => {
     }
   });
 
-  it.each([280, 304, 600, 880])("never overlaps two heads in the same row at %i px", (w) => {
+  it.each([280, 304, 600, 880])("puts the heads in one row without overlaps at %i px", (w) => {
     const l = sequenceLayout(w, items);
     for (let i = 1; i < l.heads.length; i++) {
-      const prev = l.heads.slice(0, i).filter((h) => h.y === l.heads[i]?.y).at(-1);
+      const prev = l.heads[i - 1];
       const cur = l.heads[i];
       if (prev === undefined || cur === undefined) continue;
+      expect(cur.y).toBe(prev.y);
       expect(prev.x + prev.w / 2).toBeLessThan(cur.x - cur.w / 2);
     }
   });
 
-  it("alternates the heads on two rows only when the lanes are too close", () => {
-    expect(sequenceLayout(304, items).staggered).toBe(true);
-    expect(sequenceLayout(880, items).staggered).toBe(false);
+  it.each([280, 304, 600, 880])("keeps every message label off the lifelines beyond its arrow at %i px", (w) => {
+    const l = sequenceLayout(w, items);
+    for (const r of l.rows) {
+      if (isNote(r.item)) continue;
+      const half = monoWidth(r.item.label) / 2;
+      for (const h of l.heads) {
+        // The arrow itself crosses the lifelines between its ends.
+        if (h.x >= Math.min(r.x1, r.x2) && h.x <= Math.max(r.x1, r.x2)) continue;
+        expect(h.x < r.labelX - half || h.x > r.labelX + half).toBe(true);
+      }
+    }
+  });
+
+  it("is wider than a phone's container, which scrolls it, and fits a desktop one", () => {
+    expect(sequenceLayout(304, items).width).toBeGreaterThan(304);
+    expect(sequenceLayout(880, items).width).toBe(880);
   });
 
   it("orders the lanes as the participants and stops growing at the maximum width", () => {

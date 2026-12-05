@@ -299,7 +299,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, []);
 
-  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => `${l.label} (${l.role})`).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
   const below = legend ? 256 : 216;
@@ -346,10 +346,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             onPick={goTo}
           />
           </div>
-          {/* On a phone the caption sits directly under the timeline, so the picture and
-              the words describing it fit on one screen while stepping the story. */}
-          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />}
-          <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />
+          {/* On a phone the transport and the caption sit directly under the timeline, so
+              the picture, its controls, and the words describing it fit on the first screen. */}
+          {!narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
           <Transport
             run={run}
             cursor={cursor}
@@ -362,6 +361,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
+          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />}
+          {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
+
           <div className="flex items-start gap-2">
             {!narrow && (
               <div className="min-w-0 flex-1">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LabelPlacer, layoutBadges, overlaps, segmentHitsBox } from "./labels.ts";
+import { LabelPlacer, layoutBadges, moveOffLines, overlaps, segmentHitsBox, type Box } from "./labels.ts";
 
 describe("segmentHitsBox", () => {
   const box = { x: 10, y: 10, w: 20, h: 10 };
@@ -108,5 +108,31 @@ describe("layoutBadges", () => {
     );
     for (const b of out) expect(b.x + r).toBeLessThanOrEqual(500);
     expect(out[0]?.x).not.toBe(out[1]?.x);
+  });
+});
+
+describe("moveOffLines", () => {
+  const r = 8;
+  const bounds = { x: 0, y: 0, w: 500, h: 300 };
+  // A line along y = 100, which badge 2 does not belong to.
+  const line = { x0: 0, y0: 100, x1: 500, y1: 100 };
+  const crossed = (b: Box, n: number) => n === 2 && segmentHitsBox(line, b);
+
+  it("moves a badge off a line it does not belong to, with a leader back to its event", () => {
+    const out = moveOffLines(
+      [
+        { x: 200, y: 100, n: 2 },
+        { x: 300, y: 100, n: 3 },
+      ],
+      r,
+      crossed,
+      bounds,
+    );
+    const moved = out.find((b) => b.n === 2);
+    expect(moved?.ax).toBe(200);
+    expect(moved?.ay).toBe(100);
+    expect(segmentHitsBox(line, { x: (moved?.x ?? 0) - r, y: (moved?.y ?? 0) - r, w: 2 * r, h: 2 * r })).toBe(false);
+    // A badge that is not crossed stays on its event.
+    expect(out.find((b) => b.n === 3)).toEqual({ x: 300, y: 100, n: 3 });
   });
 });

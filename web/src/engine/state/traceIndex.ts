@@ -93,6 +93,23 @@ export class TraceIndex {
     return chain;
   }
 
+  /**
+   * The events that join a set of steps (a freeze-frame's): each step's
+   * causal chain back to the earliest step, so every message between two
+   * steps is part of the set even when the steps cite events off one chain.
+   */
+  linkingChain(steps: readonly number[]): Set<number> {
+    const first = Math.min(...steps);
+    const out = new Set<number>();
+    for (const s of steps) {
+      for (const c of this.causalChain(s)) {
+        if (c < first || out.has(c)) break;
+        out.add(c);
+      }
+    }
+    return out;
+  }
+
   /** The violation at or after `seq` that playback would stop on, or null. */
   violationIn(fromExclusive: number, toInclusive: number): number | null {
     const v = this.violations[upperBound(this.violations, fromExclusive)];

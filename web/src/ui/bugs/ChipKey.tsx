@@ -35,12 +35,12 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
     <ul className={`${layout} text-xs text-muted`} aria-label="Chip key" data-testid="chip-key">
       <li className={item}>
         <span className="shrink-0"><Chip tone="accent">{chip("I8")}</Chip></span>
-        <span>expected to break, fired first in n of {searches} searches</span>
+        <span><span className="font-semibold text-text">Expected</span> to break: fired first in n of {searches} searches.</span>
       </li>
       <li className={item}>
         {!how && <span className="shrink-0">also</span>}
         <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
-        <span>not expected, fired first in n of {searches} searches</span>
+        <span><span className="font-semibold text-text">Not expected</span>: fired first in n of {searches} searches.</span>
       </li>
       {how && (
         <>

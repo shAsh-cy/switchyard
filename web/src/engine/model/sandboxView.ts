@@ -1,4 +1,4 @@
-import { curlFor, failed, type AccountSummary, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
+import { curlDisplay, curlFor, failed, type AccountSummary, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
 import { formatPaise } from "./units.ts";
 
 /**
@@ -65,7 +65,10 @@ export function formatOffset(ms: number): string {
 }
 
 export interface CurlEntry {
+  /** The command on one line, for comparing calls. */
   readonly command: string;
+  /** The command as shown and copied: long ones broken into lines with backslash continuations. */
+  readonly display: string;
   /** Consecutive identical calls with the same outcome shown once. */
   readonly count: number;
   /** The latest payment request, shown first whatever came after it. */
@@ -87,7 +90,7 @@ export function curlLog(calls: readonly LoggedCall[]): CurlEntry[] {
   const pinned = pinIndex < 0 ? null : newest[pinIndex];
   const rest = pinIndex < 0 ? newest : newest.filter((_, i) => i !== pinIndex);
   const entry = (c: LoggedCall, isPinned: boolean): CurlEntry => {
-    const e = { command: curlFor(c), count: 1, pinned: isPinned, rejected: failed(c) };
+    const e = { command: curlFor(c), display: curlDisplay(c), count: 1, pinned: isPinned, rejected: failed(c) };
     return c.status === undefined ? e : { ...e, status: c.status };
   };
   const out: CurlEntry[] = pinned === null || pinned === undefined ? [] : [entry(pinned, true)];
@@ -113,10 +116,14 @@ export const scenarioNames: Readonly<Record<Scenario, string>> = {
   credit_result_lost: "Credit reply lost",
 };
 
-/** "bank1 savings (9,500.00)": the label, with the bank only when the label does not already name it. */
+/** "bank1 savings": the label, with the bank only when the label does not already name it. */
+export function accountLabel(a: AccountSummary): string {
+  return a.label.startsWith(a.bank) ? a.label : `${a.bank} ${a.label}`;
+}
+
+/** "bank1 savings (9,500.00)": the account's label and its available balance. */
 export function accountOption(a: AccountSummary): string {
-  const name = a.label.startsWith(a.bank) ? a.label : `${a.bank} ${a.label}`;
-  return `${name} (${formatPaise(BigInt(a.available))})`;
+  return `${accountLabel(a)} (${formatPaise(BigInt(a.available))})`;
 }
 
 /** The first account in another bank than the payer's, so the default payment crosses banks. */

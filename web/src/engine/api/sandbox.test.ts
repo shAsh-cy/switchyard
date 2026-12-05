@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { ApiError, SandboxApi, curlFor, type ApiCall, type FetchFn, type Payment } from "./sandbox.ts";
+import { ApiError, SandboxApi, curlDisplay, curlFor, type ApiCall, type FetchFn, type Payment } from "./sandbox.ts";
 import { paymentTxn, transitionsTrace } from "./transitionsTrace.ts";
 
 const payment = (status: Payment["status"], states: Payment["transitions"][number]["state"][]): Payment => ({
@@ -77,6 +77,28 @@ describe("curlFor", () => {
       `curl -sS -X POST -H "Authorization: Bearer $SWITCHYARD_API_KEY" -H 'Idempotency-Key: k'\\''1' -d '{"amount":100}' 'http://localhost:8080/v1/payments?wait=5s'`,
     );
     expect(cmd).not.toContain("sk_sbx_secret");
+  });
+
+  it("breaks a long command into one option per line with backslash continuations", () => {
+    const call: ApiCall = {
+      method: "POST",
+      url: "http://localhost:8080/v1/payments?wait=5s",
+      headers: { Authorization: "Bearer sk_sbx_secret", "Idempotency-Key": "k1" },
+      body: '{"amount":100}',
+    };
+    expect(curlDisplay(call)).toBe(
+      [
+        "curl -sS -X POST \\",
+        `  -H "Authorization: Bearer $SWITCHYARD_API_KEY" \\`,
+        "  -H 'Idempotency-Key: k1' \\",
+        `  -d '{"amount":100}' \\`,
+        "  'http://localhost:8080/v1/payments?wait=5s'",
+      ].join("\n"),
+    );
+    // Joining the continuations gives back the one-line command.
+    expect(curlDisplay(call).replaceAll(" \\\n  ", " ")).toBe(curlFor(call));
+    const short: ApiCall = { method: "GET", url: "http://x/healthz", headers: {} };
+    expect(curlDisplay(short)).toBe(curlFor(short));
   });
 });
 

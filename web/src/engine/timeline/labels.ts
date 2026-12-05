@@ -195,6 +195,40 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
   return out.sort((a, b) => a.n - b.n);
 }
 
+/**
+ * Moves each badge that sits on its own point (no leader) but over a line it
+ * does not belong to (`crossed`) to the first clear spot around the point,
+ * with its point kept as (ax, ay) for a leader line. A spot is clear when no
+ * foreign line crosses it, it lies inside `bounds`, and it keeps off every
+ * other badge. A badge with no clear spot stays where it is.
+ */
+export function moveOffLines(badges: readonly Badge[], r: number, crossed: (b: Box, n: number) => boolean, bounds: Box): Badge[] {
+  const out = [...badges];
+  const box = (x: number, y: number): Box => ({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
+  const d = 2 * r + 6;
+  const offsets: readonly (readonly [number, number])[] = [
+    [0, -d],
+    [0, d],
+    [-d, -d],
+    [d, -d],
+    [-d, d],
+    [d, d],
+    [-d - 4, 0],
+    [d + 4, 0],
+  ];
+  out.forEach((b, i) => {
+    if (b.ax !== undefined || !crossed(box(b.x, b.y), b.n)) return;
+    for (const [dx, dy] of offsets) {
+      const c = box(b.x + dx, b.y + dy);
+      if (c.x < bounds.x || c.y < bounds.y || c.x + c.w > bounds.x + bounds.w || c.y + c.h > bounds.y + bounds.h) continue;
+      if (crossed(c, b.n) || out.some((o, j) => j !== i && overlaps(c, box(o.x, o.y), 2))) continue;
+      out[i] = { x: b.x + dx, y: b.y + dy, n: b.n, ax: b.x, ay: b.y };
+      return;
+    }
+  });
+  return out;
+}
+
 function merged(a: BadgeGroup, b: BadgeGroup): BadgeGroup {
   const members = [...a.members, ...b.members];
   return { y: a.y, members, centre: members.reduce((s, m) => s + m.x, 0) / members.length };
