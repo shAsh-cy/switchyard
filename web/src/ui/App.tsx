@@ -10,7 +10,7 @@ import { RecorderView } from "./recorder/RecorderView.tsx";
 import { SandboxView } from "./sandbox/SandboxView.tsx";
 import { useServices } from "./services.ts";
 import { SHORTCUTS, shortcutFor } from "./shortcuts.ts";
-import { BottomSheet, Chip, Icon, IconButton, Kbd, type IconName } from "./components/index.ts";
+import { BottomSheet, Chip, Icon, IconButton, Kbd, Shape, type IconName } from "./components/index.ts";
 
 /** Short labels below 1024 px; below 768 px the links become a bottom tab bar that fits one line from 360 px. */
 const NAV: readonly { view: View; label: string; short: string; icon: IconName }[] = [
@@ -111,6 +111,7 @@ export function App() {
             </ul>
           </nav>
           <div className="ml-auto flex items-center gap-1">
+            <EngineIndicator />
             <IconButton
               icon="help"
               label="Keyboard shortcuts"
@@ -178,29 +179,43 @@ function Logo() {
   );
 }
 
+/**
+ * The simulator's routine status (loading, ready) as a small mark in the
+ * header; the full sentence is its accessible text and its title. Failures
+ * get the banner under the header instead (EngineBanner).
+ */
+function EngineIndicator() {
+  const { engine } = useServices();
+  const s = useEngineStatus(engine);
+  if (s.state !== "loading" && s.state !== "ready") return null;
+  const ready = s.state === "ready";
+  const label = ready ? "Simulator ready" : "Loading the simulator";
+  const detail = ready ? s.detail : "The bundled recorded traces play while the WebAssembly simulator loads.";
+  return (
+    <p className="flex items-center gap-1.5 px-2 text-xs text-muted" data-testid="engine-status" data-state={s.state} title={detail}>
+      <Shape tone={ready ? "ok" : "muted"} size={8} />
+      <span className="sr-only sm:not-sr-only">{label}</span>
+      <span className="sr-only">. {detail}</span>
+    </p>
+  );
+}
+
+/** A banner under the header, only when the simulator is not available as normal. */
 function EngineBanner() {
   const { engine } = useServices();
   const s = useEngineStatus(engine);
+  if (s.state !== "wasm-failed" && s.state !== "fixture-only") return null;
   return (
-    <div className="border-b border-border bg-surface-2" data-testid="engine-status" data-state={s.state}>
+    <div className="border-b border-border bg-surface-2" data-testid="engine-status" data-state={s.state} role="status">
       <p className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-x-2 gap-y-1 px-4 py-1 text-xs">
         {s.state === "wasm-failed" ? (
           <>
             <Chip tone="violation" shape>WASM failed to load</Chip>
             <span className="text-muted">{s.error}. Showing the bundled recorded traces instead; replaying other seeds and hunting are unavailable.</span>
           </>
-        ) : s.state === "fixture-only" ? (
-          <>
-            <Chip tone="warning" shape>Fixture engine</Chip> <span className="text-muted">{s.detail}</span>
-          </>
-        ) : s.state === "loading" ? (
-          <>
-            <Chip tone="muted" shape>Loading the simulator</Chip>
-            <span className="text-muted">The bundled recorded traces play while the WebAssembly simulator loads.</span>
-          </>
         ) : (
           <>
-            <Chip tone="ok" shape>Simulator ready</Chip> <span className="text-muted">{s.detail}</span>
+            <Chip tone="warning" shape>Fixture engine</Chip> <span className="text-muted">{s.detail}</span>
           </>
         )}
       </p>
