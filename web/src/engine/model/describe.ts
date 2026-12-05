@@ -115,8 +115,8 @@ export function describeEvent(d: TraceDecoder, seq: number): string {
   switch (d.kind(seq)) {
     case EventKind.EvTransition: {
       // Every state machine's zero state means the node had no record of the payment yet.
-      const from = d.stateFrom(seq) === SwitchState.SwitchNone ? "(no state)" : stateName(d.stateFrom(seq));
-      return `${node} txn ${d.txn(seq)}: ${from} to ${stateName(d.stateTo(seq))}`;
+      if (d.stateFrom(seq) === SwitchState.SwitchNone) return `${node} records txn ${d.txn(seq)} as ${stateName(d.stateTo(seq))}`;
+      return `${node} txn ${d.txn(seq)}: ${stateName(d.stateFrom(seq))} to ${stateName(d.stateTo(seq))}`;
     }
     case EventKind.EvPosting: {
       const step = postingStep(d.msg(seq));
