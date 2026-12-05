@@ -50,3 +50,58 @@ Costs:
 - Fitting does more work per payment (choosing breaks), once per fit, not
   per frame.
 - A message crossing a break has no continuous line between its ends.
+
+## Amended 2026-12-05
+
+The fifth design review found that equal-width segments starved the
+bursts that carry the story, that a message crossing a break read as two
+unrelated stubs, that a crash and restart could fall inside an "idle"
+break, and that labels drifted far from their arrows. The axis and the
+layout change as follows; the parts above that these replace no longer
+hold.
+
+- Segment widths follow content. Each segment between two breaks gets
+  width in proportion to the events it holds that carry labels (in a
+  freeze-frame, the chain's events), and at least room for its widest
+  label (and, at 1366 px, for the label of a message that leaves it across
+  a break); a segment of one instant gets a short linear span. Time stays
+  linear inside a segment. The least widths take at most half the plot.
+  This holds for every fit, desktop and phone (`warp.ts` `allotWidths`).
+- Outside the fitted extent the axis runs at gain 1, so panning past the
+  payment shows real time, not a stretched copy of its last segment.
+- A break never holds a node-down or partition period of the payment's
+  nodes, an event of the selected payment, or the playhead's event. A
+  node-down band is labelled with its node and length ("switch down,
+  36 ms") and the crash is marked where it happens.
+- At most one break per 80 px of plot (50 px in a freeze-frame), so a
+  phone's ruler keeps stretches wide enough for ticks.
+- A message that crosses a break is one arrow: solid in the segments,
+  dashed across each break, labelled once near its sender with how long
+  it was in flight ("Credit, delayed 1.02 s"). This replaces the two
+  stubs; the last cost listed above no longer applies.
+- Ticks: one unit and one precision per ruler; a segment of one instant
+  gets a tick at its instant; the ruler keeps at least three ticks, with
+  labels clear of the breaks.
+- Break notes read "0.24 s idle", every note of an axis in one unit and
+  one precision.
+
+The layout rules, tested on every story fixture at 1366 px (890 x 300)
+and 390 px (338 x 318) in `stories.layout.test.ts`:
+
+1. No label overlaps another label, a chip, a step badge, a glyph, or an
+   arrow other than its own.
+2. A leader is at most 24 px and crosses no other arrow; a label lies
+   within 24 px of its own arrow. A label without such a place is counted
+   in a "+N unlabelled" note.
+3. State chips along a lane read in time order.
+4. A break holds idle time only (above).
+5. At 1366 px every arrow of a payment of at most 40 events is labelled;
+   in a freeze-frame every arrow of the causal chain is, at both sizes.
+6. A message across a break is one arrow from its send, labelled when
+   rule 5 asks.
+7. The ruler keeps at least three ticks, none repeated.
+8. Step badges keep clear of each other and of the violation's diamond.
+
+On a phone the default view fits the whole selected payment, and an
+arrow's label may sit on its own line or over a break's zigzag, on an
+opaque pill, when the segments leave no room beside it.
