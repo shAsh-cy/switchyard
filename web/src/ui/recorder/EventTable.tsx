@@ -79,10 +79,11 @@ export function EventTable({ id, session, run, seq, selectedTxn, height: view = 
             <col />
           </colgroup>
         ) : (
+          // Narrow number, time, and node columns: the event text is what needs the width.
           <colgroup>
-            <col style={{ width: "5.5rem" }} />
-            <col style={{ width: "7rem" }} />
-            <col style={{ width: "5rem" }} />
+            <col style={{ width: "4rem" }} />
+            <col style={{ width: "5.75rem" }} />
+            <col style={{ width: "4rem" }} />
             <col />
           </colgroup>
         )}

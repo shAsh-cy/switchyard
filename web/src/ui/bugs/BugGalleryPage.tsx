@@ -57,7 +57,7 @@ function Codes({ codes }: { readonly codes: readonly string[] }) {
 }
 
 /** The columns of the table, shared by its header and its rows. */
-const COLUMNS = "md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,12rem)_5.5rem_6rem_9.5rem] xl:grid-cols-[minmax(0,1fr)_11rem_minmax(0,14rem)_6rem_6.5rem_10rem]";
+const COLUMNS = "md:grid-cols-[minmax(0,1fr)_9rem_minmax(0,12rem)_5.5rem_6rem_9.5rem] xl:grid-cols-[minmax(0,1fr)_11rem_minmax(0,14rem)_6rem_6.5rem_11.5rem]";
 
 /** The name of an invariant code: "I3" is "I3 atomicity". */
 const codeName = (code: string) => invariantName(Number(code.slice(1)));

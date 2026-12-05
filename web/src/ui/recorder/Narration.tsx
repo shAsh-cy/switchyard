@@ -35,10 +35,17 @@ export interface CaptionBarProps {
   readonly current: number;
   readonly onStep: (i: number) => void;
   readonly txn: bigint | null;
+  /** The event at the playhead; when it is not the caption's own event, the caption says which event it is. */
+  readonly seq?: number;
 }
 
-/** The caption at the playhead, with buttons that step the playhead through the payment's story. */
-export function CaptionBar({ captions, current, onStep, txn }: CaptionBarProps) {
+/**
+ * The caption at the playhead, with buttons that step the playhead through
+ * the payment's story. Between two steps (for example on another payment's
+ * event, with all traffic drawn) the caption is the last step so far and
+ * names its event, so it never reads as the event the counter shows.
+ */
+export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarProps) {
   const c = captions[current];
   const n = captions.length;
   return (
@@ -58,8 +65,14 @@ export function CaptionBar({ captions, current, onStep, txn }: CaptionBarProps) 
         ) : (
           <>
             <Mark tone={c.tone} />
+            {seq !== undefined && seq !== c.seq && (
+              <span className="num shrink-0 self-center text-xs text-muted" data-testid="caption-at">
+                at #{c.seq}
+              </span>
+            )}
             <span className="min-w-0">{c.text}</span>
           </>
+
         )}
       </p>
       <span className="num hidden text-xs text-muted sm:inline" data-testid="caption-count">

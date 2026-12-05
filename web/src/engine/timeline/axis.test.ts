@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { EventKind } from "../../gen/constants.ts";
-import { formatAxisTime, niceStep, timeTicks } from "./axis.ts";
+import { formatAxisPoint, formatAxisTime, formatSpan, niceStep, timeTicks } from "./axis.ts";
 import { wholeFit } from "./fit.ts";
 import { LabelPlacer, clampInto, overlaps } from "./labels.ts";
-import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, paymentFit, seqRange, zoomStep } from "./viewport.ts";
+import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, seqRange, zoomStep } from "./viewport.ts";
+import { TimeWarp } from "./warp.ts";
 
 const MS = 1_000_000;
 const S = 1_000_000_000;
@@ -54,6 +55,41 @@ describe("time axis ticks", () => {
 
   it("returns no ticks for an empty or inverted window", () => {
     expect(timeTicks(10, 5, 1, 100).ticks).toEqual([]);
+  });
+
+  it("formats a point in the ruler's unit and a span to about two digits", () => {
+    expect(formatAxisPoint(358.998 * MS, 1.4 * S)).toBe("0.359 s");
+    expect(formatAxisPoint(46.346 * MS, 75 * MS)).toBe("46.346 ms");
+    expect(formatSpan(1956 * MS)).toBe("2.0 s");
+    expect(formatSpan(447 * MS)).toBe("0.45 s");
+    expect(formatSpan(36.2 * MS)).toBe("36 ms");
+    expect(formatSpan(4.24 * MS)).toBe("4.2 ms");
+  });
+});
+
+describe("an axis with breaks", () => {
+  const warp = new TimeWarp(
+    [
+      { from: 100 * MS, to: 2 * S },
+      { from: 2.05 * S, to: 3 * S },
+    ],
+    5 * MS,
+  );
+
+  it("is linear outside its breaks, compresses each break to its width, and inverts", () => {
+    expect(warp.u(50 * MS)).toBe(50 * MS);
+    expect(warp.u(2 * S) - warp.u(100 * MS)).toBeCloseTo(5 * MS);
+    expect(warp.u(2.05 * S) - warp.u(2 * S)).toBeCloseTo(50 * MS);
+    expect(warp.u(3 * S) - warp.u(2.05 * S)).toBeCloseTo(5 * MS);
+    let last = -Infinity;
+    for (let t = 0; t <= 4 * S; t += 7 * MS) {
+      const u = warp.u(t);
+      expect(u).toBeGreaterThan(last);
+      last = u;
+      expect(warp.t(u)).toBeCloseTo(t, 0);
+    }
+    expect(warp.breakAt(1 * S)).toEqual(warp.breaks[0]);
+    expect(warp.breakAt(2.02 * S)).toBeNull();
   });
 });
 
@@ -165,21 +201,29 @@ describe("fitting a payment or a freeze-frame", () => {
   const times = [10 * S, 10 * S + 3 * MS, 10 * S + 6 * MS, 12 * S, 12 * S + 3 * MS];
   const model = { timeOf: (seq: number) => times[seq - 1] ?? 0 };
 
-  it("fits a payment up to its last event that is not trailing idle time", () => {
-    const timers = new Set([40, 50]);
-    const isTimer = (s: number) => timers.has(s);
-    expect(paymentFit([3, 7, 12, 40, 50], isTimer)).toEqual({ from: 3, to: 12 });
-    // A timer that something follows stays inside: it is part of the story.
-    expect(paymentFit([3, 40, 45], isTimer)).toEqual({ from: 3, to: 45 });
-    expect(paymentFit([40, 50], isTimer)).toEqual({ from: 40, to: 40 });
-    expect(paymentFit([], isTimer)).toBeNull();
+  it("fits a whole payment with its idle gap cut by an axis break, so both bursts get room", () => {
+    // Seq 4 is a timer firing 2 s after the exchange; the rest are sends.
+    const source = { decoder: { kind: (s: number) => (s === 4 ? EventKind.EvTimer : EventKind.EvSend) }, timeOf: model.timeOf };
+    const fit = wholeFit(source, [1, 2, 3, 4, 5], 1000);
+    if (fit === null) throw new Error("no fit");
+    expect(fit.warp.breaks).toHaveLength(1);
+    const b = fit.warp.breaks[0];
+    expect(b?.from).toBeGreaterThan(10 * S + 6 * MS);
+    expect(b?.to).toBeLessThan(12 * S);
+    expect(fit.from).toBe(fit.warp.u(10 * S));
+    expect(fit.to).toBe(fit.warp.u(12 * S + 3 * MS));
+    const v = new TimelineViewport(fit.warp.u(0), fit.warp.u(20 * S));
+    v.setWidth(1000);
+    v.fit(fit.from, fit.to);
+    // Each burst spans a readable width: its 3 ms hops are tens of pixels apart, not one.
+    expect(v.x(fit.warp.u(10 * S + 3 * MS)) - v.x(fit.warp.u(10 * S))).toBeGreaterThan(50);
+    expect(v.x(fit.warp.u(12 * S + 3 * MS)) - v.x(fit.warp.u(12 * S))).toBeGreaterThan(50);
+    expect(wholeFit(source, [], 1000)).toBeNull();
   });
 
-  it("fits a whole payment however dense, without its trailing idle time", () => {
-    // Seq 5 is a timer firing after the payment ended; the rest are sends.
-    const source = { decoder: { kind: (s: number) => (s === 5 ? EventKind.EvTimer : EventKind.EvSend) }, timeOf: model.timeOf };
-    expect(wholeFit(source, [1, 2, 3, 4, 5])).toEqual([10 * S, 12 * S]);
-    expect(wholeFit(source, [])).toBeNull();
+  it("keeps an evenly spread payment on a linear axis", () => {
+    const even = { decoder: { kind: () => EventKind.EvSend }, timeOf: (s: number) => s * 3 * MS };
+    expect(wholeFit(even, [1, 2, 3, 4, 5, 6, 7, 8], 1000)?.warp.breaks).toEqual([]);
   });
 
   it("orders the times of a range's ends", () => {

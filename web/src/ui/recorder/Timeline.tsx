@@ -4,8 +4,9 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { defaultFit, wholeFit } from "../../engine/timeline/fit.ts";
-import { FIT_ZOOM, TimelineViewport, clampZoom, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
+import { chainFit, defaultFit, wholeFit, type ViewFit } from "../../engine/timeline/fit.ts";
+import { FIT_ZOOM, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
+import { TimeWarp } from "../../engine/timeline/warp.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
 
@@ -70,6 +71,7 @@ export function Timeline(props: TimelineProps) {
   const lanesRef = useRef(lanes);
   const redrawRef = useRef<(() => void) | null>(null);
   const fitRef = useRef<((r: SeqRange) => void) | null>(null);
+  const refitRef = useRef<(() => void) | null>(null);
   const fitToRef = useRef(fitTo);
   const [unsupported, setUnsupported] = useState(false);
 
@@ -111,6 +113,16 @@ export function Timeline(props: TimelineProps) {
     let anchor: number | null = null;
     let chainSeq: number | ReadonlyMap<number, number> | null = null;
     let chainSet: ReadonlySet<number> | null = null;
+    /** The time axis of the current fit: breaks where the payment (or a freeze-frame's chain) is idle. */
+    let warp = TimeWarp.IDENTITY;
+    const apply = (fit: ViewFit) => {
+      warp = fit.warp;
+      vp.setBounds(warp.u(model.startNs), warp.u(model.endNs));
+      vp.fit(fit.from, fit.to);
+    };
+    const linear = (from: number, to: number) => {
+      apply({ warp: TimeWarp.IDENTITY, from, to });
+    };
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
     /**
@@ -123,14 +135,14 @@ export function Timeline(props: TimelineProps) {
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      const range = events === null ? null : whole ? wholeFit(model, events) : defaultFit(model, events, vp.plotWidth, f.seq);
+      const range = events === null ? null : whole ? wholeFit(model, events, vp.plotWidth) : defaultFit(model, events, vp.plotWidth, f.seq);
       if (range !== null) {
-        vp.fit(range[0], range[1]);
+        apply(range);
       } else if (model.length <= SMALL_RUN) {
-        vp.fit(model.startNs, model.endNs);
+        linear(model.startNs, model.endNs);
       } else {
         const s = Math.max(1, f.seq);
-        vp.fit(model.timeOf(s - AROUND), model.timeOf(s + AROUND));
+        linear(model.timeOf(s - AROUND), model.timeOf(s + AROUND));
       }
       lastPosition = Number.NaN;
     };
@@ -152,7 +164,7 @@ export function Timeline(props: TimelineProps) {
         if (events !== null && events.length > 0) {
           target = Math.max(model.timeOf(events[0] ?? 1), Math.min(model.timeOf(events.at(-1) ?? 1), playheadNs));
         }
-        vp.ensureVisible(target);
+        vp.ensureVisible(warp.u(target));
         lastPosition = position;
       }
       const fseq = focus.get();
@@ -169,6 +181,7 @@ export function Timeline(props: TimelineProps) {
         playheadNs,
         t0: vp.t0,
         nsPerPx: vp.nsPerPx,
+        warp,
         lanes: lanesRef.current,
         selectedTxn: f.selectedTxn,
         paymentEvents: events,
@@ -188,11 +201,19 @@ export function Timeline(props: TimelineProps) {
       if (pending === 0) pending = requestAnimationFrame(draw);
     };
     redrawRef.current = schedule;
+    // A freeze-frame fits its chain, first step to last, with the idle stretches between the chain's events cut.
     fitRef.current = (r: SeqRange) => {
-      const [a, b] = seqRange(model, r);
+      const frozen = stepsRef.current;
+      const links = frozen === null || frozen.size === 0 ? new Set<number>() : index.linkingChain([...frozen.keys()]);
+      const chainSeqs = [...links, r.from, r.to].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
+      const fit = chainFit(model, chainSeqs, vp.plotWidth);
       base = zoom.get();
-      vp.fit(a, b);
+      if (fit !== null) apply(fit);
       lastPosition = Number.NaN;
+      schedule();
+    };
+    refitRef.current = () => {
+      refit();
       schedule();
     };
     const resize = () => {
@@ -209,7 +230,8 @@ export function Timeline(props: TimelineProps) {
     if (fitToRef.current !== null) fitRef.current(fitToRef.current);
 
     const onZoom = () => {
-      const plotX = anchor ?? Math.max(0, Math.min(vp.plotWidth, vp.x(viewRef.current?.playheadNs ?? vp.t0)));
+      const head = viewRef.current?.playheadNs;
+      const plotX = anchor ?? Math.max(0, Math.min(vp.plotWidth, head === undefined ? 0 : vp.x(warp.u(head))));
       vp.setZoom((FIT_ZOOM * zoom.get()) / base, plotX);
       anchor = null;
       schedule();
@@ -314,7 +336,7 @@ export function Timeline(props: TimelineProps) {
       // A picked event, from a list or a freeze-frame step, comes into view.
       focus.subscribe(() => {
         const s = focus.get();
-        if (s !== null && s >= 1) vp.ensureVisible(model.timeOf(s), 0.04, 0.5);
+        if (s !== null && s >= 1) vp.ensureVisible(warp.u(model.timeOf(s)), 0.04, 0.5);
         schedule();
       }),
       chain.subscribe(schedule),
@@ -343,6 +365,7 @@ export function Timeline(props: TimelineProps) {
       rendererRef.current = null;
       redrawRef.current = null;
       fitRef.current = null;
+      refitRef.current = null;
     };
   }, [model, index, controller, focus, chain, zoom, theme, allTraffic, fit, animate, visible]);
 
@@ -350,8 +373,11 @@ export function Timeline(props: TimelineProps) {
   const fitFrom = fitTo?.from ?? 0;
   const fitUntil = fitTo?.to ?? 0;
   useEffect(() => {
+    const was = fitToRef.current;
     fitToRef.current = fitFrom > 0 ? { from: fitFrom, to: fitUntil } : null;
     if (fitToRef.current !== null) fitRef.current?.(fitToRef.current);
+    // Leaving a freeze-frame, the payment's own view comes back: its axis breaks fit the payment, not the chain.
+    else if (was !== null) refitRef.current?.();
   }, [fitFrom, fitUntil]);
 
 

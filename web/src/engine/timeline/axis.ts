@@ -33,6 +33,11 @@ const UNITS: readonly Unit[] = [
   { ns: Duration.Nanosecond, suffix: "ns" },
 ];
 
+/** The suffix of the unit labels of a window reaching `maxNs` are in: "s", "ms", "us", or "ns". */
+export function unitSuffix(maxNs: number): string {
+  return unitFor(maxNs).suffix;
+}
+
 /** The unit for labels of a window that reaches `maxNs`: the largest unit not above it. */
 function unitFor(maxNs: number): Unit {
   const abs = Math.abs(maxNs);
@@ -56,6 +61,26 @@ export function formatAxisTime(ns: number, stepNs: number, maxNs: number = ns): 
   return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
 }
 
+/**
+ * Formats a point in time, such as the playhead, in the unit a ruler
+ * reaching `maxNs` labels its ticks in, to a thousandth of that unit:
+ * "0.359 s" beside ticks in seconds, "46.346 ms" beside ticks in
+ * milliseconds.
+ */
+export function formatAxisPoint(ns: number, maxNs: number = ns): string {
+  const unit = unitFor(Math.max(Math.abs(ns), Math.abs(maxNs)));
+  return `${(ns / unit.ns).toFixed(3)} ${unit.suffix}`;
+}
+
+/** Formats a length of time to about two significant digits: "2.0 s", "0.45 s", "36 ms", "4.2 ms". */
+export function formatSpan(ns: number): string {
+  const unit = unitFor(ns);
+  const v = ns / unit.ns;
+  // Hundreds of milliseconds read in seconds, as the ruler does.
+  if (unit.ns === Duration.Millisecond && v >= 100) return `${(ns / Duration.Second).toFixed(2)} s`;
+  return `${v.toFixed(v >= 10 ? 0 : 1)} ${unit.suffix}`;
+}
+
 /** The next smaller round step: 5 to 2, 2 to 1, 1 to 0.5 of the decade. */
 function smallerStep(step: number): number {
   const decade = 10 ** Math.floor(Math.log10(step) + 1e-9);
@@ -69,9 +94,18 @@ function smallerStep(step: number): number {
  * they never repeat and read as round numbers. When that leaves fewer than
  * `minTicks` ticks, the step shrinks through the 1-2-5 sequence while the
  * ticks stay at least `floorPx` apart, so a short window still gets a
- * readable ruler.
+ * readable ruler. Labels are in the unit for `unitMaxNs`, so the stretches
+ * of an axis with breaks can share one unit.
  */
-export function timeTicks(fromNs: number, toNs: number, nsPerPx: number, minGapPx: number, minTicks = 1, floorPx = minGapPx): { step: number; ticks: Tick[] } {
+export function timeTicks(
+  fromNs: number,
+  toNs: number,
+  nsPerPx: number,
+  minGapPx: number,
+  minTicks = 1,
+  floorPx = minGapPx,
+  unitMaxNs = toNs,
+): { step: number; ticks: Tick[] } {
   let step = niceStep(nsPerPx * minGapPx);
   const ticks: Tick[] = [];
   if (!(toNs >= fromNs)) return { step, ticks };
@@ -85,7 +119,7 @@ export function timeTicks(fromNs: number, toNs: number, nsPerPx: number, minGapP
   const last = Math.floor(toNs / step);
   for (let i = first; i <= last; i++) {
     const ns = i * step;
-    ticks.push({ ns, label: formatAxisTime(ns, step, toNs) });
+    ticks.push({ ns, label: formatAxisTime(ns, step, unitMaxNs) });
   }
   return { step, ticks };
 }
