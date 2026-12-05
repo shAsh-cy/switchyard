@@ -88,12 +88,12 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
               breaks; the table shows which check caught each bug, and how quickly.
             </p>
           </div>
-          {/* Three columns at every width; on a phone a label may take two lines rather than one stat a row of its own, and the values align at the bottom. */}
+          {/* Three columns at every width, each label one word on one line, so the values share a baseline on a phone too. */}
           {t.measured && (
-            <dl className="grid grid-cols-[repeat(3,auto)] items-end justify-start gap-x-6 gap-y-2 [&_dd]:whitespace-nowrap sm:[&_dt]:whitespace-nowrap" data-testid="gallery-summary">
+            <dl className="grid grid-cols-[repeat(3,auto)] items-end justify-start gap-x-6 gap-y-2 [&_dd]:whitespace-nowrap [&_dt]:whitespace-nowrap" data-testid="gallery-summary">
               <Stat label="Mutations" value={t.mutations.length} />
               <Stat label="Detected" value={`${String(detected)} of ${String(t.mutations.length)}`} />
-              <Stat label="Searches each" value={t.searches} />
+              <Stat label="Searches" value={t.searches} unit="each" />
             </dl>
           )}
         </div>
@@ -261,8 +261,14 @@ function FiredChips({ row, fired }: { readonly row: MutationRow; readonly fired:
           <NeverFiredChip code={c} name={codeName(c)} />
         </span>
       ))}
-      {others.length > 0 && <span className="text-xs text-muted">{expected.length > 0 ? "also" : "caught by"}</span>}
-      {others.map(chip)}
+      {/* "also" or "caught by" stays on one line with the first chip it introduces. */}
+      {others.length > 0 && (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className="text-xs text-muted">{expected.length > 0 ? "also" : "caught by"}</span>
+          {others.slice(0, 1).map(chip)}
+        </span>
+      )}
+      {others.slice(1).map(chip)}
     </span>
   );
 }
