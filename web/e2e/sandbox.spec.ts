@@ -19,6 +19,9 @@ async function pay(page: Page): Promise<string> {
   await expect(result).not.toHaveAttribute("data-status", "PENDING", { timeout: 60_000 });
   // The send button is enabled again once the accounts are refreshed.
   await expect(page.getByTestId("send-payment")).toBeEnabled({ timeout: 30_000 });
+  // The outcome shows next to the form, without scrolling.
+  await expect(page.getByTestId("latest-result")).toBeInViewport();
+  await expect(page.getByTestId("latest-result")).toHaveAttribute("data-status", (await result.getAttribute("data-status")) ?? "");
   return (await result.getAttribute("data-status")) ?? "";
 }
 

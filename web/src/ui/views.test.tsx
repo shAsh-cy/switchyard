@@ -542,6 +542,10 @@ describe("views", () => {
     expect(rows[0]?.textContent).toContain("bank1 savings");
     expect(rows[0]?.textContent).toContain("acc_0000000000000001");
     expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
+    // The result is also summarised under the form, where Send was pressed.
+    const latest = el.querySelector("[data-testid='payment-form']")?.parentElement?.querySelector("[data-testid='latest-result']");
+    expect(latest?.getAttribute("data-status")).toBe("COMPLETED");
+    expect(latest?.textContent).toContain("1.00 INR from bank1 savings to bank2 savings");
     expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
     // The key instruction appears once a sandbox, and so a key, exists.
     expect(el.querySelector("[data-testid='curl-intro']")?.textContent).toContain("SWITCHYARD_API_KEY");

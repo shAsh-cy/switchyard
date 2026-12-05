@@ -52,7 +52,7 @@ export function SandboxPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <SandboxCard state={s} />
-          <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} />
+          <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} latest={s.payment} />
         </div>
       )}
       {s.payment !== null && <PaymentResult payment={s.payment} accounts={s.accounts} polling={s.busy === "polling"} />}
@@ -205,7 +205,14 @@ function SandboxCard({ state }: { readonly state: SandboxState }) {
   );
 }
 
-function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSummary[]; readonly busy: SandboxState["busy"] }) {
+interface PaymentFormProps {
+  readonly accounts: readonly AccountSummary[];
+  readonly busy: SandboxState["busy"];
+  /** The latest payment, summarised under the form so its result shows where Send was pressed. */
+  readonly latest: Payment | null;
+}
+
+function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
   const svc = useServices();
   const [payer, setPayer] = useState(accounts[0]?.id ?? "");
   const [payee, setPayee] = useState(defaultPayee(accounts, accounts[0]?.id ?? ""));
@@ -281,13 +288,49 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
           not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.
         </p>
       </form>
+      {latest !== null && <LatestResult payment={latest} accounts={accounts} />}
     </Card>
+  );
+}
+
+const RESULT_ID = "payment-result";
+
+/**
+ * The latest payment in one line under the form: its status, amount, and
+ * accounts, with a button to its full timeline further down the page.
+ */
+function LatestResult({ payment, accounts }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[] }) {
+  const name = (id: string) => {
+    const a = accounts.find((x) => x.id === id);
+    return a === undefined ? id : accountLabel(a);
+  };
+  return (
+    <div className="mt-4 border-t border-border pt-3" aria-live="polite" data-testid="latest-result" data-status={payment.status}>
+      <p className="ui-label">Latest result</p>
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+        <Chip tone={statusTone[payment.status]} shape={payment.status !== "PENDING"}>{payment.status}</Chip>
+        <span><span className="num">{formatPaise(BigInt(payment.amount))}</span> INR from {name(payment.payer)} to {name(payment.payee)}</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="chevron-down"
+          onClick={() => {
+            const el = document.getElementById(RESULT_ID);
+            el?.scrollIntoView({ block: "start" });
+            el?.focus({ preventScroll: true });
+          }}
+          data-testid="show-result"
+        >
+          See its timeline
+        </Button>
+      </p>
+    </div>
   );
 }
 
 function PaymentResult({ payment, accounts, polling }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[]; readonly polling: boolean }) {
   return (
-    <Card aria-labelledby="payment-title" className="space-y-4" data-testid="payment-result" data-status={payment.status}>
+    <Card id={RESULT_ID} tabIndex={-1} aria-labelledby="payment-title" className="scroll-mt-4 space-y-4" data-testid="payment-result" data-status={payment.status}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="payment-title" className="text-md font-semibold">Payment <span className="num">{payment.id}</span></h2>
         <Chip tone={statusTone[payment.status]} shape={payment.status !== "PENDING"}>{payment.status}</Chip>
