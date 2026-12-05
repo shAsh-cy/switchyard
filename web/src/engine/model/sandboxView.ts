@@ -88,9 +88,11 @@ export interface CurlEntry {
  * The curl log, newest first, with runs of identical commands collapsed and
  * the latest payment POST moved to the top, since it is the request the
  * reader just made; the account reads that follow it would push it away.
+ * Health checks are left out: the page makes them to watch the connection,
+ * they are not calls of the sandbox, and the connection status reports them.
  */
 export function curlLog(calls: readonly LoggedCall[]): CurlEntry[] {
-  const newest = [...calls].reverse();
+  const newest = [...calls].filter((c) => !new URL(c.url).pathname.endsWith("/healthz")).reverse();
   const pinIndex = newest.findIndex((c) => c.method === "POST" && new URL(c.url).pathname.endsWith("/v1/payments"));
   const pinned = pinIndex < 0 ? null : newest[pinIndex];
   const rest = pinIndex < 0 ? newest : newest.filter((_, i) => i !== pinIndex);

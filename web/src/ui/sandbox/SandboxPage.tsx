@@ -130,7 +130,8 @@ function CreateCard({ state }: { readonly state: SandboxState }) {
         <h2 className="text-md font-semibold">Create a sandbox</h2>
         <p className="mt-1 max-w-prose text-sm text-muted">
           A sandbox is a tenant of its own with two seeded accounts in each of three banks, an API key that is shown once,
-          and an expiry. Nothing is shared with other sandboxes, and all money is fake.
+          and an expiry. Each payment moves money between two of the banks, a payer bank and a payee bank, as in the
+          recorder. Nothing is shared with other sandboxes, and all money is fake.
         </p>
       </div>
       <Button
@@ -273,8 +274,11 @@ function PaymentForm({ accounts, busy }: { readonly accounts: readonly AccountSu
             Send more than the balance
           </Button>
         </div>
-        <p id="amount-help" className="text-sm text-muted sm:col-span-2">
-          Insufficient funds is not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.
+        <p id="amount-help" className="text-sm text-muted sm:col-span-2" data-testid="amount-help">
+          The API takes amounts in paise, so{" "}
+          <span className="num">{paise === null || paise < 1 ? "500.00" : formatPaise(BigInt(paise))}</span> INR is sent as{" "}
+          <span className="num">&quot;amount&quot;:{paise === null || paise < 1 ? "50000" : String(paise)}</span>. Insufficient funds is
+          not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.
         </p>
       </form>
     </Card>
@@ -348,21 +352,14 @@ function Calls({ state }: { readonly state: SandboxState }) {
   const shown = all ? log : log.slice(0, RECENT_CALLS);
   return (
     <Card aria-labelledby="curl-title" data-testid="curl">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 id="curl-title" className="text-sm font-semibold">Equivalent curl commands</h2>
-          <p className="text-xs text-muted">
-            Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. The calls of this sandbox: the latest
-            payment first, then the rest newest first. The same call repeated in a row with the same answer is shown once,
-            with its count.
-          </p>
-        </div>
-        {log.length > RECENT_CALLS && (
-          <Button size="sm" aria-expanded={all} onClick={() => { setAll(!all); }}>
-            {all ? "Show the newest" : `Show all ${String(log.length)}`}
-          </Button>
+      <h2 id="curl-title" className="text-md font-semibold">Equivalent curl commands</h2>
+      <p className="mt-1 text-xs text-muted" data-testid="curl-intro">
+        {state.sandbox !== null && (
+          <>Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. </>
         )}
-      </div>
+        The calls of this sandbox: the latest payment first, then the rest newest first. The same call repeated in a row with
+        the same answer is shown once, with its count.
+      </p>
       <ol className="mt-2 space-y-2">
         {shown.map((e, i) => (
           <li
@@ -393,6 +390,12 @@ function Calls({ state }: { readonly state: SandboxState }) {
           </li>
         ))}
       </ol>
+      {/* Always under the list, so the button stays in one place whatever the commands' length. */}
+      {log.length > RECENT_CALLS && (
+        <Button size="sm" className="mt-2" aria-expanded={all} onClick={() => { setAll(!all); }} data-testid="curl-all">
+          {all ? "Show the newest" : `Show all ${String(log.length)}`}
+        </Button>
+      )}
     </Card>
   );
 }
@@ -419,6 +422,19 @@ function Unconfigured() {
         This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
         browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
       </p>
+      {/* What a connected sandbox offers, so the page says what is missing rather than standing empty. */}
+      <div className="max-w-prose" data-testid="sandbox-preview">
+        <h2 className="text-md font-semibold">With a server, this page</h2>
+        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
+          <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
+          <li>
+            sends a payment between two accounts, with a scenario that forces a protocol path (
+            {SCENARIOS.filter((x) => x !== "none").map((x) => scenarioNames[x]).join(", ")});
+          </li>
+          <li>draws the payment&apos;s switch states with the recorder&apos;s chips and arrows;</li>
+          <li>shows every request it made as a curl command you can copy.</li>
+        </ul>
+      </div>
       <p className="max-w-prose text-sm text-muted">
         To run the sandbox yourself, start it locally with <code className="num">make dev</code> from the repository root.
       </p>

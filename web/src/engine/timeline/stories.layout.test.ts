@@ -46,8 +46,8 @@ const palette: TimelinePalette = {
 
 /** Canvas sizes of the timeline: at 1366 px (beside the story panel) and at 390 px. */
 const SIZES = [
-  { name: "1366", width: 920, height: 300 },
-  { name: "390", width: 342, height: 320 },
+  { name: "1366", width: 890, height: 300 },
+  { name: "390", width: 338, height: 318 },
 ] as const;
 const RULER = 32;
 const RIGHT_PAD = 12;

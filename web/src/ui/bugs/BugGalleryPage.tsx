@@ -88,9 +88,9 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
               breaks; the table shows which check caught each bug, and how quickly.
             </p>
           </div>
-          {/* Three columns at every width; on a phone a label may take two lines rather than one stat a row of its own. */}
+          {/* Three columns at every width; on a phone a label may take two lines rather than one stat a row of its own, and the values align at the bottom. */}
           {t.measured && (
-            <dl className="grid grid-cols-[repeat(3,auto)] justify-start gap-x-6 gap-y-2 [&_dd]:whitespace-nowrap sm:[&_dt]:whitespace-nowrap" data-testid="gallery-summary">
+            <dl className="grid grid-cols-[repeat(3,auto)] items-end justify-start gap-x-6 gap-y-2 [&_dd]:whitespace-nowrap sm:[&_dt]:whitespace-nowrap" data-testid="gallery-summary">
               <Stat label="Mutations" value={t.mutations.length} />
               <Stat label="Detected" value={`${String(detected)} of ${String(t.mutations.length)}`} />
               <Stat label="Searches each" value={t.searches} />

@@ -10,9 +10,15 @@ export function huntWorkload(stories: readonly StoryInfo[], mutation: string, pr
   return story === undefined ? null : { workload: story.workload, story };
 }
 
-/** The workload in words, for example "5 payments, 1 account per bank, 2 banks, faults for 2 s". */
+/**
+ * The workload in words, for example "up to 5 payment requests, 1 account
+ * per bank, 2 banks, faults for 2 s". The count caps the client's requests,
+ * not the payments: a request that reuses an idempotency key with a different
+ * body is refused before it becomes a payment (the bug story's fifth request
+ * is one), and a run that stops on a violation makes no further requests.
+ */
 export function describeWorkload(w: Workload): string {
   const n = (v: number, one: string, many: string) => `${String(v)} ${v === 1 ? one : many}`;
   const fault = w.faultPhaseMs % 1000 === 0 ? `${String(w.faultPhaseMs / 1000)} s` : `${String(w.faultPhaseMs)} ms`;
-  return `${n(w.payments, "payment", "payments")}, ${n(w.accounts, "account", "accounts")} per bank, ${n(w.banks, "bank", "banks")}, faults for ${fault}`;
+  return `up to ${n(w.payments, "payment request", "payment requests")}, ${n(w.accounts, "account", "accounts")} per bank, ${n(w.banks, "bank", "banks")}, faults for ${fault}`;
 }

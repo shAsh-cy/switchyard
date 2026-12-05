@@ -21,6 +21,8 @@ export interface InspectorProps {
   readonly seq: number;
   readonly selectedTxn: bigint | null;
   readonly chainOn: boolean;
+  /** Fill the height of its container instead of taking its own. */
+  readonly fill?: boolean;
 }
 
 /** Tabbed inspector of the state at one event. */
@@ -29,7 +31,7 @@ export function Inspector(props: InspectorProps) {
   const state = props.session.stateAt(props.seq);
 
   return (
-    <Card pad="none" className="flex min-h-[360px] flex-col lg:h-[32.75rem]" aria-label="Inspector">
+    <Card pad="none" className={`flex flex-col ${props.fill === true ? "min-h-0 flex-1" : "min-h-[360px] lg:h-[32.75rem]"}`} aria-label="Inspector">
       <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="flex-1 overflow-auto p-4">
         {(t) => (
           <>

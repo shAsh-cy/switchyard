@@ -216,7 +216,14 @@ export function Timeline(props: TimelineProps) {
       refit();
       schedule();
     };
+    let sized = "";
     const resize = () => {
+      // The observer's first callback repeats the size the mount just drew
+      // at; a second full draw before the first paint is wasted main-thread
+      // time while the page loads.
+      const size = `${String(wrap.clientWidth)}x${String(wrap.clientHeight)}@${String(window.devicePixelRatio || 1)}`;
+      if (size === sized) return;
+      sized = size;
       width = wrap.clientWidth;
       renderer.resize(width, wrap.clientHeight, window.devicePixelRatio || 1);
       vp.setWidth(plotWidthFor(width));

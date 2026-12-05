@@ -206,6 +206,14 @@ describe("views", () => {
     expect(el.querySelector(`[data-testid='detail-reason-${missed.id}'] a`)?.getAttribute("href")).toBe("#missed-title");
   });
 
+  it("hunt names the fault profile in a sentence and shows before a hunt the workers it will use", () => {
+    const svc = services();
+    const el = render(<HuntView preset="M05" />, svc);
+    expect(el.querySelector("#hunt-profile-help")?.textContent).toMatch(/^Fault profile [a-z]+: [a-z]/);
+    const workers = [...el.querySelectorAll("[data-testid='hunt-progress'] > div")].find((d) => d.querySelector("dt")?.textContent === "Workers");
+    expect(workers?.querySelector("dd")?.textContent).toBe(String(svc.engine.capabilities.maxWorkers));
+  });
+
   it("hunt announces state changes, not counters", () => {
     const svc = services();
     const el = render(<HuntView preset="M01" />, svc);
@@ -322,7 +330,9 @@ describe("views", () => {
       const found = el.querySelector("[data-testid='hunt-found']")?.textContent ?? "";
       expect(found).toContain("14");
       expect(found).toContain("I3 atomicity");
-      expect(el.querySelector("[data-testid='hunt-status']")?.textContent).toBe("Violation found at seed 14: I3 atomicity");
+      // "Violation found" heads the found card; the status line says why the search stopped, so the phrase is not repeated.
+      expect(el.querySelector("[data-testid='hunt-status']")?.textContent).toBe("Stopped at seed 14, which broke I3 atomicity");
+      expect(el.textContent.split("Violation found").length - 1).toBeLessThanOrEqual(1);
       // A status set from outside a hunt started here is not handed off.
       expect(el.querySelector("[data-testid='hunt-stay']")).toBeNull();
       act(() => {
@@ -392,6 +402,10 @@ describe("views", () => {
   it("sandbox explains how to run the server when no API URL is set", () => {
     const el = render(<SandboxView />);
     expect(el.querySelector("[data-testid='sandbox-unconfigured']")?.textContent).toContain("make dev");
+    // The page says what a connected sandbox offers instead of standing empty.
+    const preview = el.querySelector("[data-testid='sandbox-preview']")?.textContent ?? "";
+    expect(preview).toContain("Credit times out");
+    expect(preview).toContain("curl");
   });
 
   it("sandbox offers a retry when the server is unreachable", async () => {
@@ -515,7 +529,13 @@ describe("views", () => {
     expect(rows[0]?.textContent).toContain("acc_0000000000000001");
     expect(el.querySelector("[data-testid='payment-result']")?.textContent).toContain("bank2 savings");
     expect(el.querySelector("[data-testid='curl-command']")?.textContent).toContain(" \\\n  -H");
+    // The key instruction appears once a sandbox, and so a key, exists.
+    expect(el.querySelector("[data-testid='curl-intro']")?.textContent).toContain("SWITCHYARD_API_KEY");
     expect(el.querySelector("[data-testid='payee-error']")).toBeNull();
+    // The form's rupees and the API's paise are tied together where the amount is entered.
+    const amount = el.querySelector<HTMLInputElement>("#pay-amount")?.value ?? "";
+    const paise = String(Math.round(Number(amount) * 100));
+    expect(el.querySelector("[data-testid='amount-help']")?.textContent).toContain(`"amount":${paise}`);
     const payee = el.querySelector<HTMLSelectElement>("#pay-payee");
     if (payee === null) throw new Error("no payee field");
     act(() => {
@@ -564,8 +584,14 @@ describe("views", () => {
     expect(loads).toHaveLength(1);
     expect(svc.nav.route.get().view).toBe("recorder");
     expect(svc.nav.route.get().txn).not.toBeNull();
+    // The heading and the invariant cards share one card; the cards sit inside it, one level up.
+    const section = el.querySelector("[data-testid='invariants']");
+    expect(section?.querySelector("#inv-title")).not.toBeNull();
     for (const id of Object.values(InvariantID).filter((v) => v !== 0)) {
-      expect(el.querySelector(`[data-testid='inv-I${String(id)}']`)).not.toBeNull();
+      const card = el.querySelector(`[data-testid='inv-I${String(id)}']`);
+      expect(card).not.toBeNull();
+      expect(section?.contains(card ?? null)).toBe(true);
+      expect(card?.classList.contains("ui-card-2")).toBe(true);
     }
     for (const m of mutationTable.mutations) {
       for (const code of Object.keys(m.fired)) expect(el.querySelector(`[data-testid='inv-${code}-${m.id}']`)).not.toBeNull();

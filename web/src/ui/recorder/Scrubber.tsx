@@ -97,7 +97,7 @@ export function Scrubber({ run, seq, selectedTxn, theme, visible }: ScrubberProp
           Whole run, <span className="num">{length}</span> events
           {selectedTxn !== null && <span className="hidden sm:inline">. Coloured bars: txn {selectedTxn.toString()}</span>}
         </span>
-        <span className="hidden sm:inline">Red ticks: faults. Outline: the window above.</span>
+        <span className="hidden sm:inline">Grey ticks: faults. Outline: the window above.</span>
       </p>
       <div className="relative" style={{ height: HEIGHT }}>
         <canvas ref={canvasRef} aria-hidden="true" className="absolute inset-0 h-full w-full rounded-sm" />

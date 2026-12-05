@@ -62,7 +62,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
       if (t !== undefined && t.postings.credit > 0 && t.postings.void > t.postings.credit) {
         return {
           headline: `Debit voided after the credit was applied: ${amount} created (${tag})`,
-          detail: `${nodeName(t.beneficiary)} applied the credit at event ${t.postings.credit}, and the remitter voided the debit at event ${t.postings.void}.`,
+          detail: `${nodeName(t.beneficiary)} applied the credit at event ${t.postings.credit}, and the payer bank voided the debit at event ${t.postings.void}.`,
           rule,
           cites: sorted([t.postings.credit, t.postings.void, v.seq]),
         };
