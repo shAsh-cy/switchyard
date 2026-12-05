@@ -2,7 +2,7 @@ import { useEffect, useState, type SyntheticEvent } from "react";
 import { SCENARIOS, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
 import { accountLabel, accountOption, curlLog, defaultPayee, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
-import type { SandboxError, SandboxState } from "../../engine/session/sandboxSession.ts";
+import { isSoftError, kindOf, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
@@ -102,7 +102,7 @@ function Waking() {
 }
 
 function ErrorCard({ error }: { readonly error: SandboxError }) {
-  const soft = error.kind === "rate-limited" || error.kind === "busy";
+  const soft = isSoftError(error.kind);
   return (
     <Card as="div" edge={soft ? "warning" : "violation"} role="alert" data-testid="sandbox-error" data-kind={error.kind}>
       <p className="flex flex-wrap items-center gap-2">
@@ -443,66 +443,70 @@ function Calls({ state }: { readonly state: SandboxState }) {
   );
 }
 
-/** What a curl entry was: the latest payment or a rejected one, its HTTP status, and how often it repeated. */
+/**
+ * What a curl entry was: the latest payment or a rejected one, its HTTP
+ * status, and how often it repeated. A rejection takes the tone of the error
+ * banner for the same answer: warning for one to wait out, violation for a
+ * refusal or no answer.
+ */
 function CallTags({ entry: e }: { readonly entry: CurlEntry }) {
+  const tone: ChipTone = e.status !== undefined && e.status !== null && isSoftError(kindOf(e.status)) ? "warning" : "violation";
   return (
     <>
-      {e.pinned && (e.rejected ? <Chip tone="warning" shape>rejected payment</Chip> : <Chip tone="accent">latest payment</Chip>)}
-      {!e.pinned && e.rejected && e.status !== null && <Chip tone="warning" shape>rejected</Chip>}
-      {e.status === null && <Chip tone="warning" shape>no answer</Chip>}
-      {e.status !== undefined && e.status !== null && <Chip tone={e.rejected ? "warning" : "muted"}><span className="num">HTTP {e.status}</span></Chip>}
+      {e.pinned && (e.rejected ? <Chip tone={tone} shape>rejected payment</Chip> : <Chip tone="accent">latest payment</Chip>)}
+      {!e.pinned && e.rejected && e.status !== null && <Chip tone={tone} shape>rejected</Chip>}
+      {e.status === null && <Chip tone={tone} shape>no answer</Chip>}
+      {e.status !== undefined && e.status !== null && <Chip tone={e.rejected ? tone : "muted"}><span className="num">HTTP {e.status}</span></Chip>}
       {e.count > 1 && <Chip><span className="num">{"×"}{e.count}</span></Chip>}
     </>
   );
 }
 
 function Unconfigured() {
-  const [setup, setSetup] = useState(false);
   return (
-    <Card className="space-y-3" data-testid="sandbox-unconfigured">
-      <h1 className="text-lg font-semibold">Sandbox API</h1>
-      <p className="max-w-prose">
-        This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
-        browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
-      </p>
-      {/* What a connected sandbox offers, so the page says what is missing rather than standing empty. */}
-      <div className="max-w-prose" data-testid="sandbox-preview">
-        <h2 className="text-md font-semibold">With a server, this page</h2>
-        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
-          <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
-          <li>
-            sends a payment between two accounts, with a scenario that forces a protocol path (
-            {SCENARIOS.filter((x) => x !== "none").map((x) => scenarioNames[x]).join(", ")});
-          </li>
-          <li>draws the payment&apos;s switch states with the recorder&apos;s chips and arrows;</li>
-          <li>shows every request it made as a curl command you can copy.</li>
-        </ul>
+    // Two columns on a wide screen: what the page would do, and how to run the server for it.
+    <Card className="grid gap-x-8 gap-y-4 lg:grid-cols-2" data-testid="sandbox-unconfigured">
+      <div className="min-w-0 space-y-3">
+        <h1 className="text-lg font-semibold">Sandbox API</h1>
+        <p className="max-w-prose">
+          This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
+          browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
+        </p>
+        {/* What a connected sandbox offers, so the page says what is missing rather than standing empty. */}
+        <div className="max-w-prose" data-testid="sandbox-preview">
+          <h2 className="text-md font-semibold">With a server, this page</h2>
+          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
+            <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
+            <li>
+              sends a payment between two accounts, with a scenario that forces a protocol path (
+              {SCENARIOS.filter((x) => x !== "none").map((x) => scenarioNames[x]).join(", ")});
+            </li>
+            <li>draws the payment&apos;s switch states with the recorder&apos;s chips and arrows;</li>
+            <li>shows every request it made as a curl command you can copy.</li>
+          </ul>
+        </div>
       </div>
-      <p className="max-w-prose text-sm text-muted">
-        To run the sandbox yourself, start it locally with <code className="num">make dev</code> from the repository root.
-      </p>
-      <Button size="sm" variant="ghost" icon={setup ? "chevron-up" : "chevron-down"} aria-expanded={setup} aria-controls="sandbox-setup" onClick={() => { setSetup(!setup); }}>
-        Setup details
-      </Button>
-      {setup && (
-        <div id="sandbox-setup" className="space-y-2">
-          <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs">{`# from the repository root
+      <div id="sandbox-setup" className="min-w-0 space-y-2">
+        <h2 className="text-md font-semibold">Run the sandbox yourself</h2>
+        <p className="max-w-prose text-sm text-muted">
+          Start it locally with <code className="num">make dev</code> from the repository root, or by hand:
+        </p>
+        <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs">{`# from the repository root
 make dev
 
 # or, by hand: copy .env.example to .env, fill in the keys, then
 set -a; . ./.env; set +a
 go run ./cmd/switchyard-server
 VITE_API_URL=http://localhost:8080 npm --prefix web run dev`}</pre>
-          <p className="max-w-prose text-sm text-muted">
-            Build the web app with <code className="num">VITE_API_URL</code> set to the server&apos;s base URL. The server needs{" "}
-            <code className="num">SWITCHYARD_KEY_PEPPER</code> and <code className="num">SWITCHYARD_LINK_KEY</code>, or the{" "}
-            <code className="num">-dev</code> flag to generate them for one process. <code className="num">SWITCHYARD_WEB_ORIGIN</code>{" "}
-            must name this app&apos;s origin for the browser to call it. Without <code className="num">SWITCHYARD_DATABASE_URL</code>{" "}
-            it keeps state in memory, lost when it exits; <code className="num">SWITCHYARD_ADDR</code> defaults to :8080 (see
-            .env.example).
-          </p>
-        </div>
-      )}
+        <p className="max-w-prose text-sm text-muted">
+          Build the web app with <code className="num">VITE_API_URL</code> set to the server&apos;s base URL. The server needs{" "}
+          <code className="num">SWITCHYARD_KEY_PEPPER</code> and <code className="num">SWITCHYARD_LINK_KEY</code>, or the{" "}
+          <code className="num">-dev</code> flag to generate them for one process. <code className="num">SWITCHYARD_WEB_ORIGIN</code>{" "}
+          must name this app&apos;s origin for the browser to call it. Without <code className="num">SWITCHYARD_DATABASE_URL</code>{" "}
+          it keeps state in memory, lost when it exits; <code className="num">SWITCHYARD_ADDR</code> defaults to :8080 (see
+          .env.example).
+        </p>
+      </div>
     </Card>
   );
 }
