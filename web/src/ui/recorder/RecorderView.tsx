@@ -346,6 +346,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             onPick={goTo}
           />
           </div>
+          {/* On a phone the caption sits directly under the timeline, so the picture and
+              the words describing it fit on one screen while stepping the story. */}
+          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />}
           <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />
           <Transport
             run={run}
@@ -359,13 +362,12 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
-          {/* On a phone the caption sticks to the bottom of the screen, above the tab bar, while
-              the timeline is in view, so stepping the story keeps the picture and its words together.
-              The row dissolves there (display: contents) so the caption can stick within the card. */}
-          <div className="flex items-start gap-2 max-sm:contents">
-            <div className="w-full min-w-0 sm:flex-1 max-sm:sticky max-sm:bottom-[calc(56px+env(safe-area-inset-bottom))] max-sm:z-10 max-sm:-mx-3 max-sm:bg-surface max-sm:px-3 max-sm:py-1">
-              <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />
-            </div>
+          <div className="flex items-start gap-2">
+            {!narrow && (
+              <div className="min-w-0 flex-1">
+                <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} />
+              </div>
+            )}
             <Button
               size="sm"
               variant="ghost"

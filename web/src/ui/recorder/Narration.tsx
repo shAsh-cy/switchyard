@@ -93,7 +93,14 @@ export function NarrationList({ captions, current, onStep }: NarrationListProps)
     if (box === null || item === null || item === undefined) return;
     const top = item.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
     if (top < box.scrollTop || top + item.offsetHeight > box.scrollTop + box.clientHeight) {
-      box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+      // Scroll to the start of a whole step, so no half line sits under the summary.
+      const want = top - box.clientHeight / 3;
+      let snap = 0;
+      for (const li of box.querySelectorAll<HTMLElement>("li")) {
+        if (li.offsetTop > want) break;
+        snap = li.offsetTop;
+      }
+      box.scrollTop = snap;
     }
   }, [current]);
 
