@@ -142,6 +142,8 @@ describe("TracePlaybackController", () => {
     const a = steps[2] ?? 0;
     const b = steps[3] ?? 0;
     expect(c.frame.position).toBeCloseTo(a + (b - a) / 2, 6);
+    // Halfway between two of its events, the current event is still the payment's, not another payment's.
+    expect(c.frame.seq).toBe(a);
     advance(2);
     expect(c.frame.seq).toBe(b);
     advance(12);

@@ -18,17 +18,20 @@ export function hasMoreBelow(el: { readonly scrollTop: number; readonly clientHe
 /**
  * A scrolling box that fades out its bottom edge, with a "More below" cue,
  * while there is content further down, so a cut-off line never looks like
- * the end. The fade matches --fade-bg (the card surface by default).
+ * the end, and fades its top edge while content is scrolled away above.
+ * The fades match --fade-bg (the card surface by default).
  */
 export function ScrollFade({ children, className, scrollRef, "data-testid": testId }: ScrollFadeProps) {
   const own = useRef<HTMLDivElement | null>(null);
   const [more, setMore] = useState(false);
+  const [above, setAbove] = useState(false);
 
   useEffect(() => {
     const el = own.current;
     if (el === null) return;
     const check = () => {
       setMore(hasMoreBelow(el));
+      setAbove(el.scrollTop > 1);
     };
     check();
     el.addEventListener("scroll", check, { passive: true });
@@ -52,6 +55,7 @@ export function ScrollFade({ children, className, scrollRef, "data-testid": test
       >
         <div>{children}</div>
       </div>
+      <div className="ui-scroll-fade-top" hidden={!above} aria-hidden="true" data-testid="more-above" />
       <div className="ui-scroll-fade-cue" hidden={!more} aria-hidden="true" data-testid="more-below">
         <Icon name="chevron-down" size={12} />
         More below

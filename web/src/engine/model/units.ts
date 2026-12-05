@@ -12,6 +12,18 @@ export function formatPaise(paise: bigint): string {
   return `${negative ? "-" : ""}${grouped}.${fraction}`;
 }
 
+/**
+ * Reformats the rupee amounts in a sentence written elsewhere (the Go
+ * checker's violation detail, "105312.23 INR") as formatPaise does, so the
+ * same amount reads the same everywhere: "105,312.23 INR".
+ */
+export function formatAmountsIn(text: string): string {
+  return text.replace(/(-?)(\d+)\.(\d{2}) INR/g, (_, sign: string, rupees: string, fraction: string) => {
+    const paise = BigInt(rupees) * PAISE_PER_RUPEE + BigInt(fraction);
+    return `${formatPaise(sign === "-" ? -paise : paise)} INR`;
+  });
+}
+
 /** Formats a signed change: "+500.00", "-500.00", "0.00". */
 export function formatDelta(paise: bigint): string {
   return paise > 0n ? `+${formatPaise(paise)}` : formatPaise(paise);

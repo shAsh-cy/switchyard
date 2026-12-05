@@ -46,7 +46,7 @@ describe("layoutBadges", () => {
     expect(layoutBadges([{ x: 100, y: 50, n: 1 }], r, [], 0, 500)).toEqual([{ x: 100, y: 50, n: 1 }]);
   });
 
-  it("sets badges of events at one instant side by side, clear of the violation diamond", () => {
+  it("sets badges of events at one instant side by side on a callout row, clear of the violation diamond", () => {
     const diamond = { x: 291, y: 41, w: 18, h: 18 };
     const out = layoutBadges(
       [
@@ -65,10 +65,34 @@ describe("layoutBadges", () => {
     for (let i = 0; i < out.length; i++) {
       const a = out[i];
       if (a === undefined) continue;
-      expect(a.y).toBe(50);
+      // One row above the lane, each tied to its event by a leader.
+      expect(a.y).toBe(out[0]?.y);
+      expect(a.y + r).toBeLessThanOrEqual(diamond.y);
+      expect({ ax: a.ax, ay: a.ay }).toEqual({ ax: 300, ay: 50 });
       expect(overlaps(box(a), diamond)).toBe(false);
       for (const b of out.slice(i + 1)) expect(overlaps(box(a), box(b))).toBe(false);
     }
+  });
+
+  it("keeps numeric order left to right when crowded steps on one lane are numbered out of order in time", () => {
+    // Steps 3 and 5 share an instant with step 4 a pixel later, and 9 sits just before them.
+    const out = layoutBadges(
+      [
+        { x: 200, y: 80, n: 5 },
+        { x: 201, y: 80, n: 4 },
+        { x: 200, y: 80, n: 3 },
+        { x: 195, y: 80, n: 9 },
+        { x: 400, y: 80, n: 10 },
+      ],
+      r,
+      [],
+      0,
+      500,
+    );
+    const row = out.filter((b) => b.ax !== undefined);
+    expect(row.map((b) => b.n)).toEqual([3, 4, 5, 9]);
+    expect(row.map((b) => b.x)).toEqual(row.map((b) => b.x).sort((a, b) => a - b));
+    expect(out.find((b) => b.n === 10)).toEqual({ x: 400, y: 80, n: 10 });
   });
 
   it("stays inside the plot at its right edge", () => {

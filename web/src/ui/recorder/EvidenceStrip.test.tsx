@@ -39,30 +39,33 @@ afterEach(() => {
 });
 
 describe("EvidenceStrip", () => {
-  it("shows one pending note for an unmeasured soak, and the mutation figure", () => {
+  const text = (el: HTMLElement, id: string) => el.querySelector(`[data-testid='${id}']`)?.textContent ?? "";
+
+  it("keeps the soak's two figures in their places, as stats that are not yet measured", () => {
     const e = readEvidence({ measured: false, command: null, result: null }, mutations);
     const el = render(<EvidenceStrip onWatchBug={null} evidence={e} />);
-    const pending = el.querySelector("[data-testid='soak-pending']");
-    expect(pending?.textContent).toContain("Soak run pending");
-    expect(el.textContent).toContain("1 of 2");
-    expect(el.textContent).not.toContain("Events simulated");
-    expect(el.textContent).not.toContain("Seeds searched");
+    expect(text(el, "evidence-mutations")).toBe("Mutations caught1 of 2");
+    expect(text(el, "evidence-seeds")).toBe("Seeds searchednot yet measured");
+    expect(text(el, "evidence-events")).toBe("Events simulatednot yet measured");
+    // The same component for all three: a label (dt) and a value (dd).
+    expect(el.querySelectorAll("dl > div > dt")).toHaveLength(3);
+    expect(el.querySelectorAll("dl > div > dd")).toHaveLength(3);
+    // One name per figure at every width: no short label hidden on phones.
+    expect(el.querySelectorAll("dt .sm\\:hidden")).toHaveLength(0);
   });
 
   it("shows the soak's figures once it is measured", () => {
-    const e = readEvidence({ measured: true, command: "make soak", result: { seeds: 12_000, events: 4_500_000, violation: null } }, mutations);
-    const el = render(<EvidenceStrip onWatchBug={null} evidence={e} />);
-    expect(el.querySelector("[data-testid='soak-pending']")).toBeNull();
-    expect(el.textContent).toContain("Seeds searched, no violation");
-    expect(el.textContent).toContain("12.0 thousand");
-    expect(el.textContent).toContain("Events simulated");
-    expect(el.textContent).toContain("4.5 million");
+    const measured = { measured: true, command: "make soak", result: { seeds: 12_000, events: 4_500_000, violation: null } };
+    const el = render(<EvidenceStrip onWatchBug={null} evidence={readEvidence(measured, mutations)} />);
+    expect(el.textContent).not.toContain("not yet measured");
+    expect(text(el, "evidence-seeds")).toBe("Seeds searched, no violation12.0 thousand");
+    expect(text(el, "evidence-events")).toBe("Events simulated4.5 million");
   });
 
   it("says the soak found a violation instead of a clean count", () => {
     const e = readEvidence({ measured: true, command: "make soak", result: { seeds: 10, events: 900, violation: { seed: 7 } } }, mutations);
     const el = render(<EvidenceStrip onWatchBug={null} evidence={e} />);
-    expect(el.textContent).toContain("Soak found a violation");
-    expect(el.textContent).toContain("900");
+    expect(text(el, "evidence-seeds")).toContain("soak found a violation");
+    expect(text(el, "evidence-events")).toContain("900");
   });
 });

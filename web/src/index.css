@@ -96,6 +96,15 @@
   }
 }
 
+/* Screen-reader text is absolutely positioned. Left at its static place, a
+   label inside a scrolled list sits wherever the list's content ends and
+   stretches the page far below the footer; pinned to the top left of its
+   containing block it never does. */
+.sr-only {
+  top: 0;
+  left: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

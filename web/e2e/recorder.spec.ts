@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
+import { parkPointer } from "./screens.ts";
 
 const SHOTS = "test-results/screenshots";
 const sizes = [
@@ -284,6 +285,7 @@ test("captures every view at desktop and mobile sizes", async ({ page }) => {
     for (const v of views) {
       await page.goto(v.url);
       await page.waitForLoadState("networkidle");
+      await parkPointer(page);
       await page.screenshot({ path: `${SHOTS}/${v.name}-${size.name}.png`, fullPage: true });
     }
     await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`);
@@ -307,6 +309,7 @@ test("captures the recorder states at three widths in both themes", async ({ pag
     { width: 390, height: 844 },
   ];
   const shot = async (name: string, width: number, theme: string) => {
+    await parkPointer(page);
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${SHOTS}/recorder-${name}-${width}-${theme}.png` });
   };
@@ -364,6 +367,41 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await first.focus();
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("position")).toContainText(`event ${target} /`);
+    }
+  }
+});
+
+test("every view's page ends at its footer, at 1366 and 390 px", async ({ page }) => {
+  const bug = story("bug");
+  const timeout = story("timeout");
+  const urls = [
+    "/",
+    `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.78)}&txn=${timeout.focusTxn}`,
+    `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`,
+    "/?view=hunt",
+    "/?view=bugs",
+    "/?view=sandbox",
+    "/?view=how",
+  ];
+  for (const size of [
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const url of urls) {
+      await page.goto(url);
+      await page.waitForLoadState("networkidle");
+      await expect(page.getByTestId("footer")).toBeAttached();
+      const r = await page.evaluate(() => {
+        const footer = document.querySelector("footer");
+        const shell = footer?.parentElement;
+        if (footer === null || shell === null || shell === undefined) return null;
+        // The app shell pads its bottom for the phone tab bar; nothing else may follow the footer.
+        const pad = parseFloat(getComputedStyle(shell).paddingBottom);
+        return { scroll: document.documentElement.scrollHeight, end: Math.ceil(footer.getBoundingClientRect().bottom + window.scrollY + pad) };
+      });
+      expect(r, url).not.toBeNull();
+      expect(r?.scroll, `${url} at ${size.width} px`).toBeLessThanOrEqual(Math.max(size.height, r?.end ?? 0) + 1);
     }
   }
 });

@@ -39,7 +39,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
         <dt className="text-muted">Txn</dt>
         <dd>{txn.toString()}</dd>
         <dt className="text-muted">Amount</dt>
-        <dd>{formatPaise(t.amount)} INR</dd>
+        <dd className="whitespace-nowrap">{formatPaise(t.amount)}{"\u00a0"}INR</dd>
         <dt className="text-muted">Payer</dt>
         <dd>{t.payer === 0n ? "unknown" : accountLabel(t.payer)}</dd>
         <dt className="text-muted">Payee</dt>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inFlightText, meterFraction, otherAccountsLabel } from "./ledgerDisplay.ts";
+import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
 import { bracketX } from "./Scrubber.tsx";
 
 describe("conservation meter", () => {
@@ -33,6 +33,25 @@ describe("ledger collapse control", () => {
   it("says how many payments are still in flight", () => {
     expect(inFlightText(1)).toBe("1 payment still in flight");
     expect(inFlightText(3)).toBe("3 payments still in flight");
+  });
+});
+
+describe("payment ledger rows", () => {
+  const row = (account: bigint, role: "payer" | "holds" | "payee", touched = false) => ({ account, role, touched, balance: 5n, change: 1n });
+  const words = { payer: "payer", holds: "holds", payee: "payee" };
+
+  it("lists an account that is both payer and payee once, with both roles", () => {
+    const merged = mergeByAccount([row(16n, "payer"), row(2n, "holds", true), row(16n, "payee", true)]);
+    expect(merged.map((r) => r.account)).toEqual([16n, 2n]);
+    expect(merged[0]?.roles).toEqual(["payer", "payee"]);
+    expect(merged[0]?.touched).toBe(true);
+    expect(rolesText(merged[0]?.roles ?? [], words)).toBe("payer and payee");
+  });
+
+  it("keeps one row per role when every account is distinct", () => {
+    const merged = mergeByAccount([row(1n, "payer"), row(2n, "holds"), row(3n, "payee")]);
+    expect(merged.map((r) => r.roles)).toEqual([["payer"], ["holds"], ["payee"]]);
+    expect(rolesText(["holds"], words)).toBe("holds");
   });
 });
 

@@ -65,7 +65,7 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
           label="Messages drawn"
           options={[
             { id: "only", label: `Only txn ${selected}`, icon: "filter" },
-            { id: "all", label: "All traffic" },
+            { id: "all", label: run.payments.length > 1 ? `All ${String(run.payments.length)} payments` : "All traffic" },
           ]}
           value={allTraffic ? "all" : "only"}
           onChange={(id) => { onAllTraffic(id === "all"); }}

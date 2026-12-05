@@ -116,29 +116,105 @@ export interface Badge {
   readonly x: number;
   readonly y: number;
   readonly n: number;
+  /** The event the badge numbers, when the badge sits apart from it on a callout row. */
+  readonly ax?: number;
+  readonly ay?: number;
+}
+
+/** How far above its lane a callout row of badges sits, beyond the badge radius. */
+const CALLOUT_RISE = 4;
+
+interface BadgeGroup {
+  readonly y: number;
+  readonly members: Badge[];
+  /** Centre of the row before it is clamped into the plot. */
+  centre: number;
 }
 
 /**
- * Places round badges of radius r at their points, in order, moving a badge
- * sideways along its lane (rightwards, then leftwards near the edge) until it
- * clears every badge placed before it and every obstacle, and stays inside
- * [minX, maxX]. Badges of events at the same instant then sit side by side.
+ * Places round badges of radius r for points that are numbered in causal
+ * order. A badge alone on its point, clear of every obstacle, stays on it.
+ * Badges whose points sit closer than one badge apart on the same lane, or a
+ * badge on an obstacle (the violation's diamond), move to a callout row just
+ * above the lane: in numeric order left to right, centred over their points,
+ * inside [minX, maxX], each with its point kept as (ax, ay) for a leader
+ * line. Rows that would touch merge, so the order holds across them.
  */
 export function layoutBadges(points: readonly Badge[], r: number, obstacles: readonly Box[], minX: number, maxX: number): Badge[] {
-  const out: Badge[] = [];
   const step = 2 * r + 2;
   const box = (x: number, y: number): Box => ({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
-  const clear = (b: Box) => !obstacles.some((o) => overlaps(b, o)) && !out.some((p) => overlaps(b, box(p.x, p.y)));
-  for (const p of points) {
-    let placed: Badge | null = null;
-    for (let k = 0; k < 24 && placed === null; k++) {
-      // Rightwards first, so badges of one instant read in order; leftwards only at the right edge.
-      const off = (k < 12 ? k : 11 - k) * step;
-      const x = p.x + off;
-      if (x - r < minX || x + r > maxX) continue;
-      if (clear(box(x, p.y))) placed = { x, y: p.y, n: p.n };
-    }
-    out.push(placed ?? { x: Math.max(minX + r, Math.min(maxX - r, p.x)), y: p.y, n: p.n });
+  const sorted = [...points].sort((a, b) => a.n - b.n);
+  // Group by lane, then merge neighbours closer than one badge.
+  const lanes = new Map<number, Badge[]>();
+  for (const p of sorted) {
+    const l = lanes.get(p.y) ?? [];
+    l.push(p);
+    lanes.set(p.y, l);
   }
-  return out;
+  const out: Badge[] = [];
+  for (const [y, lane] of lanes) {
+    const byX = [...lane].sort((a, b) => a.x - b.x || a.n - b.n);
+    const groups: BadgeGroup[] = [];
+    for (const p of byX) {
+      const last = groups.at(-1);
+      const prev = last?.members.at(-1);
+      if (last !== undefined && prev !== undefined && p.x - prev.x < step) last.members.push(p);
+      else groups.push({ y, members: [p], centre: p.x });
+    }
+    for (const g of groups) g.centre = g.members.reduce((s, m) => s + m.x, 0) / g.members.length;
+    const callout = (g: BadgeGroup) => g.members.length > 1 || obstacles.some((o) => overlaps(box(g.members[0]?.x ?? 0, y), o));
+    // Rows of callouts: merge while two rows would overlap.
+    const rows: BadgeGroup[] = [];
+    for (const g of groups) {
+      if (!callout(g)) {
+        const m = g.members[0];
+        if (m !== undefined) out.push({ x: Math.max(minX + r, Math.min(maxX - r, m.x)), y, n: m.n });
+        continue;
+      }
+      rows.push(g);
+      for (;;) {
+        const b = rows.at(-1);
+        const a = rows.at(-2);
+        if (a === undefined || b === undefined) break;
+        const aRight = a.centre + (a.members.length * step) / 2;
+        const bLeft = b.centre - (b.members.length * step) / 2;
+        if (aRight + 2 <= bLeft) break;
+        rows.splice(-2, 2, merged(a, b));
+      }
+    }
+    for (const row of rows) {
+      const members = [...row.members].sort((a, b) => a.n - b.n);
+      const width = members.length * step - 2;
+      const left = Math.max(minX, Math.min(maxX - width, row.centre - width / 2));
+      const ry = y - r - CALLOUT_RISE - r;
+      members.forEach((m, i) => {
+        out.push({ x: left + r + i * step, y: ry, n: m.n, ax: m.x, ay: y });
+      });
+    }
+  }
+  return out.sort((a, b) => a.n - b.n);
+}
+
+function merged(a: BadgeGroup, b: BadgeGroup): BadgeGroup {
+  const members = [...a.members, ...b.members];
+  return { y: a.y, members, centre: members.reduce((s, m) => s + m.x, 0) / members.length };
+}
+
+/**
+ * Groups x positions (sorted or not) into runs whose neighbours lie within
+ * `gap` of each other, and returns each run's count and its mean x, left to
+ * right. Used to summarise labels that found no room.
+ */
+export function clusterXs(xs: readonly number[], gap: number): { x: number; n: number }[] {
+  const sorted = [...xs].sort((a, b) => a - b);
+  const out: { x: number; n: number; sum: number; last: number }[] = [];
+  for (const x of sorted) {
+    const c = out.at(-1);
+    if (c !== undefined && x - c.last <= gap) {
+      c.n++;
+      c.sum += x;
+      c.last = x;
+    } else out.push({ x, n: 1, sum: x, last: x });
+  }
+  return out.map((c) => ({ x: c.sum / c.n, n: c.n }));
 }
