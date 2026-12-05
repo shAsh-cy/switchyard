@@ -6,7 +6,7 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { deltaColor, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -17,7 +17,7 @@ export interface LedgerTabProps {
 
 const meterText: Record<string, [Tone, string]> = {
   balanced: ["ok", "Balanced"],
-  "in-flight": ["warning", "Payments in flight"],
+  "in-flight": ["muted", "Payments in flight"],
   unbalanced: ["violation", "Money not conserved"],
 };
 
@@ -35,7 +35,6 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
   const mine = new Set(payment?.map((r) => r.account) ?? []);
   const rest = ledgerRows(state, run.decoder, seq, selectedTxn).filter((r) => !mine.has(r.account));
   const expanded = payment === null || showAll;
-  const alarm = conservation(state).status === "unbalanced" || state.violations.length > 0;
   const toggle = payment === null ? null : otherAccountsLabel(rest.length, showAll);
   return (
     <div className="space-y-4">
@@ -59,7 +58,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                 <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
                 <td className="hidden py-0.5 pr-2 font-sans text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
                 <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                <td className="py-0.5 pl-3 text-right" style={{ color: deltaColor(r.change, alarm) }}>{formatDelta(r.change)}</td>
+                <td className="py-0.5 pl-3 text-right">{formatDelta(r.change)}</td>
               </tr>
             ))}
           </tbody>
@@ -89,7 +88,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                     {r.kind !== AccountKind.KindCustomer && <span className="sr-only"> (internal)</span>}
                   </th>
                   <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                  <td className="py-0.5 pl-3 text-right" style={{ color: deltaColor(r.delta, alarm) }}>{formatDelta(r.delta)}</td>
+                  <td className="py-0.5 pl-3 text-right">{formatDelta(r.delta)}</td>
                 </tr>
               ))}
             </tbody>
@@ -99,6 +98,13 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
     </div>
   );
 }
+
+/**
+ * Money a payment in flight holds outside customer accounts: a neutral
+ * hatched fill, since it is expected and not an imbalance. Only an actual
+ * imbalance fills the meter red.
+ */
+const FLIGHT_FILL = "repeating-linear-gradient(135deg, var(--muted) 0 3px, transparent 3px 6px)";
 
 /** The conservation meter. An imbalance turns the whole block into a violation callout. */
 function Conservation({ state, selectedTxn }: { readonly state: ReplayState; readonly selectedTxn: bigint | null }) {
@@ -138,13 +144,13 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
           aria-valuemin={-100}
           aria-valuemax={100}
           aria-valuenow={Math.round(scale * 100)}
-          aria-valuetext={`${formatDelta(s.customerDrift)} INR`}
+          aria-valuetext={`${formatDelta(s.customerDrift)} INR${c.status === "in-flight" ? ", in flight" : ""}`}
           data-testid="conservation-meter"
         >
           <div
             className="absolute inset-y-0"
             style={{
-              background: `var(--${tone})`,
+              background: bad ? "var(--violation)" : FLIGHT_FILL,
               left: scale < 0 ? `${50 + scale * 50}%` : "50%",
               width: `${Math.abs(scale) * 50}%`,
             }}
