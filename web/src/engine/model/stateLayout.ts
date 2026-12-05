@@ -5,9 +5,12 @@ import { diagramEdges, diagramNodes } from "./stateDiagram.ts";
  * Two drawings of the switch state machine for How it works, both in CSS
  * pixels so the SVG is drawn at its natural size and the text keeps its
  * font size: a wide one from the grid in stateDiagram.ts, and a narrow one
- * for phones that stacks the states over three columns. Labels are placed
- * clear of the states and of each other. A picture of docs/PROTOCOL.md
- * section 4; nothing decides anything from it.
+ * for phones that stacks the states over three columns and marks each
+ * transition with its number instead of its label, since the labels do not
+ * fit beside the lines at that width (the key under the drawing names
+ * them). Every label or number sits beside its line, clear of every line,
+ * state, and other label. A picture of docs/PROTOCOL.md section 4; nothing
+ * decides anything from it.
  */
 
 export interface Point {
@@ -33,10 +36,14 @@ export interface LaidEdge {
   readonly from: number;
   readonly to: number;
   readonly label: string;
+  /** The transition's number, from 1 in diagramEdges order. */
+  readonly n: number;
+  /** What is drawn beside the line: the label, or the number in a numbered drawing. */
+  readonly text: string;
   /** Where the arrow leaves the source box and meets the target box. */
   readonly p: Point;
   readonly q: Point;
-  /** The label's centre and its approximate box. */
+  /** The centre and box of what is drawn beside the line. */
   readonly at: Point;
   readonly box: Rect;
 }
@@ -50,6 +57,8 @@ export interface StateLayout {
   /** Font sizes in px: state names and transition labels (both monospace). */
   readonly nodeFont: number;
   readonly labelFont: number;
+  /** Each transition is drawn with its number in a circle, named in the key under the drawing. */
+  readonly numbered: boolean;
   readonly nodes: readonly LaidNode[];
   readonly edges: readonly LaidEdge[];
 }
@@ -57,6 +66,8 @@ export interface StateLayout {
 /** JetBrains Mono advances 0.6 em per character. */
 const MONO_ADVANCE = 0.6;
 const LABEL_PAD = 6;
+/** Clear space, in px, between a label and any line, state, or other label. */
+export const LABEL_GAP = 3;
 
 interface Spec {
   readonly variant: "wide" | "narrow";
@@ -65,8 +76,7 @@ interface Spec {
   readonly nodeH: number;
   readonly nodeFont: number;
   readonly labelFont: number;
-  /** Labels sit on their line (with a halo) rather than beside a vertical one, so each reads as its line's. */
-  readonly labelsOnLine: boolean;
+  readonly numbered: boolean;
   readonly centres: ReadonlyMap<number, Point>;
 }
 
@@ -78,14 +88,14 @@ function wideSpec(): Spec {
     centres.set(n.state, { x: WIDE.pad + n.col * WIDE.col + WIDE.nodeW / 2, y: WIDE.pad + n.row * WIDE.row + WIDE.nodeH / 2 });
   }
   const cols = Math.max(...diagramNodes.map((n) => n.col)) + 1;
-  return { variant: "wide", width: WIDE.pad * 2 + (cols - 1) * WIDE.col + WIDE.nodeW, nodeW: WIDE.nodeW, nodeH: WIDE.nodeH, nodeFont: 13, labelFont: 12, labelsOnLine: false, centres };
+  return { variant: "wide", width: WIDE.pad * 2 + (cols - 1) * WIDE.col + WIDE.nodeW, nodeW: WIDE.nodeW, nodeH: WIDE.nodeH, nodeFont: 13, labelFont: 12, numbered: false, centres };
 }
 
 /**
  * The narrow drawing, as [state, row, column] with columns left, centre, and
  * right: a row holds one state in the centre, or one at each side. Found by
- * searching the placements for the fewest crossings and label collisions;
- * stateLayout.test.ts checks the result.
+ * searching the placements for the fewest crossings; stateLayout.test.ts
+ * checks the result.
  */
 const NARROW_CELLS: readonly (readonly [number, number, 0 | 1 | 2])[] = [
   [SwitchState.SwitchInitiated, 0, 0],
@@ -105,7 +115,7 @@ function narrowSpec(): Spec {
   for (const [state, row, col] of NARROW_CELLS) {
     centres.set(state, { x: xs[col] ?? 0, y: NARROW.edge + NARROW.nodeH / 2 + row * NARROW.row });
   }
-  return { variant: "narrow", width: NARROW.width, nodeW: NARROW.nodeW, nodeH: NARROW.nodeH, nodeFont: 12, labelFont: 11, labelsOnLine: true, centres };
+  return { variant: "narrow", width: NARROW.width, nodeW: NARROW.nodeW, nodeH: NARROW.nodeH, nodeFont: 12, labelFont: 11, numbered: true, centres };
 }
 
 /** The narrowest container, in px, that the wide drawing is shown in (scaled down below its natural width). */
@@ -125,24 +135,64 @@ export function overlaps(a: Rect, b: Rect): boolean {
   return a.x1 < b.x2 && b.x1 < a.x2 && a.y1 < b.y2 && b.y1 < a.y2;
 }
 
+/** A rectangle grown by m px on every side. */
+export function grow(r: Rect, m: number): Rect {
+  return { x1: r.x1 - m, y1: r.y1 - m, x2: r.x2 + m, y2: r.y2 + m };
+}
+
+/** Whether the segment p-q passes through the rectangle (Liang-Barsky clipping). */
+export function segmentHitsRect(p: Point, q: Point, r: Rect): boolean {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  let lo = 0;
+  let hi = 1;
+  const clips: readonly (readonly [number, number])[] = [
+    [-dx, p.x - r.x1],
+    [dx, r.x2 - p.x],
+    [-dy, p.y - r.y1],
+    [dy, r.y2 - p.y],
+  ];
+  for (const [den, num] of clips) {
+    if (den === 0) {
+      if (num < 0) return false;
+      continue;
+    }
+    const t = num / den;
+    if (den < 0) lo = Math.max(lo, t);
+    else hi = Math.min(hi, t);
+    if (lo > hi) return false;
+  }
+  return true;
+}
+
 export function labelWidth(text: string, font: number): number {
   return text.length * font * MONO_ADVANCE + LABEL_PAD;
 }
 
-/** Candidate label centres along an edge: the middle first, then further out; beside a vertical edge, either side. */
-function candidates(p: Point, q: Point, w: number, font: number, onLine: boolean): Point[] {
+/** The diameter of a transition's number circle, in px. */
+export const NUMBER_SIZE = 18;
+
+/**
+ * Candidate label centres: beside the edge at several points along it, on
+ * either side, just clear of the line, nearest the middle first.
+ */
+function candidates(p: Point, q: Point, w: number, h: number): Point[] {
+  const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  // A unit normal; the side tried first is above the line, or right of a vertical one.
+  let nx = -(q.y - p.y) / len;
+  let ny = (q.x - p.x) / len;
+  if (ny > 0 || (ny === 0 && nx < 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+  // How far the box's centre must sit from the line for the box to clear it.
+  const clear = Math.abs(nx) * (w / 2) + Math.abs(ny) * (h / 2) + LABEL_GAP;
   const out: Point[] = [];
-  const horizontal = Math.abs(p.y - q.y) < 1;
-  const vertical = Math.abs(p.x - q.x) < 1;
-  for (const t of [0.5, 0.4, 0.6, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8]) {
+  for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
     const x = p.x + (q.x - p.x) * t;
     const y = p.y + (q.y - p.y) * t;
-    if (vertical && !onLine) {
-      out.push({ x: x + 6 + w / 2, y }, { x: x - 6 - w / 2, y });
-    } else if (horizontal) {
-      out.push({ x, y: y - font });
-    } else {
-      out.push({ x, y });
+    for (const extra of [0, 6, 14]) {
+      for (const side of [1, -1]) out.push({ x: x + side * nx * (clear + extra), y: y + side * ny * (clear + extra) });
     }
   }
   return out;
@@ -152,35 +202,49 @@ function nodeRect(c: Point, spec: Spec): Rect {
   return { x1: c.x - spec.nodeW / 2, y1: c.y - spec.nodeH / 2, x2: c.x + spec.nodeW / 2, y2: c.y + spec.nodeH / 2 };
 }
 
+/** How many lines, states, other labels, and drawing edges a label box (with its clear space) runs into. */
+function collisions(box: Rect, width: number, placed: readonly Rect[], boxes: readonly Rect[], segments: readonly { p: Point; q: Point }[]): number {
+  const room = grow(box, LABEL_GAP);
+  const outside = box.x1 < 0 || box.x2 > width || box.y1 < 0 ? 1 : 0;
+  return (
+    outside +
+    placed.filter((r) => overlaps(r, room)).length +
+    boxes.filter((r) => overlaps(r, room)).length +
+    segments.filter((s) => segmentHitsRect(s.p, s.q, room)).length
+  );
+}
+
 function place(spec: Spec): StateLayout {
   const nodes = [...spec.centres].map(([state, c]) => ({ state, x: c.x, y: c.y }));
   const boxes = nodes.map((n) => nodeRect(n, spec));
-  const placed: Rect[] = [];
-  // The widest labels have the fewest places to go, so they are placed first.
-  const order = [...diagramEdges].sort((x, y) => y.label.length - x.label.length);
-  const laid = new Map<(typeof diagramEdges)[number], LaidEdge>();
-  for (const e of order) {
+  const segments = diagramEdges.map((e) => {
     const a = spec.centres.get(e.from) ?? { x: 0, y: 0 };
     const b = spec.centres.get(e.to) ?? { x: 0, y: 0 };
-    const p = boxEdge(a, b, spec.nodeW, spec.nodeH);
-    const q = boxEdge(b, a, spec.nodeW, spec.nodeH);
-    const w = labelWidth(e.label, spec.labelFont);
-    const h = spec.labelFont + 4;
+    return { e, p: boxEdge(a, b, spec.nodeW, spec.nodeH), q: boxEdge(b, a, spec.nodeW, spec.nodeH) };
+  });
+  const placed: Rect[] = [];
+  // The widest labels have the fewest places to go, so they are placed first.
+  const order = [...segments].sort((x, y) => y.e.label.length - x.e.label.length);
+  const laid = new Map<(typeof diagramEdges)[number], LaidEdge>();
+  for (const { e, p, q } of order) {
+    const n = diagramEdges.indexOf(e) + 1;
+    const text = spec.numbered ? String(n) : e.label;
+    const w = spec.numbered ? NUMBER_SIZE : labelWidth(text, spec.labelFont);
+    const h = spec.numbered ? NUMBER_SIZE : spec.labelFont + 4;
     let best: { at: Point; box: Rect; hits: number } | null = null;
-    for (const c of candidates(p, q, w, spec.labelFont, spec.labelsOnLine)) {
-      const x = Math.max(w / 2 + 2, Math.min(spec.width - w / 2 - 2, c.x));
-      const box = { x1: x - w / 2, y1: c.y - h / 2, x2: x + w / 2, y2: c.y + h / 2 };
-      const hits = placed.filter((r) => overlaps(r, box)).length + boxes.filter((r) => overlaps(r, box)).length;
-      if (best === null || hits < best.hits) best = { at: { x, y: c.y }, box, hits };
+    for (const c of candidates(p, q, w, h)) {
+      const box = { x1: c.x - w / 2, y1: c.y - h / 2, x2: c.x + w / 2, y2: c.y + h / 2 };
+      const hits = collisions(box, spec.width, placed, boxes, segments);
+      if (best === null || hits < best.hits) best = { at: c, box, hits };
       if (hits === 0) break;
     }
     const chosen = best ?? { at: p, box: { x1: p.x, y1: p.y, x2: p.x, y2: p.y }, hits: 0 };
     placed.push(chosen.box);
-    laid.set(e, { from: e.from, to: e.to, label: e.label, p, q, at: chosen.at, box: chosen.box });
+    laid.set(e, { from: e.from, to: e.to, label: e.label, n, text, p, q, at: chosen.at, box: chosen.box });
   }
   const edges = diagramEdges.flatMap((e) => laid.get(e) ?? []);
-  const height = Math.max(...boxes.map((r) => r.y2)) + 4;
-  return { variant: spec.variant, width: spec.width, height, nodeW: spec.nodeW, nodeH: spec.nodeH, nodeFont: spec.nodeFont, labelFont: spec.labelFont, nodes, edges };
+  const height = Math.ceil(Math.max(...boxes.map((r) => r.y2), ...edges.map((e) => e.box.y2))) + 4;
+  return { variant: spec.variant, width: spec.width, height, nodeW: spec.nodeW, nodeH: spec.nodeH, nodeFont: spec.nodeFont, labelFont: spec.labelFont, numbered: spec.numbered, nodes, edges };
 }
 
 export const wideLayout: StateLayout = place(wideSpec());

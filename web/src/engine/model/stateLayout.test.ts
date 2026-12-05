@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "./stateDiagram.ts";
-import { WIDE_MIN_WIDTH, labelWidth, narrowLayout, overlaps, stateLayoutFor, wideLayout, type Point, type Rect, type StateLayout } from "./stateLayout.ts";
+import { LABEL_GAP, NUMBER_SIZE, WIDE_MIN_WIDTH, grow, labelWidth, narrowLayout, overlaps, segmentHitsRect, stateLayoutFor, wideLayout, type Point, type Rect, type StateLayout } from "./stateLayout.ts";
 
 function rectOf(l: StateLayout, state: number): Rect {
   const n = l.nodes.find((x) => x.state === state);
@@ -59,8 +59,25 @@ describe.each([
     l.edges.forEach((e, i) => {
       expect(e.box.x1).toBeGreaterThanOrEqual(0);
       expect(e.box.x2).toBeLessThanOrEqual(l.width);
+      expect(e.box.y1).toBeGreaterThanOrEqual(0);
+      expect(e.box.y2).toBeLessThanOrEqual(l.height);
       for (const n of l.nodes) expect(overlaps(e.box, rectOf(l, n.state)), `${e.label} on ${stateNames[n.state] ?? ""}`).toBe(false);
-      for (const f of l.edges.slice(i + 1)) expect(overlaps(e.box, f.box), `${e.label} on ${f.label}`).toBe(false);
+      // Clear space between labels, so their halos never touch.
+      for (const f of l.edges.slice(i + 1)) expect(overlaps(grow(e.box, LABEL_GAP), f.box), `${e.label} on ${f.label}`).toBe(false);
+    });
+  });
+
+  it("crosses no line with a label, its own line included", () => {
+    for (const e of l.edges) {
+      for (const f of l.edges) expect(segmentHitsRect(f.p, f.q, e.box), `${e.label} on the line of ${f.label}`).toBe(false);
+    }
+  });
+
+  it("draws each label, or each number in a numbered drawing, in a box of its size", () => {
+    l.edges.forEach((e, i) => {
+      expect(e.n).toBe(i + 1);
+      expect(e.text).toBe(l.numbered ? String(e.n) : e.label);
+      expect(e.box.x2 - e.box.x1).toBeCloseTo(l.numbered ? NUMBER_SIZE : labelWidth(e.label, l.labelFont));
     });
   });
 
@@ -71,6 +88,30 @@ describe.each([
   it("uses legible type", () => {
     expect(l.labelFont).toBeGreaterThanOrEqual(11);
     expect(l.nodeFont).toBeGreaterThanOrEqual(12);
+  });
+});
+
+/**
+ * The container width of the diagram at a viewport width: the page gutter
+ * (12 px below 640 px, 16 px above) and the card padding (16 px), each side;
+ * the page is at most 1440 px wide.
+ */
+function containerAt(viewport: number): number {
+  const gutter = viewport < 640 ? 12 : 16;
+  return Math.min(viewport, 1440) - 2 * gutter - 2 * 16;
+}
+
+describe.each([360, 390, 1366, 1440])("the state machine at a %i px viewport", (viewport) => {
+  const l = stateLayoutFor(containerAt(viewport));
+
+  it("fits the container and keeps every label clear of every other label, line, and state", () => {
+    expect(l.variant).toBe(viewport < WIDE_MIN_WIDTH ? "narrow" : "wide");
+    if (l.variant === "narrow") expect(l.width).toBeLessThanOrEqual(containerAt(viewport));
+    l.edges.forEach((e, i) => {
+      for (const f of l.edges) expect(segmentHitsRect(f.p, f.q, e.box), `${e.label} crosses ${f.label}`).toBe(false);
+      for (const f of l.edges.slice(i + 1)) expect(overlaps(e.box, f.box), `${e.label} on ${f.label}`).toBe(false);
+      for (const n of l.nodes) expect(overlaps(e.box, rectOf(l, n.state))).toBe(false);
+    });
   });
 });
 

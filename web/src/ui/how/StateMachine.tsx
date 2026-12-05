@@ -1,10 +1,23 @@
 import { useState } from "react";
 import { stateNames, SwitchState } from "../../gen/constants.ts";
-import { stateLayoutFor } from "../../engine/model/stateLayout.ts";
+import { NUMBER_SIZE, stateLayoutFor, type Point, type Rect } from "../../engine/model/stateLayout.ts";
 import { transitionKey, type TransitionStory } from "../../engine/model/transitionStories.ts";
 import { useContainerWidth } from "./useContainerWidth.ts";
 
 const TERMINAL: ReadonlySet<number> = new Set([SwitchState.SwitchCompleted, SwitchState.SwitchFailed, SwitchState.SwitchReversed]);
+
+/** A transparent box from the label to the nearest point of its line, so the label and the gap point at the edge. */
+function HitBox({ box, at, p, q }: { readonly box: Rect; readonly at: Point; readonly p: Point; readonly q: Point }) {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const len2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((at.x - p.x) * dx + (at.y - p.y) * dy) / len2));
+  const fx = p.x + dx * t;
+  const fy = p.y + dy * t;
+  const x1 = Math.min(box.x1, fx);
+  const y1 = Math.min(box.y1, fy);
+  return <rect x={x1} y={y1} width={Math.max(box.x2, fx) - x1} height={Math.max(box.y2, fy) - y1} fill="transparent" />;
+}
 
 export interface StateMachineProps {
   readonly stories: ReadonlyMap<string, TransitionStory> | null;
@@ -13,9 +26,11 @@ export interface StateMachineProps {
 }
 
 /**
- * The switch state machine of docs/PROTOCOL.md section 4. Each transition
- * that a bundled story takes is a link that plays that story in the recorder
- * from just before the transition.
+ * The switch state machine of docs/PROTOCOL.md section 4, with a key that
+ * lists every transition and its trigger. Each transition that a bundled
+ * story takes is a link, in the drawing and in the key, that plays that
+ * story in the recorder from just before the transition. On a phone the
+ * drawing numbers the transitions and the key names them.
  */
 export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
   const [active, setActive] = useState<string | null>(null);
@@ -63,20 +78,23 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                 strokeDasharray={story === null && stories !== null ? "4 4" : undefined}
                 markerEnd={on ? "url(#sm-arrow-on)" : "url(#sm-arrow)"}
               />
+              {/* The label sits beside its line; a transparent box over the gap and the label makes both point at the edge. */}
+              <HitBox box={e.box} at={at} p={p} q={q} />
+              {l.numbered && (
+                <circle cx={at.x} cy={at.y} r={NUMBER_SIZE / 2} fill="var(--surface-2)" stroke={on ? "var(--accent)" : "var(--control-border)"} strokeWidth="1.5" />
+              )}
               <text
                 x={at.x}
                 y={at.y}
                 dy="0.35em"
                 textAnchor="middle"
                 fontSize={l.labelFont}
+                fontWeight={l.numbered ? 600 : undefined}
                 fontFamily="var(--font-code)"
                 fill={on ? "var(--accent)" : "var(--text)"}
-                stroke="var(--surface)"
-                strokeWidth="5"
-                paintOrder="stroke"
-                strokeLinejoin="round"
+                data-label={e.label}
               >
-                {e.label}
+                {e.text}
               </text>
             </>
           );
@@ -129,6 +147,37 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
           );
         })}
       </svg>
+      <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2 xl:grid-cols-3" data-testid="transition-list">
+        {l.edges.map((e) => {
+          const key = transitionKey(e.from, e.to);
+          const t = stories?.get(key);
+          return (
+            <li key={key} className="flex min-w-0 items-baseline gap-x-2" data-transition-key={key}>
+              {l.numbered && <span className="num w-5 shrink-0 text-right text-xs font-semibold">{e.n}</span>}
+              <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                <span className="num text-xs">
+                  {stateNames[e.from]} to {stateNames[e.to]} <span className="text-muted">on</span> {e.label}
+                </span>
+                {t === undefined ? (
+                  <span className="text-xs text-muted">{stories === null ? "" : "no bundled story"}</span>
+                ) : (
+                  <a
+                    className="text-xs"
+                    href={hrefFor(t)}
+                    onClick={(ev) => {
+                      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+                      ev.preventDefault();
+                      onPlay(t);
+                    }}
+                  >
+                    {t.story.title}
+                  </a>
+                )}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
