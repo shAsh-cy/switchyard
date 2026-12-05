@@ -217,17 +217,17 @@ function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly m
   if (!measured) return <span className="text-sm text-muted">not yet measured</span>;
   const frac = row.searches === 0 ? 0 : row.detected / row.searches;
   const tone = frac === 1 ? "ok" : frac === 0 ? "violation" : "warning";
-  // A bar is drawn only for a bug some searches missed: a full bar on every row says no more than "20 of 20".
+  // Every row has a bar, full, partial, or empty, so detection reads down the column at a glance.
   return (
-    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar={frac === 1 ? undefined : "true"}>
-      {frac < 1 && <span
+    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar="true">
+      <span
         className="relative h-2 w-full max-w-[7rem] min-w-[3rem] overflow-hidden rounded-full bg-surface-3"
         role="img"
         aria-label={`detected in ${String(row.detected)} of ${String(row.searches)} searches`}
         style={frac === 0 ? { outline: "1px solid var(--violation)" } : undefined}
       >
         <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(frac * 100)}%`, background: `var(--${tone})` }} />
-      </span>}
+      </span>
       <span className="num text-sm whitespace-nowrap" style={frac === 1 ? undefined : { color: `var(--${tone})` }}>
         {row.detected} of {row.searches}
       </span>

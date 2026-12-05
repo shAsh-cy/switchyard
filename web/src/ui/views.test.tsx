@@ -162,11 +162,15 @@ describe("views", () => {
     expect(el.querySelector(`[data-testid='toggle-${row.id}']`)?.textContent).toBe("Hide diff");
   });
 
-  it("bug gallery draws a detection bar only for a bug some searches missed, and states a miss once", () => {
+  it("bug gallery draws a detection bar in every row, full, partial, or empty, and states a miss once", () => {
     const el = render(<BugGallery />);
     for (const m of mutationTable.mutations) {
-      const bar = el.querySelector(`[data-testid='detection-${m.id}']`)?.getAttribute("data-bar") ?? null;
-      expect(bar, m.id).toBe(m.detected === m.searches ? null : "true");
+      const cell = el.querySelector(`[data-testid='detection-${m.id}']`);
+      expect(cell?.getAttribute("data-bar"), m.id).toBe("true");
+      const bar = cell?.querySelector("[role='img']");
+      expect(bar?.getAttribute("aria-label"), m.id).toBe(`detected in ${String(m.detected)} of ${String(m.searches)} searches`);
+      const fill = bar?.querySelector<HTMLElement>("span")?.style.width;
+      expect(fill, m.id).toBe(`${String((m.detected / m.searches) * 100)}%`);
     }
     const missed = mutationTable.mutations.find((m) => m.detected === 0);
     if (missed === undefined) return;
