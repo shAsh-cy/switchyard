@@ -63,6 +63,8 @@ const PAIRS: readonly Pair[] = [
   { fg: "accent", bg: "accent-bg", min: TEXT, what: "accent chip text and border" },
   // Text field and select contents sit on --bg; tooltips and sheets on raised surfaces.
   { fg: "text", bg: "bg", min: TEXT, what: "field text" },
+  // Go syntax in the bug diffs, on context, header, added, and removed lines.
+  ...each(["syn-keyword", "syn-func", "syn-type", "syn-literal"], ["bg", "surface-2", "ok-bg", "violation-bg"], TEXT, "diff syntax"),
   // Component boundaries: fields, secondary buttons, keys, the focus ring, primary buttons.
   ...each(["control-border", "focus", "accent", "violation"], SURFACES, UI, "component boundary"),
   // Timeline canvas: labels, lane accents, and event marks on the lane backgrounds.
