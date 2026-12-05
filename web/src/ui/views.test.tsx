@@ -11,11 +11,14 @@ import type { SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
-import { actorOf, firedCounts, formatMs } from "../engine/model/mutationFacets.ts";
+import { actorOf, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
 import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
+import { App } from "./App.tsx";
+import { RunControls, RUN_UNAVAILABLE } from "./recorder/RunControls.tsx";
+import { HUNT_UNAVAILABLE } from "./hooks.ts";
 import { InvariantID } from "../gen/constants.ts";
 import { isMutationName } from "../engine/sim/params.ts";
 import { formatUtcDay } from "../engine/model/dates.ts";
@@ -100,6 +103,24 @@ describe("views", () => {
     }
   });
 
+  it("bug gallery flags a bug caught only by an invariant it was not expected to break", () => {
+    const el = render(<BugGallery />);
+    for (const row of mutationTable.mutations) {
+      const caught = el.querySelector(`[data-testid='caught-${row.id}']`)?.textContent ?? "";
+      const missing = neverFired(row);
+      for (const c of missing) expect(caught, row.id).toContain(`${c} never fired`);
+      if (missing.length === 0) expect(caught, row.id).not.toContain("never fired");
+      // "also" follows an expected chip; with none before it the list starts "caught by".
+      const expectedFired = firedCounts(row).some((f) => f.expected);
+      expect(caught.includes("caught by"), row.id).toBe(!expectedFired && firedCounts(row).length > 0);
+      if (!expectedFired) expect(caught, row.id).not.toContain("also");
+    }
+    const m08 = mutationTable.mutations.find((m) => m.id === "M08");
+    if (mutationTable.measured && m08 !== undefined && m08.detected > 0 && (m08.fired.I2 ?? 0) === 0) {
+      expect(el.querySelector("[data-testid='caught-M08']")?.textContent).toMatch(/^Invariants firedI2 never firedcaught byI8/);
+    }
+  });
+
   it("bug gallery never shows 0 ms", () => {
     const base = mutationTable.mutations[0];
     if (base === undefined) throw new Error("empty table");
@@ -162,11 +183,15 @@ describe("views", () => {
     expect(el.querySelector(`[data-testid='toggle-${row.id}']`)?.textContent).toBe("Hide diff");
   });
 
-  it("bug gallery draws a detection bar only for a bug some searches missed, and states a miss once", () => {
+  it("bug gallery draws a detection bar in every row, full, partial, or empty, and states a miss once", () => {
     const el = render(<BugGallery />);
     for (const m of mutationTable.mutations) {
-      const bar = el.querySelector(`[data-testid='detection-${m.id}']`)?.getAttribute("data-bar") ?? null;
-      expect(bar, m.id).toBe(m.detected === m.searches ? null : "true");
+      const cell = el.querySelector(`[data-testid='detection-${m.id}']`);
+      expect(cell?.getAttribute("data-bar"), m.id).toBe("true");
+      const bar = cell?.querySelector("[role='img']");
+      expect(bar?.getAttribute("aria-label"), m.id).toBe(`detected in ${String(m.detected)} of ${String(m.searches)} searches`);
+      const fill = bar?.querySelector<HTMLElement>("span")?.style.width;
+      expect(fill, m.id).toBe(`${String((m.detected / m.searches) * 100)}%`);
     }
     const missed = mutationTable.mutations.find((m) => m.detected === 0);
     if (missed === undefined) return;
@@ -455,7 +480,15 @@ describe("views", () => {
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
     expect(states[1]?.textContent).toContain("+4 ms");
     expect(states[2]?.textContent).toContain("+2.00 s");
-    expect(states[2]?.textContent).toContain("timer CreditDeadline");
+    // Timers read as in the recorder, with its clock glyph; state chips are the recorder's lane-coloured chips.
+    expect(states[2]?.textContent).toContain("credit deadline");
+    expect(states[2]?.querySelector("[data-glyph='timer']")).not.toBeNull();
+    const chips = [...el.querySelectorAll<HTMLElement>("[data-testid='status-timeline'] .ui-state-chip")];
+    expect(chips.map((c) => c.textContent)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
+    expect(chips.every((c) => c.style.getPropertyValue("--chip-lane") === "var(--lane-switch)")).toBe(true);
+    expect(chips.map((c) => c.getAttribute("data-terminal"))).toEqual([null, null, null, null, "true"]);
+    // No status triangles on the timeline: the recorder keeps amber and red for faults and violations.
+    expect(el.querySelector("[data-testid='status-timeline'] .ui-chip")).toBeNull();
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
   });
 
@@ -537,6 +570,55 @@ describe("views", () => {
     for (const m of mutationTable.mutations) {
       for (const code of Object.keys(m.fired)) expect(el.querySelector(`[data-testid='inv-${code}-${m.id}']`)).not.toBeNull();
     }
+  });
+
+  it("shows the run form, the Hunt tab, and the gallery's Hunt buttons disabled with the reason when WebAssembly failed", () => {
+    window.history.replaceState(null, "", "/?view=bugs");
+    const svc = services();
+    // useSyncExternalStore needs the same object on every read.
+    const status = { state: "wasm-failed", error: "Simulated failure" } as const;
+    const engine: SimEngine = {
+      capabilities: svc.engine.capabilities,
+      status: () => status,
+      subscribe: () => () => undefined,
+      stories: () => svc.engine.stories(),
+      replay: (r, s) => svc.engine.replay(r, s),
+      hunt: (r, p, s) => svc.engine.hunt(r, p, s),
+    };
+    const failed = { ...svc, engine };
+    const form = render(<RunControls initial={null} busy={false} onRun={() => undefined} onShare={() => undefined} shareLink={null} copied={false} />, failed);
+    for (const id of ["seed-input", "profile-select", "mutation-select"]) {
+      const field = form.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`);
+      expect(field?.disabled, id).toBe(true);
+      expect(field?.getAttribute("aria-describedby"), id).toContain("run-unavailable");
+    }
+    expect(form.querySelector<HTMLButtonElement>("[data-testid='run']")?.disabled).toBe(true);
+    expect(form.querySelector("[data-testid='share']")?.hasAttribute("disabled")).toBe(false);
+    expect(form.querySelector("#run-unavailable")?.textContent).toBe(RUN_UNAVAILABLE);
+    form.remove();
+
+    const app = render(<App />, failed);
+    const hunt = app.querySelector("[data-testid='nav-hunt']");
+    expect(hunt?.getAttribute("aria-disabled")).toBe("true");
+    expect(hunt?.getAttribute("title")).toBe(HUNT_UNAVAILABLE);
+    expect(hunt?.textContent).toContain(HUNT_UNAVAILABLE);
+    act(() => {
+      hunt?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    });
+    expect(failed.nav.route.get().view).toBe("bugs");
+    expect(app.querySelector("[data-testid='nav-bugs']")?.hasAttribute("aria-disabled")).toBe(false);
+    app.remove();
+
+    const gallery = render(<BugGallery />, failed);
+    const button = gallery.querySelector<HTMLButtonElement>("button[aria-label='Hunt M02']");
+    expect(button?.disabled).toBe(true);
+    expect(button?.title).toBe(HUNT_UNAVAILABLE);
+  });
+
+  it("keeps the run form and the Hunt tab enabled while the simulator is available", () => {
+    const form = render(<RunControls initial={null} busy={false} onRun={() => undefined} onShare={() => undefined} shareLink={null} copied={false} />);
+    expect(form.querySelector<HTMLInputElement>("#seed-input")?.disabled).toBe(false);
+    expect(form.querySelector("#run-unavailable")).toBeNull();
   });
 
   it("theme controller toggles the document theme", () => {

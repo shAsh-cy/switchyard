@@ -10,15 +10,18 @@ import {
   tableInvariants,
   undetected,
   mutationNotes,
+  neverFired,
   reasonParts,
   undetectedReason,
   type Actor,
+  type FiredCount,
   type GalleryFilter,
 } from "../../engine/model/mutationFacets.ts";
 import { mutationTable, type MutationRow, type MutationTable } from "../../engine/model/mutationTable.ts";
 import { isMutationName } from "../../engine/sim/params.ts";
 import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
+import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
 import { ChipKey, NotDetectedChip, firedText } from "./ChipKey.tsx";
@@ -217,17 +220,17 @@ function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly m
   if (!measured) return <span className="text-sm text-muted">not yet measured</span>;
   const frac = row.searches === 0 ? 0 : row.detected / row.searches;
   const tone = frac === 1 ? "ok" : frac === 0 ? "violation" : "warning";
-  // A bar is drawn only for a bug some searches missed: a full bar on every row says no more than "20 of 20".
+  // Every row has a bar, full, partial, or empty, so detection reads down the column at a glance.
   return (
-    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar={frac === 1 ? undefined : "true"}>
-      {frac < 1 && <span
+    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar="true">
+      <span
         className="relative h-2 w-full max-w-[7rem] min-w-[3rem] overflow-hidden rounded-full bg-surface-3"
         role="img"
         aria-label={`detected in ${String(row.detected)} of ${String(row.searches)} searches`}
         style={frac === 0 ? { outline: "1px solid var(--violation)" } : undefined}
       >
         <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(frac * 100)}%`, background: `var(--${tone})` }} />
-      </span>}
+      </span>
       <span className="num text-sm whitespace-nowrap" style={frac === 1 ? undefined : { color: `var(--${tone})` }}>
         {row.detected} of {row.searches}
       </span>
@@ -235,8 +238,41 @@ function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly m
   );
 }
 
+/**
+ * The invariants that fired, expected ones first. An expected invariant that
+ * never fired comes next as a warning chip, so a bug caught only by another
+ * check does not read like the rest; the other invariants follow after
+ * "also", or after "caught by" when no expected one fired.
+ */
+function FiredChips({ row, fired }: { readonly row: MutationRow; readonly fired: readonly FiredCount[] }) {
+  const expected = fired.filter((f) => f.expected);
+  const others = fired.filter((f) => !f.expected);
+  const missing = neverFired(row);
+  const chip = (f: FiredCount) => (
+    <Chip key={f.code} tone={f.expected ? "accent" : "muted"} title={`${codeName(f.code)} fired first in ${String(f.count)} of ${String(row.searches)} searches${f.expected ? "" : "; not one of the expected invariants"}`}>
+      <span className="num">{firedText(f.code, f.count)}</span>
+    </Chip>
+  );
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {expected.map(chip)}
+      {missing.map((c) => (
+        <span key={c} className="inline-flex" data-testid={`never-fired-${row.id}-${c}`}>
+          <Chip tone="warning" shape title={`${codeName(c)} was expected to catch this bug but never fired first`}>
+            <span className="num">{c}</span> never fired
+          </Chip>
+        </span>
+      ))}
+      {others.length > 0 && <span className="text-xs text-muted">{expected.length > 0 ? "also" : "caught by"}</span>}
+      {others.map(chip)}
+    </span>
+  );
+}
+
 function BugRow({ row, table }: { readonly row: MutationRow; readonly table: MutationTable }) {
-  const { nav } = useServices();
+  const { nav, engine } = useServices();
+  // Hunting needs the WebAssembly simulator, as the Hunt tab says.
+  const huntOff = useWasmFailed(engine);
   const [open, setOpen] = useState(false);
   const missed = undetected(table, row);
   const fired = firedCounts(row);
@@ -281,17 +317,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           ) : fired.length === 0 ? (
             <span className="text-sm" style={{ color: "var(--violation)" }}>none</span>
           ) : (
-            <span className="flex flex-wrap items-center gap-1">
-              {/* Expected invariants first; the rest after "also", so the difference does not rest on colour. */}
-              {[...fired.filter((f) => f.expected), ...fired.filter((f) => !f.expected)].map((f, i, all) => (
-                <span key={f.code} className="inline-flex items-center gap-1">
-                  {!f.expected && (i === 0 || all[i - 1]?.expected === true) && <span className="text-xs text-muted">also</span>}
-                  <Chip tone={f.expected ? "accent" : "muted"} title={`${codeName(f.code)} fired first in ${String(f.count)} of ${String(row.searches)} searches${f.expected ? "" : "; not one of the expected invariants"}`}>
-                    <span className="num">{firedText(f.code, f.count)}</span>
-                  </Chip>
-                </span>
-              ))}
-            </span>
+            <FiredChips row={row} fired={fired} />
           )}
         </div>
         <div className="flex items-baseline justify-between gap-2 md:block md:text-right">
@@ -309,7 +335,8 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <Button
             size="sm"
             icon="hunt"
-            disabled={mutation === null}
+            disabled={mutation === null || huntOff}
+            title={huntOff ? HUNT_UNAVAILABLE : undefined}
             onClick={() => {
               if (mutation !== null) nav.go({ view: "hunt", mutations: [mutation], seed: null, profile: null, at: null, txn: null });
             }}

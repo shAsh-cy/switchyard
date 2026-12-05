@@ -9,9 +9,9 @@ import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
 import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
-import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, neverFired, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
-import { happyPath, isNote, statusPush } from "./sequence.ts";
+import { PARTICIPANTS, ROLES, happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
 import { transitionKey, transitionStories } from "./transitionStories.ts";
 
@@ -143,6 +143,14 @@ describe("mutationFacets", () => {
     expect(tableInvariants({ ...mutationTable, mutations: [row({ fired: { I10: 1 } })] })).toEqual(["I2", "I10"]);
   });
 
+  it("lists the expected invariants that never fired in a detected mutation", () => {
+    expect(neverFired(row({ detected: 20, fired: { I8: 20 } }))).toEqual(["I2"]);
+    expect(neverFired(row({ detected: 20, expected: ["I9", "I8"], fired: { I3: 17, I8: 2 } }))).toEqual(["I9"]);
+    expect(neverFired(row({ detected: 20, fired: { I2: 18, I11: 2 } }))).toEqual([]);
+    // An undetected mutation says so with its own chip.
+    expect(neverFired(row({ detected: 0 }))).toEqual([]);
+  });
+
   it("filters by actor and by expected or fired invariant", () => {
     const r = row({ fired: { I8: 2 } });
     expect(matches(r, { actor: "switch", invariant: null })).toBe(true);
@@ -207,6 +215,23 @@ describe("sequence", () => {
     expect(items.some((i) => !isNote(i) && i.hint === true)).toBe(false);
   });
 
+  it("names the banks and the replies as the recorder does", () => {
+    const items = happyPath({ label: "StatusReply" });
+    const labels = items.filter((i) => !isNote(i)).map((i) => i.label);
+    expect(labels).toEqual(expect.arrayContaining([
+      "StatusReply PENDING", "ReserveReply RESERVED", "CreditReply CREDITED", "CommitReply COMMITTED",
+      "notify COMPLETED", "StatusReply COMPLETED", "ClientReply COMPLETED",
+    ]));
+    expect(PARTICIPANTS).toEqual(["client", "psp", "switch", "bank1", "bank2"]);
+    expect([ROLES.psp, ROLES.bank1, ROLES.bank2]).toEqual(["payer PSP", "payer bank", "payee bank"]);
+    // The reserve and commit go to the payer bank, the credit to the payee bank.
+    const to = (label: string) => items.find((i) => !isNote(i) && i.label === label);
+    expect(to("DebitReserve")).toMatchObject({ to: "bank1" });
+    expect(to("Credit")).toMatchObject({ to: "bank2" });
+    expect(to("DebitCommit")).toMatchObject({ to: "bank1" });
+    expect(JSON.stringify(items)).not.toMatch(/remitter|beneficiary/);
+  });
+
   it("adds the terminal status push once the constants name one", () => {
     const before = Object.fromEntries(Object.entries(Step).filter(([k]) => k !== "StepNotify"));
     expect(statusPush(before, { ...MsgKind })).toBeNull();
@@ -232,6 +257,12 @@ describe("transitionStories", () => {
     // The diagram draws the transitions of PROTOCOL.md section 4; most have a story.
     const covered = diagramEdges.filter((e) => found.has(transitionKey(e.from, e.to))).length;
     expect(covered).toBeGreaterThan(diagramEdges.length / 2);
+    // A transition that a clean story takes is shown with a clean story, never with a run that has a bug injected.
+    const clean = STORIES.filter((s) => s.mutations.length === 0);
+    const cleanFound = await transitionStories(clean, async (s) => new Uint8Array(await readFile(fileURLToPath(storyUrl(s)))).buffer);
+    for (const [key, t] of found) {
+      if (cleanFound.has(key)) expect(t.story.mutations, key).toEqual([]);
+    }
   });
 });
 

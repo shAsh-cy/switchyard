@@ -60,6 +60,9 @@ describe("EvidenceStrip", () => {
     const e = readEvidence({ measured: false, command: null, result: null }, mutations);
     const el = render(<EvidenceStrip onWatchBug={() => undefined} evidence={e} />);
     expect(el.querySelector("[data-testid='watch-bug']")?.getAttribute("aria-label")).toBe("Watch a bug get caught");
+    // The visible label is whole on a phone too: "Watch a bug" alone loses the point.
+    expect(el.querySelector("[data-testid='watch-bug']")?.textContent).toBe("Watch a bug get caught");
+    expect(el.querySelector("[data-testid='watch-bug'] .hidden")).toBeNull();
   });
 
   it("shows the soak's figures once it is measured", () => {

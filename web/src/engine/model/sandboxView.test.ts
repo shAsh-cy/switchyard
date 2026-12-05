@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, scenarioNames, sentence } from "./sandboxView.ts";
+import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
+
+describe("timerWords", () => {
+  it("names a timer as the recorder does", () => {
+    expect(timerWords("CreditDeadline")).toBe("credit deadline");
+    expect(timerWords("ReserveDeadline")).toBe("reserve deadline");
+    expect(timerWords("retry")).toBe("retry");
+  });
+});
 
 describe("parseCause", () => {
   it("reads a message with its sender, a timer, and anything else", () => {

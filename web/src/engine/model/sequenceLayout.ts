@@ -1,4 +1,4 @@
-import { PARTICIPANTS, isNote, type Participant, type SequenceItem } from "./sequence.ts";
+import { PARTICIPANTS, ROLES, isNote, type Participant, type SequenceItem } from "./sequence.ts";
 
 /**
  * Geometry of the How it works sequence diagram for a container width, in
@@ -12,9 +12,12 @@ import { PARTICIPANTS, isNote, type Participant, type SequenceItem } from "./seq
 
 export const SEQ_FONT = 11;
 export const SEQ_HEAD_FONT = 12;
+/** The role line under a head's name ("payer bank"). */
+export const SEQ_ROLE_FONT = 11;
 /** Wider than this, the diagram stays this wide and is centred. */
 export const SEQ_MAX_WIDTH = 880;
-const HEAD_H = 28;
+/** Tall enough for the name and the role line under it. */
+const HEAD_H = 40;
 const STEP = 30;
 const TOP = 4;
 /** Inter is about 0.58 em per character for these lowercase names; JetBrains Mono is 0.6 em. */
@@ -57,9 +60,11 @@ export function monoWidth(text: string, font = SEQ_FONT): number {
   return text.length * font * MONO_ADVANCE;
 }
 
-/** The width the head boxes need: the longest participant name. */
+/** The width the head boxes need: the longest participant name or role. */
 function headWidth(): number {
-  return Math.max(...PARTICIPANTS.map((p) => p.length)) * SEQ_HEAD_FONT * UI_ADVANCE + HEAD_PAD;
+  const name = Math.max(...PARTICIPANTS.map((p) => p.length)) * SEQ_HEAD_FONT;
+  const role = Math.max(...PARTICIPANTS.map((p) => (ROLES[p] ?? "").length)) * SEQ_ROLE_FONT;
+  return Math.max(name, role) * UI_ADVANCE + HEAD_PAD;
 }
 
 /**

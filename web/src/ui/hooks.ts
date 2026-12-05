@@ -13,6 +13,14 @@ export function useEngineStatus(engine: SimEngine): EngineStatus {
   return useSyncExternalStore(subscribe, get, get);
 }
 
+/** Why hunting is disabled when the WebAssembly simulator failed to load; the Hunt tab and the gallery's Hunt buttons show it. */
+export const HUNT_UNAVAILABLE = "Hunting needs the WebAssembly simulator, which did not load.";
+
+/** The WebAssembly simulator failed to load, so only the bundled stories can be replayed. */
+export function useWasmFailed(engine: SimEngine): boolean {
+  return useEngineStatus(engine).state === "wasm-failed";
+}
+
 function subscribeMedia(query: string) {
   return (cb: () => void) => {
     const m = window.matchMedia(query);

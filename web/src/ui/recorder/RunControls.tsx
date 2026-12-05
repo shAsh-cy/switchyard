@@ -3,6 +3,8 @@ import mutationsTable from "../../gen/mutations.json";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, parseSeed, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
 import type { ReplayRequest } from "../../engine/sim/engine.ts";
 import { Button, Select, TextInput } from "../components/index.ts";
+import { useWasmFailed } from "../hooks.ts";
+import { useServices } from "../services.ts";
 
 export interface RunControlsProps {
   readonly initial: ReplayRequest | null;
@@ -17,15 +19,20 @@ const titles = new Map(mutationsTable.mutations.map((m) => [m.id, m.title]));
 
 export const SEED_INPUT_ID = "seed-input";
 
+/** Why the run form is disabled when WebAssembly failed: only the bundled stories can be replayed. */
+export const RUN_UNAVAILABLE = "Seed, Fault profile, Mutation, and Run need the WebAssembly simulator, which did not load. Pick a bundled story above to replay it.";
+
 export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }: RunControlsProps) {
   const [seed, setSeed] = useState(initial?.seed.toString() ?? "1");
   const [profile, setProfile] = useState<Profile>(initial?.profile ?? "calm");
   const [mutation, setMutation] = useState<MutationName | "none">(initial?.mutations[0] ?? "none");
   const parsed = parseSeed(seed);
+  // Without WebAssembly the form could only fail; it is shown disabled with the reason instead.
+  const failed = useWasmFailed(useServices().engine);
 
   const submit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (parsed === null) return;
+    if (parsed === null || failed) return;
     onRun({ seed: parsed, profile, mutations: mutation === "none" ? [] : [mutation] });
   };
 
@@ -42,7 +49,8 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
         spellCheck={false}
         value={seed}
         aria-invalid={parsed === null}
-        aria-describedby="seed-help"
+        aria-describedby={failed ? "seed-help run-unavailable" : "seed-help"}
+        disabled={failed}
         aria-keyshortcuts="/"
         onChange={(e) => {
           setSeed(e.target.value);
@@ -53,6 +61,8 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
         id="profile-select"
         label="Fault profile"
         layout="inline"
+        disabled={failed}
+        aria-describedby={failed ? "run-unavailable" : undefined}
         value={profile}
         onChange={(e) => {
           if (isProfile(e.target.value)) setProfile(e.target.value);
@@ -69,7 +79,8 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
         className="max-w-[20rem]"
         title={mutation === "none" ? "No mutation" : `${mutation} ${titles.get(mutation) ?? ""}`}
         value={mutation}
-
+        disabled={failed}
+        aria-describedby={failed ? "run-unavailable" : undefined}
         onChange={(e) => {
           const v = e.target.value;
           setMutation(isMutationName(v) ? v : "none");
@@ -80,7 +91,7 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
           <option key={m} value={m}>{m} {titles.get(m) ?? ""}</option>
         ))}
       </Select>
-      <Button type="submit" variant="primary" icon="play" disabled={parsed === null || busy} data-testid="run">
+      <Button type="submit" variant="primary" icon="play" disabled={parsed === null || busy || failed} aria-describedby={failed ? "run-unavailable" : undefined} data-testid="run">
         {busy ? "Running" : "Run"}
       </Button>
       <Button icon="share" onClick={onShare} data-testid="share">
@@ -100,7 +111,8 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
           data-testid="share-link"
         />
       )}
-      {parsed === null && <p className="w-full text-sm text-violation" role="alert">Enter a whole number seed from 0 to 18446744073709551615.</p>}
+      {failed && <p id="run-unavailable" className="w-full text-sm text-muted" data-testid="run-unavailable">{RUN_UNAVAILABLE}</p>}
+      {parsed === null && !failed && <p className="w-full text-sm text-violation" role="alert">Enter a whole number seed from 0 to 18446744073709551615.</p>}
     </form>
   );
 }

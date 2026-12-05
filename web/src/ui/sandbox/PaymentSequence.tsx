@@ -1,20 +1,24 @@
 import type { CSSProperties } from "react";
 import type { AccountSummary, Payment, SwitchStateName } from "../../engine/api/sandbox.ts";
-import { formatOffset, paymentSequence, type Cause } from "../../engine/model/sandboxView.ts";
-import { Chip, type ChipTone } from "../components/index.ts";
+import { formatOffset, paymentSequence, timerWords, type Cause } from "../../engine/model/sandboxView.ts";
 
-const tones: Readonly<Partial<Record<SwitchStateName, ChipTone>>> = {
-  COMPLETED: "ok",
-  FAILED: "warning",
-  REVERSED: "warning",
-  CREDIT_UNCERTAIN: "warning",
-  REVERSAL_PENDING: "warning",
-};
+/** Terminal states get the recorder's heavier chip outline. */
+const terminal: ReadonlySet<SwitchStateName> = new Set<SwitchStateName>(["COMPLETED", "FAILED", "REVERSED"]);
 
 /** Lane accents by node, as in the recorder; a third bank shares the extra accent. */
 function laneColor(lane: string): string {
   if (lane === "psp" || lane === "switch" || lane === "bank1" || lane === "bank2") return `var(--lane-${lane})`;
   return "var(--lane-bank-extra)";
+}
+
+/** The recorder's timer glyph: a clock in the lane's colour. */
+function Clock({ color }: { readonly color: string }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" data-glyph="timer">
+      <circle cx="6" cy="6" r="5" fill="none" stroke={color} strokeWidth="1.5" />
+      <path d="M6 3.5V6l1.75 1.25" fill="none" stroke={color} strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
 }
 
 /** The width of the time column. */
@@ -35,15 +39,22 @@ function span(a: number, b: number): CSSProperties {
   return { gridColumn: `${String(lo + 2)} / ${String(hi + 3)}`, gridRow: 1, marginLeft: inset, marginRight: inset };
 }
 
-/** The message as a labelled arrow from its sender's lane to the switch's: the label above, as wide as the arrow, wrapping only when the arrow is narrower. */
+/**
+ * The message as a labelled arrow from its sender's lane to the switch's,
+ * drawn as the recorder draws a delivered message: a 1.5 px line in the
+ * timeline's message colour, dashed for a reply, starting at a dot in the
+ * sender's lane colour. The label sits above, as wide as the arrow, wrapping
+ * only when the arrow is narrower.
+ */
 function Arrow({ from, to, cause }: { readonly from: number; readonly to: number; readonly cause: Extract<Cause, { kind: "message" }> }) {
   const right = to > from;
   const reply = /Reply\b/.test(cause.label);
   return (
-    <span className="relative flex min-w-0 flex-col self-end" style={span(from, to)}>
-      <span className="num relative w-max max-w-full self-center bg-surface px-1 text-center text-xs leading-4">{cause.label}</span>
-      <span aria-hidden="true" className="relative mt-1 mb-1 block" style={{ color: "var(--text)" }}>
-        <span className="block border-t-[1.5px]" style={{ borderColor: "currentColor", borderTopStyle: reply ? "dashed" : "solid" }} />
+    <span className="relative flex min-w-0 flex-col self-end" style={span(from, to)} data-reply={reply ? "true" : undefined}>
+      <span className="num relative w-max max-w-full self-center bg-surface px-1 text-center text-xs leading-4 font-semibold">{cause.label}</span>
+      <span aria-hidden="true" className="relative mt-1 mb-1 block" style={{ color: "var(--tl-delivered)" }}>
+        <span className="ui-seq-line block" data-reply={reply ? "true" : undefined} />
+        <span className="ui-seq-dot absolute top-[-2.25px]" style={{ background: laneColor(cause.from), ...(right ? { left: -3 } : { right: -3 }) }} />
         <svg width="8" height="8" viewBox="0 0 8 8" className="absolute top-[-3.25px]" style={right ? { right: -1 } : { left: -1 }}>
           <path d={right ? "M0 0 8 4 0 8z" : "M8 0 0 4 8 8z"} fill="currentColor" />
         </svg>
@@ -76,7 +87,6 @@ export function PaymentSequence({ payment, accounts, pending }: { readonly payme
         {seq.rows.map((r, i) => {
           const c = r.cause;
           const from = c?.kind === "message" ? seq.lanes.indexOf(c.from) : -1;
-          const tone = tones[r.state] ?? "muted";
           return (
             <li key={i} className="relative col-span-full grid grid-cols-subgrid gap-y-1 pt-2 pb-2" data-state={r.state}>
               {lifelines}
@@ -85,13 +95,17 @@ export function PaymentSequence({ payment, accounts, pending }: { readonly payme
                 <Arrow from={from} to={sw} cause={c} />
               ) : (
                 c !== null && (
-                  <span className="num relative justify-self-center self-end bg-surface px-1 text-xs whitespace-nowrap text-muted" style={{ gridColumn: lane(sw), gridRow: 1 }}>
-                    {c.kind === "timer" ? `timer ${c.label}` : c.label}
+                  <span className="num relative inline-flex items-center gap-1 justify-self-center self-end bg-surface px-1 text-xs whitespace-nowrap text-muted" style={{ gridColumn: lane(sw), gridRow: 1 }}>
+                    {c.kind === "timer" && <Clock color={laneColor("switch")} />}
+                    {c.kind === "timer" ? timerWords(c.label) : c.label}
                   </span>
                 )
               )}
               <span className="relative justify-self-center whitespace-nowrap" style={{ gridColumn: lane(sw), gridRow: 2 }}>
-                <Chip tone={tone} shape={tone !== "muted"}><span className="num">{r.state}</span></Chip>
+                {/* The recorder's state chip: outlined and tinted in the lane's colour, heavier when terminal. */}
+                <span className="ui-state-chip num" style={{ "--chip-lane": laneColor("switch") } as CSSProperties} data-terminal={terminal.has(r.state) ? "true" : undefined}>
+                  {r.state}
+                </span>
               </span>
             </li>
           );

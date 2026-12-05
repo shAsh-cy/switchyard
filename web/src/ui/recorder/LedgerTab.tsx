@@ -6,7 +6,7 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { deltaColor, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -29,16 +29,13 @@ const roleText: Record<AccountRole, string> = {
   receivable: "settlement receivable",
 };
 
-function deltaColor(d: bigint): string | undefined {
-  return d > 0n ? "var(--ok)" : d < 0n ? "var(--violation)" : undefined;
-}
-
 export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
   const [showAll, setShowAll] = useState(false);
   const payment = selectedTxn === null ? null : paymentLedger(state, run.decoder, run.index.eventsOf(selectedTxn), seq, selectedTxn);
   const mine = new Set(payment?.map((r) => r.account) ?? []);
   const rest = ledgerRows(state, run.decoder, seq, selectedTxn).filter((r) => !mine.has(r.account));
   const expanded = payment === null || showAll;
+  const alarm = conservation(state).status === "unbalanced" || state.violations.length > 0;
   const toggle = payment === null ? null : otherAccountsLabel(rest.length, showAll);
   return (
     <div className="space-y-4">
@@ -62,7 +59,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                 <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
                 <td className="hidden py-0.5 pr-2 font-sans text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
                 <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                <td className="py-0.5 text-right" style={{ color: deltaColor(r.change) }}>{formatDelta(r.change)}</td>
+                <td className="py-0.5 text-right" style={{ color: deltaColor(r.change, alarm) }}>{formatDelta(r.change)}</td>
               </tr>
             ))}
           </tbody>
@@ -92,7 +89,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                     {r.kind !== AccountKind.KindCustomer && <span className="sr-only"> (internal)</span>}
                   </th>
                   <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                  <td className="py-0.5 text-right" style={{ color: deltaColor(r.delta) }}>{formatDelta(r.delta)}</td>
+                  <td className="py-0.5 text-right" style={{ color: deltaColor(r.delta, alarm) }}>{formatDelta(r.delta)}</td>
                 </tr>
               ))}
             </tbody>

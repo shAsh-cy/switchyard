@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { deltaColor, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
 import { bracketX } from "./Scrubber.tsx";
 
 describe("conservation meter", () => {
@@ -17,6 +17,19 @@ describe("conservation meter", () => {
   it("draws a small drift visibly, and a drift without a reference at full size", () => {
     expect(meterFraction(1n, 1_000_000n)).toBeGreaterThanOrEqual(0.05);
     expect(meterFraction(-7n, 0n)).toBe(-1);
+  });
+});
+
+describe("balance change colour", () => {
+  it("colours money in and out while the books balance", () => {
+    expect(deltaColor(5n, false)).toBe("var(--ok)");
+    expect(deltaColor(-5n, false)).toBe("var(--violation)");
+    expect(deltaColor(0n, false)).toBeUndefined();
+  });
+
+  it("keeps every change neutral once conservation is broken, so created money never reads as good", () => {
+    expect(deltaColor(10_531_223n, true)).toBeUndefined();
+    expect(deltaColor(-5n, true)).toBeUndefined();
   });
 });
 

@@ -106,7 +106,7 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
               key={key}
               href={hrefFor(story)}
               data-transition={key}
-              aria-label={`${stateNames[e.from] ?? ""} to ${stateNames[e.to] ?? ""} on ${e.label}: play ${story.story.title}`}
+              aria-label={`${stateNames[e.from] ?? ""} to ${stateNames[e.to] ?? ""} on ${e.label}: play ${story.story.title}${story.story.mutations.length > 0 ? `, a run with ${story.story.mutations.join(", ")} injected` : ""}`}
               onMouseEnter={() => { setActive(key); }}
               onMouseLeave={() => { setActive(null); }}
               onFocus={() => { setActive(key); }}
@@ -172,6 +172,10 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                   >
                     {t.story.title}
                   </a>
+                )}
+                {/* Only a run with a bug injected takes this transition: say so, so a normal step does not read as the bug. */}
+                {t !== undefined && t.story.mutations.length > 0 && (
+                  <span className="text-xs text-muted" data-testid={`injected-${key}`}>(run with {t.story.mutations.join(", ")} injected)</span>
                 )}
               </span>
             </li>
