@@ -162,7 +162,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           </Button>
           <div id="hunt-details" className={details ? "" : "hidden md:block"}>
             <EngineNote state={engineStatus.state} kind={caps.kind} workers={caps.maxWorkers} bundled={bundled} profile={profile} />
-            <p id="hunt-profile-help" className="mt-2 text-sm text-muted">{profileDescriptions[profile]}.</p>
+            <p id="hunt-profile-help" className="mt-2 text-sm text-muted">Fault profile {profile}: {profileDescriptions[profile].toLowerCase()}.</p>
             <p className="mt-1 text-sm text-muted" data-testid="hunt-workload">
               {workload === null
                 ? "Each seed runs the simulator's default workload."
@@ -209,7 +209,8 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
         </div>
         <dl className="mt-3 grid grid-cols-2 items-end gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(0,9rem))_minmax(0,1fr)]" data-testid="hunt-progress">
           <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
-          <Stat label="Workers" value={progress?.workers ?? 0} />
+          {/* Before a hunt, the workers the hunt will use, as the note above says. */}
+          <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
           <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
           <Stat label="Seeds/s" value={(rates.at(-1) ?? progress?.seedsPerSecond ?? 0).toFixed(1)} />
           <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">

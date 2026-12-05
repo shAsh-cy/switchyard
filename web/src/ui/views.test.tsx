@@ -206,6 +206,14 @@ describe("views", () => {
     expect(el.querySelector(`[data-testid='detail-reason-${missed.id}'] a`)?.getAttribute("href")).toBe("#missed-title");
   });
 
+  it("hunt names the fault profile in a sentence and shows before a hunt the workers it will use", () => {
+    const svc = services();
+    const el = render(<HuntView preset="M05" />, svc);
+    expect(el.querySelector("#hunt-profile-help")?.textContent).toMatch(/^Fault profile [a-z]+: [a-z]/);
+    const workers = [...el.querySelectorAll("[data-testid='hunt-progress'] > div")].find((d) => d.querySelector("dt")?.textContent === "Workers");
+    expect(workers?.querySelector("dd")?.textContent).toBe(String(svc.engine.capabilities.maxWorkers));
+  });
+
   it("hunt announces state changes, not counters", () => {
     const svc = services();
     const el = render(<HuntView preset="M01" />, svc);
