@@ -117,7 +117,8 @@ export function HowPage() {
           <h2 id="inv-title" className="text-md font-semibold">The invariants, and the bugs that break them</h2>
           <p className="text-sm text-muted">Counts are searches, from the measured mutation table.</p>
         </div>
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+        {/* Cards end with their content: a short card does not stretch to the tallest in its row. */}
+        <ul className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           <Card as="li" pad="md" className="flex min-w-0 flex-col gap-2">
             <h3 className="font-semibold">Reading the cards</h3>
             <p className="text-sm text-muted">
