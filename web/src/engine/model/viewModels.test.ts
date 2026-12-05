@@ -92,7 +92,25 @@ describe("goDiff", () => {
     expect(of("number")).toEqual(["42"]);
     expect(of("string")).toEqual([`"x"`]);
     expect(of("comment")).toEqual(["// done"]);
+    expect(of("ident")).toEqual(["err", "b", "m", "err"]);
+    expect(of("punct")).toEqual([":=", ".", "(", ",", ");", "!=", "{", "}"]);
     expect(spans.map((s) => s.text).join("")).toBe(`if err := b.save(m, 42); err != nil { return "x" } // done`);
+  });
+
+  it("finds types in a signature: pointers, qualified names, parameters, and results", () => {
+    const spans = tokenizeGo("func (b *Bank) open(m *core.Message, id core.TxnID, d decider, n int) error {");
+    const of = (t: string) => spans.filter((s) => s.token === t).map((s) => s.text);
+    expect(of("type")).toEqual(["Bank", "Message", "TxnID", "decider", "int", "error"]);
+    expect(of("func")).toEqual(["open"]);
+    expect(of("ident")).toEqual(["b", "m", "core", "id", "core", "d", "n"]);
+    // A product is not a pointer type.
+    expect(tokenizeGo("x := a*b").filter((s) => s.token === "type")).toEqual([]);
+  });
+
+  it("colours the signature in a hunk header", () => {
+    const [hunk] = parseGoDiff("@@ x.go:9 func (s *Switch) retry(t *txn) @@\n");
+    expect(hunk?.spans.filter((s) => s.token === "type").map((s) => s.text)).toEqual(["Switch", "txn"]);
+    expect(hunk?.spans.map((s) => s.text).join("")).toBe("@@ x.go:9 func (s *Switch) retry(t *txn) @@");
   });
 
   it("classifies diff lines", () => {
