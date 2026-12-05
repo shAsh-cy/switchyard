@@ -195,6 +195,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const zoom = useStore(recorder.zoom);
   const reduced = useReducedMotion();
   const narrow = useMediaQuery("(max-width: 640px)");
+  // Beside the timeline (xl) the caption strip is the one narration; the column beside it holds the inspector.
+  const wide = useMediaQuery("(min-width: 1280px)");
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
@@ -302,6 +304,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, [narrow]);
 
+  // While a freeze-frame holds the column beside the timeline, the inspector moves down beside the events.
+  const inspectorBeside = wide && !(frozen !== null && steps !== null);
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
@@ -311,7 +315,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
 
   return (
     <>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
         <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
           {narrow && frozen !== null && (
             <p className="flex items-start gap-2 text-sm font-semibold text-violation" data-testid="violation-banner">
@@ -383,14 +387,15 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               aria-controls={LEGEND_ID}
               onClick={() => { setLegend(!legend); }}
             >
-              Legend
+              {/* Beside the one-line key the button offers the rest of the legend. */}
+              {!legend && !narrow ? "More legend" : "Legend"}
             </Button>
           </div>
           {/* While the full legend is closed, a one-line key names the glyphs met first. */}
           {legend ? <Legend id={LEGEND_ID} /> : !narrow && <Legend compact />}
         </Card>
-        <aside className="min-w-0 xl:relative" aria-label={frozen === null ? "Story of the payment" : "Violation"}>
-          <div className="flex max-h-[28rem] flex-col xl:absolute xl:inset-0 xl:max-h-none">
+        <aside className="min-w-0 xl:relative" aria-label={frozen !== null ? "Violation" : wide ? "Inspector" : "Story of the payment"}>
+          <div className={`flex flex-col xl:absolute xl:inset-0 xl:max-h-none ${frozen !== null && narrow ? "" : "max-h-[28rem]"}`}>
             {frozen !== null && steps !== null ? (
               <ViolationCard
                 seq={frozen.seq}
@@ -406,6 +411,11 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
                 onCopy={() => void onShareLink()}
                 copied={copied}
               />
+            ) : wide ? (
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
+                {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
+                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill />
+              </div>
             ) : (
               <Card className="flex min-h-0 flex-1 flex-col gap-2">
                 <h2 className="text-sm font-semibold">
@@ -419,8 +429,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
           </div>
         </aside>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-2">
-        <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />
+      <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
+        {!inspectorBeside && <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
           <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />

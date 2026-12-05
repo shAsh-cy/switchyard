@@ -50,7 +50,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
               <th scope="col" className="py-1 font-semibold">Account</th>
               <th scope="col" className="hidden py-1 font-semibold sm:table-cell">Role</th>
               <th scope="col" className="py-1 text-right font-semibold">Balance</th>
-              <th scope="col" className="py-1 text-right font-semibold" title="Moved by this payment so far">Change</th>
+              <th scope="col" className="py-1 pl-3 text-right font-semibold" title="Moved by this payment so far">Change</th>
             </tr>
           </thead>
           <tbody>
@@ -59,7 +59,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                 <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
                 <td className="hidden py-0.5 pr-2 font-sans text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
                 <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                <td className="py-0.5 text-right" style={{ color: deltaColor(r.change, alarm) }}>{formatDelta(r.change)}</td>
+                <td className="py-0.5 pl-3 text-right" style={{ color: deltaColor(r.change, alarm) }}>{formatDelta(r.change)}</td>
               </tr>
             ))}
           </tbody>
@@ -78,7 +78,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
               <tr className="text-left text-muted">
                 <th scope="col" className="py-1 font-semibold">Account</th>
                 <th scope="col" className="py-1 text-right font-semibold">Balance</th>
-                <th scope="col" className="py-1 text-right font-semibold">Change at this event</th>
+                <th scope="col" className="py-1 pl-3 text-right font-semibold">Change at this event</th>
               </tr>
             </thead>
             <tbody>
@@ -89,7 +89,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                     {r.kind !== AccountKind.KindCustomer && <span className="sr-only"> (internal)</span>}
                   </th>
                   <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                  <td className="py-0.5 text-right" style={{ color: deltaColor(r.delta, alarm) }}>{formatDelta(r.delta)}</td>
+                  <td className="py-0.5 pl-3 text-right" style={{ color: deltaColor(r.delta, alarm) }}>{formatDelta(r.delta)}</td>
                 </tr>
               ))}
             </tbody>
