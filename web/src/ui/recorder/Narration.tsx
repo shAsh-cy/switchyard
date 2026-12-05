@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Caption, CaptionTone } from "../../engine/narration/narrate.ts";
+import { flowWindow, FLOW_STEPS } from "../../engine/narration/position.ts";
 import { IconButton, ScrollFade, Shape, TextButton, type Tone } from "../components/index.ts";
 
 const tones: Record<CaptionTone, Tone | null> = {
@@ -94,10 +95,59 @@ export interface NarrationListProps {
   readonly captions: readonly Caption[];
   readonly current: number;
   readonly onStep: (i: number) => void;
+  /**
+   * For phones: the list flows in the page instead of scrolling inside it,
+   * showing the steps around the current one until the reader asks for all.
+   */
+  readonly flow?: boolean;
 }
 
 /** Every caption of the payment as an ordered list; each item moves the playhead to its event. */
-export function NarrationList({ captions, current, onStep }: NarrationListProps) {
+export function NarrationList({ captions, current, onStep, flow = false }: NarrationListProps) {
+  const [all, setAll] = useState(false);
+  if (flow) {
+    const [from, to] = all ? [0, captions.length] : flowWindow(current, captions.length);
+    const hidden = captions.length - (to - from);
+    return (
+      <div className="space-y-1">
+        <Steps captions={captions} current={current} onStep={onStep} from={from} to={to} />
+        {(hidden > 0 || all) && captions.length > FLOW_STEPS && (
+          <TextButton onClick={() => { setAll(!all); }} data-testid="narration-all">
+            {all ? "Show the steps around the playhead" : `Show all ${String(captions.length)} steps`}
+          </TextButton>
+        )}
+      </div>
+    );
+  }
+  return <ScrolledSteps captions={captions} current={current} onStep={onStep} />;
+}
+
+function Steps({ captions, current, onStep, from = 0, to = captions.length }: NarrationListProps & { readonly from?: number; readonly to?: number }) {
+  if (captions.length === 0) return <p className="text-sm text-muted">No payment selected.</p>;
+  return (
+    <ol className="space-y-0.5 text-sm" data-testid="narration" start={from + 1}>
+      {captions.slice(from, to).map((c, k) => {
+        const i = from + k;
+        return (
+          <li
+            key={c.seq}
+            aria-current={i === current ? "step" : undefined}
+            className={`flex gap-2 rounded-sm px-2 py-1 ${i === current ? "bg-accent-bg" : ""} ${i > current ? "text-muted" : ""}`}
+          >
+            <span className="num w-6 shrink-0 text-right text-xs leading-5 text-muted">{i + 1}</span>
+            <span className="mt-1"><Mark tone={c.tone} /></span>
+            <span className="min-w-0 flex-1">{c.text}</span>
+            <TextButton aria-label={`Go to step ${i + 1}, event ${c.seq}`} onClick={() => { onStep(i); }}>
+              <span className="num whitespace-nowrap text-xs">event {c.seq}</span>
+            </TextButton>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function ScrolledSteps({ captions, current, onStep }: NarrationListProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // Keep the current step in view inside the list, without scrolling the page.
@@ -118,26 +168,9 @@ export function NarrationList({ captions, current, onStep }: NarrationListProps)
     }
   }, [current]);
 
-  if (captions.length === 0) return <p className="text-sm text-muted">No payment selected.</p>;
   return (
     <ScrollFade className="flex-1" scrollRef={scrollRef}>
-      <ol className="space-y-0.5 text-sm" data-testid="narration">
-        {captions.map((c, i) => (
-          <li
-            key={c.seq}
-            aria-current={i === current ? "step" : undefined}
-            className={`flex gap-2 rounded-sm px-2 py-1 ${i === current ? "bg-accent-bg" : ""} ${i > current ? "text-muted" : ""}`}
-          >
-            <span className="num w-6 shrink-0 text-right text-xs leading-5 text-muted">{i + 1}</span>
-            <span className="mt-1"><Mark tone={c.tone} /></span>
-            <span className="min-w-0 flex-1">{c.text}</span>
-            <TextButton aria-label={`Go to step ${i + 1}, event ${c.seq}`} onClick={() => { onStep(i); }}>
-              <span className="num whitespace-nowrap text-xs">event {c.seq}</span>
-            </TextButton>
-          </li>
-        ))}
-      </ol>
+      <Steps captions={captions} current={current} onStep={onStep} />
     </ScrollFade>
   );
-
 }
