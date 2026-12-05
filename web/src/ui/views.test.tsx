@@ -402,6 +402,10 @@ describe("views", () => {
   it("sandbox explains how to run the server when no API URL is set", () => {
     const el = render(<SandboxView />);
     expect(el.querySelector("[data-testid='sandbox-unconfigured']")?.textContent).toContain("make dev");
+    // The page says what a connected sandbox offers instead of standing empty.
+    const preview = el.querySelector("[data-testid='sandbox-preview']")?.textContent ?? "";
+    expect(preview).toContain("Credit times out");
+    expect(preview).toContain("curl");
   });
 
   it("sandbox offers a retry when the server is unreachable", async () => {

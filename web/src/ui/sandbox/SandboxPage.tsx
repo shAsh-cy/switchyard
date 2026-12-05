@@ -422,6 +422,19 @@ function Unconfigured() {
         This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
         browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
       </p>
+      {/* What a connected sandbox offers, so the page says what is missing rather than standing empty. */}
+      <div className="max-w-prose" data-testid="sandbox-preview">
+        <h2 className="text-md font-semibold">With a server, this page</h2>
+        <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
+          <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
+          <li>
+            sends a payment between two accounts, with a scenario that forces a protocol path (
+            {SCENARIOS.filter((x) => x !== "none").map((x) => scenarioNames[x]).join(", ")});
+          </li>
+          <li>draws the payment&apos;s switch states with the recorder&apos;s chips and arrows;</li>
+          <li>shows every request it made as a curl command you can copy.</li>
+        </ul>
+      </div>
       <p className="max-w-prose text-sm text-muted">
         To run the sandbox yourself, start it locally with <code className="num">make dev</code> from the repository root.
       </p>
