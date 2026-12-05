@@ -4,7 +4,7 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { defaultFit } from "../../engine/timeline/fit.ts";
+import { defaultFit, wholeFit } from "../../engine/timeline/fit.ts";
 import { FIT_ZOOM, TimelineViewport, clampZoom, seqRange, type SeqRange } from "../../engine/timeline/viewport.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
@@ -27,7 +27,8 @@ export interface TimelineProps {
   readonly onPick: (seq: number) => void;
   /** With a selected payment: draw the rest of the traffic dimmed behind it. Off by default. */
   readonly allTraffic?: Store<boolean>;
-  /** Each change fits the whole selected payment into the view. */
+  /** Each change fits the whole selected payment into the view, however dense. */
+
   readonly fit?: Store<number>;
   /** Numbered freeze-frame steps by seq. */
   readonly steps?: ReadonlyMap<number, number> | null;
@@ -112,13 +113,17 @@ export function Timeline(props: TimelineProps) {
     let chainSet: ReadonlySet<number> | null = null;
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
-    /** Fits the selected payment (see defaultFit), or without one the run or the events around the playhead. */
-    const refit = () => {
+    /**
+     * Fits the selected payment, or without one the run or the events around
+     * the playhead. A payment opens on its legible part (defaultFit); "Fit the
+     * payment" (`whole`) shows all of it, however dense.
+     */
+    const refit = (whole = false) => {
       const f = controller.frame;
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
-      const range = events === null ? null : defaultFit(model, events, vp.plotWidth, f.seq);
+      const range = events === null ? null : whole ? wholeFit(model, events) : defaultFit(model, events, vp.plotWidth, f.seq);
       if (range !== null) {
         vp.fit(range[0], range[1]);
       } else if (model.length <= SMALL_RUN) {
@@ -316,7 +321,7 @@ export function Timeline(props: TimelineProps) {
       zoom.subscribe(onZoom),
       allTraffic?.subscribe(schedule) ?? (() => undefined),
       fit?.subscribe(() => {
-        refit();
+        refit(true);
         schedule();
       }) ?? (() => undefined),
       theme.subscribe(() => {

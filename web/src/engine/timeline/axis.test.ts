@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { EventKind } from "../../gen/constants.ts";
 import { formatAxisTime, niceStep, timeTicks } from "./axis.ts";
+import { wholeFit } from "./fit.ts";
 import { LabelPlacer, clampInto, overlaps } from "./labels.ts";
 import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, paymentFit, seqRange, zoomStep } from "./viewport.ts";
 
@@ -171,6 +173,13 @@ describe("fitting a payment or a freeze-frame", () => {
     expect(paymentFit([3, 40, 45], isTimer)).toEqual({ from: 3, to: 45 });
     expect(paymentFit([40, 50], isTimer)).toEqual({ from: 40, to: 40 });
     expect(paymentFit([], isTimer)).toBeNull();
+  });
+
+  it("fits a whole payment however dense, without its trailing idle time", () => {
+    // Seq 5 is a timer firing after the payment ended; the rest are sends.
+    const source = { decoder: { kind: (s: number) => (s === 5 ? EventKind.EvTimer : EventKind.EvSend) }, timeOf: model.timeOf };
+    expect(wholeFit(source, [1, 2, 3, 4, 5])).toEqual([10 * S, 12 * S]);
+    expect(wholeFit(source, [])).toBeNull();
   });
 
   it("orders the times of a range's ends", () => {
