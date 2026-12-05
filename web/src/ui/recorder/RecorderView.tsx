@@ -279,6 +279,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const [top, setTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
   useLayoutEffect(() => {
+    // A phone's timeline has a fixed height, so nothing needs measuring;
+    // skipping it saves a forced layout of the whole page while it loads.
+    if (narrow) return;
     const measure = () => {
       const el = topRef.current;
       if (el === null) return;
@@ -297,7 +300,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, []);
+  }, [narrow]);
 
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the

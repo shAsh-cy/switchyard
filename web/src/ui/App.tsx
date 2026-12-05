@@ -131,7 +131,10 @@ export function App() {
         </div>
       </header>
       <EngineBanner />
-      <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto w-full max-w-[1440px] flex-1 px-3 py-4 outline-none sm:px-4">
+      {/* main is at least a screen tall, so the footer starts below the first
+          screen and the view filling in cannot push it out of sight (a
+          layout shift of 0.11 on a phone). */}
+      <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto min-h-[100svh] w-full max-w-[1440px] flex-1 px-3 py-4 outline-none sm:px-4">
         {route.view === "recorder" && <RecorderView />}
         {route.view === "hunt" && <HuntView preset={route.mutations[0] ?? null} />}
         {route.view === "bugs" && <BugGallery />}
