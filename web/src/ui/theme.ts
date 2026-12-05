@@ -49,7 +49,7 @@ export function readPalette(el: Element = document.documentElement): TimelinePal
       v("--lane-bank-extra", "#cdb77e"),
     ],
     delivered: v("--tl-delivered", "#d5dbe3"),
-    dropped: v("--tl-dropped", "#ff6b6b"),
+    dropped: v("--tl-dropped", "#9aa4b2"),
     duplicate: v("--tl-duplicate", "#ffb454"),
     delayed: v("--tl-delayed", "#6cb6ff"),
     violation: v("--tl-violation", "#ff4d6d"),
