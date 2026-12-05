@@ -376,6 +376,39 @@
     }
   }
 
+  /* Sandbox payment sequence ------------------------------------------------ */
+  /* The recorder timeline's marks in HTML: a state chip tinted and outlined in
+     its lane's colour (--chip-lane), heavier when terminal; a message line in
+     the timeline's message colour, dashed for a reply; a dot in the sender's
+     lane colour where the message leaves. */
+  .ui-state-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 5px;
+    border: 1px solid var(--chip-lane);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--chip-lane) 14%, var(--tl-bg));
+    color: var(--text);
+    font-size: 0.75rem;
+    font-weight: 500;
+  }
+  .ui-state-chip[data-terminal="true"] {
+    border-width: 2px;
+    font-weight: 600;
+  }
+  .ui-seq-line {
+    border-top: 1.5px solid currentColor;
+  }
+  .ui-seq-line[data-reply="true"] {
+    border-top-style: dashed;
+  }
+  .ui-seq-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+  }
+
   /* Navigation ------------------------------------------------------------- */
   .ui-navlink {
     display: inline-flex;

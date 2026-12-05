@@ -480,7 +480,15 @@ describe("views", () => {
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
     expect(states[1]?.textContent).toContain("+4 ms");
     expect(states[2]?.textContent).toContain("+2.00 s");
-    expect(states[2]?.textContent).toContain("timer CreditDeadline");
+    // Timers read as in the recorder, with its clock glyph; state chips are the recorder's lane-coloured chips.
+    expect(states[2]?.textContent).toContain("credit deadline");
+    expect(states[2]?.querySelector("[data-glyph='timer']")).not.toBeNull();
+    const chips = [...el.querySelectorAll<HTMLElement>("[data-testid='status-timeline'] .ui-state-chip")];
+    expect(chips.map((c) => c.textContent)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
+    expect(chips.every((c) => c.style.getPropertyValue("--chip-lane") === "var(--lane-switch)")).toBe(true);
+    expect(chips.map((c) => c.getAttribute("data-terminal"))).toEqual([null, null, null, null, "true"]);
+    // No status triangles on the timeline: the recorder keeps amber and red for faults and violations.
+    expect(el.querySelector("[data-testid='status-timeline'] .ui-chip")).toBeNull();
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
   });
 

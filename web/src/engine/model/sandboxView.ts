@@ -58,6 +58,11 @@ export function paymentSequence(p: Payment, accounts: readonly AccountSummary[])
   return { lanes: ["psp", "switch", ...[...banks].sort()], rows };
 }
 
+/** A timer's API name in the recorder's words: "CreditDeadline" is "credit deadline". */
+export function timerWords(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+}
+
 /** "+0 ms", "+12 ms", "+2.00 s". */
 export function formatOffset(ms: number): string {
   if (!Number.isFinite(ms) || ms < 1) return "+0 ms";
