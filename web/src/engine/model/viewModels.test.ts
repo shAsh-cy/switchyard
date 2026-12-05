@@ -257,6 +257,12 @@ describe("transitionStories", () => {
     // The diagram draws the transitions of PROTOCOL.md section 4; most have a story.
     const covered = diagramEdges.filter((e) => found.has(transitionKey(e.from, e.to))).length;
     expect(covered).toBeGreaterThan(diagramEdges.length / 2);
+    // A transition that a clean story takes is shown with a clean story, never with a run that has a bug injected.
+    const clean = STORIES.filter((s) => s.mutations.length === 0);
+    const cleanFound = await transitionStories(clean, async (s) => new Uint8Array(await readFile(fileURLToPath(storyUrl(s)))).buffer);
+    for (const [key, t] of found) {
+      if (cleanFound.has(key)) expect(t.story.mutations, key).toEqual([]);
+    }
   });
 });
 

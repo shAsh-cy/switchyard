@@ -16,7 +16,11 @@ export const transitionKey = (from: number, to: number): string => `${String(fro
 
 interface Found {
   readonly at: TransitionStory;
-  /** 0 when the transition is taken by the story's own transaction, 1 otherwise. */
+  /**
+   * Lower is better: a clean run before one with a bug injected, since a
+   * normal transition is best shown without one; then the story's own
+   * transaction before another.
+   */
   readonly rank: number;
 }
 
@@ -32,7 +36,7 @@ function scan(story: StoryInfo, d: TraceDecoder, into: Map<string, Found>): void
     if (!firstSeen.has(txn)) firstSeen.set(txn, seq);
     if (kind !== EventKind.EvTransition || d.node(seq) !== NodeID.NodeSwitch) continue;
     const key = transitionKey(d.stateFrom(seq), d.stateTo(seq));
-    const rank = txn === story.focusTxn ? 0 : 1;
+    const rank = (story.mutations.length > 0 ? 2 : 0) + (txn === story.focusTxn ? 0 : 1);
     const from = lastSwitch.get(txn) ?? firstSeen.get(txn) ?? seq;
     lastSwitch.set(txn, seq);
     const have = into.get(key);
@@ -42,8 +46,8 @@ function scan(story: StoryInfo, d: TraceDecoder, into: Map<string, Found>): void
 
 /**
  * Finds, for each switch transition, a bundled story that takes it: by
- * preference one whose own transaction takes it, else the first story in
- * catalogue order. The traces are the recorded simulator output, so this
+ * preference a run without an injected bug, then one whose own transaction
+ * takes it, else the first story in catalogue order. The traces are the recorded simulator output, so this
  * reads what happened rather than deciding anything.
  */
 export async function transitionStories(
