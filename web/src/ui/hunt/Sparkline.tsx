@@ -51,9 +51,9 @@ export function Sparkline({ values, label, unit, done }: SparklineProps) {
           <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
           {last !== undefined && <circle cx={x(n - 1)} cy={y(last)} r="2.5" fill="var(--accent)" />}
         </svg>
-      ) : (
+      ) : done ? null : (
         <p className="flex items-center text-xs text-muted" style={{ height: h }}>
-          {done ? "" : "The rate chart starts after three samples."}
+          The rate chart starts after three samples.
         </p>
       )}
     </div>

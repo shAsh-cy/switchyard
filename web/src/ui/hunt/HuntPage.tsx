@@ -320,7 +320,7 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
           <div className="min-w-0 flex-1">
             <h2 id="hunt-found-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
               <Status tone="violation">Violation found</Status>
-              <span aria-hidden="true" className="text-muted">|</span>
+              <span aria-hidden="true" className="hidden text-muted sm:inline">|</span>
               <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
             </h2>
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
