@@ -41,17 +41,25 @@ afterEach(() => {
 describe("EvidenceStrip", () => {
   const text = (el: HTMLElement, id: string) => el.querySelector(`[data-testid='${id}']`)?.textContent ?? "";
 
-  it("keeps the soak's two figures in their places, as stats that are not yet measured", () => {
+  it("says in one muted line that the soak's figures are not yet measured", () => {
     const e = readEvidence({ measured: false, command: null, result: null }, mutations);
     const el = render(<EvidenceStrip onWatchBug={null} evidence={e} />);
     expect(text(el, "evidence-mutations")).toBe("Mutations caught1 of 2");
-    expect(text(el, "evidence-seeds")).toBe("Seeds searchednot yet measured");
-    expect(text(el, "evidence-events")).toBe("Events simulatednot yet measured");
-    // The same component for all three: a label (dt) and a value (dd).
-    expect(el.querySelectorAll("dl > div > dt")).toHaveLength(3);
-    expect(el.querySelectorAll("dl > div > dd")).toHaveLength(3);
+    // No empty stats: the two soak figures are one line of text, not two labelled values.
+    expect(el.querySelector("[data-testid='evidence-seeds']")).toBeNull();
+    expect(el.querySelector("[data-testid='evidence-events']")).toBeNull();
+    expect(el.querySelectorAll("dl > div > dt")).toHaveLength(1);
+    const soak = el.querySelector("[data-testid='evidence-soak']");
+    expect(soak?.textContent).toBe("Soak search: not yet measured");
+    expect(soak?.className).toContain("text-muted");
     // One name per figure at every width: no short label hidden on phones.
     expect(el.querySelectorAll("dt .sm\\:hidden")).toHaveLength(0);
+  });
+
+  it("names the main action in full for assistive technology at every width", () => {
+    const e = readEvidence({ measured: false, command: null, result: null }, mutations);
+    const el = render(<EvidenceStrip onWatchBug={() => undefined} evidence={e} />);
+    expect(el.querySelector("[data-testid='watch-bug']")?.getAttribute("aria-label")).toBe("Watch a bug get caught");
   });
 
   it("shows the soak's figures once it is measured", () => {
