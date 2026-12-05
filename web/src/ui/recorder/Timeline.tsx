@@ -108,7 +108,7 @@ export function Timeline(props: TimelineProps) {
     let lastPosition = Number.NaN;
     /** Plot x the next zoom keeps still, set by the wheel and pinch; null means the playhead or centre. */
     let anchor: number | null = null;
-    let chainSeq: number | null = null;
+    let chainSeq: number | ReadonlyMap<number, number> | null = null;
     let chainSet: ReadonlySet<number> | null = null;
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
@@ -151,11 +151,13 @@ export function Timeline(props: TimelineProps) {
         lastPosition = position;
       }
       const fseq = focus.get();
-      // One set per highlighted chain, so frames between events reuse the drawn scene.
-      const chainOf = chain.get() && fseq !== null ? fseq : null;
+      // One set per highlighted chain, so frames between events reuse the drawn scene. A freeze-frame
+      // highlights every link between its numbered steps, whichever step is focused.
+      const frozenSteps = stepsRef.current;
+      const chainOf = !chain.get() ? null : frozenSteps !== null && frozenSteps.size > 0 ? frozenSteps : fseq;
       if (chainOf !== chainSeq) {
         chainSeq = chainOf;
-        chainSet = chainOf === null ? null : new Set(index.causalChain(chainOf));
+        chainSet = chainOf === null ? null : typeof chainOf === "number" ? new Set(index.causalChain(chainOf)) : index.linkingChain([...chainOf.keys()]);
       }
       const v: TimelineViewState = {
         position,
