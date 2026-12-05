@@ -897,12 +897,15 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     let summaries: PlacedText[] = [];
     const wanted = clusterXs(missed, SUMMARY_GAP_PX).length;
     for (const compact of [false, true]) {
-
       const notePlacer = new LabelPlacer({ x: g.gutter + 2, y: g.bottom + 1, w: g.right - g.gutter - 4, h: NOTE_H - 1 });
       if (head >= g.gutter && head <= g.right) notePlacer.block({ x: head - 1, y: g.bottom, w: 2, h: NOTE_H });
-
-      notes = outside === null ? [] : this.placeEdgeNotes(g, v, m, outside, notePlacer, compact);
-      summaries = this.placeSummaries(g, v.palette, missed, notePlacer);
+      const n = outside === null ? [] : this.placeEdgeNotes(g, v, m, outside, notePlacer, compact);
+      const s = this.placeSummaries(g, v.palette, missed, notePlacer);
+      // The short forms only when they make room for more summaries.
+      if (!compact || s.length > summaries.length) {
+        notes = n;
+        summaries = s;
+      }
       if (summaries.length === wanted) break;
     }
     for (const t of [...bands, ...arrowTexts.texts, ...states, ...deadlines, ...summaries, ...notes]) this.drawText(v.palette, t);
