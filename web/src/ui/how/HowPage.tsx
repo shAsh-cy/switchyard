@@ -144,9 +144,9 @@ export function HowPage() {
                 ) : (
                   <ul className="space-y-1 text-sm">
                     {c.hits.map((h) => (
-                      <li key={h.id} className="flex items-center gap-2" data-testid={`inv-${c.code}-${h.id}`} data-undetected={h.undetected ? "true" : undefined}>
+                      <li key={h.id} className="flex items-start gap-2" data-testid={`inv-${c.code}-${h.id}`} data-undetected={h.undetected ? "true" : undefined}>
                         <span className="num shrink-0 font-semibold">{h.id}</span>
-                        <span className="min-w-0 flex-1 truncate" title={h.title}>{h.title}</span>
+                        <span className="min-w-0 flex-1">{h.title}</span>
                         {h.undetected ? (
                           <NotDetectedChip />
                         ) : h.count > 0 ? (
