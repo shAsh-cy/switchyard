@@ -64,6 +64,28 @@ export class LabelPlacer {
     return fallback;
   }
 
+  /** A placer with the same bounds and the boxes placed so far, to try a layout on. */
+  clone(): LabelPlacer {
+    const c = new LabelPlacer(this.bounds, this.gap);
+    c.placed.push(...this.placed);
+    return c;
+  }
+
+  /**
+   * Places the first candidate that fits and is not `blocked`, or none.
+   * `blocked` is called only for candidates that fit, so a costly test runs
+   * on few boxes.
+   */
+  placeClear(candidates: readonly Box[], blocked: (b: Box) => boolean): Box | null {
+    for (const c of candidates) {
+      if (this.fits(c) && !blocked(c)) {
+        this.placed.push(c);
+        return c;
+      }
+    }
+    return null;
+  }
+
   get count(): number {
     return this.placed.length;
   }
@@ -136,7 +158,8 @@ interface BadgeGroup {
  * order. A badge alone on its point, clear of every obstacle, stays on it.
  * Badges whose points sit closer than one badge apart on the same lane, or a
  * badge on an obstacle (the violation's diamond), move to a callout row just
- * above the lane: in numeric order left to right, centred over their points,
+ * above the lane (below it, or moved along, when that row meets an obstacle):
+ * in numeric order left to right, centred over their points,
  * inside [minX, maxX], each with its point kept as (ax, ay) for a leader
  * line. Rows that would touch merge, so the order holds across them.
  */
@@ -185,8 +208,21 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
     for (const row of rows) {
       const members = [...row.members].sort((a, b) => a.n - b.n);
       const width = members.length * step - 2;
-      const left = Math.max(minX, Math.min(maxX - width, row.centre - width / 2));
-      const ry = y - r - CALLOUT_RISE - r;
+      const at = (shift: number) => Math.max(minX, Math.min(maxX - width, row.centre - width / 2 + shift));
+      // Above the lane, else below it, moved along as little as keeps every badge clear of the obstacles.
+      let left = at(0);
+      let ry = y - r - CALLOUT_RISE - r;
+      search: for (const rise of [-1, 1]) {
+        for (const shift of [0, step, -step, 2 * step, -2 * step, 3 * step, -3 * step]) {
+          const l = at(shift);
+          const yy = y + rise * (2 * r + CALLOUT_RISE);
+          if (members.every((_, i) => !obstacles.some((o) => overlaps(box(l + r + i * step, yy), o)))) {
+            left = l;
+            ry = yy;
+            break search;
+          }
+        }
+      }
       members.forEach((m, i) => {
         out.push({ x: left + r + i * step, y: ry, n: m.n, ax: m.x, ay: y });
       });

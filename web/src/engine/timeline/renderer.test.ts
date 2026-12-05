@@ -209,9 +209,16 @@ describe("CanvasTimelineRenderer", () => {
     const { r, text } = renderer();
     const mid = events[Math.floor(events.length / 2)] ?? 1;
     r.render(view({ position: mid, playheadNs: model.timeOf(mid) }));
-    const labels = text.filter((t) => / (s|ms|us|ns)$/.test(t));
-    expect(new Set(labels).size).toBe(labels.length);
-    expect(labels.length).toBeGreaterThan(2);
+    // The ruler names its unit once; its ticks are distinct bare numbers, on a row below the playhead's time.
+    const unit = text.find((t) => /^time \((s|ms|us|ns)\)$/.test(t));
+    expect(unit).toBeDefined();
+    const ticks = r.ticksDrawn;
+    expect(new Set(ticks).size).toBe(ticks.length);
+    expect(ticks.length).toBeGreaterThan(2);
+    for (const t of ticks) expect(t).toMatch(/^\d+(\.\d+)?$/);
+    const head = text.filter((t) => / (s|ms|us|ns)$/.test(t) && !t.startsWith("time"));
+    expect(head).toHaveLength(1);
+    expect(head[0]?.endsWith(` ${unit?.slice(6, -1) ?? ""}`)).toBe(true);
   });
 
   it("hit-tests the event under a point, and a click on a chip picks its transition", () => {

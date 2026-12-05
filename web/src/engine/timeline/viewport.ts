@@ -11,7 +11,7 @@ export const ZOOM_STEP = 1.5;
 /** The finest scale: one pixel per 100 ns. */
 const MIN_NS_PER_PX = 100;
 /** Fraction of the plot left empty on each side of a fitted range. */
-const FIT_PAD = 0.06;
+export const FIT_PAD = 0.06;
 /** The narrowest fitted range, so a payment of one instant still has room. */
 const MIN_FIT_NS = Duration.Millisecond;
 
@@ -22,23 +22,6 @@ export function clampZoom(level: number): number {
 /** The zoom level after one step in or out. */
 export function zoomStep(level: number, dir: 1 | -1): number {
   return clampZoom(dir === 1 ? level * ZOOM_STEP : level / ZOOM_STEP);
-}
-
-/**
- * The events a payment's default fit spans: from its first event to its last
- * event that is not idle. The caller marks timer firings and the events a
- * node records when it ignores one as idle: deadlines that fire after a
- * payment has finished would otherwise stretch the view to seconds and
- * squeeze the exchange itself into a few pixels. An idle event followed by
- * anything else stays inside the range.
- */
-export function paymentFit(events: readonly number[], idle: (seq: number) => boolean): SeqRange | null {
-  const first = events[0];
-  if (first === undefined) return null;
-  let i = events.length - 1;
-  while (i > 0 && idle(events[i] ?? first)) i--;
-
-  return { from: first, to: events[i] ?? first };
 }
 
 /** Width of the strip readability is judged on, in CSS pixels. */
@@ -62,13 +45,13 @@ export function densestWindow(times: readonly number[], widthNs: number): number
  * The time span a payment's default view fits, in nanoseconds: from its
  * first mark to its last when the whole payment can be drawn legibly in
  * `plotPx` pixels, or else the longest span from its first mark in which no
- * READABLE_BIN_PX-wide strip carries more than READABLE_MARKS marks. The
- * axis stays linear: a payment with a dense opening and a long tail opens on
- * the opening, and the tail's arrows leave the view as broken arrows with
- * their destination and time.
+ * READABLE_BIN_PX-wide strip carries more than READABLE_MARKS marks. A
+ * payment too dense to read whole, even with its idle gaps compressed
+ * (fit.ts), opens on its opening, and the rest leaves the view as broken
+ * arrows with their destination and time.
  *
- * `marks` are the times of the payment's labelled events (sends and state
- * changes), sorted. Returns null without marks.
+ * `marks` are the axis positions of the payment's labelled events (sends and
+ * state changes), sorted. Returns null without marks.
  */
 export function readableSpan(marks: readonly number[], plotPx: number): [number, number] | null {
   const first = marks[0];
@@ -111,8 +94,10 @@ export function seqRange(times: { timeOf(seq: number): number }, r: SeqRange): [
 
 
 /**
- * The visible window of a linear time axis: which virtual time sits at the
- * left edge of the plot, and how many nanoseconds one CSS pixel spans. Zoom
+ * The visible window of a linear axis: which position sits at the left edge
+ * of the plot, and how many nanoseconds one CSS pixel spans. Positions are
+ * axis nanoseconds (TimeWarp), equal to virtual time on an axis without
+ * breaks. Zoom
  * is a level relative to a fitted range: at FIT_ZOOM the range fills the
  * plot; twice the level shows half the time.
  */
@@ -124,10 +109,16 @@ export class TimelineViewport {
   private fitNsPerPx: number = Duration.Millisecond;
   private level = FIT_ZOOM;
   /** The whole run, so panning and zooming out stop at its ends. */
-  private readonly runStart: number;
-  private readonly runEnd: number;
+  private runStart: number;
+  private runEnd: number;
 
   constructor(runStart: number, runEnd: number) {
+    this.runStart = runStart;
+    this.runEnd = Math.max(runStart + 1, runEnd);
+  }
+
+  /** Sets the ends of the run, for an axis with breaks (TimeWarp), where they move with the breaks. */
+  setBounds(runStart: number, runEnd: number): void {
     this.runStart = runStart;
     this.runEnd = Math.max(runStart + 1, runEnd);
   }
