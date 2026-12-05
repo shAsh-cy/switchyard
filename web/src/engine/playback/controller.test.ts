@@ -169,6 +169,17 @@ describe("TracePlaybackController", () => {
     expect(clean.c.frame).toMatchObject({ seq: cleanIndex.eventsOf(1n)[0], playing: true });
   });
 
+  it("enters a payment selected during playback on its first event", () => {
+    const { c, sched } = setup(m05Index);
+    const first = m05Index.eventsOf(1n)[0] ?? 0;
+    expect(first).toBeGreaterThan(0);
+    c.setPaymentPlayback(true);
+    c.play(); // autoplay starts before the story's payment is selected
+    c.selectTxn(1n);
+    sched.advance(16);
+    expect(c.frame).toMatchObject({ seq: first, position: first, playing: true });
+  });
+
   it("without a selected payment, payment playback walks every event", () => {
     const { c, sched } = setup();
     c.setPaymentPlayback(true);
