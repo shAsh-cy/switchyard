@@ -194,7 +194,9 @@ function EngineIndicator() {
   return (
     <p className="flex items-center gap-1.5 px-2 text-xs text-muted" data-testid="engine-status" data-state={s.state} title={detail}>
       <Shape tone={ready ? "ok" : "muted"} size={8} />
-      <span className="sr-only sm:not-sr-only">{label}</span>
+      <span className="hidden sm:inline">{label}</span>
+      {/* A phone keeps a short word, so the state is not a bare dot. */}
+      <span className="sm:hidden">{ready ? "Ready" : "Loading"}</span>
       <span className="sr-only">. {detail}</span>
     </p>
   );
