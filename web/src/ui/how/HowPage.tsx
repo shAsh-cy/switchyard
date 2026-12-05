@@ -112,14 +112,16 @@ export function HowPage() {
         </Card>
       </div>
 
-      <section aria-labelledby="inv-title" className="space-y-3">
+      {/* One card holds the heading and the invariant cards, so the heading does not float between cards. */}
+      <Card aria-labelledby="inv-title" className="space-y-3" data-testid="invariants">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 id="inv-title" className="text-md font-semibold">The invariants, and the bugs that break them</h2>
           <p className="text-sm text-muted">Counts are searches, from the measured mutation table.</p>
         </div>
-        {/* Cards end with their content: a short card does not stretch to the tallest in its row. */}
-        <ul className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-          <Card as="li" pad="md" className="flex min-w-0 flex-col gap-2">
+        {/* Columns, not a grid: each card ends with its content and the next starts right under it, so a short card
+            leaves no hole beside a tall one. Cards read down each column in invariant order. */}
+        <ul className="columns-1 gap-4 sm:columns-2 lg:columns-3 2xl:columns-4">
+          <Card as="li" pad="md" elevation={2} className="mb-4 flex min-w-0 break-inside-avoid flex-col gap-2">
             <h3 className="font-semibold">Reading the cards</h3>
             <p className="text-sm text-muted">
               Each card lists the injected bugs that broke the invariant. A chip counts the searches, out of the measured total, in
@@ -128,7 +130,7 @@ export function HowPage() {
             <ChipKey variant="how" searches={mutationTable.searches} />
           </Card>
           {cards.map((c) => (
-            <Card as="li" key={c.id} pad="md" className="flex min-w-0 flex-col gap-2" data-testid={`inv-${c.code}`}>
+            <Card as="li" key={c.id} pad="md" elevation={2} className="mb-4 flex min-w-0 break-inside-avoid flex-col gap-2" data-testid={`inv-${c.code}`}>
               <h3 className="flex flex-wrap items-baseline gap-2 font-semibold">
                 <span className="num">{c.code}</span>
                 <span>{c.name.replace(/^I\d+\s*/, "")}</span>
@@ -162,7 +164,7 @@ export function HowPage() {
             </Card>
           ))}
         </ul>
-      </section>
+      </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card aria-labelledby="dst-title">

@@ -574,8 +574,14 @@ describe("views", () => {
     expect(loads).toHaveLength(1);
     expect(svc.nav.route.get().view).toBe("recorder");
     expect(svc.nav.route.get().txn).not.toBeNull();
+    // The heading and the invariant cards share one card; the cards sit inside it, one level up.
+    const section = el.querySelector("[data-testid='invariants']");
+    expect(section?.querySelector("#inv-title")).not.toBeNull();
     for (const id of Object.values(InvariantID).filter((v) => v !== 0)) {
-      expect(el.querySelector(`[data-testid='inv-I${String(id)}']`)).not.toBeNull();
+      const card = el.querySelector(`[data-testid='inv-I${String(id)}']`);
+      expect(card).not.toBeNull();
+      expect(section?.contains(card ?? null)).toBe(true);
+      expect(card?.classList.contains("ui-card-2")).toBe(true);
     }
     for (const m of mutationTable.mutations) {
       for (const code of Object.keys(m.fired)) expect(el.querySelector(`[data-testid='inv-${code}-${m.id}']`)).not.toBeNull();
