@@ -166,22 +166,14 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
           <h2 id="missed-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
             <Status tone="violation">{missedTitle(missedShown.length)}</Status>
           </h2>
-          <ul className="mt-3 space-y-4">
+          {/* The row in the table below keeps its name, chip, and bar; the callout names it by a link and says why
+              it was missed, so the mutation is not shown twice (design review 8, finding 25). */}
+          <ul className="mt-2 space-y-2">
             {missedShown.map((m) => (
-              <li key={m.id} className="grid gap-x-8 gap-y-2 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
-                <div className="min-w-0">
-                  <p className="flex items-baseline gap-2 font-semibold">
-                    <span className="num shrink-0">{m.id}</span>
-                    <span>{m.title}</span>
-                  </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-                    <NotDetectedChip />
-                    <span>
-                      {m.detected} of {m.searches} searches; should break <Codes codes={m.expected} />
-                    </span>
-                  </p>
-                </div>
-                <p className="max-w-[90ch] text-sm text-muted" data-testid={`reason-${m.id}`}><Reason text={undetectedReason(t, m)} /></p>
+              <li key={m.id} className="max-w-[110ch] text-sm text-muted">
+                <a href={`#bug-${m.id}`} className="num font-semibold">{m.id}</a>
+                <span className="text-text">: </span>
+                <span data-testid={`reason-${m.id}`}><Reason text={undetectedReason(t, m)} /></span>
               </li>
             ))}
           </ul>
@@ -291,6 +283,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
   return (
     <li
       className="border-b border-border last:border-0"
+      id={`bug-${row.id}`}
       data-testid={`bug-${row.id}`}
       data-undetected={missed ? "true" : undefined}
       style={missed ? { boxShadow: "inset 4px 0 0 var(--violation)" } : undefined}
@@ -357,9 +350,9 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
             <p className="text-muted">{row.description}</p>
             {missed && (
               <p data-testid={`detail-reason-${row.id}`}>
-                <span className="font-semibold">Why it was missed</span>{" "}
+                <span className="font-semibold">Why it was missed:</span>{" "}
                 <span className="text-muted">
-                  explained under <a href="#missed-title">{missedTitle(1)}</a> above.
+                  see <a href="#missed-title">the note on undetected mutations</a> above the table.
                 </span>
               </p>
             )}
