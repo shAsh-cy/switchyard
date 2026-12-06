@@ -646,31 +646,6 @@
     rotate: 45deg;
     cursor: pointer;
   }
-
-  /*
-   * A box that takes the height its column has left, holding a tabbed card
-   * (.ui-fold-card), such as the inspector under a freeze-frame's card: the
-   * card's panel shows only when there is room to read it, else the card is
-   * its tabs alone and the rest of the box is empty page.
-   */
-  .ui-fold {
-    container-type: size;
-    min-height: 2rem;
-  }
-  .ui-fold-card {
-    height: 100%;
-  }
-  .ui-fold .ui-tab {
-    padding-block: 4px;
-  }
-  @container (max-height: 9rem) {
-    .ui-fold-card {
-      height: auto;
-    }
-    .ui-fold-card > [role="tabpanel"] {
-      display: none;
-    }
-  }
 }
 
 @keyframes shimmer {

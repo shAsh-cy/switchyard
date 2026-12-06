@@ -413,17 +413,20 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
       await expect(card.getByRole("heading", { name: "Conservation" }), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toHaveAttribute("data-fill", "imbalance");
-      // Finding 1: under the card the inspector shows its panel, with the ledger's own heading and meter, or is its
-      // tabs alone; never a box with tabs and nothing under them.
-      const inspector = page.getByRole("region", { name: "Inspector" });
-      const panel = inspector.getByRole("tabpanel");
-      if (await panel.isVisible()) {
-        await expect(panel.getByRole("heading", { name: "Conservation" }), where).toBeVisible();
-        await expect(panel.getByTestId("conservation-meter"), where).toBeAttached();
+      // H8: under the card the inspector shows its ledger whole, meter and all, or gives way to a link to the
+      // inspector below the timeline; never tabs with nothing under them, nor a meter cut at the box's foot.
+      const link = page.getByTestId("inspector-below-link");
+      if (await link.isVisible()) {
+        await expect(page.getByRole("region", { name: "Inspector" }), where).toHaveCount(1);
+        await link.click();
+        await expect(page.locator("#inspector-below").getByRole("tablist"), where).toBeInViewport();
       } else {
-        const tabs = await inspector.getByRole("tablist").boundingBox();
-        const box = await inspector.boundingBox();
-        expect((box?.height ?? 0) - (tabs?.height ?? 0), `${where}: the folded inspector is its tabs alone`).toBeLessThanOrEqual(4);
+        const panel = page.getByRole("region", { name: "Inspector" }).getByRole("tabpanel");
+        await expect(panel.getByRole("heading", { name: "Conservation" }), where).toBeVisible();
+        const meter = await panel.getByTestId("conservation-meter").boundingBox();
+        const shown = await panel.boundingBox();
+        expect(meter, where).not.toBeNull();
+        expect((meter?.y ?? 0) + (meter?.height ?? 0), `${where}: the meter whole inside the panel`).toBeLessThanOrEqual((shown?.y ?? 0) + (shown?.height ?? 0) + 0.5);
       }
       await context.close();
     }

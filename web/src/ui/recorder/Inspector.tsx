@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { Card, Tabs, type TabItem } from "../components/index.ts";
 import { LedgerTab } from "./LedgerTab.tsx";
@@ -25,29 +25,58 @@ export interface InspectorProps {
   readonly fill?: boolean;
   /**
    * Under a freeze-frame's card: the inspector takes the height the card
-   * leaves, and is its tabs alone when that is too little to read a panel
-   * (.ui-fold), so the card keeps the height it needs.
+   * leaves. Where that is too little to show its panel whole, it gives way to
+   * a link to the inspector below the timeline (onBelow), so neither tabs
+   * with nothing under them nor a meter cut at the box's foot show (design
+   * review 9, H8).
    */
   readonly folded?: boolean;
+  /** Told whether the folded inspector has given way: the view then draws one below, with BELOW_ID. */
+  readonly onBelow?: (below: boolean) => void;
+  /** The element id of this inspector, for the link to it. */
+  readonly id?: string;
 }
+
+/** The id of the inspector below the timeline that a folded one links to. */
+export const BELOW_ID = "inspector-below";
 
 /** Tabbed inspector of the state at one event. */
 export function Inspector(props: InspectorProps) {
   const [tab, setTab] = useState<Tab>("ledger");
-  const [unfolded, setUnfolded] = useState(false);
   const state = props.session.stateAt(props.seq);
   const foldable = props.folded === true;
-  const folded = foldable && !unfolded;
-  // Choosing a tab opens the panel even where the column has no room left for it; choosing it again folds it.
-  const choose = (t: Tab) => {
-    if (foldable) setUnfolded(t !== tab || !unfolded);
-    setTab(t);
-  };
-  const size = props.fill !== true ? "min-h-[360px] lg:h-[32.75rem]" : !foldable ? "min-h-0 flex-1" : "ui-fold-card";
+  // The box's height, and the height the card needs to show the ledger's panel whole (measured while it shows).
+  const box = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(Infinity);
+  const [need, setNeed] = useState(0);
+  useEffect(() => {
+    const el = box.current;
+    if (!foldable || el === null || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      setRoom(el.clientHeight);
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [foldable]);
+  const below = foldable && room < need;
+  useEffect(() => {
+    const el = box.current;
+    if (!foldable || below || el === null) return;
+    const panel = el.querySelector<HTMLElement>("[role='tabpanel']");
+    // The card's height with its panel unscrolled: the ledger, whose meter must show whole, sets the measure.
+    if (panel !== null && tab === "ledger") setNeed(el.scrollHeight - panel.clientHeight + panel.scrollHeight);
+  }, [foldable, below, tab, room, props.seq]);
+  const onBelow = props.onBelow;
+  useEffect(() => {
+    onBelow?.(below);
+  }, [below, onBelow]);
+  const size = props.fill !== true ? "min-h-[360px] lg:h-[32.75rem]" : "min-h-0 flex-1";
 
   const card = (
-    <Card pad="none" className={`flex flex-col ${size}`} aria-label="Inspector" data-folded={folded ? "true" : undefined}>
-      <Tabs label="Inspector" items={TABS} value={tab} onChange={choose} panelClassName="min-h-0 flex-1 overflow-auto p-4">
+    <Card pad="none" id={props.id} className={`flex flex-col ${size}`} aria-label="Inspector">
+      <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="min-h-0 flex-1 overflow-auto p-4">
         {(t) => (
           <>
             {t === "ledger" && <LedgerTab run={props.run} state={state} seq={props.seq} selectedTxn={props.selectedTxn} />}
@@ -59,9 +88,19 @@ export function Inspector(props: InspectorProps) {
       </Tabs>
     </Card>
   );
-  // Folded, the card sits in a box that takes the height the column has left, and is as tall as its tabs when that
-  // box is too short to read a panel in, so the card never stretches around a hidden panel: a bordered box with
-  // tabs and nothing under them read as a ledger that failed to draw (design review 8, finding 1).
+  // Folded, the card sits in a box that takes the height the column has left. Where the ledger does not fit it
+  // whole, the box holds a link to the inspector below the timeline instead: tabs with nothing under them read as a
+  // ledger that failed to draw (design review 8, finding 1), a meter cut at the box's foot as a broken one (review 9).
   if (!foldable) return card;
-  return <div className={folded ? "ui-fold flex-1 basis-0" : "flex min-h-[12rem] flex-1 basis-0 flex-col"}>{card}</div>;
+  return (
+    <div ref={box} className="flex min-h-0 flex-1 basis-0 flex-col" data-below={below ? "true" : undefined}>
+      {below ? (
+        <a href={`#${BELOW_ID}`} className="text-sm text-accent underline-offset-2 hover:underline" data-testid="inspector-below-link">
+          Ledger and invariants below
+        </a>
+      ) : (
+        card
+      )}
+    </div>
+  );
 }
