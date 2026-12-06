@@ -71,7 +71,8 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   // The refused payment heads the curl list as rejected, not as the latest payment.
   const first = page.getByTestId("curl-entry").first();
   await expect(first).toHaveAttribute("data-rejected", "true");
-  await expect(first).toContainText("rejected payment");
+  await expect(first).toContainText("rejected");
+  await expect(first).not.toContainText("latest payment");
   await expect(first).toContainText("HTTP 422");
   // Commands scroll sideways instead of breaking inside a token.
   expect(await first.locator("pre").evaluate((el) => getComputedStyle(el).whiteSpace)).toBe("pre");

@@ -465,8 +465,9 @@ function Calls({ state }: { readonly state: SandboxState }) {
                 {copied === e.command ? "Copied" : "Copy"}
               </Button>
             </div>
-            {/* Long commands come one option per line with backslash continuations; a line still wider than the panel scrolls sideways, never breaking inside a token. */}
-            <pre className="overflow-x-auto rounded-sm border border-border p-2 text-xs whitespace-pre" style={{ background: SCROLL_SHADOW }} data-testid="curl-command">
+            {/* Long commands come one option per line with backslash continuations; a line still wider than the panel scrolls sideways, never breaking inside a token.
+                On a phone a line wraps at its spaces instead, so the command is read without scrolling (design review 7, finding 32). */}
+            <pre className="overflow-x-auto rounded-sm border border-border p-2 text-xs whitespace-pre max-sm:whitespace-pre-wrap" style={{ background: SCROLL_SHADOW }} data-testid="curl-command">
               {e.display}
             </pre>
           </li>
@@ -492,8 +493,9 @@ function CallTags({ entry: e }: { readonly entry: CurlEntry }) {
   const tone: ChipTone = e.status !== undefined && e.status !== null && isSoftError(kindOf(e.status)) ? "warning" : "violation";
   return (
     <>
-      {e.pinned && (e.rejected ? <Chip tone={tone} shape>rejected payment</Chip> : <Chip tone="accent">latest payment</Chip>)}
-      {!e.pinned && e.rejected && e.status !== null && <Chip tone={tone} shape>rejected</Chip>}
+      {/* One word for a refusal wherever the entry is (design review 7, finding 31). */}
+      {e.pinned && !e.rejected && <Chip tone="accent">latest payment</Chip>}
+      {e.rejected && (e.pinned || e.status !== null) && <Chip tone={tone} shape>rejected</Chip>}
       {e.status === null && <Chip tone={tone} shape>no answer</Chip>}
       {e.status !== undefined && e.status !== null && <Chip tone={e.rejected ? tone : "muted"}><span className="num">HTTP {e.status}</span></Chip>}
       {e.count > 1 && <Chip><span className="num">{"×"}{e.count}</span></Chip>}

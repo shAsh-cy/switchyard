@@ -174,7 +174,8 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
       <dl className="num mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
         <dt className="text-muted">Initial total</dt>
         <dd className="text-right">{formatPaise(s.initial)}</dd>
-        <dt className="text-muted">Customer money + holds, minus initial</dt>
+        {/* Short enough for one line beside a payment-sized change (design review 7, finding 21). */}
+        <dt className="text-muted">Customer money + holds − initial</dt>
         <dd className="text-right" style={{ color: bad ? "var(--violation)" : undefined }}>{formatDelta(s.customerDrift)}</dd>
         <dt className="text-muted">Payables + receivables</dt>
         <dd className="text-right">{formatDelta(s.settlementGap)}</dd>
