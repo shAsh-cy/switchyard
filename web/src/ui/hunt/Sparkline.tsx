@@ -16,6 +16,19 @@ export interface SparklineProps {
   readonly unit: string;
   /** The series is final: with too few samples nothing is drawn, rather than a note that more are coming. */
   readonly done: boolean;
+  /**
+   * How long the finished hunt ran, in seconds as the Elapsed stat shows it
+   * ("0.32"); null before a hunt. A hunt too short to chart says so with it.
+   */
+  readonly finishedIn?: string | null;
+}
+
+/** What stands in the chart's place while it has too few samples to draw. */
+export function sparklineNote(done: boolean, finishedIn: string | null): string {
+  if (!done) return "The rate chart starts after three samples.";
+  // After a hunt, its real duration (design review 10, J9): never the note shown before any hunt.
+  if (finishedIn !== null) return `Hunt finished in ${finishedIn} s, too short to chart.`;
+  return "A rate chart appears here during a hunt.";
 }
 
 /**
@@ -26,7 +39,7 @@ export interface SparklineProps {
  * samples, or the hunt was too short for one. So the space never stands
  * empty and nothing moves when the line appears.
  */
-export function Sparkline({ values, label, unit, done }: SparklineProps) {
+export function Sparkline({ values, label, unit, done, finishedIn = null }: SparklineProps) {
   const [box, width] = useContainerWidth<HTMLDivElement>();
   const w = Math.max(MIN_W, width);
   const h = H;
@@ -51,12 +64,15 @@ export function Sparkline({ values, label, unit, done }: SparklineProps) {
             0
           </text>
           <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
-          {last !== undefined && <circle cx={x(n - 1)} cy={y(last)} r="2.5" fill="var(--accent)" />}
+          {/* After the hunt the line stays with a point at every sample (design review 10, J9); while it runs, the latest. */}
+          {done
+            ? values.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="2" fill="var(--accent)" data-testid="sparkline-point" />)
+            : last !== undefined && <circle cx={x(n - 1)} cy={y(last)} r="2.5" fill="var(--accent)" />}
         </svg>
       ) : (
         // A note in the chart's place, not an empty frame (design review 7, finding 24).
         <p className="flex items-center text-xs text-muted" style={{ height: h }} data-testid="sparkline-empty">
-          {!done ? "The rate chart starts after three samples." : n === 0 ? "A rate chart appears here during a hunt." : "The hunt was too short for a rate chart."}
+          {sparklineNote(done, finishedIn)}
         </p>
       )}
     </div>

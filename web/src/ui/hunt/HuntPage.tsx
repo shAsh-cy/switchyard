@@ -84,6 +84,9 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   };
 
   const progress = progressOf(status);
+  const elapsed = ((progress?.elapsedMs ?? 0) / 1000).toFixed(2);
+  // A finished hunt too short to chart names its duration in the chart's place (design review 10, J9).
+  const finishedIn = status.kind === "found" || status.kind === "not-found" || status.kind === "cancelled" ? elapsed : null;
   const lanes = useMemo(() => progress?.lanes ?? idleLanes(caps.maxWorkers), [progress, caps.maxWorkers]);
   const previous = usePrevious(lanes);
   const row = rows.get(mutation);
@@ -211,7 +214,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
           {/* Before a hunt, the workers the hunt will use, as the note above says. */}
           <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
-          <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
+          <Stat label="Elapsed" value={elapsed} unit="s" />
           {/* The latest sample while the hunt runs; once it stops, seeds explored over the time elapsed, so the
               three numbers agree (design review 7, finding 24). */}
           <Stat
@@ -219,7 +222,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             value={(status.kind === "running" ? (rates.at(-1) ?? progress?.seedsPerSecond ?? 0) : (progress?.seedsPerSecond ?? 0)).toFixed(1)}
           />
           <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">
-            <Sparkline values={rates} unit="/s" done={status.kind !== "running"} label="Seeds per second over the hunt" />
+            <Sparkline values={rates} unit="/s" done={status.kind !== "running"} finishedIn={finishedIn} label="Seeds per second over the hunt" />
           </div>
         </dl>
         {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
