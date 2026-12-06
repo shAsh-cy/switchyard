@@ -18,7 +18,7 @@ const NAV: readonly { view: View; label: string; short: string; icon: IconName }
   { view: "hunt", label: "Hunt", short: "Hunt", icon: "hunt" },
   { view: "bugs", label: "Bug gallery", short: "Bugs", icon: "bugs" },
   { view: "sandbox", label: "Sandbox", short: "Sandbox", icon: "sandbox" },
-  { view: "how", label: "How it works", short: "How", icon: "how" },
+  { view: "how", label: "How it works", short: "Guide", icon: "how" },
 ];
 
 export function App() {

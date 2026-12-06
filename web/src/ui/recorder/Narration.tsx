@@ -41,6 +41,8 @@ export interface CaptionBarProps {
    * event, the caption names its own event and the playhead's.
    */
   readonly seq?: number;
+  /** A phone's caption, between the timeline and the transport: smaller text, so most captions take two lines. */
+  readonly small?: boolean;
 }
 
 /**
@@ -53,7 +55,7 @@ export interface CaptionBarProps {
  * event number here is the same sequence number the readout, the ledger, and
  * the inspector show, written "event N".
  */
-export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarProps) {
+export function CaptionBar({ captions, current, onStep, txn, seq, small = false }: CaptionBarProps) {
   const c = captions[current];
   const n = captions.length;
   return (
@@ -65,7 +67,7 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
         onClick={() => { onStep(current - 1); }}
         data-testid="caption-prev"
       />
-      <p className="flex min-h-10 min-w-0 flex-1 items-center gap-2 text-md" aria-live="polite" data-testid="caption">
+      <p className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 ${small ? "text-sm" : "text-md"}`} aria-live="polite" data-testid="caption">
         {txn === null ? (
           <span className="text-muted">Pick a payment to follow its story step by step.</span>
         ) : c === undefined ? (
@@ -73,12 +75,15 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
         ) : (
           <>
             <Mark tone={c.tone} />
-            {seq !== undefined && seq !== c.seq && (
-              <span className="num shrink-0 self-center text-xs text-muted" data-testid="caption-at">
-                Narrating event {c.seq} (playhead at {seq}):
-              </span>
-            )}
-            <span className="min-w-0">{c.text}</span>
+            {/* The prefix runs inline with the caption, so on a phone the two wrap together. */}
+            <span className="min-w-0">
+              {seq !== undefined && seq !== c.seq && (
+                <span className="num mr-2 text-xs text-muted" data-testid="caption-at">
+                  Narrating event {c.seq} (playhead at {seq}):
+                </span>
+              )}
+              {c.text}
+            </span>
           </>
         )}
       </p>

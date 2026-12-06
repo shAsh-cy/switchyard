@@ -3,8 +3,9 @@ import { useContainerWidth } from "../how/useContainerWidth.ts";
 const MIN_W = 120;
 const H = 40;
 /** Room at the left for the scale labels. */
-const SCALE_W = 44;
-const LABEL_FONT = 10;
+const SCALE_W = 48;
+/** On the type scale: no text under 11 px (design review 8, finding 27). */
+const LABEL_FONT = 11;
 /** Fewer samples than this draw no line: one or two points read as a broken chart. */
 export const MIN_SAMPLES = 3;
 

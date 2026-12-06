@@ -71,6 +71,11 @@ export function Scrubber({ run, seq, selectedTxn, theme, visible }: ScrubberProp
         const x = (v / Math.max(1, length)) * w;
         ctx.fillRect(x - 1, 0, 2, HEIGHT);
       }
+      // The whole run's edge, so the stretch after the window's outline reads as more of the run, not a stray zone
+      // (design review 8, finding 20).
+      ctx.strokeStyle = p.grid;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0.5, 0.5, w - 1, HEIGHT - 1);
       const r = visible?.get() ?? null;
       if (r !== null && r.to >= r.from) {
         const [a, b] = bracketX(r, length, w);

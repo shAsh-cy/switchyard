@@ -1,7 +1,7 @@
 import { conservation } from "../../engine/state/ledgerView.ts";
 import type { ReplayState } from "../../engine/state/replay.ts";
 import { formatDelta } from "../../engine/model/units.ts";
-import { meterFraction } from "./ledgerDisplay.ts";
+import { meterFraction, withMinus } from "./ledgerDisplay.ts";
 
 /**
  * Money a payment in flight holds outside customer accounts: a neutral
@@ -69,7 +69,7 @@ export function ConservationMeter({ state, selectedTxn, compact = false }: Conse
     <div className="mt-2">
       {bar}
       <div className="num mt-0.5 grid grid-cols-3 text-xs text-muted" aria-hidden="true">
-        <span>{span > 0n ? formatDelta(-span) : ""}</span>
+        <span>{span > 0n ? withMinus(formatDelta(-span)) : ""}</span>
         <span className="text-center">0</span>
         <span className="text-right">{span > 0n ? formatDelta(span) : ""}</span>
       </div>

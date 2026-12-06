@@ -119,14 +119,16 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
         <caption className="sr-only">Every event of the run, {total} rows. The current event is marked.</caption>
         {/* Narrow number, time, node, payment, and cause columns: the event text is what needs the width, and takes
             the rest of it. The payment and the event that caused this one fill a wide screen's row with what the
-            text does not say (design review 7, finding 12); on a narrower table they are hidden. */}
+            text does not say (design review 7, finding 12), before the text so the cause sits beside the row's own
+            number, not across the width of the table (design review 8, finding 21); on a narrower table they are
+            hidden. */}
         <colgroup>
           <col style={{ width: "4rem" }} />
           <col style={{ width: "5.75rem" }} />
           <col style={{ width: "4rem" }} />
           <col className="hidden xl:table-column" style={{ width: "5rem" }} />
-          <col />
           <col className="hidden xl:table-column" style={{ width: "6.5rem" }} />
+          <col />
         </colgroup>
         <thead className="sticky top-0 z-10 border-b border-border bg-surface">
           <tr aria-rowindex={1} className="text-left text-muted" style={{ height: ROW }}>
@@ -134,8 +136,8 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
             <th scope="col" className="px-2 font-semibold">Time</th>
             <th scope="col" className="px-2 font-semibold">Node</th>
             <th scope="col" className="hidden px-2 font-semibold xl:table-cell">Payment</th>
-            <th scope="col" className="px-2 font-semibold">Event</th>
             <th scope="col" className="hidden px-2 font-semibold xl:table-cell">Caused by</th>
+            <th scope="col" className="px-2 font-semibold">Event</th>
           </tr>
         </thead>
         <tbody>
@@ -151,10 +153,10 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
                 <td className="truncate px-2">{formatAxisPoint(d.timeNs(s), run.model.endNs)}</td>
                 <td className="truncate px-2">{node}</td>
                 <td className="hidden truncate px-2 xl:table-cell">{d.txn(s) === 0n ? "" : `txn ${d.txn(s).toString()}`}</td>
-                <td className="truncate px-2" title={full}>{text}</td>
                 <td className="hidden px-2 xl:table-cell">
                   {d.causeSeq(s) > 0 && d.causeSeq(s) < s ? <GoTo run={run} session={session} s={d.causeSeq(s)} cause /> : null}
                 </td>
+                <td className="truncate px-2" title={full}>{text}</td>
               </tr>
             );
           })}

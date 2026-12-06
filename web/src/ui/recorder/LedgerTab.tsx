@@ -6,7 +6,7 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { inFlightText, mergeByAccount, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { ConservationMeter } from "./ConservationMeter.tsx";
 
 export interface LedgerTabProps {
@@ -57,7 +57,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
               <th scope="col" className="py-1 font-semibold">Account</th>
               <th scope="col" className="hidden py-1 font-semibold sm:table-cell">Role</th>
               <th scope="col" className="py-1 text-right font-semibold">Balance</th>
-              <th scope="col" className="py-1 pl-3 text-right font-semibold" title="Moved by this payment so far">Change</th>
+              <th scope="col" className="py-1 pr-2 pl-3 text-right font-semibold" title="Moved by this payment so far">Change</th>
             </tr>
           </thead>
           <tbody>
@@ -65,8 +65,8 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
               <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
                 <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
                 <td className="hidden py-0.5 pr-2 font-sans whitespace-nowrap text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
-                <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                <td className="py-0.5 pl-3 text-right">{formatDelta(r.change)}</td>
+                <td className="py-0.5 text-right">{withMinus(formatPaise(r.balance))}</td>
+                <td className="py-0.5 pr-2 pl-3 text-right">{withMinus(formatDelta(r.change))}</td>
               </tr>
             ))}
           </tbody>
@@ -85,7 +85,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
               <tr className="text-left text-muted">
                 <th scope="col" className="py-1 font-semibold">Account</th>
                 <th scope="col" className="py-1 text-right font-semibold">Balance</th>
-                <th scope="col" className="py-1 pl-3 text-right font-semibold">Change at this event</th>
+                <th scope="col" className="py-1 pr-2 pl-3 text-right font-semibold">Change at this event</th>
               </tr>
             </thead>
             <tbody>
@@ -95,8 +95,8 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
                     {r.label}
                     {r.kind !== AccountKind.KindCustomer && <span className="sr-only"> (internal)</span>}
                   </th>
-                  <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
-                  <td className="py-0.5 pl-3 text-right">{formatDelta(r.delta)}</td>
+                  <td className="py-0.5 text-right">{withMinus(formatPaise(r.balance))}</td>
+                  <td className="py-0.5 pr-2 pl-3 text-right">{withMinus(formatDelta(r.delta))}</td>
                 </tr>
               ))}
             </tbody>
@@ -135,9 +135,9 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
         <dd className="text-right">{formatPaise(s.initial)}</dd>
         {/* Short enough for one line beside a payment-sized change (design review 7, finding 21). */}
         <dt className="text-muted">Customer money + holds − initial</dt>
-        <dd className="text-right" style={{ color: bad ? "var(--violation)" : undefined }}>{formatDelta(s.customerDrift)}</dd>
+        <dd className="text-right" style={{ color: bad ? "var(--violation)" : undefined }}>{withMinus(formatDelta(s.customerDrift))}</dd>
         <dt className="text-muted">Payables + receivables</dt>
-        <dd className="text-right">{formatDelta(s.settlementGap)}</dd>
+        <dd className="text-right">{withMinus(formatDelta(s.settlementGap))}</dd>
         <dt className="text-muted">Trial balance, all banks (I1)</dt>
         <dd className="text-right">{formatPaise(s.trialBalance)}</dd>
       </dl>

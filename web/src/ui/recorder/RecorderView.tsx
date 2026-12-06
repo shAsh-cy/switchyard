@@ -434,8 +434,10 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             onPick={goTo}
           />
           </div>
-          {/* On a phone the transport and the caption sit directly under the timeline, so
-              the picture, its controls, and the words describing it fit on the first screen. */}
+          {/* On a phone the caption and then the transport sit directly under the timeline, so
+              the picture, the words describing it, and its controls fit on the first screen
+              (design review 8, finding 16: under the transport the caption fell under the tab bar). */}
+          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} seq={cursor.seq} small />}
           {!narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
           <Transport
             run={run}
@@ -450,7 +452,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
-          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} seq={cursor.seq} />}
           {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
 
           <div className="flex items-start gap-2">

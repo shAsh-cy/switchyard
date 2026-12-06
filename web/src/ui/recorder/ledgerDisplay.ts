@@ -57,3 +57,8 @@ export function rolesText<R extends string>(roles: readonly R[], words: Readonly
   const w = roles.map((r) => words[r]);
   return w.length <= 1 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} and ${w.at(-1) ?? ""}`;
 }
+
+/** An amount as the ledger shows it: a negative with the minus sign (U+2212), as wide as the plus (finding 19). */
+export function withMinus(amount: string): string {
+  return amount.startsWith("-") ? `−${amount.slice(1)}` : amount;
+}
