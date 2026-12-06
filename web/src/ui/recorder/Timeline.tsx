@@ -222,7 +222,8 @@ export function Timeline(props: TimelineProps) {
     fitRef.current = (r: SeqRange) => {
       const frozen = stepsRef.current;
       const links = frozen === null || frozen.size === 0 ? new Set<number>() : index.linkingChain([...frozen.keys()]);
-      const chainSeqs = [...links, r.from, r.to].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
+      // Each seq once: the steps' ends are links too, and a seq listed twice would weigh twice in the segments' widths.
+      const chainSeqs = [...new Set([...links, r.from, r.to])].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
       const fit = chainFit(onLanes(model, lanesRef.current, controller.frame.selectedTxn), chainSeqs, vp.plotWidth, paymentEvents(controller.frame.selectedTxn) ?? chainSeqs);
       base = zoom.get();
       whole = false;
