@@ -54,14 +54,31 @@ describe("CaptionBar", () => {
 });
 
 describe("Legend", () => {
+  const names = (el: HTMLElement, id: string) => [...el.querySelectorAll(`[data-testid='${id}'] li`)].map((li) => (li.lastChild?.textContent ?? "").split(":")[0]);
+
   it("explains the unlabelled count, and keeps a one-line key of the glyphs met first", () => {
     const full = render(<Legend />);
     expect(full.textContent).toContain("+N unlabelled: no room for a label");
     act(() => {
       root?.render(<Legend compact />);
     });
-    const items = [...full.querySelectorAll("[data-testid='legend-compact'] li")].map((li) => li.lastChild?.textContent);
-    expect(items).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "+N unlabelled"]);
+    expect(names(full, "legend-compact")).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "+N unlabelled"]);
+  });
+
+  it("keeps the one-line key a prefix of the full one, for the glyphs present only (design review 10, J7)", () => {
+    // A clean payment: nothing lost, duplicated, or delayed, and no freeze-frame.
+    const present = new Set(["request", "reply", "state chip", "posting", "timer", "faint", "in flight", "overview"] as const);
+    const el = render(<Legend present={present} />);
+    const full = names(el, "legend");
+    act(() => {
+      root?.render(<Legend compact present={present} />);
+    });
+    const compact = names(el, "legend-compact");
+    expect(compact.length).toBeGreaterThan(0);
+    expect(full.slice(0, compact.length)).toEqual(compact);
+    for (const k of compact) expect(present.has(k as never), k).toBe(true);
+    expect(compact).not.toContain("lost");
+    expect(compact).not.toContain("freeze-frame step");
   });
 
   it("lists only the entries present in the view, with the view's meaning of faint", () => {

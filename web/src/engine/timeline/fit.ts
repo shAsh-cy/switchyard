@@ -208,6 +208,8 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
   return chooseBreaks(anchors, fittedPx(plotPx, plan.pad), {
     scale: readableScale(marks, READABLE_BIN_PX, READABLE_MARKS),
     keep: keptSpans(model, first, last),
+    // On a phone a payment's view may cut the idle middle of an outage, so the steps beside it keep their room (J1).
+    cutEmpty: plotPx < NARROW_PLOT_PX && plan.content === undefined,
     weights: plan.weights,
     // On a narrow plot a crossing label runs along the whole arrow; its room after the sender would starve the events.
     crossings: plotPx < NARROW_PLOT_PX ? [] : crossingsOf(model, events[0] ?? 0, events.at(-1) ?? 0),
@@ -321,7 +323,7 @@ function edgeWorth(gap: number, usual: number): number {
  * fits. Null when the whole payment fits, or it has at most SHORT_PAYMENT
  * events.
  */
-function windowOf(model: FitSource, events: readonly number[], plotPx: number, atNs: number | undefined): { lo: number; hi: number } | null {
+function windowOf(model: FitSource, events: readonly number[], plotPx: number, atNs: number | undefined): { lo: number; hi: number; serves?: number | undefined } | null {
   // A phone labels the few arrows nearest the playhead only, so its window is a burst, not what its labels fill.
   const room = Math.max(plotPx * LABEL_PX_PER_PLOT_PX, MIN_WINDOW_LABEL_PX);
   const ask = labelDemands(model, events);
@@ -364,16 +366,47 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
   }
   // Unless its send is so far back that the labels between would not fit: a long-delayed message's arrival.
   if ((sum[p + 1] ?? 0) - (sum[start] ?? 0) > room) start = p;
+  // At a node's restart, or the step after it, the window reaches back over the outage to the payment's last event
+  // before the crash, so the band, its crash mark and the commit the crash interrupted are in view (design review 10,
+  // J1), with as much room again for what follows; unless the payment did so much during the outage (its retries lost
+  // while the node was down) that the labels from there would take more than OUTAGE_ROOMS plots.
+  const found = outageStart(model, events, p, atNs);
+  const back = found !== null && (sum[p + 1] ?? 0) - (sum[found.before] ?? 0) <= OUTAGE_ROOMS * room ? found : null;
+  if (back !== null) start = Math.min(start, back.before);
+  const cap = back === null ? room : (sum[p + 1] ?? 0) - (sum[start] ?? 0) + room;
   for (let lo = start; lo >= 0; lo--) {
     for (let hi = p + 1; hi <= n; hi++) {
       const used = (sum[hi] ?? 0) - (sum[lo] ?? 0);
-      if (used > room && hi > p + 1) break;
+      if (used > cap && hi > p + 1) break;
       const score = Math.min(1, used / room) + EDGE_WEIGHT * (edge(lo) + edge(hi)) + (whole(lo) && whole(hi) ? UNCUT_BONUS : 0);
       if (score > best.score) best = { lo, hi, score };
     }
-    if ((sum[p + 1] ?? 0) - (sum[lo] ?? 0) > room) break;
+    if ((sum[p + 1] ?? 0) - (sum[lo] ?? 0) > cap) break;
   }
-  return { lo: best.lo, hi: best.hi };
+  // A window reached back over an outage serves the restart and the step after it only (outageStart).
+  return { lo: best.lo, hi: best.hi, serves: back?.until };
+}
+
+/** How many plots of label room a window may reach back over an outage (windowOf). */
+const OUTAGE_ROOMS = 2;
+
+/**
+ * When the playhead's event (index p of `events`) is the payment's first at or after a node's restart, or the next,
+ * the index of the payment's last event before that node went down, and of the payment's event the window serves up
+ * to (the one after the step after the restart); else null. The playhead's time `atNs` may be the restart itself.
+ */
+function outageStart(model: FitSource, events: readonly number[], p: number, atNs: number | undefined): { before: number; until: number } | null {
+  const at = atNs ?? model.timeOf(events[p] ?? 0);
+  for (const c of model.crashes ?? []) {
+    const down = model.timeOf(c.start);
+    const up = model.timeOf(c.end);
+    const k = events.findIndex((s) => model.timeOf(s) >= up);
+    if (k < 0 || at < up || p > k + 1) continue;
+    let before = -1;
+    for (let i = 0; i < events.length && model.timeOf(events[i] ?? 0) < down; i++) before = i;
+    if (before >= 0) return { before, until: k + 2 };
+  }
+  return null;
 }
 
 /**
@@ -393,7 +426,8 @@ export function paymentFit(model: FitSource, events: readonly number[], plotPx: 
   if (first === undefined || last === undefined) return null;
   const next = events[w.hi];
   const since = w.lo === 0 ? -Infinity : model.timeOf(first);
-  const until = next === undefined ? Infinity : model.timeOf(next);
+  const served = w.serves === undefined ? undefined : events[w.serves];
+  const until = Math.min(next === undefined ? Infinity : model.timeOf(next), served === undefined ? Infinity : model.timeOf(served));
   // The playhead between the window's last event and the next one (another payment's event) stays in view.
   const a = model.timeOf(first);
   const b = atNs !== undefined && atNs >= a && atNs < until ? Math.max(model.timeOf(last), atNs) : model.timeOf(last);

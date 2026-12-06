@@ -186,7 +186,10 @@ export function Timeline(props: TimelineProps) {
       // A break holds idle time only: when the playhead's event (another payment's, or a timer of this one)
       // lies in one, the payment's axis is fitted again with the playhead's time kept off every break.
       // A window of a busy payment serves the playhead times it says; outside them the next window is fitted.
-      const left = part !== null && (playheadNs < part.since || playheadNs >= part.until);
+      // A story step past the end of the view of a window (after the window's last event) is fitted again too,
+      // so the step the caption tells is in view (design review 10).
+      const past = narrated === position && warp.u(playheadNs) > vp.t1;
+      const left = part !== null && (past || playheadNs < part.since || playheadNs >= part.until);
       if (fitToRef.current === null && events !== null && (left || warp.breakAt(playheadNs) !== null)) refit();
       if (position !== lastPosition) {
         // Follow the playhead, but within the selected payment (or its window) only, so its

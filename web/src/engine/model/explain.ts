@@ -8,7 +8,7 @@ import { formatPaise } from "./units.ts";
 export interface ViolationExplanation {
   /** One line: what went wrong, the money at stake, and the invariant. */
   readonly headline: string;
-  /** What the trace shows led to it. */
+  /** What the trace shows beyond the events it cites (the freeze-frame's steps, which say what happened at each). */
   readonly detail: string;
   /** The rule that should have prevented it, from docs/INVARIANTS.md. */
   readonly rule: string;
@@ -46,18 +46,17 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
   };
   switch (v.invariant) {
     case InvariantID.InvI3: {
+      // The cited events are the freeze-frame's numbered steps, which say what happened at each; the detail says
+      // only what the steps do not: why nothing stopped it, and what it did to the money (design review 10, J8).
       if (t !== undefined && t.postings.void > 0 && t.postings.credit > t.postings.void) {
         const cancel = cancelWithoutTombstone(index, v.txn);
-        // In the order it happened (design review 9, finding 11).
-        const told: [number, string][] = [[t.postings.void, `At event ${t.postings.void} the switch voided the reserved debit, returning the money to the payer.`]];
-        if (cancel !== null) told.push([cancel, `At event ${cancel} ${nodeName(index.decoder.node(cancel))} answered CreditCancel with CANCELLED without recording a CREDIT_CANCELLED tombstone, so nothing would refuse a late Credit.`]);
-        told.push([t.postings.credit, `At event ${t.postings.credit} ${nodeName(t.beneficiary)} applied a late Credit for the same payment, so the payee was paid with money the payer still holds.`]);
+        const why =
+          cancel === null
+            ? "Nothing refused the late Credit"
+            : `${nodeName(index.decoder.node(cancel))} answered CANCELLED without recording a CREDIT_CANCELLED tombstone, so nothing refused the late Credit`;
         return {
           headline: `Credit applied after the debit was voided: ${amount} created (${tag})`,
-          detail: told
-            .sort((a, b) => a[0] - b[0])
-            .map(([, s]) => s)
-            .join(" "),
+          detail: `${why}, and the payee was paid with money the payer still holds.`,
           rule,
           cites: sorted([cancel ?? 0, t.postings.void, t.postings.credit, v.seq]),
         };
@@ -65,7 +64,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
       if (t !== undefined && t.postings.credit > 0 && t.postings.void > t.postings.credit) {
         return {
           headline: `Debit voided after the credit was applied: ${amount} created (${tag})`,
-          detail: `${nodeName(t.beneficiary)} applied the credit at event ${t.postings.credit}, and the payer bank voided the debit at event ${t.postings.void}.`,
+          detail: "The payee keeps the credit while the payer has the money back.",
           rule,
           cites: sorted([t.postings.credit, t.postings.void, v.seq]),
         };
@@ -93,7 +92,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
       const step = msgName(d.msg(cause));
       return {
         headline: `${step} drove a balance negative: ${amount} at ${where} (${tag})`,
-        detail: `At event ${cause} ${nodeName(v.node)} posted ${step} for ${amount}, moving money from ${accountLabel(d.account(cause))} to ${accountLabel(d.account2(cause))}, and left ${accountLabel(d.account(cause))} below zero.`,
+        detail: `The ${step} posting moved ${amount} out of ${accountLabel(d.account(cause))} and left it below zero.`,
         rule,
         cites: sorted([cause, v.seq]),
       };

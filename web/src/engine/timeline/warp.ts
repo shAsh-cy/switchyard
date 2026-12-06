@@ -231,8 +231,10 @@ export interface BreakOptions {
   readonly minStretchPx?: number;
   /** The least linear margin on each side of a break, in pixels. */
   readonly margin?: number;
-  /** Node-down and partition periods: no break crosses an edge of one, and one with no anchor inside is never cut. */
+  /** Node-down and partition periods: no break crosses an edge of one, and one with no anchor inside is cut only with `cutEmpty`. */
   readonly keep?: readonly AxisBreak[];
+  /** Let a break cut the middle of a kept span with no anchor inside, its edges staying in view (a phone, J1). */
+  readonly cutEmpty?: boolean;
   /**
    * The events whose number sets each segment's width (allotWidths): a
    * freeze-frame's chain, or the payment's labelled events. The widest of
@@ -284,8 +286,10 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   all.sort((a, b) => a - b);
   // A kept span with events of its own inside (a payment's retries lost while a node is down) may be cut between
   // them, its start and end staying in view, so a long outage does not hold the whole axis linear (design review 7,
-  // F1); one with none inside is the story itself there (a crash and its restart) and stays whole.
-  const cuttable = (k: AxisBreak) => anchors.some((t) => t > k.from + (k.to - k.from) * EDGE_SHARE && t < k.to - (k.to - k.from) * EDGE_SHARE);
+  // F1); one with none inside is the story itself there (a crash and its restart) and stays whole, but on a phone
+  // (`cutEmpty`), where whole it took most of the plot and pushed the restart to the window's edge, its middle may
+  // be cut, the band drawn through the break (design review 10, J1).
+  const cuttable = (k: AxisBreak) => o.cutEmpty === true || anchors.some((t) => t > k.from + (k.to - k.from) * EDGE_SHARE && t < k.to - (k.to - k.from) * EDGE_SHARE);
   const sizes = breakSizes(plotPx);
   const gap = sizes.gap;
   const margin = Math.max(sizes.margin, o.margin ?? 0);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EventKind, MsgKind } from "../../gen/constants.ts";
 import { FlightStatus } from "../timeline/model.ts";
-import { faintMeaning, legendKeys, type LegendSource, type LegendView } from "./legend.ts";
+import { COMPACT_ENTRIES, compactEntries, faintMeaning, legendEntries, legendKeys, type LegendSource, type LegendView } from "./legend.ts";
 
 // Seqs 1 to 4: a Pay sent and delivered, a ReserveReply sent and lost, a state change, a timer.
 const kinds = [EventKind.EvSend, EventKind.EvSend, EventKind.EvTransition, EventKind.EvTimer];
@@ -37,6 +37,22 @@ describe("legendKeys", () => {
 
   it("keeps every entry without a payment", () => {
     expect(legendKeys(source, { ...base, events: null, flights: null }).size).toBe(21);
+  });
+});
+
+describe("legendEntries", () => {
+  it("lists the present entries in one order, and the one-line key is a prefix of it (design review 10, J7)", () => {
+    const views: LegendView[] = [base, { ...base, frozen: true, crowded: true }, { ...base, allTraffic: true, breaks: true, bands: true }];
+    for (const v of views) {
+      const present = legendKeys(source, v);
+      const full = legendEntries(present);
+      const compact = compactEntries(present);
+      expect(new Set(full)).toEqual(present);
+      expect(compact.length).toBe(Math.min(COMPACT_ENTRIES, full.length));
+      expect(full.slice(0, compact.length)).toEqual(compact);
+    }
+    expect(compactEntries(legendKeys(source, base))).not.toContain("freeze-frame step");
+    expect(compactEntries(undefined)).toEqual(legendEntries(undefined).slice(0, COMPACT_ENTRIES));
   });
 });
 

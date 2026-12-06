@@ -4,6 +4,8 @@ import {
   ACTORS,
   actorOf,
   byInvariant,
+  equivalentAdr,
+  equivalentText,
   firedCounts,
   formatMs,
   matches,
@@ -272,6 +274,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
   const [open, setOpen] = useState(false);
   const missed = undetected(table, row);
   const fired = firedCounts(row);
+  const equivalent = equivalentAdr(row);
   const actor: Actor = actorOf(row);
   const panel = `bug-detail-${row.id}`;
   const example = row.example_seed === null ? null : BigInt(row.example_seed);
@@ -297,8 +300,10 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
             <Chip>{actor}</Chip>
+            {/* An equivalent mutation changes nothing observable: saying which invariant it should break would read as a
+                miss (design review 10, J10). */}
             <span data-testid={`expected-${row.id}`}>
-              Should break <Codes codes={row.expected} />
+              {equivalent === null ? <>Should break <Codes codes={row.expected} /></> : <Reason text={equivalentText(equivalent)} />}
             </span>
             {missed && <NotDetectedChip />}
           </p>

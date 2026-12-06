@@ -254,12 +254,17 @@ export interface Badge {
 
 /** How far above its lane a callout row of badges sits, beyond the badge radius. */
 const CALLOUT_RISE = 4;
-/** Badges keep this gap from each other and from what they must not cover. */
-export const BADGE_GAP = 2;
+/**
+ * Badges keep this gap from each other and from what they must not cover. At 2 px, two badges with a chain arrow
+ * between them read as one shape (design review 10, J5).
+ */
+export const BADGE_GAP = 4;
 /** The longest leader line from a badge's rim to its event. */
 export const BADGE_LEADER_MAX = 16;
 /** Points closer than this along a lane are one point: their badges fan out around it. */
 const FAN_SPAN = 4;
+/** Degrees between badges fanned on their ring: on a ring of 22 px, 60 degrees leave 2 px between halos, 64 leave BADGE_GAP. */
+const FAN_STEP_DEG = 64;
 
 /** Where badges may go (layoutBadges): between minY and maxY, clear of the round `badges` already placed (of radius r). */
 export interface BadgeBounds {
@@ -344,9 +349,9 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
       const members = [...g.members].sort((a, b) => a.n - b.n);
       const ring = BADGE_LEADER_MAX + r - 1 - FAN_SPAN / 2;
       const k = members.length;
-      // Slots 60 degrees apart (so neighbours keep their gap), centred above the point, else turned to either side,
+      // Slots FAN_STEP_DEG apart (so neighbours keep their gap), centred above the point, else turned to either side,
       // never below the lane, where they would hang into the note row (design review 8, G4).
-      const arcs = [0, 30, -30, 60, -60].map((turn) => Array.from({ length: k }, (_, i) => -90 + turn + (i - (k - 1) / 2) * 60)).filter((a) => a.every((x) => x >= -180 && x <= 0));
+      const arcs = [0, 30, -30, 60, -60].map((turn) => Array.from({ length: k }, (_, i) => -90 + turn + (i - (k - 1) / 2) * FAN_STEP_DEG)).filter((a) => a.every((x) => x >= -180 && x <= 0));
       for (const angles of arcs) {
         const spots = angles.map((a) => ({ x: g.centre + ring * Math.cos((a * Math.PI) / 180), y: y + ring * Math.sin((a * Math.PI) / 180) }));
         const clear = spots.every((p) => p.x >= minX + r && p.x <= maxX - r && free(p.x, p.y) && !out.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 2 * r + BADGE_GAP));

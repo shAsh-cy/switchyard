@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, curlLog, defaultPayee, formatOffset, formatOffsets, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { accountOption, amountError, curlLog, defaultPayee, formatOffset, formatOffsets, parseAmount, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -183,5 +183,21 @@ describe("sentence", () => {
     expect(sentence("too many sandboxes created from this address")).toBe("Too many sandboxes created from this address.");
     expect(sentence("Done.")).toBe("Done.");
     expect(sentence("")).toBe("");
+  });
+});
+
+describe("amountError", () => {
+  it("names the API's range in INR with grouping, as the form takes it (design review 10, J11)", () => {
+    const message = "Amount must be 0.01 to 100,000,000.00 INR.";
+    expect(parseAmount("500.00")).toBe(50_000);
+    expect(parseAmount("0.5")).toBe(50);
+    expect(parseAmount("5,00")).toBeNull();
+    expect(amountError(parseAmount("500.00"))).toBeNull();
+    expect(amountError(parseAmount("0.01"))).toBeNull();
+    expect(amountError(parseAmount("100000000.00"))).toBeNull();
+    expect(amountError(parseAmount("100000000.01"))).toBe(message);
+    expect(amountError(parseAmount("999999999.00"))).toBe(message);
+    expect(amountError(parseAmount("0"))).toBe(message);
+    expect(amountError(parseAmount("abc"))).toBe(message);
   });
 });

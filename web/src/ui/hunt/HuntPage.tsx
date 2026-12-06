@@ -6,7 +6,7 @@ import { mutationTable } from "../../engine/model/mutationTable.ts";
 import type { HuntStatus } from "../../engine/session/huntSession.ts";
 import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
-import { formatMs, undetected } from "../../engine/model/mutationFacets.ts";
+import { equivalentAdr, equivalentText, formatMs, undetected } from "../../engine/model/mutationFacets.ts";
 import { NotDetectedChip } from "../bugs/ChipKey.tsx";
 import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useEngineStatus, useStore } from "../hooks.ts";
@@ -84,13 +84,19 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   };
 
   const progress = progressOf(status);
+  const elapsed = ((progress?.elapsedMs ?? 0) / 1000).toFixed(2);
+  // A finished hunt too short to chart names its duration in the chart's place (design review 10, J9).
+  const finishedIn = status.kind === "found" || status.kind === "not-found" || status.kind === "cancelled" ? elapsed : null;
   const lanes = useMemo(() => progress?.lanes ?? idleLanes(caps.maxWorkers), [progress, caps.maxWorkers]);
   const previous = usePrevious(lanes);
   const row = rows.get(mutation);
+  const equivalent = row === undefined ? null : equivalentAdr(row);
 
   return (
     <div className="space-y-4">
-      <Card className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      {/* The text column keeps a reading width; the card about the mutation takes the rest, so no empty band
+          opens between them on a wide screen (design review 10, finding 25). */}
+      <Card className="grid gap-6 lg:grid-cols-[minmax(0,40rem)_minmax(20rem,1fr)]">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold">Hunt a bug</h1>
           <p className="mt-1 max-w-prose text-muted">
@@ -178,10 +184,15 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
                 <span className="font-semibold">{row.title}</span>
               </p>
               <p className="mt-2 text-sm text-muted">{row.description}</p>
-              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted">Should break</span>
-                {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
-              </p>
+              {equivalent === null ? (
+                <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted">Should break</span>
+                  {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
+                </p>
+              ) : (
+                // As the bug gallery words it (design review 10, J10).
+                <p className="mt-3 text-sm text-muted">{equivalentText(equivalent)}.</p>
+              )}
               {/* An undetected mutation is marked once, under the picker, so this card does not repeat it. */}
               {!undetected(mutationTable, row) && (
                 <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">
@@ -211,7 +222,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
           {/* Before a hunt, the workers the hunt will use, as the note above says. */}
           <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
-          <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
+          <Stat label="Elapsed" value={elapsed} unit="s" />
           {/* The latest sample while the hunt runs; once it stops, seeds explored over the time elapsed, so the
               three numbers agree (design review 7, finding 24). */}
           <Stat
@@ -219,7 +230,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             value={(status.kind === "running" ? (rates.at(-1) ?? progress?.seedsPerSecond ?? 0) : (progress?.seedsPerSecond ?? 0)).toFixed(1)}
           />
           <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">
-            <Sparkline values={rates} unit="/s" done={status.kind !== "running"} label="Seeds per second over the hunt" />
+            <Sparkline values={rates} unit="/s" done={status.kind !== "running"} finishedIn={finishedIn} label="Seeds per second over the hunt" />
           </div>
         </dl>
         {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
@@ -331,7 +342,8 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
               <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
             </h2>
             {/* Seeds explored is in the Search card below, so it is not repeated here. */}
-            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+            {/* Stats sized to their values, side by side, not spread across the card (finding 25). */}
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,max-content)] sm:gap-x-12">
               <Stat label="Seed" value={v.seed.toString()} />
               {/* The code is the stat; the name is a caption under it, so a long name never sets the card's width. */}
               <Stat

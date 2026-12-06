@@ -255,6 +255,22 @@ describe("views", () => {
     expect(region?.textContent).toBe("Cancelled");
   });
 
+  it("hunt keeps the rate chart with its points after a hunt, or says it was too short to chart (design review 10, J9)", () => {
+    const svc = services();
+    const el = render(<HuntView preset="M01" />, svc);
+    expect(el.querySelector("[data-testid='sparkline-empty']")?.textContent).toBe("A rate chart appears here during a hunt.");
+    const request = { mutation: "M01", profile: "swarm" } as const;
+    act(() => {
+      svc.hunt.status.set({ kind: "cancelled", request, progress: { seedsExplored: 7, seedsPerSecond: 21.7, workers: 4, elapsedMs: 320 } });
+    });
+    expect(el.querySelector("[data-testid='sparkline-empty']")?.textContent).toBe("Hunt finished in 0.32 s, too short to chart.");
+    act(() => {
+      svc.hunt.rates.set([10, 20, 15, 30]);
+    });
+    expect(el.querySelector("[data-testid='sparkline-empty']")).toBeNull();
+    expect(el.querySelectorAll("[data-testid='sparkline-point']")).toHaveLength(4);
+  });
+
   it("hunt warns before hunting a mutation no measured search detected", () => {
     const missed = mutationTable.mutations.find((m) => m.detected === 0);
     const caught = mutationTable.mutations.find((m) => m.detected > 0);
@@ -294,6 +310,9 @@ describe("views", () => {
     }
     const gallery = render(<BugGallery />);
     for (const id of missed) expect(gallery.querySelector(`[data-testid='bug-${id}'] [data-not-detected='true']`)).not.toBeNull();
+    // The equivalent mutation names its decision record, not an invariant it "should break" (design review 10, J10).
+    expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe("Equivalent mutation (ADR 0017): no invariant can catch it");
+    expect(gallery.querySelector("[data-testid='expected-M02']")?.textContent).toMatch(/^Should break I\d+/);
   });
 
   it("hunt draws one row per worker from the engine's lanes, with the violating seed", () => {

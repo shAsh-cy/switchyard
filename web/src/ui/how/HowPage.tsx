@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
-import { checkedWhenText, invariantCards } from "../../engine/model/invariantCards.ts";
+import { checkedWhenText, invariantCards, type MutationHit } from "../../engine/model/invariantCards.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import { happyPath, isNote, statusPush } from "../../engine/model/sequence.ts";
 import { diagramEdges } from "../../engine/model/stateDiagram.ts";
@@ -10,7 +10,7 @@ import { useReducedMotion } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Card, Chip, Status } from "../components/index.ts";
 import { REPO } from "./links.ts";
-import { ChipKey, NeverFiredChip, NotDetectedChip, countText } from "../bugs/ChipKey.tsx";
+import { ChipKey, NeverFiredChip, NotDetectedChip, firedText } from "../bugs/ChipKey.tsx";
 import { SequenceDiagram } from "./SequenceDiagram.tsx";
 import { StateMachine } from "./StateMachine.tsx";
 
@@ -124,8 +124,8 @@ export function HowPage() {
           <Card as="li" pad="md" elevation={2} className="flex min-w-0 flex-col gap-2">
             <h3 className="font-semibold">Reading the cards</h3>
             <p className="text-sm text-muted">
-              Each card lists the injected bugs that broke the invariant. A chip counts the searches, out of the measured total, in
-              which this invariant was the first to fire.
+              Each card lists the injected bugs that broke the invariant, then those expected to break it that it never caught
+              first. A chip counts the searches, out of the measured total, in which this invariant fired first.
             </p>
             <ChipKey variant="how" searches={mutationTable.searches} />
           </Card>
@@ -137,30 +137,19 @@ export function HowPage() {
               </h3>
               {c.statement !== null && <p className="text-sm text-muted">{c.statement}</p>}
               {c.when !== null && <p className="text-xs text-muted">{checkedWhenText[c.when]}</p>}
-              <div className="pt-1">
-                <p className="ui-label">Violated by</p>
-                {c.hits.length === 0 ? (
+              {c.hits.length === 0 ? (
+                <div className="pt-1">
+                  <p className="ui-label">Violated by</p>
                   <p className="text-sm text-muted">No mutation targets it.</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {c.hits.map((h) => (
-                      <li key={h.id} className="flex items-start gap-2" data-testid={`inv-${c.code}-${h.id}`} data-undetected={h.undetected ? "true" : undefined}>
-                        <span className="num shrink-0 font-semibold">{h.id}</span>
-                        <span className="min-w-0 flex-1">{h.title}</span>
-                        {h.undetected ? (
-                          <NotDetectedChip />
-                        ) : h.count > 0 ? (
-                          <Chip tone={h.expected ? "accent" : "muted"} title={`fired first in ${String(h.count)} of ${String(h.searches)} searches`}>
-                            <span className="num">{countText(h.count, h.searches)}</span>
-                          </Chip>
-                        ) : (
-                          <NeverFiredChip code={c.code} name={c.name} />
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
+                </div>
+              ) : (
+                // Mutations that made it fire apart from those expected to that it never caught first (design review
+                // 10, J10): a bug no invariant caught is not listed as violating this one.
+                <>
+                  {c.violatedBy.length > 0 && <Hits title="Violated by" code={c.code} name={c.name} hits={c.violatedBy} />}
+                  {c.notCaught.length > 0 && <Hits title="Expected but not caught" code={c.code} name={c.name} hits={c.notCaught} />}
+                </>
+              )}
             </Card>
           ))}
         </ul>
@@ -187,6 +176,33 @@ export function HowPage() {
           <p className="mt-2 text-sm"><Status tone="ok">Same bytes</Status> <span className="text-muted">A replay in the browser and on the command line produce the same trace and state hash.</span></p>
         </Card>
       </div>
+    </div>
+  );
+}
+
+/** One list of an invariant card: the mutations under a heading, each with its chip. */
+function Hits({ title, code, name, hits }: { readonly title: string; readonly code: string; readonly name: string; readonly hits: readonly MutationHit[] }) {
+  return (
+    <div className="pt-1">
+      <p className="ui-label">{title}</p>
+      <ul className="space-y-1 text-sm">
+        {hits.map((h) => (
+          <li key={h.id} className="flex items-start gap-2" data-testid={`inv-${code}-${h.id}`} data-undetected={h.undetected ? "true" : undefined}>
+            <span className="num shrink-0 font-semibold">{h.id}</span>
+            <span className="min-w-0 flex-1">{h.title}</span>
+            {h.undetected ? (
+              <NotDetectedChip />
+            ) : h.count > 0 ? (
+              <Chip tone={h.expected ? "accent" : "muted"} title={`fired first in ${String(h.count)} of ${String(h.searches)} searches`}>
+                {/* The gallery's notation, "I8 ×20", in both views (design review 10, finding 27). */}
+                <span className="num">{firedText(code, h.count)}</span>
+              </Chip>
+            ) : (
+              <NeverFiredChip code={code} name={name} />
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

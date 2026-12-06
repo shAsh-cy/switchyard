@@ -45,7 +45,7 @@ export interface CaptionBarProps {
 /**
  * The caption at the playhead, with buttons that step the playhead through
  * the payment's story. The story step is in the one position readout under
- * the timeline ("step 2 of 30"); the caption has no counter and names no
+ * the timeline ("step 2 of 30, event 8"); the caption has no counter and names no
  * event. Between two story steps it shows the last step in the muted text
  * colour, so it reads as the story so far rather than as the event at the
  * playhead (design review 9, H7).

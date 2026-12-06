@@ -22,14 +22,9 @@ export function NeverFiredChip({ code, name }: { readonly code: string; readonly
   );
 }
 
-/** An invariant that fired first in n searches, as the gallery shows it: "I8 ×20". */
+/** An invariant that fired first in n searches, as the gallery and How it works show it: "I8 ×20". */
 export function firedText(code: string, n: number | string): string {
   return `${code} ×${String(n)}`;
-}
-
-/** A count of searches out of the total, as How it works shows it: "20/20". */
-export function countText(n: number | string, searches: number | string): string {
-  return `${String(n)}/${String(searches)}`;
 }
 
 /**
@@ -44,7 +39,8 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
   const how = variant === "how";
   const layout = how ? "flex flex-col gap-2" : "flex flex-wrap items-center gap-x-6 gap-y-2";
   const item = "flex items-center gap-2";
-  const chip = (code: string) => <span className="num">{how ? countText("n", searches) : firedText(code, "n")}</span>;
+  // One notation in both views, "I8 ×n" (design review 10, finding 27).
+  const chip = (code: string) => <span className="num">{firedText(code, "n")}</span>;
   return (
     <ul className={`${layout} text-xs text-muted`} aria-label="Chip key" data-testid="chip-key">
       <li className={item}>

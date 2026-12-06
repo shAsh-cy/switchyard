@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
+import { stepAt } from "../../engine/narration/position.ts";
 import { Card, Tabs, type TabItem } from "../components/index.ts";
 import { LedgerTab } from "./LedgerTab.tsx";
 import { TransactionTab } from "./TransactionTab.tsx";
@@ -20,6 +21,8 @@ export interface InspectorProps {
   readonly run: LoadedRun;
   readonly seq: number;
   readonly selectedTxn: bigint | null;
+  /** The events of the selected payment's story steps, so the ledger's heading names the step with the event. */
+  readonly storySteps?: readonly number[];
   readonly chainOn: boolean;
   /** Fill the height of its container instead of taking its own. */
   readonly fill?: boolean;
@@ -79,7 +82,7 @@ export function Inspector(props: InspectorProps) {
       <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="min-h-0 flex-1 overflow-auto p-4">
         {(t) => (
           <>
-            {t === "ledger" && <LedgerTab run={props.run} state={state} seq={props.seq} selectedTxn={props.selectedTxn} />}
+            {t === "ledger" && <LedgerTab run={props.run} state={state} seq={props.seq} selectedTxn={props.selectedTxn} step={props.storySteps === undefined || props.storySteps.length === 0 ? null : stepAt(props.storySteps, props.seq)} />}
             {t === "transaction" && <TransactionTab run={props.run} state={state} txn={props.selectedTxn} />}
             {t === "event" && <EventTab session={props.session} run={props.run} seq={props.seq} chainOn={props.chainOn} />}
             {t === "invariants" && <InvariantsTab run={props.run} state={state} />}

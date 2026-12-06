@@ -85,6 +85,23 @@ export function mutationNotes(row: MutationRow): string | null {
   return typeof notes === "string" && notes.trim() !== "" ? notes.trim() : null;
 }
 
+/**
+ * The decision record that keeps an equivalent mutation, one whose change no
+ * observable behaviour shows, so no invariant can catch it: the ADR its notes
+ * name ("this is an equivalent mutation, kept and documented in ADR 0017"),
+ * or null for any other mutation.
+ */
+export function equivalentAdr(row: MutationRow): string | null {
+  const notes = mutationNotes(row);
+  if (notes === null) return null;
+  return /equivalent mutation\b[^.]*?\bADR (\d{4})/i.exec(notes)?.[1] ?? null;
+}
+
+/** How the views name an equivalent mutation in place of the invariants it should break (design review 10, J10). */
+export function equivalentText(adr: string): string {
+  return `Equivalent mutation (ADR ${adr}): no invariant can catch it`;
+}
+
 /** A measured mutation that no search detected. */
 export function undetected(t: MutationTable, row: MutationRow): boolean {
   return t.measured && row.detected === 0;

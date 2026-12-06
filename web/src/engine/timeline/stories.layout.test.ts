@@ -18,6 +18,7 @@ import { boxToSegment, diamondDistance, entersBand, nearestOnBox, overlaps, segm
 import { FlightStatus, TimelineModel, type Lane } from "./model.ts";
 import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, noteHeightFor, THIN_ROW_PX, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { FOLLOW_MARGIN, TimelineViewport } from "./viewport.ts";
+import { CANVAS_SIZES } from "./canvasSizes.ts";
 
 // The bundled stories, in every view a reader can reach: opened by a link
 // or a narrated step at each event of the payment, and played from the
@@ -79,13 +80,118 @@ function advance(size: number): number {
   return Math.round(size * 0.6);
 }
 
-/** A 2D context that draws nothing; text is measured at the advance of its font's size. */
-function fakeContext(): CanvasRenderingContext2D {
-  const props: Record<string, unknown> = {};
+/** A point of a drawn path. */
+interface Pt {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** A path the renderer filled or stroked, as it reached the canvas. */
+interface DrawnShape {
+  readonly op: "fill" | "stroke";
+  readonly style: string;
+  readonly width: number;
+  readonly alpha: number;
+  /** Its straight runs: each subpath's points in order (a closed subpath repeats its first point). */
+  readonly runs: readonly (readonly Pt[])[];
+  readonly arcs: readonly { readonly x: number; readonly y: number; readonly r: number }[];
+  /** Drawn by roundRect (a label's pill). */
+  readonly rounded: boolean;
+  /** The clip in force: what lies outside it is not on the canvas. */
+  readonly clip: Box | null;
+}
+
+/**
+ * What one frame put on the canvas: every path filled or stroked and every rectangle, in canvas pixels (the tests
+ * draw at a device pixel ratio of 1). The rules read these, not only the renderer's record of what it meant to
+ * draw: three rounds of design review found defects on the canvas while tests over that record passed.
+ */
+class DrawLog {
+  shapes: DrawnShape[] = [];
+  reset(): void {
+    this.shapes = [];
+  }
+}
+
+/** The bounding box of points. */
+function boundsOf(pts: readonly Pt[]): Box {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of pts) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/**
+ * A 2D context that records the paths and rectangles drawn (DrawLog); text is measured at the advance of its font's
+ * size. Path calls are kept as points, arcs as circles; arcTo marks a rounded rectangle.
+ */
+function recordingContext(log: DrawLog): CanvasRenderingContext2D {
+  const props: Record<string, unknown> = { globalAlpha: 1, lineWidth: 1, fillStyle: "#000", strokeStyle: "#000", font: "10px monospace" };
+  let runs: Pt[][] = [];
+  let arcs: { x: number; y: number; r: number }[] = [];
+  let rounded = false;
+  let clip: Box | null = null;
+  const clips: (Box | null)[] = [];
+  const push = (p: Pt) => {
+    const r = runs.at(-1);
+    if (r === undefined) runs.push([p]);
+    else r.push(p);
+  };
+  const record = (op: "fill" | "stroke", shapeRuns: Pt[][], shapeArcs: typeof arcs, round: boolean) => {
+    log.shapes.push({ op, style: String(op === "fill" ? props.fillStyle : props.strokeStyle), width: Number(props.lineWidth), alpha: Number(props.globalAlpha), runs: shapeRuns, arcs: shapeArcs, rounded: round, clip });
+  };
+  const rectRun = (x: number, y: number, w: number, h: number): Pt[] => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }, { x, y }];
+  const methods: Record<string, (...a: number[]) => void> = {
+    beginPath: () => {
+      runs = [];
+      arcs = [];
+      rounded = false;
+    },
+    moveTo: (x, y) => runs.push([{ x, y }]),
+    lineTo: (x, y) => {
+      push({ x, y });
+    },
+    arcTo: (x1, y1) => {
+      rounded = true;
+      push({ x: x1, y: y1 });
+    },
+    closePath: () => {
+      const r = runs.at(-1);
+      const p0 = r?.[0];
+      if (r !== undefined && p0 !== undefined) r.push(p0);
+    },
+    arc: (x, y, r) => arcs.push({ x, y, r }),
+    rect: (x, y, w, h) => runs.push(rectRun(x, y, w, h)),
+    fill: () => {
+      record("fill", runs.map((r) => [...r]), [...arcs], rounded);
+    },
+    stroke: () => {
+      record("stroke", runs.map((r) => [...r]), [...arcs], rounded);
+    },
+    fillRect: (x, y, w, h) => {
+      record("fill", [rectRun(x, y, w, h)], [], false);
+    },
+    strokeRect: (x, y, w, h) => {
+      record("stroke", [rectRun(x, y, w, h)], [], false);
+    },
+    clip: () => {
+      clip = boundsOf(runs.flat());
+    },
+    save: () => clips.push(clip),
+    restore: () => {
+      clip = clips.pop() ?? null;
+    },
+  };
   return new Proxy(props, {
     get(target, key) {
       if (typeof key !== "string") return undefined;
-      if (key in target) return target[key];
       if (key === "canvas") return undefined;
       if (key === "measureText") {
         return (text: string) => {
@@ -94,6 +200,9 @@ function fakeContext(): CanvasRenderingContext2D {
           return { width: text.length * advance(size) };
         };
       }
+      const m = methods[key];
+      if (m !== undefined) return m;
+      if (key in target) return target[key];
       return () => undefined;
     },
     set(target, key, value) {
@@ -103,25 +212,139 @@ function fakeContext(): CanvasRenderingContext2D {
   }) as unknown as CanvasRenderingContext2D;
 }
 
+/** What each renderer drew in its last frame. */
+const drawLogs = new WeakMap<CanvasTimelineRenderer, DrawLog>();
+
+function drawnBy(r: CanvasTimelineRenderer): DrawLog {
+  const log = drawLogs.get(r);
+  if (log === undefined) throw new Error("a renderer without a draw log");
+  return log;
+}
+
+/** The step badges on the canvas: discs of the badge's radius in the highlight colour, with the halo's stroke. */
+function drawnBadges(log: DrawLog): { x: number; y: number; r: number }[] {
+  const out: { x: number; y: number; r: number }[] = [];
+  for (const s of log.shapes) {
+    if (s.op !== "stroke" || s.style !== palette.halo) continue;
+    for (const a of s.arcs) if (a.r === BADGE_R) out.push({ x: a.x, y: a.y, r: a.r + s.width / 2 });
+  }
+  return out;
+}
+
+/** An arrowhead's size, as the renderer draws it: two strokes of 8 px meeting at the tip. */
+const HEAD_PX = 8;
+/** The end of an arrow other labels, chips and badges keep off (J2): its last 12 px. */
+const HEAD_ZONE_PX = 12;
+
+/**
+ * The arrowheads on the canvas, inside the clip in force when they were drawn: each as the last HEAD_ZONE_PX of its
+ * arrow, from its tip back along the arrow, with the head's half-width.
+ */
+function drawnHeads(log: DrawLog): { tip: Pt; back: Pt; half: number }[] {
+  const out: { tip: Pt; back: Pt; half: number }[] = [];
+  for (const s of log.shapes) {
+    if (s.arcs.length > 0 || s.rounded || s.alpha < 0.5) continue;
+    for (const r of s.runs) {
+      const [a, tip, b] = r;
+      if (a === undefined || tip === undefined || b === undefined || r.length < 3 || r.length > 4) continue;
+      if (Math.abs(Math.hypot(a.x - tip.x, a.y - tip.y) - HEAD_PX) > 0.01 || Math.abs(Math.hypot(b.x - tip.x, b.y - tip.y) - HEAD_PX) > 0.01) continue;
+      if (s.clip !== null && (tip.x < s.clip.x || tip.x > s.clip.x + s.clip.w || tip.y < s.clip.y || tip.y > s.clip.y + s.clip.h)) continue;
+      const mx = (a.x + b.x) / 2 - tip.x;
+      const my = (a.y + b.y) / 2 - tip.y;
+      const k = HEAD_ZONE_PX / Math.max(0.001, Math.hypot(mx, my));
+      out.push({ tip, back: { x: tip.x + mx * k, y: tip.y + my * k }, half: Math.hypot(a.x - b.x, a.y - b.y) / 2 });
+    }
+  }
+  return out;
+}
+
+/** The pills of labels and chips on the canvas: rounded rectangles filled with the background. */
+function drawnPills(log: DrawLog): Box[] {
+  return log.shapes.filter((s) => s.rounded && s.op === "fill" && s.style === palette.bg).map((s) => boundsOf(s.runs.flat()));
+}
+
+/**
+ * The events' glyphs on the canvas, inside the clip: a state change's square (8 px), a send's dot (3 px), an ignored
+ * message's box (7 px), a posting's disc and a timer's clock (5 px radius).
+ */
+function drawnDots(log: DrawLog): Box[] {
+  const out: Box[] = [];
+  const inClip = (b: Box, c: Box | null) => c === null || overlaps(b, c);
+  for (const s of log.shapes) {
+    if (s.rounded || s.alpha < 0.5) continue;
+    for (const a of s.arcs) {
+      const b = { x: a.x - a.r, y: a.y - a.r, w: 2 * a.r, h: 2 * a.r };
+      if (a.r === 5 && inClip(b, s.clip)) out.push(b);
+    }
+    if (s.arcs.length > 0 || s.runs.length !== 1) continue;
+    const [run] = s.runs;
+    if (run?.length !== 5) continue;
+    const b = boundsOf(run);
+    if (b.w === b.h && [3, 7, 8].includes(b.w) && inClip(b, s.clip)) out.push(b);
+  }
+  return out;
+}
+
+/** Whether a box comes within `pad` of the segment from p to q. */
+function nearSegment(b: Box, p: Pt, q: Pt, pad: number): boolean {
+  return segmentHitsBox({ x0: p.x, y0: p.y, x1: q.x, y1: q.y }, { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad });
+}
+
+/** The distance from a point to the segment from p to q. */
+function toSegment(c: Pt, p: Pt, q: Pt): number {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const len2 = dx * dx + dy * dy;
+  const k = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((c.x - p.x) * dx + (c.y - p.y) * dy) / len2));
+  return Math.hypot(c.x - (p.x + dx * k), c.y - (p.y + dy * k));
+}
+
+/**
+ * Between two step badges as drawn, halo to halo (rule 8, design review 10, J5): at 2 px, two badges with a chain
+ * arrow between them read as one shape.
+ */
+const BADGE_CLEAR_PX = 4;
+
+/**
+ * Rules read from the canvas (design review 10, J2 and J5): step badges as drawn keep BADGE_CLEAR_PX apart and off
+ * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead.
+ */
+function expectDrawnClear(log: DrawLog, where: string): void {
+  const badges = drawnBadges(log);
+  const heads = drawnHeads(log);
+  badges.forEach((p, i) => {
+    for (const q of badges.slice(i + 1)) {
+      const gap = Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r;
+      if (gap < BADGE_CLEAR_PX - 0.01) expect.fail(`badges drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)} and ${q.x.toFixed(0)},${q.y.toFixed(0)} ${gap.toFixed(1)} px apart ${where}`);
+    }
+    for (const h of heads) {
+      if (toSegment(p, h.tip, h.back) < p.r + h.half) expect.fail(`badge drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)} on the arrowhead at ${h.tip.x.toFixed(0)},${h.tip.y.toFixed(0)} ${where}`);
+    }
+  });
+  const dots = drawnDots(log);
+  for (const b of drawnPills(log)) {
+    for (const d of dots) if (overlaps(b, d)) expect.fail(`a label drawn at ${b.x.toFixed(0)},${b.y.toFixed(0)} (${b.w.toFixed(0)} wide) on an event's dot at ${(d.x + d.w / 2).toFixed(0)},${(d.y + d.h / 2).toFixed(0)} ${where}`);
+    for (const h of heads) {
+      if (nearSegment(b, h.tip, h.back, h.half - 0.5)) expect.fail(`a label drawn at ${b.x.toFixed(0)},${b.y.toFixed(0)} (${b.w.toFixed(0)} wide) on the arrowhead at ${h.tip.x.toFixed(0)},${h.tip.y.toFixed(0)} ${where}`);
+    }
+  }
+}
+
 const palette: TimelinePalette = {
   bg: "#000", laneBg: "#111", laneBgAlt: "#121", grid: "#222", text: "#fff", textDim: "#aaa",
   lanes: ["#a00", "#0a0", "#00a", "#aa0"], delivered: "#fff", dropped: "#f00", duplicate: "#fa0",
-  delayed: "#0af", violation: "#f0f", highlight: "#ff0", halo: "#000", onHighlight: "#000", playhead: "#fff", partition: "#333", crash: "#311",
+  delayed: "#0af", violation: "#f0f", highlight: "#ff0", halo: "#010101", onHighlight: "#000", playhead: "#fff", partition: "#333", crash: "#311",
   font: "monospace",
 };
 
 /**
- * Canvas sizes of the timeline, as the recorder lays it out (measured in the page with Playwright): at 1366x768
- * and 1440x900 after the first visit, and on a first visit, when the stories' introduction pushes the timeline
- * down; and at 390x844.
+ * Canvas sizes of the timeline, as the recorder lays it out (canvasSizes.ts; the e2e captures check every canvas
+ * they show is one of these): at 1366x768 and 1440x900 after the first visit, and on a first visit, when the
+ * stories' introduction pushes the timeline down; and at 390x844. Until design review 10 the 1440 px heights
+ * followed the open legend's, which differs by story and mode, so the freeze-frame and story 2 were drawn at
+ * heights no test drew (964x378, 964x366, 964x346), and their defects passed the rules here.
  */
-const SIZES = [
-  { name: "1366", width: 890, height: 302 },
-  { name: "1366 first visit", width: 890, height: 270 },
-  { name: "390", width: 338, height: 318 },
-  { name: "1440", width: 964, height: 398 },
-  { name: "1440 first visit", width: 964, height: 386 },
-] as const;
+const SIZES = CANVAS_SIZES;
 type Size = (typeof SIZES)[number];
 /**
  * The 1366 px canvas as earlier rounds measured it, 300 px high (the page now gives it 270 px). Tests written
@@ -167,7 +390,9 @@ function rendererFor(l: Loaded, size: Size): CanvasTimelineRenderer {
   const key = `${String(size.width)}x${String(size.height)}`;
   let r = bySize.get(key);
   if (r === undefined) {
-    r = new CanvasTimelineRenderer(fakeContext(), null);
+    const log = new DrawLog();
+    r = new CanvasTimelineRenderer(recordingContext(log), null);
+    drawLogs.set(r, log);
     r.setModel(l.model);
     r.resize(size.width, size.height, 1);
     bySize.set(key, r);
@@ -196,6 +421,7 @@ function draw(l: Loaded, s: StoryInfo, size: Size, view: View, over: Partial<Tim
     palette,
     ...over,
   };
+  drawnBy(r).reset();
   const stats = r.render(v);
   return { r, stats, v };
 }
@@ -372,7 +598,8 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     for (const k of warp.breaks) {
       if (k.from < a && k.to > a) expect.fail(`a break over the start of a down period ${where}`);
       if (k.from < b && k.to > b) expect.fail(`a break over the end of a down period ${where}`);
-      if (!inside && k.from >= a && k.to <= b) expect.fail(`a break inside a down period with nothing else in it ${where}`);
+      // On a phone a payment's view may cut the idle middle of one, its edges beside the break (design review 10, J1).
+      if (!inside && size.width > NARROW_CANVAS && k.from >= a && k.to <= b) expect.fail(`a break inside a down period with nothing else in it ${where}`);
     }
   }
   // 6. A message across a break is one arrow, send to delivery, with its label.
@@ -413,10 +640,11 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
   // a badge set apart from its event has a leader at most 16 px long (E3).
   const outer = BADGE_R + 1;
   const violations = l.events.filter((q) => l.d.kind(q) === EventKind.EvViolation).map((q) => dot(l, v, size, q, r));
+  expectDrawnClear(drawnBy(r), where);
   r.stepBadges.forEach((p, i) => {
     for (const q of r.stepBadges.slice(i + 1)) {
       const gap = Math.hypot(p.x - q.x, p.y - q.y) - 2 * outer;
-      expect(gap, `badges ${String(p.n)} and ${String(q.n)} ${where}`).toBeGreaterThanOrEqual(2 - 0.01);
+      expect(gap, `badges ${String(p.n)} and ${String(q.n)} ${where}`).toBeGreaterThanOrEqual(BADGE_CLEAR_PX - 0.01);
     }
     for (const d of violations) {
       const gap = diamondDistance({ x: d.x, y: d.y, r: 9 }, p.x, p.y) - outer;
@@ -474,6 +702,33 @@ function lanesOf(l: Loaded, all: boolean): readonly Lane[] {
 }
 
 /**
+ * J1's misses measured at the fifth amendment of ADR 0020, by story and size: views opened at a step (a link or a
+ * caption) whose window the payment extends past on both sides, with the step outside 35% to 75% of the plot. Placing
+ * every one would cut more of the payment's messages than H1_MISSES allows (docs/STATUS.md, known issues); the counts
+ * may only fall. Also views at a node's restart, or the step after it, without its crash mark: only in the bug story,
+ * whose bank is down through most of the payment. The node-down band is in view at every restart, with no misses.
+ */
+const J1_MISSES: Readonly<Record<string, number>> = {
+  "clean 390": 20,
+  "timeout 1366": 110,
+  "timeout 1366 first visit": 110,
+  "timeout 390": 72,
+  "timeout 1440": 108,
+  "timeout 1440 first visit": 108,
+  "already-credited 1366": 104,
+  "already-credited 1366 first visit": 104,
+  "already-credited 390": 88,
+  "already-credited 1440": 108,
+  "already-credited 1440 first visit": 108,
+  "recovery 390": 40,
+  "bug 1366": 124,
+  "bug 1366 first visit": 124,
+  "bug 390": 102,
+  "bug 1440": 120,
+  "bug 1440 first visit": 120,
+};
+
+/**
  * H1's misses measured at the fourth amendment of ADR 0020, by story and size: views, of every view a reader reaches
  * (views()), where an arrow cut by the edge has no note in full, or the narrated step's arrow or a message in flight
  * has no label, for want of room under rules 1 to 12 and H2, H3. Each is a known issue (docs/STATUS.md); the counts
@@ -481,12 +736,12 @@ function lanesOf(l: Loaded, all: boolean): readonly Lane[] {
  */
 const H1_MISSES: Readonly<Record<string, number>> = {
   "clean 390": 4,
-  "timeout 1366": 92,
+  "timeout 1366": 88,
   "timeout 1366 first visit": 88,
   "timeout 390": 650,
   "timeout 1440": 32,
   "timeout 1440 first visit": 32,
-  "already-credited 1366": 36,
+  "already-credited 1366": 16,
   "already-credited 1366 first visit": 16,
   "already-credited 390": 104,
   "already-credited 1440": 4,
@@ -561,12 +816,15 @@ function expectPriorityLabels(l: Loaded, r: CanvasTimelineRenderer, state: Timel
 
 /** The views of a story a reader reaches at a canvas size: opened at each event of the payment by a link or a narrated step, and every step of playback from the opening; with only the payment drawn and with all traffic. */
 function* views(l: Loaded, size: Size): Generator<{ v: View; seq: number; all: boolean; where: string }> {
+  // The payment's events, and the story's narrated steps that are not the payment's (a node's crash and restart),
+  // which a caption step or a link opens: until design review 10 the restart was never drawn here.
+  const reached = [...new Set([...l.events, ...l.steps])].sort((a, b) => a - b);
   for (const all of [false, true]) {
     const mode = all ? "with all traffic" : "with only the payment";
     yield { v: opening(l, size, 0, lanesOf(l, all)), seq: 0, all, where: `at the opening ${mode}` };
-    for (const seq of l.events) yield { v: opening(l, size, seq, lanesOf(l, all)), seq, all, where: `opened at event ${String(seq)} ${mode}` };
+    for (const seq of reached) yield { v: opening(l, size, seq, lanesOf(l, all)), seq, all, where: `opened at event ${String(seq)} ${mode}` };
     let v = opening(l, size, 0, lanesOf(l, all));
-    for (const seq of l.events) {
+    for (const seq of reached) {
       v = follow(l, size, v, seq, all);
       yield { v, seq, all, where: `played to event ${String(seq)} ${mode}` };
     }
@@ -607,6 +865,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
 
   it.each(SIZES)("keeps the layout rules in every view a reader reaches at $name px", (size) => {
     const misses: string[] = [];
+    const placed: string[] = [];
     for (const { v, seq, all, where } of views(l, size)) {
       const { r, stats, v: state } = draw(l, s, size, v, at(l, seq, all));
       expectRules(l, size, v, r, state, where, () => seq === 0 && !all && size.width > NARROW_CANVAS);
@@ -648,12 +907,43 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       if (!all && size.width > NARROW_CANVAS && stats.unlabelled > unlabelledLimit(s.id, size)) {
         expect.fail(`${String(stats.unlabelled)} arrows unlabelled ${where}: ${notes.map((n) => n.names.join(", ")).join("; ")}`);
       }
+      expectWindowPlace(l, size, v, r, stats, seq, where, placed);
     }
     // H1, at most the views measured without room for them (H1_MISSES): the count may only fall.
     const budget = H1_MISSES[`${s.id} ${size.name}`] ?? 0;
     expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(budget);
+    // J1, at most the views measured without a placement (J1_MISSES); none in the recovery story on a phone.
+    expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(J1_MISSES[`${s.id} ${size.name}`] ?? 0);
   });
 });
+
+/**
+ * J1 (design review 10): a window of a busy payment that the payment extends past on both sides holds the playhead's
+ * step between 35% and 75% of the plot, not at its edge; at a node's restart, and the step after it, the node-down band
+ * and its crash mark are in view.
+ */
+function expectWindowPlace(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, stats: RenderStats, seq: number, where: string, placed: string[]): void {
+  if (seq === 0 || v.fit.window === undefined) return;
+  const left = gutterFor(size.width);
+  const plot = size.width - RIGHT_PAD - left;
+  const x = (left + v.vp.x(v.u(l.model.timeOf(seq))) - left) / plot;
+  // A window is placed when a link or a step opens the playhead outside the one drawn; played on, the playhead crosses
+  // it until it leaves it.
+  if (where.startsWith("opened") && stats.before > 0 && stats.after > 0 && (x < 0.35 || x > 0.75)) placed.push(`the playhead's step at ${(100 * x).toFixed(0)}% of the plot ${where}`);
+  const t = l.model.timeOf(seq);
+  for (const c of l.model.crashes) {
+    if (!l.lanes.some((ln) => ln.nodes.includes(c.node))) continue;
+    const up = l.model.timeOf(c.end);
+    // The restart, and the first step of the payment after it.
+    const after = l.steps.find((q) => q > c.end);
+    if (seq !== c.end && seq !== after) continue;
+    if (t < up) continue;
+    expect(r.downBands.length, `the node-down band at the restart ${where}`).toBeGreaterThan(0);
+    // The crash mark too, unless the payment did more while the node was down than two plots can label (the bug
+    // story's bank is down for 1.7 s of its retries): counted in J1_MISSES.
+    if (!r.bandMarks.some((m) => m.kind === "crash")) placed.push(`no crash mark at the restart ${where}`);
+  }
+}
 
 /**
  * E5: every tick is round in its segment of the axis. The ticks between two
@@ -723,7 +1013,9 @@ function follow(l: Loaded, size: Size, v: View, seq: number, all: boolean): View
   const ns = l.model.timeAt(seq);
   let out = v;
   const w = v.fit.window;
-  if (v.fit.warp.breakAt(ns) !== null || (w !== undefined && (ns < w.since || ns >= w.until))) {
+  // A story step past the end of the view of a window is fitted again too (design review 10).
+  const past = l.steps.includes(seq) && v.u(ns) > v.vp.t1;
+  if (v.fit.warp.breakAt(ns) !== null || (w !== undefined && (past || ns < w.since || ns >= w.until))) {
     out = view(l, size.width, paymentFit(onLanes(l.model, lanesOf(l, all), l.txn), l.events, plotWidthFor(size.width), ns));
   }
   keepNarrated(l, out, seq);

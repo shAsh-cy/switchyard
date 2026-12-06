@@ -1,7 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { SCENARIOS, curlDisplay, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
-import { accountLabel, accountOption, curlLog, defaultPayee, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
+import { accountLabel, accountOption, amountError, curlLog, defaultPayee, parseAmount, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
 import { isSoftError, kindOf, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
@@ -170,7 +170,16 @@ function ErrorCard({ error }: { readonly error: SandboxError }) {
         {error.status !== null && <Chip><span className="num">HTTP {error.status}</span></Chip>}
         {error.code !== null && <Chip><span className="num">{error.code}</span></Chip>}
       </p>
-      <p className="mt-1 text-sm">{sentence(error.detail)}</p>
+      {error.kind === "validation" ? (
+        // The form says what to change under its field; the banner keeps the response as the server sent it (design
+        // review 10, J11).
+        <p className="mt-1 text-sm" data-testid="sandbox-error-detail">
+          <span className="text-muted">The server&apos;s detail: </span>
+          <span className="num">&quot;{error.detail}&quot;</span>
+        </p>
+      ) : (
+        <p className="mt-1 text-sm">{sentence(error.detail)}</p>
+      )}
       {error.retryAfter !== null && (
         <p className="mt-1 text-sm text-muted" data-testid="retry-after">
           The server asks to wait {error.retryAfter < 60 ? "" : `${formatSeconds(error.retryAfter)} (`}
@@ -287,7 +296,8 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
   const [payee, setPayee] = useState(defaultPayee(accounts, accounts[0]?.id ?? ""));
   const [amount, setAmount] = useState("500.00");
   const [scenario, setScenario] = useState<Scenario>("none");
-  const paise = /^\d{1,9}(\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
+  const paise = parseAmount(amount);
+  const invalid = amountError(paise);
   const payerAccount = accounts.find((a) => a.id === payer);
   // The payee list leaves out the payer, so the two cannot match and no error is needed (design review 9,
   // finding 23); choosing the payee's account as payer moves the payee to another.
@@ -319,16 +329,22 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
             {accounts.filter((a) => a.id !== payer).map(option)}
           </Select>
         </div>
-        <TextInput
-          id="pay-amount"
-          label="Amount (INR)"
-          mono
-          inputMode="decimal"
-          value={amount}
-          onChange={(e) => { setAmount(e.target.value); }}
-          aria-describedby="amount-help"
-          aria-invalid={paise === null || paise < 1}
-        />
+        {/* An amount outside the API's range says so under the field, in INR as typed (design review 10, J11). */}
+        <div className="min-w-0">
+          <TextInput
+            id="pay-amount"
+            label="Amount (INR)"
+            mono
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => { setAmount(e.target.value); }}
+            aria-describedby={invalid === null ? "amount-help" : "amount-error amount-help"}
+            aria-invalid={invalid !== null}
+          />
+          {invalid !== null && (
+            <p id="amount-error" className="mt-1 text-xs text-violation" data-testid="amount-error">{invalid}</p>
+          )}
+        </div>
         <Select id="pay-scenario" label="Scenario" className="min-w-0" value={scenario} onChange={(e) => { setScenario(e.target.value as Scenario); }} aria-describedby="scenario-help">
           {SCENARIOS.map((x) => <option key={x} value={x}>{scenarioNames[x]} ({x})</option>)}
         </Select>

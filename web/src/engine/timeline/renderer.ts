@@ -2,7 +2,7 @@ import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState } from "../../
 import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
-import { BADGE_GAP, LabelPlacer, diamondDistance, type Diamond, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
+import { BADGE_GAP, LabelPlacer, diamondDistance, type Diamond, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
@@ -136,6 +136,13 @@ const BACKGROUND_HEADS = 2000;
 const SEGMENT_BUDGET = 300;
 /** Radius of a freeze-frame step badge. */
 const BADGE_R = 8;
+/** The end of an arrow that labels, chips and step badges keep off: its last 12 px, the arrowhead and the line into it (design review 10, J2). */
+const HEAD_ZONE_PX = 12;
+/** That end is blocked in boxes HEAD_HALF_PX either side of points HEAD_STEP_PX apart along it, with the placer's 2 px gap: the head is 3.3 px either side of the line. */
+const HEAD_STEP_PX = 3;
+const HEAD_HALF_PX = 3;
+/** An in-flight dot's radius with its halo. */
+const DOT_OUTER_PX = 6;
 /** Half-diagonal of the violation's diamond. */
 const VIOLATION_R = 9;
 /** Height of one tooth of an axis break's zigzag edge, and how far a tooth reaches either side of its edge's line. */
@@ -651,6 +658,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private others: { messages: number; payments: number } | null = null;
   /** Freeze-frame step badges drawn in the last frame. */
   private badges: readonly Badge[] = [];
+  /** The arrows' ends drawn in this frame (HEAD_ZONE_PX each, from the tip back), which step badges keep off. */
+  private heads: Segment[] = [];
   /** Flights of the last scene, for the in-flight dots. */
   private flights: readonly number[] = [];
   private tickCache: {
@@ -1296,9 +1305,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         if (x + w <= end) for (let cx = x; cx + w <= end; cx += 4) xs.push(cx);
         xs.push(x, x - w + 4, end - 4);
         const ys = [b.top + 2, b.top + b.h - LABEL_H - 2, b.top + (b.h - LABEL_H) / 2];
+        // A break inside the band (a phone's cut of a long outage, J1) is the band's own: its name may sit over it, on its pill.
+        const foreignBreak = (c: Box) => this.breakSpans.some((k) => (k.x0 < b.x0 || k.x1 > b.x1) && c.x < k.x1 + ZIGZAG + BREAK_CLEAR_PX && c.x + c.w > k.x0 - ZIGZAG - BREAK_CLEAR_PX);
         const box = placer.placeClear(
           ys.flatMap((cy) => xs.map((cx) => ({ x: clampInto(cx, w, g.gutter + 2, g.right - 2), y: cy, w, h: LABEL_H }))),
-          (c) => avoid.crossesArrow(c) || avoid.onLine(c),
+          (c) => avoid.crossesArrow(c) || avoid.onViolation(c) || (avoid.onBreak(c) && foreignBreak(c)),
         );
         if (box === null) continue;
         out.push({ box, text, color: v.palette.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT });
@@ -1879,6 +1890,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       for (const band of downs) this.tintBand(v.palette, band, Math.max(b.x0, band.x0), Math.min(b.x1, band.x1));
     });
     this.breakSpans = breaks.map((b) => ({ x0: b.x0, x1: b.x1 }));
+    this.heads = [];
     const arrows = geos.map((geo) => this.drawFlight(v, m, geo, g, marks));
     this.pieces = arrows.flatMap((a) => a.pieces);
     // A label keeps out of a node-down band its arrow does not enter, where it would read as the outage's (finding 8).
@@ -2473,6 +2485,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const angle = Math.atan2(y1 - y0, dx);
     const mark = (x: number, y: number, r: number) => marks?.push({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
     const e = at(stopAt);
+    // The arrow's last HEAD_ZONE_PX, from the tip of its (last) arrowhead back, is an obstacle for every label, chip
+    // and step badge, in boxes along it (design review 10, J2).
+    const head = (back: number) => {
+      const tip = { x: x1 - back * Math.cos(angle), y: y1 - back * Math.sin(angle) };
+      for (let k = HEAD_STEP_PX / 2; k < HEAD_ZONE_PX; k += HEAD_STEP_PX) mark(tip.x - k * Math.cos(angle), tip.y - k * Math.sin(angle), HEAD_HALF_PX);
+      this.heads.push({ x0: x1, y0: y1, x1: tip.x - HEAD_ZONE_PX * Math.cos(angle), y1: tip.y - HEAD_ZONE_PX * Math.sin(angle) });
+    };
     if (!geo.leaves) {
       switch (status) {
         case FlightStatus.Dropped:
@@ -2484,13 +2503,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         case FlightStatus.Duplicate:
           arrowHead(ctx, x1, y1, angle, !reply);
           arrowHead(ctx, x1 - 7 * Math.cos(angle), y1 - 7 * Math.sin(angle), angle, !reply);
-          mark(x1 - 7 * Math.cos(angle), y1 - 7 * Math.sin(angle), 7);
+          head(7);
           break;
         case FlightStatus.Delayed:
         case FlightStatus.Undelivered:
         case FlightStatus.Delivered:
           arrowHead(ctx, x1, y1, angle, status !== FlightStatus.Undelivered && !reply);
-          mark(x1 - 4 * Math.cos(angle), y1 - 4 * Math.sin(angle), 5);
+          head(0);
           break;
       }
     }
@@ -2732,6 +2751,17 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         ]) {
           add({ ...c, w, h: LABEL_H }, text);
         }
+      }
+    }
+    // Then beside its ends, clear of their dots and of the arrowhead's last HEAD_ZONE_PX (design review 10, J2): a
+    // label right of a dot, above or below the arrow, where the places across the arrow are taken.
+    for (const text of a.full === a.short ? [a.full] : [a.full, a.short]) {
+      const w = this.textWidth(text, font) + ARROW_PILL_PAD;
+      for (const f of [0, 1]) {
+        const cx = a.x0 + dx * f + DOT_OUTER_PX + 2;
+        const cy = a.y0 + (a.y1 - a.y0) * f;
+        add({ x: cx, y: cy + DOT_OUTER_PX, w, h: LABEL_H }, text);
+        add({ x: cx, y: cy - DOT_OUTER_PX - LABEL_H, w, h: LABEL_H }, text);
       }
     }
     // Last, on the arrow itself: the label's background covers its own line there (on a desktop too, so a short
@@ -3170,8 +3200,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (status === FlightStatus.Dropped && !geo.leaves) f = Math.min(f, lostStop(geo));
       f = Math.max(0, Math.min(1, f));
       const dot = { send, x: geo.x0 + span * f, y: geo.y0 + (geo.y1 - geo.y0) * f };
-      // Labels are drawn over everything (design review 7, F2): a dot that would show on one stays under it.
-      const under: Box = { x: dot.x - 4, y: dot.y - 4, w: 8, h: 8 };
+      // Labels are drawn over everything (design review 7, F2): a dot that would show on one, even at its rim, stays
+      // under it (design review 10).
+      const under: Box = { x: dot.x - DOT_OUTER_PX, y: dot.y - DOT_OUTER_PX, w: 2 * DOT_OUTER_PX, h: 2 * DOT_OUTER_PX };
       if (this.chips.some((c) => overlaps(c.box, under))) continue;
       ctx.globalAlpha = 1;
       ctx.fillStyle = colorFor(v.palette, status);
@@ -3217,14 +3248,44 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const y = this.laneY(g, lane);
       diamonds.push({ x, y, r: VIOLATION_R });
     }
+    const ownArrow = (seq: number, kind: number) => {
+      const own = kind === EventKind.EvSend ? bySend.get(seq) : kind === EventKind.EvDeliver || kind === EventKind.EvDrop ? byEnd.get(seq) : undefined;
+      return own === undefined ? undefined : kind === EventKind.EvSend ? own.pieces[0] : own.pieces.at(-1);
+    };
+    // The events of the steps that sit on their event, not on an arrow: a badge on an arrow keeps clear of them, so
+    // the two never touch (design review 10, J5).
+    const atEvents: { x: number; y: number }[] = [];
+    for (const [seq] of steps) {
+      if (seq < 1 || seq > m.length || ownArrow(seq, d.kind(seq)) !== undefined) continue;
+      const lane = this.laneOrClient(d.node(seq));
+      if (lane !== null) atEvents.push({ x: this.x(g, m.timeOf(seq)), y: this.laneY(g, lane) });
+    }
+    // No badge on an arrowhead: the arrow's last HEAD_ZONE_PX, with the head's half-width (J2).
+    const onHead = (x: number, y: number) => this.heads.some((h) => {
+      const p = nearestOnSegment(h, x, y);
+      return Math.hypot(p.x - x, p.y - y) < outer + HEAD_HALF_PX + BADGE_GAP / 2;
+    });
+    // As boxes along each end, as the labels' marks are (drawFlight): a box around a slanted end would claim room beside
+    // it. layoutBadges keeps BADGE_GAP from its obstacles, so these are the line itself plus a pixel; with the gap, a
+    // badge keeps clear of the head's 3.3 px half-width.
+    const half = HEAD_HALF_PX - BADGE_GAP + 1;
+    const headBoxes = this.heads.flatMap((h) => {
+      const len = Math.hypot(h.x1 - h.x0, h.y1 - h.y0);
+      const out: Box[] = [];
+      for (let k = HEAD_STEP_PX / 2; k < len; k += HEAD_STEP_PX) {
+        const f = k / len;
+        out.push({ x: h.x0 + (h.x1 - h.x0) * f - half, y: h.y0 + (h.y1 - h.y0) * f - half, w: 2 * half, h: 2 * half });
+      }
+      return out;
+    });
     for (const [seq, n] of steps) {
       if (seq < 1 || seq > m.length) continue;
       const kind = d.kind(seq);
       // A send's badge on the start of its arrow; a delivery's or a drop's just before the arrow's end.
-      const own = kind === EventKind.EvSend ? bySend.get(seq) : kind === EventKind.EvDeliver || kind === EventKind.EvDrop ? byEnd.get(seq) : undefined;
-      const piece = kind === EventKind.EvSend ? own?.pieces[0] : own?.pieces.at(-1);
-      if (own !== undefined && piece !== undefined) {
-        const clear = (x: number, y: number) => !onArrows.some((b) => Math.hypot(b.x - x, b.y - y) < 2 * outer + BADGE_GAP) && !diamonds.some((dm) => diamondDistance(dm, x, y) < outer + BADGE_GAP);
+      const piece = ownArrow(seq, kind);
+      if (piece !== undefined) {
+        const apart = (b: { x: number; y: number }, x: number, y: number) => Math.hypot(b.x - x, b.y - y) < 2 * outer + BADGE_GAP;
+        const clear = (x: number, y: number) => !onArrows.some((b) => apart(b, x, y)) && !atEvents.some((b) => apart(b, x, y)) && !onHead(x, y) && !diamonds.some((dm) => diamondDistance(dm, x, y) < outer + BADGE_GAP);
         const along = this.badgeOnPiece(piece, kind === EventKind.EvSend, clear, g);
         if (along !== null) {
           onArrows.push({ ...along, n });
@@ -3239,13 +3300,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       points.push({ x, y, n });
       seqOf.set(n, seq);
     }
-    const laid = layoutBadges(points, outer, [], g.gutter, g.right, diamonds, { minY: RULER, maxY: g.bottom, badges: onArrows });
+    const laid = layoutBadges(points, outer, headBoxes, g.gutter, g.right, diamonds, { minY: RULER, maxY: g.bottom, badges: onArrows });
     const lines = this.pieces.length <= SEGMENT_BUDGET ? this.pieces : [];
     // A line that starts or ends at the badge's point meets it there; only a line passing through it misleads.
     const meets = (x: number, y: number, b: Box) => x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2;
     const crossed = (b: Box, n: number) => {
       const seq = seqOf.get(n);
-      return lines.some((l) => l.send !== seq && l.end !== seq && !meets(l.x0, l.y0, b) && !meets(l.x1, l.y1, b) && segmentHitsBox(l, b));
+      return onHead(b.x + b.w / 2, b.y + b.h / 2) || lines.some((l) => l.send !== seq && l.end !== seq && !meets(l.x0, l.y0, b) && !meets(l.x1, l.y1, b) && segmentHitsBox(l, b));
     };
     // The badges on arrows stay where they are (an anchor of their own keeps moveOffLines off them); the others keep clear of them.
     const moved = moveOffLines([...laid, ...onArrows.map((b) => ({ ...b, ax: b.x, ay: b.y }))], outer, crossed, { x: g.gutter, y: RULER, w: g.right - g.gutter, h: g.bottom - RULER }, diamonds).slice(0, laid.length);

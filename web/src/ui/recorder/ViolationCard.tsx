@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { FreezeStep } from "../../engine/narration/steps.ts";
+import { eventName } from "../../engine/narration/position.ts";
 import { Button, Card, ScrollFade, Shape, TextButton } from "../components/index.ts";
 
 export interface ViolationCardProps {
@@ -51,9 +52,10 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
         {meter !== null && <div className={tight ? "mt-0.5" : "mt-1"}>{meter}</div>}
         <h3 className={tight ? "sr-only" : "mt-1.5 flex items-baseline justify-between gap-2"}>
           <span className="ui-label">How it happened</span>
-          <span className="text-xs text-muted">stopped at event <span className="num text-text">{seq}</span></span>
+          <span className="text-xs text-muted">stopped at <span className="num text-text">{eventName(seq)}</span></span>
         </h3>
-        <ol className={tight ? "mt-1 text-xs leading-4" : "mt-1.5 space-y-0.5 text-xs leading-snug"} data-testid="violation-steps">
+        {/* 4 px between steps, so each reads as its own line where one wraps (design review 10, J8). */}
+        <ol className={tight ? "mt-1 space-y-1 text-xs leading-4" : "mt-1.5 space-y-1 text-xs leading-snug"} data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">
               <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-on-highlight)]" aria-hidden="true">
@@ -65,8 +67,8 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
               </span>
               {/* The event links sit in their own column, so a step's text never wraps for its link. */}
               <span className="shrink-0">
-                <TextButton aria-label={`Go to freeze-frame step ${s.n}, event ${s.seq}`} onClick={() => { onStep(s.seq); }} data-testid={`violation-step-${s.n}`}>
-                  <span className="num whitespace-nowrap text-xs">event {s.seq}</span>
+                <TextButton aria-label={`Go to freeze-frame step ${s.n}, ${eventName(s.seq)}`} onClick={() => { onStep(s.seq); }} data-testid={`violation-step-${s.n}`}>
+                  <span className="num whitespace-nowrap text-xs">{eventName(s.seq)}</span>
                 </TextButton>
               </span>
             </li>
