@@ -333,7 +333,8 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <span className="num text-sm whitespace-nowrap" data-testid={`time-${row.id}`}>{!table.measured ? "-" : row.median_ms === null ? "none" : formatMs(row.median_ms)}</span>
         </div>
         <div className="col-span-2 flex flex-wrap gap-2 md:col-span-1 md:justify-end">
-          <Button size="sm" icon={open ? "chevron-up" : "chevron-down"} aria-expanded={open} aria-controls={panel} onClick={() => { setOpen(!open); }} data-testid={`toggle-${row.id}`}>
+          {/* As wide as "Hide diff" in both states, so opening a diff does not move the Hunt button. */}
+          <Button size="sm" className="w-24" icon={open ? "chevron-up" : "chevron-down"} aria-expanded={open} aria-controls={panel} onClick={() => { setOpen(!open); }} data-testid={`toggle-${row.id}`}>
             {open ? "Hide diff" : "Diff"}
           </Button>
           <Button

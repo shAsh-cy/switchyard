@@ -70,6 +70,12 @@
     box-shadow: inset 0 0 0 1px var(--accent);
     color: var(--text);
   }
+  /* A pressed primary button is a chosen filter: it stays filled, so it differs from the rest at a glance. */
+  .ui-btn-primary[aria-pressed="true"] {
+    background: var(--accent);
+    box-shadow: none;
+    color: var(--accent-text);
+  }
   /* Two or more pressed-state buttons joined into one control: one option is on. */
   .ui-segmented {
     display: inline-flex;
