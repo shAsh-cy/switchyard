@@ -82,12 +82,19 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   // Rate limit: sandbox creation allows a burst of a few per address, then 429 with Retry-After.
   for (let i = 0; i < 10; i++) {
     await page.getByTestId("new-sandbox").click();
-    await expect(page.getByTestId("new-sandbox")).toBeEnabled({ timeout: 15_000 });
+    // Done when the button is back, or the server refused: then it waits out the Retry-After (finding 28).
+    await expect(page.getByTestId("new-sandbox")).toHaveText(/^New sandbox( in \d+ s)?$/, { timeout: 15_000 });
+    await expect(async () => {
+      const limited = (await error.count()) > 0 && (await error.getAttribute("data-kind")) === "rate-limited";
+      expect(limited || (await page.getByTestId("new-sandbox").isEnabled())).toBe(true);
+    }).toPass({ timeout: 15_000 });
     if ((await error.count()) > 0 && (await error.getAttribute("data-kind")) === "rate-limited") break;
   }
   await expect(error).toHaveAttribute("data-kind", "rate-limited");
   await expect(error).toContainText("429");
   await expect(page.getByTestId("retry-after")).toContainText("seconds");
+  await expect(page.getByTestId("new-sandbox")).toBeDisabled();
+  await expect(page.getByTestId("new-sandbox")).toHaveText(/^New sandbox in \d+ s$/);
   // The curl list belongs to the current sandbox: none of the first sandbox's accounts remain in it.
   const curl = (await page.getByTestId("curl").textContent()) ?? "";
   for (const id of oldAccounts) expect(curl).not.toContain(id);

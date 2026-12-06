@@ -18,12 +18,44 @@ const scenarioHelp: Record<Scenario, string> = {
     "The credit is applied but every credit reply is dropped, so the switch sends CreditCancel and the bank answers ALREADY_CREDITED; ends COMPLETED.",
 };
 
+/** One second, the countdown's tick. */
+const SECOND_MS = 1000;
+
+/**
+ * Seconds left of the wait a refusal asked for (Retry-After), counted down
+ * from when the refusal arrived; 0 when there is none (design review 8,
+ * finding 28).
+ */
+function useRetryWait(error: SandboxError | null): number {
+  const [now, setNow] = useState(() => Date.now());
+  const [until, setUntil] = useState<{ readonly error: SandboxError; readonly at: number } | null>(null);
+  // A new refusal starts its own wait, from the time it arrived (state set while rendering, as React allows for
+  // state derived from props).
+  if (error !== null && error.retryAfter !== null && until?.error !== error) {
+    const t = Date.now();
+    setNow(t);
+    setUntil({ error, at: t + error.retryAfter * SECOND_MS });
+  }
+  const active = until !== null && until.error === error && until.at > now;
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+    }, SECOND_MS);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [active]);
+  return active ? Math.ceil((until.at - now) / SECOND_MS) : 0;
+}
+
 const statusTone: Record<Payment["status"], ChipTone> = { COMPLETED: "ok", PENDING: "accent", FAILED: "warning", REVERSED: "warning" };
 
 export function SandboxPage() {
   const svc = useServices();
   const s = useStore(svc.sandbox.state);
   const base = svc.sandbox.baseUrl;
+  const wait = useRetryWait(s.error);
 
   useEffect(() => {
     void svc.sandbox.connect();
@@ -48,10 +80,10 @@ export function SandboxPage() {
       {s.connection.kind === "waking" && <Waking />}
       {s.error !== null && <ErrorCard error={s.error} />}
       {s.sandbox === null ? (
-        <CreateCard state={s} />
+        <CreateCard state={s} wait={wait} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <SandboxCard state={s} />
+          <SandboxCard state={s} wait={wait} />
           <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} latest={s.payment} />
         </div>
       )}
@@ -150,7 +182,7 @@ function ErrorCard({ error }: { readonly error: SandboxError }) {
   );
 }
 
-function CreateCard({ state }: { readonly state: SandboxState }) {
+function CreateCard({ state, wait }: { readonly state: SandboxState; readonly wait: number }) {
   const svc = useServices();
   const ready = state.connection.kind === "online";
   const call = svc.sandbox.createCall;
@@ -173,17 +205,17 @@ function CreateCard({ state }: { readonly state: SandboxState }) {
       <Button
         variant="primary"
         icon="sandbox"
-        disabled={state.busy !== null || !ready}
+        disabled={state.busy !== null || !ready || wait > 0}
         onClick={() => void svc.sandbox.createSandbox()}
         data-testid="create-sandbox"
       >
-        {state.busy === "creating" ? "Creating" : ready ? "Create a sandbox" : "Waiting for the server"}
+        {state.busy === "creating" ? "Creating" : !ready ? "Waiting for the server" : wait > 0 ? `Create a sandbox in ${String(wait)} s` : "Create a sandbox"}
       </Button>
     </Card>
   );
 }
 
-function SandboxCard({ state }: { readonly state: SandboxState }) {
+function SandboxCard({ state, wait }: { readonly state: SandboxState; readonly wait: number }) {
   const svc = useServices();
   const [copied, setCopied] = useState(false);
   const sb = state.sandbox;
@@ -192,7 +224,9 @@ function SandboxCard({ state }: { readonly state: SandboxState }) {
     <Card aria-labelledby="sandbox-title" className="min-w-0" data-testid="sandbox-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="sandbox-title" className="text-md font-semibold">Sandbox <span className="num">{sb.sandbox_id}</span></h2>
-        <Button size="sm" disabled={state.busy !== null} onClick={() => void svc.sandbox.createSandbox()} data-testid="new-sandbox">New sandbox</Button>
+        <Button size="sm" disabled={state.busy !== null || wait > 0} onClick={() => void svc.sandbox.createSandbox()} data-testid="new-sandbox">
+          {wait > 0 ? `New sandbox in ${String(wait)} s` : "New sandbox"}
+        </Button>
       </div>
       <p className="mt-1 text-sm text-muted" data-testid="expires">
         Expires <time dateTime={sb.expires_at}>{formatUtc(sb.expires_at)}</time> ({formatUntil(sb.expires_at, Date.now())}).

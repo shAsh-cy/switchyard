@@ -479,6 +479,10 @@ describe("views", () => {
     expect(card?.textContent).toContain("HTTP 429");
     expect(card?.textContent).toContain("rate_limited");
     expect(el.querySelector("[data-testid='retry-after']")?.textContent).toContain("42 seconds");
+    // Finding 28: the button that would be refused again waits, and counts down the seconds.
+    const create = el.querySelector<HTMLButtonElement>("[data-testid='create-sandbox']");
+    expect(create?.disabled).toBe(true);
+    expect(create?.textContent).toMatch(/^Create a sandbox in 4[12] s$/);
   });
 
   it("sandbox draws a payment's switch states in order", () => {
