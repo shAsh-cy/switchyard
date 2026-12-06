@@ -515,8 +515,9 @@ describe("views", () => {
     expect(states[3]?.querySelector("[data-inferred='true']")?.textContent).toBe("CreditCancel (inferred)");
     expect(states[0]?.querySelector("[data-inferred]")).toBeNull();
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
-    expect(states[1]?.textContent).toContain("+4.0 ms");
-    expect(states[2]?.textContent).toContain("+2.00 s");
+    // One unit and precision for the column (design review 9, finding 22).
+    expect(states[1]?.textContent).toContain("+0.004 s");
+    expect(states[2]?.textContent).toContain("+2.004 s");
     // Timers read as in the recorder, with its clock glyph; state chips are the recorder's lane-coloured chips.
     expect(states[2]?.textContent).toContain("credit deadline");
     expect(states[2]?.querySelector("[data-glyph='timer']")).not.toBeNull();
@@ -563,18 +564,23 @@ describe("views", () => {
     const amount = el.querySelector<HTMLInputElement>("#pay-amount")?.value ?? "";
     const paise = String(Math.round(Number(amount) * 100));
     expect(el.querySelector("[data-testid='amount-help']")?.textContent).toContain(`"amount":${paise}`);
+    // The payee list leaves out the payer (design review 9, finding 23): payer and payee cannot match.
     const payee = el.querySelector<HTMLSelectElement>("#pay-payee");
-    if (payee === null) throw new Error("no payee field");
+    const payer = el.querySelector<HTMLSelectElement>("#pay-payer");
+    if (payee === null || payer === null) throw new Error("no payer or payee field");
+    expect([...payee.options].map((o) => o.value)).not.toContain(payer.value);
+    const before = payee.value;
     act(() => {
       // React tracks the element's own value setter; the prototype's makes it see a change.
       // eslint-disable-next-line @typescript-eslint/unbound-method
       const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set;
-      set?.call(payee, "acc_0000000000000001");
-      payee.dispatchEvent(new Event("change", { bubbles: true }));
+      set?.call(payer, before);
+      payer.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    expect(payee.getAttribute("aria-invalid")).toBe("true");
-    expect(payee.getAttribute("aria-describedby")).toBe("payee-error");
-    expect(el.querySelector("#payee-error")?.textContent).toBe("Payer and payee must differ.");
+    // Choosing the payee's account as payer moves the payee to another account.
+    expect(payer.value).toBe(before);
+    expect(payee.value).not.toBe(before);
+    expect([...payee.options].map((o) => o.value)).not.toContain(before);
   });
 
   it("how it works links each transition a bundled story takes to that story in the recorder", async () => {

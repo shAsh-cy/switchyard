@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { STORIES } from "../../fixtures/catalog.ts";
 import { EngineError, type HuntProgress, type Workload } from "../sim/engine.ts";
 import { SimWorkerClient, type WorkerPort } from "./client.ts";
+import { compileWasm } from "./compile.ts";
 import type { GoSimApi, SliceReply, VersionInfo, WorkerRequest, WorkerResponse } from "./protocol.ts";
 import { poolSize, startWasmEngine, WasmSimEngine } from "./wasmEngine.ts";
 import { SimWorkerHost } from "./workerHost.ts";
@@ -63,14 +64,19 @@ class LocalPort implements WorkerPort {
   private readonly host: SimWorkerHost;
   terminated = false;
 
-  constructor(api: FakeApi) {
+  /** fetchFn serves sim.wasm to the worker's compile request. */
+  constructor(api: FakeApi, fetchFn: (url: string) => Promise<Response> = () => Promise.reject(new Error("no sim.wasm here"))) {
     this.api = api;
-    this.host = new SimWorkerHost((msg, transfer) => {
-      this.transfers.push(transfer);
-      setTimeout(() => {
-        this.listener(msg);
-      }, 0);
-    }, () => Promise.resolve(api));
+    this.host = new SimWorkerHost(
+      (msg, transfer) => {
+        this.transfers.push(transfer);
+        setTimeout(() => {
+          this.listener(msg);
+        }, 0);
+      },
+      () => Promise.resolve(api),
+      (url) => compileWasm(url, fetchFn),
+    );
   }
 
   post(msg: WorkerRequest): void {
@@ -210,38 +216,62 @@ describe("WasmSimEngine", () => {
 describe("SimWorkerHost", () => {
   it("refuses work before init", async () => {
     const posted: WorkerResponse[] = [];
-    const host = new SimWorkerHost((m) => posted.push(m), () => Promise.resolve(new FakeApi([])));
+    const host = new SimWorkerHost((m) => posted.push(m), () => Promise.resolve(new FakeApi([])), () => Promise.reject(new Error("unused")));
     await host.handle({ kind: "replay", id: 7, seed: "1", profile: "calm", mutations: "" });
     expect(posted).toEqual([{ id: 7, ok: false, error: "the simulator worker is not initialised" }]);
   });
 
   it("reports a load failure as the init reply", async () => {
     const posted: WorkerResponse[] = [];
-    const host = new SimWorkerHost((m) => posted.push(m), () => Promise.reject(new Error("wasm_exec.js is not in this build")));
+    const host = new SimWorkerHost((m) => posted.push(m), () => Promise.reject(new Error("wasm_exec.js is not in this build")), () => Promise.reject(new Error("unused")));
     await host.handle({ kind: "init", id: 1, module: new WebAssembly.Module(EMPTY_WASM) });
     expect(posted).toEqual([{ id: 1, ok: false, error: "wasm_exec.js is not in this build" }]);
   });
 });
 
 describe("startWasmEngine", () => {
-  const port = () => new LocalPort(new FakeApi([]));
+  /** Ports whose workers fetch sim.wasm with fetchFn, and the requests each was sent. */
+  const ports = (fetchFn: (url: string) => Promise<Response>) => {
+    const sent: WorkerRequest["kind"][][] = [];
+    const create = () => {
+      const p = new LocalPort(new FakeApi([]), fetchFn);
+      const kinds: WorkerRequest["kind"][] = [];
+      sent.push(kinds);
+      const post = p.post.bind(p);
+      p.post = (msg) => {
+        kinds.push(msg.kind);
+        post(msg);
+      };
+      return p;
+    };
+    return { create, sent };
+  };
 
-  it("compiles once and initialises every worker, even when the server sends the wrong content type", async () => {
-    let fetches = 0;
-    const fetchFn = () => {
-      fetches++;
+  it("compiles once, in the first worker, and initialises the others with its module, even when the server sends the wrong content type", async () => {
+    const urls: string[] = [];
+    const fetchFn = (url: string) => {
+      urls.push(url);
       return Promise.resolve(new Response(EMPTY_WASM, { headers: { "content-type": "application/octet-stream" } }));
     };
-    const engine = await startWasmEngine({ wasmUrl: "/sim.wasm", workers: 3, createPort: port, stories: STORIES, fetch: fetchFn });
+    const { create, sent } = ports(fetchFn);
+    const engine = await startWasmEngine({ wasmUrl: "/sim.wasm", workers: 3, createPort: create, stories: STORIES });
     expect(engine.capabilities.maxWorkers).toBe(3);
-    expect(fetches).toBeLessThanOrEqual(2);
+    // compileStreaming refuses the content type; the bytes are fetched again and compiled.
+    expect(urls.length).toBeLessThanOrEqual(2);
+    expect(new Set(urls)).toEqual(new Set(["/sim.wasm"]));
+    expect(sent).toEqual([["compile"], ["init"], ["init"]]);
   });
 
-  it("fails with the HTTP status when sim.wasm is missing", async () => {
+  it("fails with the HTTP status when sim.wasm is missing, and stops the workers", async () => {
     const fetchFn = () => Promise.resolve(new Response("not found", { status: 404 }));
-    await expect(startWasmEngine({ wasmUrl: "/sim.wasm", workers: 1, createPort: port, stories: STORIES, fetch: fetchFn })).rejects.toThrow(
-      "sim.wasm: HTTP 404",
-    );
+    const made: LocalPort[] = [];
+    const create = () => {
+      const p = new LocalPort(new FakeApi([]), fetchFn);
+      made.push(p);
+      return p;
+    };
+    await expect(startWasmEngine({ wasmUrl: "/sim.wasm", workers: 2, createPort: create, stories: STORIES })).rejects.toThrow("sim.wasm: HTTP 404");
+    expect(made.map((p) => p.terminated)).toEqual([true, true]);
   });
 
   it("sizes the pool from the processor count, capped at four", () => {

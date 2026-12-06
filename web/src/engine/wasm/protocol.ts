@@ -42,6 +42,8 @@ export interface ReplayReply {
 }
 
 export type WorkerRequest =
+  /** Compile sim.wasm from its URL in the worker, start it, and send the compiled module back for the other workers. */
+  | { readonly kind: "compile"; readonly id: number; readonly url: string }
   | { readonly kind: "init"; readonly id: number; readonly module: WebAssembly.Module }
   | {
       readonly kind: "replay";
@@ -54,6 +56,7 @@ export type WorkerRequest =
   | { readonly kind: "slice"; readonly id: number; readonly slice: SliceRequest };
 
 export type WorkerResponse =
+  | { readonly id: number; readonly ok: true; readonly kind: "compile"; readonly version: VersionInfo; readonly module: WebAssembly.Module }
   | { readonly id: number; readonly ok: true; readonly kind: "init"; readonly version: VersionInfo }
   | { readonly id: number; readonly ok: true; readonly kind: "replay"; readonly reply: ReplayReply }
   | { readonly id: number; readonly ok: true; readonly kind: "slice"; readonly reply: SliceReply }

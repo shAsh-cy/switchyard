@@ -267,7 +267,7 @@ class Narrator {
       const e = events[i] ?? s;
       if (d.kind(e) === EventKind.EvSend && d.node(e) === from) return c;
     }
-    return { ...c, text: `After restarting, ${object(from)}${c.text.slice(lead.length)}` };
+    return { ...c, text: `${lead}, back after its outage,${c.text.slice(lead.length)}` };
   }
 
   private send(s: number): Caption {
@@ -279,7 +279,7 @@ class Narrator {
     if (isReply(msg)) return { seq: s, text: this.reply(s), tone: "info" };
     const n = this.attempt(s);
     if (n > 1) {
-      const lead = this.afterRestart(s) ? `After restarting, ${object(from)} sends` : `${actor(from)} sends`;
+      const lead = this.afterRestart(s) ? `${actor(from)}, back after its outage, sends` : `${actor(from)} sends`;
       return { seq: s, text: `${lead} the ${name} to ${object(to)} for the ${ordinal(n)} time.`, tone: "fault" };
     }
     const amount = this.f === null ? "" : inr(this.f.amount);

@@ -46,6 +46,13 @@ export class SimWorkerClient {
     return this.pending.size;
   }
 
+  /** Compiles sim.wasm in the worker and starts it there: the module, for init of the other workers, and the version. */
+  async compile(url: string): Promise<{ module: WebAssembly.Module; version: VersionInfo }> {
+    const r = await this.request({ kind: "compile", url });
+    if (r.kind !== "compile") throw new Error(`unexpected ${r.kind} reply to compile`);
+    return { module: r.module, version: r.version };
+  }
+
   async init(module: WebAssembly.Module): Promise<VersionInfo> {
     const r = await this.request({ kind: "init", module });
     if (r.kind !== "init") throw new Error(`unexpected ${r.kind} reply to init`);

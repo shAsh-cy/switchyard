@@ -88,9 +88,12 @@ describe("formatOffset", () => {
 
 describe("formatOffsets", () => {
   it("adds decimals, the same for every row, until rows at different times read differently", () => {
-    expect(formatOffsets([0, 2000, 2004])).toEqual(["+0 ms", "+2.000 s", "+2.004 s"]);
-    expect(formatOffsets([0, 2000.123, 2000.124, 2000.124])).toEqual(["+0 ms", "+2.000123 s", "+2.000124 s", "+2.000124 s"]);
+    expect(formatOffsets([0, 2000, 2004])).toEqual(["+0.000 s", "+2.000 s", "+2.004 s"]);
+    expect(formatOffsets([0, 2000.123, 2000.124, 2000.124])).toEqual(["+0.000000 s", "+2.000123 s", "+2.000124 s", "+2.000124 s"]);
     expect(formatOffsets([0, 12, 412])).toEqual(["+0 ms", "+12 ms", "+412 ms"]);
+    // One unit and one precision for the column (design review 9, finding 22).
+    expect(formatOffsets([0, 0.126, 2000.7, 2000.31])).toEqual(["+0.0000 s", "+0.0001 s", "+2.0007 s", "+2.0003 s"]);
+    expect(formatOffsets([0, 0.412, 1.46])).toEqual(["+0.0 ms", "+0.4 ms", "+1.5 ms"]);
   });
 });
 

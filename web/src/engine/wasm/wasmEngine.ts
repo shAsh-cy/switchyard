@@ -203,7 +203,6 @@ export interface StartOptions {
   readonly workers: number;
   readonly createPort: () => WorkerPort;
   readonly stories: readonly StoryInfo[];
-  readonly fetch?: (url: string) => Promise<Response>;
 }
 
 /** The pool size for a machine with the given number of logical processors. */
@@ -212,32 +211,20 @@ export function poolSize(hardwareConcurrency: number | undefined): number {
 }
 
 /**
- * Compiles sim.wasm once, with streaming compilation, then starts the
- * workers and hands each the compiled module.
+ * Starts the workers: the first compiles sim.wasm (streaming compilation,
+ * in the worker, so that the page's main thread neither receives nor
+ * compiles the module), and the others are handed the compiled module.
  */
 export async function startWasmEngine(opts: StartOptions): Promise<WasmSimEngine> {
-  const fetchFn = opts.fetch ?? ((u: string) => fetch(u));
-  const module = await compile(opts.wasmUrl, fetchFn);
   const clients = Array.from({ length: opts.workers }, () => new SimWorkerClient(opts.createPort()));
   try {
-    const versions = await Promise.all(clients.map((c) => c.init(module)));
-    const version = versions[0];
-    if (version === undefined) throw new Error("no simulator worker started");
+    const [first, ...rest] = clients;
+    if (first === undefined) throw new Error("no simulator worker started");
+    const { module, version } = await first.compile(opts.wasmUrl);
+    await Promise.all(rest.map((c) => c.init(module)));
     return new WasmSimEngine({ clients, version, stories: opts.stories });
   } catch (e) {
     for (const c of clients) c.terminate();
     throw e;
-  }
-}
-
-async function compile(url: string, fetchFn: (url: string) => Promise<Response>): Promise<WebAssembly.Module> {
-  try {
-    return await WebAssembly.compileStreaming(fetchFn(url));
-  } catch {
-    // compileStreaming needs the application/wasm content type; some servers
-    // send another. Compile from the bytes instead, reporting HTTP errors.
-    const res = await fetchFn(url);
-    if (!res.ok) throw new Error(`sim.wasm: HTTP ${res.status}`);
-    return WebAssembly.compile(await res.arrayBuffer());
   }
 }

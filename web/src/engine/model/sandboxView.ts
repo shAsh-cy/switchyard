@@ -138,35 +138,28 @@ export function formatOffset(ms: number): string {
   return ms < 1000 ? `+${String(Math.round(ms))} ms` : `+${(ms / 1000).toFixed(2)} s`;
 }
 
-/** Decimals an offset is written with at the least: seconds to the hundredth, small milliseconds to the tenth. */
-const BASE_DECIMALS = { s: 2, ms: 0, smallMs: 1 } as const;
-/** Decimals that reach a microsecond, the API's resolution. */
-const MICRO_DECIMALS = { s: 6, ms: 3 } as const;
-/** Most extra decimals tried. */
-const MAX_EXTRA = 4;
-
-function offsetWith(ms: number, extra: number): string {
-  if (extra === 0) return formatOffset(ms);
-  const us = Math.round(ms * 1000);
-  if (!Number.isFinite(ms) || us <= 0) return "+0 ms";
-  if (us < SUB_MS * 1000) return `+${String(us)} µs`;
-  if (ms < TENTHS_BELOW_MS) return `+${ms.toFixed(Math.min(MICRO_DECIMALS.ms, BASE_DECIMALS.smallMs + extra))} ms`;
-  if (ms < 1000) return `+${ms.toFixed(Math.min(MICRO_DECIMALS.ms, BASE_DECIMALS.ms + extra))} ms`;
-  return `+${(ms / 1000).toFixed(Math.min(MICRO_DECIMALS.s, BASE_DECIMALS.s + extra))} s`;
-}
+/** Decimals the column is written with, at the least and at the most (a microsecond, the API's resolution), by unit. */
+const DECIMALS = { s: [2, 6], ms: [0, 3] } as const;
 
 /**
- * The time column of a payment's rows: formatOffset, with as many more
- * decimals, the same for every row, as it takes for rows at different times
- * to read differently ("+2.000 s", "+2.004 s" rather than "+2.00 s" twice;
- * design review 8, finding 13). Rows at one time read the same.
+ * The time column of a payment's rows: one unit for every row (seconds when
+ * any row is a second or more after the first, else milliseconds) and one
+ * number of decimals, as few as keep rows at different times reading
+ * differently ("+2.000 s", "+2.004 s" rather than "+2.00 s" twice; design
+ * review 8, finding 13). A column of mixed units and precisions ("+126 µs",
+ * "+2.0007 s", "+2.00031 s") read as unaligned (design review 9, finding 22).
  */
 export function formatOffsets(ms: readonly number[]): string[] {
-  for (let extra = 0; extra < MAX_EXTRA; extra++) {
-    const out = ms.map((m) => offsetWith(m, extra));
-    if (out.every((t, i) => i === 0 || ms[i] === ms[i - 1] || t !== out[i - 1])) return out;
+  const at = ms.map((m) => (Number.isFinite(m) && m > 0 ? m : 0));
+  const secs = at.some((m) => m >= 1000);
+  const unit = secs ? "s" : "ms";
+  const [lo, hi] = secs ? DECIMALS.s : DECIMALS.ms;
+  const write = (d: number) => at.map((m) => `+${(secs ? m / 1000 : m).toFixed(d)} ${unit}`);
+  for (let d = lo; d < hi; d++) {
+    const out = write(d);
+    if (out.every((t, i) => i === 0 || at[i] === at[i - 1] || t !== out[i - 1])) return out;
   }
-  return ms.map((m) => offsetWith(m, MAX_EXTRA));
+  return write(hi);
 }
 
 export interface CurlEntry {
