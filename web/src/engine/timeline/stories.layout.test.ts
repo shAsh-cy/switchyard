@@ -220,6 +220,7 @@ function dot(l: Loaded, v: View, size: Size, seq: number): { x: number; y: numbe
 function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, view: TimelineViewState, where: string, labelCrosser: (send: number) => boolean): void {
   const texts = r.texts;
   const left = gutterFor(size.width);
+  const bottom = size.height - noteHeightFor(size.width);
   const pieces = r.arrowPieces;
   const near = (p: { x: number; y: number }, x: number, y: number) => Math.abs(p.x - x) <= 6 && Math.abs(p.y - y) <= 6;
   for (let i = 0; i < texts.length; i++) {
@@ -296,9 +297,13 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       expect(a.box.x + a.box.w / 2, `${a.text} before ${b.text} ${where}`).toBeLessThanOrEqual(b.box.x + b.box.w / 2 + 0.01);
     }
   }
-  // 4. A break holds idle time only.
+  // 4. A break holds idle time only; in a freeze-frame, the payment's events off the chain too, which it does not draw
+  // (G3).
   const warp = v.fit.warp;
-  for (const q of l.events) if (!isQuiet(l.d.kind(q)) && warp.breakAt(l.model.timeOf(q)) !== null) expect.fail(`event ${String(q)} in a break ${where}`);
+  const frozen = view.steps !== null ? view.chain : null;
+  for (const q of l.events) {
+    if (!isQuiet(l.d.kind(q)) && (frozen === null || frozen.has(q)) && warp.breakAt(l.model.timeOf(q)) !== null) expect.fail(`event ${String(q)} in a break ${where}`);
+  }
   expect(warp.breakAt(view.playheadNs), `the playhead in a break ${where}`).toBeNull();
   const nodes = new Set(l.lanes.flatMap((x) => x.nodes));
   for (const c of [...l.model.crashes.filter((x) => nodes.has(x.node)), ...l.model.partitions.filter((x) => nodes.has(x.node) && nodes.has(x.peer))]) {
@@ -345,7 +350,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       if (t.box.x < b.x1 + 1 + 4 && t.box.x + t.box.w > b.x0 - 1 - 4) expect.fail(`tick ${t.label} at a break ${where}`);
     }
   }
-  expectRoundTicks(r, v, size, where);
+  expectRoundTicks(l, r, v, size, where);
   // 8. Badges (with their 1 px halo) 2 px clear of each other and of the violation's diamond, inside the plot, and
   // a badge set apart from its event has a leader at most 16 px long (E3).
   const outer = BADGE_R + 1;
@@ -364,6 +369,23 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     if (p.ax !== undefined && p.ay !== undefined) {
       const leader = Math.hypot(p.ax - p.x, p.ay - p.y) - BADGE_R;
       expect(leader, `leader of badge ${String(p.n)} ${where}`).toBeLessThanOrEqual(16 + 0.01);
+      // G4: set apart from its event, a badge goes above it, never below into the note row.
+      if (p.y > p.ay + 0.01) expect.fail(`badge ${String(p.n)} below its event ${where}`);
+    }
+    // G4: inside the lanes, and clear of every label and note.
+    if (p.y + outer > bottom + 0.01) expect.fail(`badge ${String(p.n)} in the note row ${where}`);
+    for (const t of texts) {
+      const near = nearestOnBox(t.box, p.x, p.y);
+      if (Math.hypot(near.x - p.x, near.y - p.y) < outer + 1) expect.fail(`badge ${String(p.n)} touches "${t.text}" ${where}`);
+    }
+  });
+  // G3: the notes under the lanes keep 8 px apart.
+  const notes = texts.filter((t) => t.box.y >= bottom).sort((a, b) => a.box.x - b.box.x);
+  notes.forEach((a, i) => {
+    for (const b of notes.slice(i + 1)) {
+      if (Math.abs(a.box.y - b.box.y) < a.box.h && b.box.x - (a.box.x + a.box.w) < 8 - 0.01 && a.box.x - (b.box.x + b.box.w) < 8 - 0.01) {
+        expect.fail(`notes "${a.text}" and "${b.text}" closer than 8 px ${where}`);
+      }
     }
   });
 }
@@ -492,7 +514,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
  * axis outside the fitted extent (beyond a window's last event, where the
  * view reaches the playhead) is at another scale: its own segment.
  */
-function expectRoundTicks(r: CanvasTimelineRenderer, v: View, size: Size, where: string): void {
+function expectRoundTicks(l: Loaded, r: CanvasTimelineRenderer, v: View, size: Size, where: string): void {
   const left = gutterFor(size.width);
   const right = size.width - RIGHT_PAD;
   const ext = v.fit.warp.extent;
@@ -511,7 +533,16 @@ function expectRoundTicks(r: CanvasTimelineRenderer, v: View, size: Size, where:
     if (a !== undefined && b !== undefined) expect(b.x - (a.x + a.w), `${where}: tick numbers apart`).toBeGreaterThanOrEqual(8);
   }
   const groups = new Map<number, number[]>();
+  // G3: a stretch with no round value in it reads the time of its first event: the time of an event of the payment,
+  // to the ruler's precision (three decimals of its unit or more).
+  const times = new Set(l.events.map((q) => l.model.timeOf(q)));
   for (const t of r.tickLabels) {
+    if (!t.exact) continue;
+    if (!times.has(t.ns)) expect.fail(`exact tick ${t.label} at no event of the payment ${where}`);
+    if (!/\.\d{3,}$/.test(t.label)) expect.fail(`exact tick ${t.label} to fewer than three decimals ${where}`);
+  }
+  for (const t of r.tickLabels) {
+    if (t.exact) continue;
     const x = t.box.x + t.box.w / 2;
     const k = breaks.filter((b) => b.x1 <= x).length;
     groups.set(k, [...(groups.get(k) ?? []), t.ns]);
@@ -764,6 +795,35 @@ describe("the caught bug's freeze-frame", () => {
     const flights = [...l.model.flightsOf(s.focusTxn)].filter((i) => chain.has(l.model.flightSend[i] ?? 0) && chain.has(l.model.flightEnd[i] ?? 0));
     expect(stats.labels).toBe(flights.length);
     expect(stats.unlabelled).toBe(0);
+  });
+
+  it.each(SIZES)("draws its chain alone, each break counting what it holds and each stretch reading a time, at $name px (G3)", (size) => {
+    const { fv, r } = frozen(size);
+    // No fragments of the payment off the chain: those messages and events are left out, or counted in a break.
+    for (const p of r.arrowPieces) expect(chain.has(p.send), `message ${String(p.send)} off the chain`).toBe(true);
+    const texts = r.texts.map((t) => t.text);
+    const breaks = fv.fit.warp.breaks.filter((b) => fv.u(b.from) >= fv.vp.t0 && fv.u(b.from) <= fv.vp.t1);
+    for (const b of breaks) {
+      const n = l.events.filter((q) => !chain.has(q) && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
+      const note = n === 0 ? / idle$/ : new RegExp(`, ${String(n)} ${n === 1 ? "event" : "events"}$`);
+      expect(texts.some((t) => note.test(t)), `a break holding ${String(n)} events: ${texts.join(" | ")}`).toBe(true);
+    }
+    // Adjacent breaks with no step between them are one break.
+    for (let i = 1; i < breaks.length; i++) {
+      const [a, b] = [breaks[i - 1], breaks[i]];
+      if (a === undefined || b === undefined) continue;
+      expect(chainSeqs.some((q) => l.model.timeOf(q) >= a.to && l.model.timeOf(q) <= b.from), `a stretch without a step between breaks ${String(i)}`).toBe(true);
+    }
+    // Every stretch between breaks that holds a step reads a time: a tick in it, or the playhead's time.
+    const left = gutterFor(size.width);
+    const edges = [left, ...r.breaksDrawn.flatMap((b) => [b.x0, b.x1]), size.width - RIGHT_PAD];
+    for (let i = 0; i + 1 < edges.length; i += 2) {
+      const a = edges[i] ?? 0;
+      const b = edges[i + 1] ?? 0;
+      if (!chainSeqs.some((q) => (x => x >= a && x <= b)(left + fv.vp.x(fv.u(l.model.timeOf(q)))))) continue;
+      const reads = r.tickLabels.some((t) => t.box.x + t.box.w / 2 >= a && t.box.x + t.box.w / 2 <= b) || (r.playhead !== null && r.playhead.x >= a && r.playhead.x <= b);
+      expect(reads, `the stretch from ${a.toFixed(0)} to ${b.toFixed(0)} px: ${r.ticksDrawn.join(" ")}`).toBe(true);
+    }
   });
 
   it("draws the late Credit as one arrow from its send to its delivery, named with its delay", () => {
