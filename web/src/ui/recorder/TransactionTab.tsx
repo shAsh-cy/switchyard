@@ -3,7 +3,8 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { diagramEdges, diagramNodes } from "../../engine/model/stateDiagram.ts";
 import { stateName } from "../../engine/model/describe.ts";
 import { accountLabel, nodeName } from "../../engine/model/ids.ts";
-import { formatPaise, formatTimeNs } from "../../engine/model/units.ts";
+import { formatPaise } from "../../engine/model/units.ts";
+import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { TextButton } from "../components/index.ts";
 
 export interface TransactionTabProps {
@@ -138,7 +139,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
             >
               event {s}
             </TextButton>{" "}
-            <span className="text-muted">{formatTimeNs(d.timeNs(s))}</span> {stateName(d.stateFrom(s))} to {stateName(d.stateTo(s))}
+            <span className="text-muted">{formatAxisPoint(d.timeNs(s), run.model.endNs)}</span> {stateName(d.stateFrom(s))} to {stateName(d.stateTo(s))}
           </li>
         ))}
       </ol>

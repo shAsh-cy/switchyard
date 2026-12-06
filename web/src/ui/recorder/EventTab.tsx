@@ -20,7 +20,7 @@ export function EventTab({ session, run, seq, chainOn }: EventTabProps) {
     <div className="space-y-3">
       <p className="font-semibold">{describeEvent(d, seq)}</p>
       <dl className="num grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs" data-testid="event-fields">
-        {eventFields(d, seq).map(([k, v]) => (
+        {eventFields(d, seq, run.model.endNs).map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted">{k}</dt>
             <dd className="break-all">{v}</dd>

@@ -42,8 +42,12 @@ describe("CaptionBar", () => {
     expect(at(render(<CaptionBar captions={captions} current={1} onStep={() => undefined} txn={1n} seq={9} />))).toBeNull();
   });
 
-  it("says the caption is the last step so far, and names its event, between two steps", () => {
-    expect(at(render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />))).toBe("last step, event 7:");
+  it("names the step's event, without a second counter, between two steps", () => {
+    const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
+    expect(at(el)).toBe("event 7:");
+    // The step count is in the position readout only.
+    expect(el.querySelector("[data-testid='caption-count']")).toBeNull();
+    expect(el.textContent).not.toMatch(/\d+ \/ \d+|last step/);
   });
 });
 
@@ -56,5 +60,11 @@ describe("Legend", () => {
     });
     const items = [...full.querySelectorAll("[data-testid='legend-compact'] li")].map((li) => li.lastChild?.textContent);
     expect(items).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "+N unlabelled"]);
+  });
+
+  it("lists only the entries present in the view, with the view's meaning of faint", () => {
+    const el = render(<Legend present={new Set(["request", "faint", "axis break"])} faint="not reached yet" />);
+    const items = [...el.querySelectorAll("[data-testid='legend'] li")].map((li) => li.lastChild?.textContent);
+    expect(items).toEqual(["request", "faint: not reached yet", "axis break: idle time cut out"]);
   });
 });

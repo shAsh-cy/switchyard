@@ -90,16 +90,15 @@ describe("TimelineModel", () => {
     expect(model.lastAtOrBefore(model.startNs - 1)).toBe(0);
   });
 
-  it("interpolates the playhead time between the selected payment's events", () => {
+  it("puts the playhead at its event's own time, with or without a selected payment", () => {
     const index = new TraceIndex(model.decoder);
     const steps = index.eventsOf(1n);
     const a = steps[3] ?? 0;
     const b = steps[4] ?? 0;
-    const ta = model.timeOf(a);
-    const tb = model.timeOf(b);
-    expect(model.timeAt(a, steps)).toBe(ta);
-    expect(model.timeAt(a + (b - a) / 2, steps)).toBeCloseTo((ta + tb) / 2, 3);
-    expect(model.timeAt(b, steps)).toBe(tb);
+    expect(model.timeAt(a)).toBe(model.timeOf(a));
+    // An event of another payment between two of this one's: its own time, not a time between theirs.
+    for (let s = a; s <= b; s++) expect(model.timeAt(s)).toBe(model.timeOf(s));
+    expect(model.timeAt(a + 0.5)).toBe(model.timeOf(a));
     expect(model.timeAt(0)).toBe(model.startNs);
   });
 
@@ -202,10 +201,20 @@ describe("CanvasTimelineRenderer", () => {
       const { r } = renderer(width, 300);
       r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
       const chips = r.texts.filter((t) => t.seq > 0);
-      expect(chips.map((c) => c.text), String(width)).toEqual(expect.arrayContaining(["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED"]));
+      const wanted = ["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED"];
+      if (width > 400) expect(chips.map((c) => c.text), String(width)).toEqual(expect.arrayContaining(wanted));
+      else {
+        // On a phone the Credit that arrives from before this window starts at its sender's lane at the left edge
+        // (E2) and passes the switch's lane, so of two chips close together there one may have no room clear of it:
+        // it is counted in a "+N unlabelled" note, never dropped unseen.
+        const shown = wanted.filter((w) => chips.some((c) => c.text === w));
+        expect(shown.length, String(width)).toBeGreaterThanOrEqual(wanted.length - 1);
+        if (shown.length < wanted.length) expect(r.texts.some((t) => /^\+\d+ unlabelled$/.test(t.text)), String(width)).toBe(true);
+      }
       // A timer's label with no room beside its clock clear of every arrow is counted in a "+N unlabelled" note instead (D4).
+      // The delayed Credit that leaves this window runs to its target lane at the edge (E2), across the clock's lane, so
+      // at either width the deadline's label may have no such room.
       if (!chips.some((c) => c.text === "credit deadline")) expect(r.texts.some((t) => /^\+\d+ unlabelled$/.test(t.text)), String(width)).toBe(true);
-      if (width > 400) expect(chips.map((c) => c.text)).toContain("credit deadline");
       for (const c of chips) {
         expect(c.box.x).toBeGreaterThanOrEqual(0);
         expect(c.box.x + c.box.w).toBeLessThanOrEqual(width);

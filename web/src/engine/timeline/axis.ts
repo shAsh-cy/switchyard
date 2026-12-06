@@ -77,6 +77,19 @@ export function formatAxisPoint(ns: number, maxNs: number = ns): string {
   return `${(ns / unit.ns).toFixed(3)} ${unit.suffix}`;
 }
 
+/**
+ * Formats a length of time in the unit a ruler reaching `maxNs` labels its
+ * ticks in, to three significant digits and at most three decimals, so it
+ * reads against the ruler and the playhead: "1.02 s", "0.377 s", "0.003 s"
+ * beside ticks in seconds; "35.2 ms" beside ticks in milliseconds.
+ */
+export function formatAxisSpan(ns: number, maxNs: number): string {
+  const unit = unitFor(maxNs);
+  const v = Math.abs(ns) / unit.ns;
+  const decimals = v === 0 ? 0 : Math.max(0, Math.min(3, 2 - Math.floor(Math.log10(v) + 1e-9)));
+  return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
+}
+
 /** Formats a length of time to about two significant digits: "2.0 s", "0.45 s", "36 ms", "4.2 ms". */
 export function formatSpan(ns: number): string {
   const unit = unitFor(ns);
@@ -93,12 +106,12 @@ export function formatSpan(ns: number): string {
  * "2.00 s" and "0.98 s"; "0.033 s" and "2.900 s"; "36 ms" and "4.2 ms" read
  * "36.0 ms" and "4.2 ms".
  */
-export function formatSpans(ns: readonly number[]): string[] {
+export function formatSpans(ns: readonly number[], maxNs?: number): string[] {
   if (ns.length === 0) return [];
   const longest = Math.max(...ns);
   const shortest = Math.max(1, Math.min(...ns));
-  // Hundreds of milliseconds read in seconds, as the ruler does.
-  const unit = longest >= 100 * Duration.Millisecond ? UNITS[0] : unitFor(longest);
+  // In the ruler's unit when there is a ruler; else hundreds of milliseconds read in seconds, as the ruler does.
+  const unit = maxNs !== undefined ? unitFor(maxNs) : longest >= 100 * Duration.Millisecond ? UNITS[0] : unitFor(longest);
   const u = unit ?? { ns: Duration.Second, suffix: "s" };
   const decimals = Math.max(0, Math.min(3, 1 - Math.floor(Math.log10(shortest / u.ns) + 1e-9)));
   return ns.map((x) => `${(x / u.ns).toFixed(decimals)} ${u.suffix}`);
@@ -117,7 +130,10 @@ function smallerStep(step: number): number {
  * they never repeat and read as round numbers. When that leaves fewer than
  * `minTicks` ticks, the step shrinks through the 1-2-5 sequence while the
  * ticks stay at least `floorPx` apart, so a short window still gets a
- * readable ruler. Labels are in the unit for `unitMaxNs`, so the stretches
+ * readable ruler. When no multiple of such a step falls in the window, it
+ * gets one tick at a step down to half its length, so the tick is as round
+ * as the window allows ("2.3" in 2.22 to 2.36), and none when even that
+ * finds no multiple. Labels are in the unit for `unitMaxNs`, so the stretches
  * of an axis with breaks can share one unit. No step is finer than
  * `minStep`, so one ruler never needs more decimals than it can show.
  */
@@ -137,16 +153,15 @@ export function timeTicks(
   const count = (s: number) => Math.floor(toNs / s) - Math.ceil(fromNs / s) + 1;
   for (;;) {
     const next = smallerStep(step);
-    // Finer than the floor only to find one tick for a stretch that has none.
-    if (count(step) >= minTicks || (next / nsPerPx < floorPx && count(step) >= 1) || next < Math.max(1, minStep)) break;
+    if (count(step) >= minTicks || next / nsPerPx < floorPx || next < Math.max(1, minStep)) break;
     step = next;
   }
+  // None at the floor: one tick, at the coarsest step down to half the window that has a multiple in it.
+  const half = (toNs - fromNs) / 2;
+  while (count(step) === 0 && smallerStep(step) >= Math.max(half, minStep, 1)) step = smallerStep(step);
   let first = Math.ceil(fromNs / step);
   let last = Math.floor(toNs / step);
-  if (step / nsPerPx < floorPx) {
-    // Ticks closer than the floor: keep only the middle one.
-    first = last = Math.floor((first + last) / 2);
-  }
+  if (step / nsPerPx < floorPx) first = last = Math.round((fromNs + toNs) / 2 / step);
   for (let i = first; i <= last; i++) {
     const ns = i * step;
     ticks.push({ ns, label: formatAxisTime(ns, step, unitMaxNs) });

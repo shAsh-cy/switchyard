@@ -233,6 +233,14 @@ export interface BreakOptions {
   readonly maxMinPx?: number;
   /** One break at most per this many pixels of plot (default PX_PER_BREAK). */
   readonly pxPerBreak?: number;
+  /**
+   * Times of the events that keep a segment open (sorted): a payment's
+   * messages, state changes, postings, and violation, and the playhead.
+   * When given, a segment between two breaks that holds none of them (only
+   * timers) goes behind one break with its neighbours, and only segments
+   * that hold one get a share of the width. Without it every segment counts.
+   */
+  readonly content?: readonly number[];
 }
 
 /**
@@ -290,13 +298,43 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   }
   if (chosen.length === 0) return TimeWarp.IDENTITY;
   chosen.sort((a, b) => a.from - b.from);
-  return allotWidths(all, chosen, plotPx, {
+  // The edges of a kept span keep their segments open too, so no merge hides a node-down period.
+  const content = o.content === undefined ? null : [...o.content, ...keep.flatMap((k) => [k.from, k.to])].sort((a, b) => a - b);
+  return allotWidths(all, content === null ? chosen : mergeQuiet(chosen, content), plotPx, {
     gap,
     margin,
     weights: o.weights ?? anchors.map((t) => ({ t, px: 0 })),
     crossings: o.crossings ?? [],
     maxMinPx: o.maxMinPx ?? plotPx / 3,
+    content,
   });
+}
+
+/** Whether a sorted list of times holds one in [from, to]. */
+function holds(times: readonly number[], from: number, to: number): boolean {
+  let lo = 0;
+  let hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((times[mid] ?? 0) < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < times.length && (times[lo] ?? 0) <= to;
+}
+
+/**
+ * Breaks (sorted) with every segment between two of them that holds no
+ * `content` time folded into one break with its neighbours: a stretch of
+ * timers alone reads as idle time, and its note counts the timers.
+ */
+function mergeQuiet(breaks: readonly AxisBreak[], content: readonly number[]): AxisBreak[] {
+  const out: AxisBreak[] = [];
+  for (const b of breaks) {
+    const last = out.at(-1);
+    if (last !== undefined && !holds(content, last.to, b.from)) out[out.length - 1] = { from: last.from, to: b.to };
+    else out.push(b);
+  }
+  return out;
 }
 
 /** Sizes allotWidths works with, in pixels, and the events that weigh. */
@@ -306,6 +344,8 @@ interface Allotment {
   readonly weights: readonly Weight[];
   readonly crossings: readonly Crossing[];
   readonly maxMinPx: number;
+  /** Times that keep a segment open (BreakOptions.content), or null when every segment counts. */
+  readonly content: readonly number[] | null;
 }
 
 /**
@@ -378,10 +418,15 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
       start = g.to;
     }
     segments.push({ from: start, to: anchors.at(-1) ?? start, weight: 0, label: 0, after: 0 });
+    // A segment that holds no content (the payment's first stretch of timers) gets the least width only.
+    const open = (s: Segment) => a.content === null || holds(a.content, s.from, s.to);
+    // The payment's last stretch of timers alone goes behind the last break, which then ends the axis just after it.
+    const lastSeg = segments.at(-1);
+    const tail = gaps.length > 0 && lastSeg !== undefined && !open(lastSeg) ? segments.pop() : undefined;
     const at = (t: number) => segments.find((x) => t >= x.from && t <= x.to);
     for (const w of a.weights) {
       const s = at(w.t);
-      if (s === undefined) continue;
+      if (s === undefined || !open(s)) continue;
       s.weight++;
       s.label = Math.max(s.label, w.px);
     }
@@ -389,7 +434,7 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
       const s = at(c.from);
       if (s !== undefined && c.to > s.to) s.after = Math.max(s.after, c.px);
     }
-    const room = plotPx - gaps.length * (a.gap + 2 * a.margin);
+    const room = plotPx - gaps.length * (a.gap + 2 * a.margin) + (tail === undefined ? 0 : a.margin);
     const empty = Math.min(EMPTY_SEGMENT_PX, plotPx * EMPTY_SHARE);
     const wanted = segments.map((s) => (s.weight > 0 ? Math.min(a.maxMinPx, Math.max(MIN_SEGMENT_PX, s.label + 8, s.after)) : empty));
     // The least widths take at most half the room, so the weighted events still share most of it.
@@ -416,8 +461,15 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
     // The margin beside a break, in the time of the segment it belongs to, beyond any room for an instant.
     const marginNs = (i: number) => (a.margin * nsPerPx) / (layout[i]?.gain ?? 1);
     const out = gaps.map((g, i) => ({ from: g.from + (layout[i]?.after ?? 0) + marginNs(i), to: g.to - (layout[i + 1]?.before ?? 0) - marginNs(i + 1) }));
+    // A tail break holds the last timers, just past the last of them, and nothing follows it.
+    const end = tail === undefined ? (segments.at(-1)?.to ?? 0) + (layout.at(-1)?.after ?? 0) : tail.to + 1;
+    const lastOut = out.at(-1);
+    if (tail !== undefined && lastOut !== undefined) {
+      out[out.length - 1] = { from: lastOut.from, to: end };
+      layout.push({ gain: 1, before: 0, after: 0 });
+    }
     const bad = out.findIndex((b) => b.to - b.from <= 0);
-    const extent = { from: (segments[0]?.from ?? 0) - (layout[0]?.before ?? 0), to: (segments.at(-1)?.to ?? 0) + (layout.at(-1)?.after ?? 0) };
+    const extent = { from: (segments[0]?.from ?? 0) - (layout[0]?.before ?? 0), to: end };
     if (bad < 0) return new TimeWarp(out, a.gap * nsPerPx, layout.map((l) => l.gain), extent);
     gaps = gaps.filter((_, i) => i !== bad);
     if (gaps.length === 0) return TimeWarp.IDENTITY;

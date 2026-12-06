@@ -2,7 +2,8 @@ import { SPEEDS } from "../../engine/playback/controller.ts";
 import type { Cursor, LoadedRun } from "../../engine/session/recorderSession.ts";
 import type { Store } from "../../engine/session/store.ts";
 import { MAX_ZOOM, MIN_ZOOM, zoomStep } from "../../engine/timeline/viewport.ts";
-import { formatTimeNs } from "../../engine/model/units.ts";
+import { formatAxisPoint } from "../../engine/timeline/axis.ts";
+import { positionText, type StoryStep } from "../../engine/narration/position.ts";
 import { IconButton, Segmented, Select } from "../components/index.ts";
 
 export interface TransportProps {
@@ -14,13 +15,16 @@ export interface TransportProps {
   readonly allTraffic: boolean;
   readonly onAllTraffic: (on: boolean) => void;
   readonly onFit: () => void;
+  /** The selected payment's story step at the playhead; null without a payment. */
+  readonly step: StoryStep | null;
 }
 
 /** Playback, speed, payment, focus, and zoom controls, directly under the timeline. */
-export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraffic, onFit }: TransportProps) {
+export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraffic, onFit, step }: TransportProps) {
   const c = run.controller;
   const length = run.decoder.length;
-  const time = cursor.seq >= 1 ? formatTimeNs(run.decoder.timeNs(cursor.seq)) : "0 ns";
+  // In the unit of the time axis, like every time in the recorder.
+  const time = formatAxisPoint(cursor.seq >= 1 ? run.decoder.timeNs(cursor.seq) : 0, run.model.endNs);
   const payment = cursor.selectedTxn !== null;
   const selected = cursor.selectedTxn?.toString() ?? "";
   const violated = run.payments.find((p) => p.txn === cursor.selectedTxn)?.violated === true;
@@ -77,10 +81,9 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
         <IconButton variant="secondary" icon="zoom-in" label="Zoom in" shortcut={{ keys: "+", aria: "+" }} disabled={zoomValue >= MAX_ZOOM} onClick={() => { zoom.set(zoomStep(zoomValue, 1)); }} />
         <IconButton variant="secondary" icon="zoom-fit" label={payment ? "Fit the payment" : "Fit the view"} onClick={onFit} data-testid="zoom-fit" />
       </div>
-      <p className="num ml-auto text-xs text-muted" aria-live="off" data-testid="position">
-        event <span className="text-text">{cursor.seq}</span> / {length} recorded at <span className="text-text">{time}</span>
+      <p className="num ml-auto text-xs text-muted" aria-live="off" data-testid="position" data-seq={cursor.seq} data-events={length}>
+        <span className="text-text">{positionText(cursor.seq, length, step)}</span>, recorded at <span className="text-text">{time}</span>
       </p>
-
     </div>
   );
 }

@@ -150,23 +150,13 @@ export class TimelineModel {
   }
 
   /**
-   * Virtual time at a fractional playhead. Between two events of `steps` (the
-   * selected payment's events, when playback steps through them) time moves
-   * linearly from one to the next; otherwise between neighbouring events.
+   * Virtual time of the playhead on event `seq`: that event's own time,
+   * whatever is selected, so the playhead's line, its time label, and the
+   * messages in flight all read one time. A fraction of an event counts as
+   * the event it is on.
    */
-  timeAt(position: number, steps: readonly number[] | null = null): number {
-    let a = Math.floor(position);
-    let b = a + 1;
-    if (steps !== null && steps.length > 0) {
-      const i = upperBound(steps, position);
-      a = steps[i - 1] ?? 0;
-      b = steps[i] ?? this.length;
-      if (b <= a) return this.timeOf(a);
-    }
-    const ta = this.timeOf(a);
-    const tb = this.timeOf(b);
-    const f = Math.max(0, Math.min(1, (position - a) / (b - a)));
-    return ta + (tb - ta) * f;
+  timeAt(seq: number): number {
+    return this.timeOf(Math.floor(seq));
   }
 
   /** Indices of the flights whose message names txn, in send order. */

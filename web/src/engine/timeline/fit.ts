@@ -2,7 +2,7 @@ import { EventKind } from "../../gen/constants.ts";
 import { invariantName, msgName, stateName, timerName } from "../model/describe.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import type { Lane, TimelineModel } from "./model.ts";
-import { FIT_PAD, READABLE_BIN_PX, READABLE_MARKS, densestWindow, readableSpan } from "./viewport.ts";
+import { FIT_PAD, READABLE_BIN_PX, READABLE_MARKS } from "./viewport.ts";
 import { TimeWarp, chooseBreaks, readableScale, type AxisBreak, type Crossing, type Weight } from "./warp.ts";
 
 /** A period by seq: a node down, or a partition. */
@@ -35,17 +35,17 @@ export interface ViewFit {
   readonly to: number;
 }
 
-/**
- * Below this many pixels of plot (a phone), the default view fits the whole
- * payment however dense, and only the arrows near the playhead are labelled.
- */
+/** Below this many pixels of plot (a phone), a crossing's label runs along its arrow and a freeze-frame uses every pixel. */
 const NARROW_PLOT_PX = 400;
-/** A payment of at most this many events opens whole, every arrow labelled. */
-const SHORT_PAYMENT = 40;
 
 /** Events that carry a label on the timeline: a message sent, a state change, a timer, a violation. */
 function isMark(kind: number): boolean {
   return kind === EventKind.EvSend || kind === EventKind.EvTransition || kind === EventKind.EvViolation || kind === EventKind.EvTimer;
+}
+
+/** A timer firing, or a stale one ignored: an event that alone leaves a stretch of the payment idle. */
+export function isQuiet(kind: number): boolean {
+  return kind === EventKind.EvTimer || kind === EventKind.EvIgnored;
 }
 
 /** The pixels a fitted range spans: the plot without its margins (TimelineViewport.fit). */
@@ -130,6 +130,8 @@ interface WarpPlan {
   readonly pxPerBreak?: number;
   /** Use the whole plot, with no fit margin: the axis's own room before and after its end instants stands for it (rangeOf). */
   readonly whole?: boolean;
+  /** Fold stretches of timers alone into breaks, and give width only to stretches with other events (BreakOptions.content). */
+  readonly foldTimers?: boolean;
 }
 
 /**
@@ -144,6 +146,7 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
   const first = anchors[0] ?? 0;
   const last = anchors.at(-1) ?? 0;
   const marks = events.filter((s) => isMark(model.decoder.kind(s))).map((s) => model.timeOf(s));
+  const content = plan.foldTimers === true ? [...events.filter((s) => !isQuiet(model.decoder.kind(s))).map((s) => model.timeOf(s)), ...(plan.extra ?? [])].sort((a, b) => a - b) : undefined;
   return chooseBreaks(anchors, plan.whole === true ? plotPx : fittedPx(plotPx), {
     scale: readableScale(marks, READABLE_BIN_PX, READABLE_MARKS),
     keep: keptSpans(model, first, last),
@@ -152,6 +155,7 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
     crossings: plotPx < NARROW_PLOT_PX ? [] : crossingsOf(model, events[0] ?? 0, events.at(-1) ?? 0),
     minStretchPx: plan.minStretchPx,
     pxPerBreak: plan.pxPerBreak,
+    content,
   });
 }
 
@@ -167,32 +171,13 @@ function rangeOf(warp: TimeWarp, a: number, b: number, whole = false): ViewFit {
 }
 
 /**
- * The legible part of the payment's events from `from` to `to` (seqs) on
- * the axis `warp`: the whole stretch when it reads, else as much of it from
- * `from` as readableSpan allows.
- */
-function spanFrom(model: FitSource, warp: TimeWarp, events: readonly number[], from: number, to: number, plotPx: number): [number, number] {
-  const marks: number[] = [];
-  for (const s of events) {
-    if (s >= from && s <= to && isMark(model.decoder.kind(s))) marks.push(warp.u(model.timeOf(s)));
-  }
-  const whole = rangeOf(warp, model.timeOf(from), model.timeOf(to));
-  const start = Math.min(whole.from, warp.u(model.timeOf(from)));
-  const end = whole.to;
-  const span = readableSpan(marks, plotPx);
-  if (span === null) return [start, end];
-  if (span[1] < (marks.at(-1) ?? end)) return [warp.u(model.timeOf(from)), span[1]];
-  // The marks read: end on the last event (a delivery, a timer after the last mark) when the marks still read so.
-  const all = Math.max(end, span[1]);
-  const wide = densestWindow(marks, ((all - start) * READABLE_BIN_PX) / fittedPx(plotPx)) <= READABLE_MARKS;
-  return [start, wide ? all : span[1]];
-}
-
-/**
- * The whole payment, first event to last, however dense: what "Fit the
- * payment" shows. Long idle gaps are axis breaks, and each segment between
- * them is as wide as the events it holds ask. Null for a payment without
- * events.
+ * The view of a selected payment, on every screen: the whole payment, first
+ * event to last, however dense, so it opens whole and a link to any of its
+ * events opens with that event in view; "Fit the payment" shows the same.
+ * Long idle gaps, and stretches of timers alone, are axis breaks, and each
+ * segment that holds the payment's messages is as wide as the events it
+ * holds ask. `atNs`, the playhead's time, is never inside a break. Null for
+ * a payment without events.
  */
 export function wholeFit(model: FitSource, events: readonly number[], plotPx: number, atNs?: number): ViewFit | null {
   const first = events[0];
@@ -200,40 +185,9 @@ export function wholeFit(model: FitSource, events: readonly number[], plotPx: nu
   if (first === undefined || last === undefined) return null;
   const a = model.timeOf(first);
   const b = model.timeOf(last);
-  const extra = atNs !== undefined && atNs > a && atNs < b ? [atNs] : [];
-  const warp = warpFor(model, events, plotPx, { extra, weights: weightsOf(model, events) });
+  const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
+  const warp = warpFor(model, events, plotPx, { extra, weights: weightsOf(model, events), foldTimers: true });
   return rangeOf(warp, a, b);
-}
-
-/**
- * The view a selected payment opens on, for a plot `plotPx` wide: the
- * whole payment, with its long idle gaps compressed into axis breaks, when
- * it can be drawn legibly or the plot is a phone's; else its opening, as
- * long as readableSpan allows. When the playhead (`atSeq`, for a link to a
- * later event) lies beyond that opening, the range starts instead at the
- * payment's last labelled event at or before the playhead, so it opens
- * among its neighbours. `atNs`, the playhead's time, is never inside a
- * break. Null for a payment without events.
- */
-export function defaultFit(model: FitSource, events: readonly number[], plotPx: number, atSeq = 0, atNs?: number): ViewFit | null {
-  const first = events[0];
-  const last = events.at(-1);
-  if (first === undefined || last === undefined) return null;
-  // A phone, and a short payment on any screen, see the whole payment.
-  if (plotPx < NARROW_PLOT_PX || events.length <= SHORT_PAYMENT) return wholeFit(model, events, plotPx, atNs);
-  const a = model.timeOf(first);
-  const b = model.timeOf(last);
-  const extra = atNs !== undefined && atNs > a && atNs < b ? [atNs] : [];
-  const warp = warpFor(model, events, plotPx, { extra, weights: weightsOf(model, events) });
-  const opening = spanFrom(model, warp, events, first, last, plotPx);
-  if (atSeq < 1 || warp.u(model.timeOf(Math.min(atSeq, last))) <= opening[1]) return { warp, from: opening[0], to: opening[1] };
-  let from = first;
-  for (const s of events) {
-    if (s > atSeq) break;
-    if (isMark(model.decoder.kind(s))) from = s;
-  }
-  const [x, y] = spanFrom(model, warp, events, from, last, plotPx);
-  return { warp, from: x, to: y };
 }
 
 /**

@@ -3,7 +3,7 @@ import type { LoadedRun } from "../../engine/session/recorderSession.ts";
 import type { Store } from "../../engine/session/store.ts";
 import { density, type Density } from "../../engine/timeline/minimap.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
-import { formatTimeNs } from "../../engine/model/units.ts";
+import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
 import { ViolationMarker } from "../components/index.ts";
@@ -89,7 +89,7 @@ export function Scrubber({ run, seq, selectedTxn, theme, visible }: ScrubberProp
     };
   }, [run, selectedTxn, length, theme, visible]);
 
-  const time = seq >= 1 ? formatTimeNs(run.decoder.timeNs(seq)) : "start";
+  const time = seq >= 1 ? formatAxisPoint(run.decoder.timeNs(seq), run.model.endNs) : "start";
   return (
     <div className="space-y-1">
       <p className="flex flex-wrap justify-between gap-x-4 text-xs text-muted" data-testid="overview-caption">
