@@ -80,12 +80,14 @@ export function IconButton({ icon, label, shortcut, variant = "ghost", size = "m
 
 export interface TextButtonProps extends Omit<NativeProps, "className"> {
   readonly ref?: Ref<HTMLButtonElement>;
+  /** inline reads as the surrounding text (jumping to an event from a list); link reads as a link, for a secondary action inside a sentence. */
+  readonly variant?: "inline" | "link";
 }
 
-/** A button that reads as inline text, for jumping to an event from a list or table. */
-export function TextButton({ children, ref, ...rest }: TextButtonProps) {
+/** A button that reads as text: inline in a list or table, or as a link in a sentence. */
+export function TextButton({ children, ref, variant = "inline", ...rest }: TextButtonProps) {
   return (
-    <button ref={ref} type="button" className="ui-text-btn" {...rest}>
+    <button ref={ref} type="button" className="ui-text-btn" data-variant={variant === "link" ? "link" : undefined} {...rest}>
       {children}
     </button>
   );

@@ -33,10 +33,26 @@ export interface ViewFit {
   readonly warp: TimeWarp;
   readonly from: number;
   readonly to: number;
+  /**
+   * For a window of a busy payment (paymentFit): its first and last event,
+   * and the playhead times the window serves, from `since` up to but not
+   * including `until`. A playhead outside them asks for the next window.
+   */
+  readonly window?: PaymentWindow;
+}
+
+/** The part of a busy payment a view shows (ViewFit.window). */
+export interface PaymentWindow {
+  readonly first: number;
+  readonly last: number;
+  readonly since: number;
+  readonly until: number;
 }
 
 /** Below this many pixels of plot (a phone), a crossing's label runs along its arrow and a freeze-frame uses every pixel. */
 const NARROW_PLOT_PX = 400;
+/** Room on a phone's freeze-frame right of its last step, for the badges beside the violation's diamond. */
+const CHAIN_END_PX = 24;
 
 /** Events that carry a label on the timeline: a message sent, a state change, a timer, a violation. */
 function isMark(kind: number): boolean {
@@ -190,6 +206,118 @@ export function wholeFit(model: FitSource, events: readonly number[], plotPx: nu
   return rangeOf(warp, a, b);
 }
 
+/** A payment of at most this many events always opens whole (E4, E6). */
+export const SHORT_PAYMENT = 40;
+/**
+ * Pixels of label a pixel of plot holds when the labels sit beside their
+ * arrows, near their senders: under one, as a label keeps to its own lanes
+ * and clear of the other arrows. Measured on the bundled stories (the
+ * fewest arrows left unlabelled at every step, stories.layout.test.ts).
+ */
+const LABEL_PX_PER_PLOT_PX = 0.6;
+/** The least label room a window holds, so a phone's window is a whole burst. */
+const MIN_WINDOW_LABEL_PX = 480;
+/** How much a window's edges at idle gaps count against filling the room (windowOf). */
+const EDGE_WEIGHT = 0.25;
+/** What each message cut by a window's edge takes off that edge's worth (windowOf). */
+const CUT_WEIGHT = 0.5;
+
+/** The label pixels each of `seqs` asks for: a message, a state change, a deadline, a violation; a retry like the mark before it, none. */
+function labelDemands(model: FitSource, seqs: readonly number[]): number[] {
+  const d = model.decoder;
+  let last = "";
+  return seqs.map((s) => {
+    const kind = d.kind(s);
+    if (!isMark(kind)) return 0;
+    // Identical retries one after another are drawn as one arrow with a count (renderer, retryBursts).
+    const key = `${String(kind)}:${String(d.msg?.(s) ?? 0)}:${String(d.stateTo?.(s) ?? 0)}:${String(d.result?.(s) ?? 0)}`;
+    const repeat = key === last && kind !== EventKind.EvTransition;
+    last = key;
+    return repeat ? 0 : labelPx(model, s);
+  });
+}
+
+/** How much a window's edge at a gap `gap` long is worth, against the typical gap `usual`: 0 inside a burst, 1 at a long idle gap. */
+function edgeWorth(gap: number, usual: number): number {
+  return Math.max(0, Math.min(1, Math.log10(Math.max(1, gap) / Math.max(1, usual)) / 2));
+}
+
+/**
+ * The events of a busy payment the view shows around the playhead at time
+ * `atNs` (indices lo to hi, exclusive): of the runs of events that hold the
+ * playhead's event and ask for no more label room than the plot has, the
+ * one that best fills that room and starts and ends at long idle gaps that
+ * no message crosses, so a burst is never cut in two when a whole one
+ * fits. Null when the whole payment fits, or it has at most SHORT_PAYMENT
+ * events.
+ */
+function windowOf(model: FitSource, events: readonly number[], plotPx: number, atNs: number | undefined): { lo: number; hi: number } | null {
+  // A phone labels the few arrows nearest the playhead only, so its window is a burst, not what its labels fill.
+  const room = Math.max(plotPx * LABEL_PX_PER_PLOT_PX, MIN_WINDOW_LABEL_PX);
+  const ask = labelDemands(model, events);
+  const total = ask.reduce((x, y) => x + y, 0);
+  if (events.length <= SHORT_PAYMENT || total <= room) return null;
+  const n = events.length;
+  const t = (i: number) => model.timeOf(events[i] ?? 0);
+  const sum = [0];
+  for (const x of ask) sum.push((sum.at(-1) ?? 0) + x);
+  const gapAt = (i: number) => (i <= 0 || i >= n ? Infinity : t(i) - t(i - 1));
+  const sorted = events.slice(1).map((_, i) => gapAt(i + 1)).sort((x, y) => x - y);
+  const usual = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  // How many of the payment's messages a window's edge before event i cuts: each leaves an arrow without its sender.
+  const index = new Map(events.map((q, i) => [q, i]));
+  const cuts = new Array<number>(n + 2).fill(0);
+  for (const f of model.flights ?? []) {
+    const a = index.get(f.send);
+    const b = index.get(f.end) ?? (f.end > (events.at(-1) ?? 0) ? n - 1 : undefined);
+    if (a === undefined || b === undefined || b <= a) continue;
+    cuts[a + 1] = (cuts[a + 1] ?? 0) + 1;
+    cuts[b + 1] = (cuts[b + 1] ?? 0) - 1;
+  }
+  for (let i = 1; i <= n; i++) cuts[i] = (cuts[i] ?? 0) + (cuts[i - 1] ?? 0);
+  const edge = (i: number) => edgeWorth(gapAt(i), usual) - CUT_WEIGHT * (i <= 0 || i >= n ? 0 : (cuts[i] ?? 0));
+  // The playhead's event: the last of the payment at or before it.
+  let p = 0;
+  if (atNs !== undefined) while (p + 1 < n && t(p + 1) <= atNs) p++;
+  let best = { lo: p, hi: p + 1, score: -Infinity };
+  for (let lo = p; lo >= 0; lo--) {
+    for (let hi = p + 1; hi <= n; hi++) {
+      const used = (sum[hi] ?? 0) - (sum[lo] ?? 0);
+      if (used > room && hi > p + 1) break;
+      const score = Math.min(1, used / room) + EDGE_WEIGHT * (edge(lo) + edge(hi));
+      if (score > best.score) best = { lo, hi, score };
+    }
+    if ((sum[p + 1] ?? 0) - (sum[lo] ?? 0) > room) break;
+  }
+  return { lo: best.lo, hi: best.hi };
+}
+
+/**
+ * The view of a selected payment, as playback and links open it: the whole
+ * payment (wholeFit) when its labels fit the plot, else the window of it
+ * around the playhead (windowOf), on the same axis rules, with the rest of
+ * the payment counted in the edge notes. The playhead is always in view.
+ * The window says which playhead times it serves, so the next is fitted
+ * only when the playhead leaves it.
+ */
+export function paymentFit(model: FitSource, events: readonly number[], plotPx: number, atNs?: number): ViewFit | null {
+  const w = windowOf(model, events, plotPx, atNs);
+  if (w === null) return wholeFit(model, events, plotPx, atNs);
+  const part = events.slice(w.lo, w.hi);
+  const first = part[0];
+  const last = part.at(-1);
+  if (first === undefined || last === undefined) return null;
+  const next = events[w.hi];
+  const since = w.lo === 0 ? -Infinity : model.timeOf(first);
+  const until = next === undefined ? Infinity : model.timeOf(next);
+  // The playhead between the window's last event and the next one (another payment's event) stays in view.
+  const a = model.timeOf(first);
+  const b = atNs !== undefined && atNs >= a && atNs < until ? Math.max(model.timeOf(last), atNs) : model.timeOf(last);
+  const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
+  const warp = warpFor(model, part, plotPx, { extra, weights: weightsOf(model, part), foldTimers: true });
+  return { ...rangeOf(warp, a, b), window: { first, last, since, until } };
+}
+
 /**
  * The view of a freeze-frame: its chain (`chain`, seqs in order) from the
  * first step to the last. Long gaps between the payment's events there
@@ -208,5 +336,8 @@ export function chainFit(model: FitSource, chain: readonly number[], plotPx: num
   // On a phone the steps need every pixel: the room the axis keeps around its end instants is the only margin.
   const whole = plotPx < NARROW_PLOT_PX;
   const warp = warpFor(model, all, plotPx, { weights: weightsOf(model, chain), minStretchPx: 0, pxPerBreak: CHAIN_PX_PER_BREAK, whole });
-  return rangeOf(warp, model.timeOf(first), model.timeOf(last), whole);
+  const fit = rangeOf(warp, model.timeOf(first), model.timeOf(last), whole);
+  if (!whole) return fit;
+  // The last step is the violation, its badges around its diamond: on a phone they keep a badge's room to its right.
+  return { ...fit, to: fit.to + ((fit.to - fit.from) * CHAIN_END_PX) / Math.max(1, plotPx - CHAIN_END_PX) };
 }

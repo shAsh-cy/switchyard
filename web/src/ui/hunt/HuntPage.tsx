@@ -162,8 +162,8 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           </Button>
           <div id="hunt-details" className={details ? "" : "hidden md:block"}>
             <EngineNote state={engineStatus.state} kind={caps.kind} workers={caps.maxWorkers} bundled={bundled} profile={profile} />
-            <p id="hunt-profile-help" className="mt-2 text-sm text-muted">Fault profile {profile}: {profileDescriptions[profile].toLowerCase()}.</p>
-            <p className="mt-1 text-sm text-muted" data-testid="hunt-workload">
+            <p id="hunt-profile-help" className="mt-2 max-w-prose text-sm text-muted">Fault profile {profile}: {profileDescriptions[profile].toLowerCase()}.</p>
+            <p className="mt-1 max-w-prose text-sm text-muted" data-testid="hunt-workload">
               {workload === null
                 ? "Each seed runs the simulator's default workload."
                 : `Each seed runs the workload of the bundled story "${workload.story.title}": ${describeWorkload(workload.workload)}.`}
@@ -176,20 +176,20 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
               <p className="flex flex-wrap items-center gap-2">
                 <Chip tone="accent"><span className="num">{row.id}</span></Chip>
                 <span className="font-semibold">{row.title}</span>
-                {undetected(mutationTable, row) && <NotDetectedChip />}
               </p>
               <p className="mt-2 text-sm text-muted">{row.description}</p>
               <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                 <span className="text-muted">Should break</span>
                 {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
               </p>
-              <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">
-                {!mutationTable.measured
-                  ? "Not yet measured."
-                  : row.detected === 0
-                    ? `Not detected in ${String(row.searches)} measured searches.`
+              {/* An undetected mutation is marked once, under the picker, so this card does not repeat it. */}
+              {!undetected(mutationTable, row) && (
+                <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">
+                  {!mutationTable.measured
+                    ? "Not yet measured."
                     : `Measured: detected in ${String(row.detected)} of ${String(row.searches)} searches, a median of ${String(row.median_seeds ?? 0)} ${row.median_seeds === 1 ? "seed" : "seeds"} and ${formatMs(row.median_ms)}.`}
-              </p>
+                </p>
+              )}
             </Card>
           </div>
         )}

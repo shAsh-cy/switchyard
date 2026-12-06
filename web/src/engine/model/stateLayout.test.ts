@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "./stateDiagram.ts";
-import { LABEL_GAP, NUMBER_SIZE, WIDE_MIN_WIDTH, grow, labelWidth, narrowLayout, overlaps, segmentHitsRect, stateLayoutFor, wideLayout, type Point, type Rect, type StateLayout } from "./stateLayout.ts";
+import { LABEL_GAP, NUMBER_GAP, NUMBER_SIZE, WIDE_MIN_WIDTH, grow, labelWidth, narrowLayout, overlaps, segmentHitsRect, stateLayoutFor, wideLayout, type Point, type Rect, type StateLayout } from "./stateLayout.ts";
 
 function rectOf(l: StateLayout, state: number): Rect {
   const n = l.nodes.find((x) => x.state === state);
@@ -73,11 +73,14 @@ describe.each([
     }
   });
 
-  it("draws each label, or each number in a numbered drawing, in a box of its size", () => {
+  it("numbers every transition, with its label after the number unless the drawing is numbered only, in a box of their size", () => {
     l.edges.forEach((e, i) => {
       expect(e.n).toBe(i + 1);
-      expect(e.text).toBe(l.numbered ? String(e.n) : e.label);
-      expect(e.box.x2 - e.box.x1).toBeCloseTo(l.numbered ? NUMBER_SIZE : labelWidth(e.label, l.labelFont));
+      expect(e.text).toBe(l.numbered ? null : e.label);
+      expect(e.box.x2 - e.box.x1).toBeCloseTo(l.numbered ? NUMBER_SIZE : NUMBER_SIZE + NUMBER_GAP + labelWidth(e.label, l.labelFont));
+      // The number's circle starts the box; the label, when drawn, ends it.
+      expect(e.number.x - NUMBER_SIZE / 2).toBeCloseTo(e.box.x1);
+      if (e.labelAt !== null) expect(e.labelAt.x + labelWidth(e.label, l.labelFont) / 2).toBeCloseTo(e.box.x2);
     });
   });
 

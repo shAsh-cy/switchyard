@@ -21,12 +21,17 @@ const meterText: Record<string, [Tone, string]> = {
   unbalanced: ["violation", "Money not conserved"],
 };
 
+/**
+ * The Role column. The account's label already says payable or receivable
+ * ("bank1/payable"), so the role says only "settlement" and the column
+ * stays one word wide instead of wrapping.
+ */
 const roleText: Record<AccountRole, string> = {
   payer: "payer",
   payee: "payee",
   holds: "holds",
-  payable: "settlement payable",
-  receivable: "settlement receivable",
+  payable: "settlement",
+  receivable: "settlement",
 };
 
 export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
@@ -56,7 +61,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
             {mergeByAccount(payment).map((r) => (
               <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
                 <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
-                <td className="hidden py-0.5 pr-2 font-sans text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
+                <td className="hidden py-0.5 pr-2 font-sans whitespace-nowrap text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
                 <td className="py-0.5 text-right">{formatPaise(r.balance)}</td>
                 <td className="py-0.5 pl-3 text-right">{formatDelta(r.change)}</td>
               </tr>

@@ -105,3 +105,33 @@ and 390 px (338 x 318) in `stories.layout.test.ts`:
 On a phone the default view fits the whole selected payment, and an
 arrow's label may sit on its own line or over a break's zigzag, on an
 opaque pill, when the segments leave no room beside it.
+
+## Amended 2026-12-06
+
+The sixth review found the playhead line about 75 ms from its own badge in
+focus mode (the line was interpolated between the payment's events, the
+badge used the event's time), arrows cut at the window edge ending on a
+lane they never reach, step badges over the violation's diamond, and
+arbitrary tick values after breaks. Changes:
+
+- The playhead line, its badge, and in-flight dots take their x from one
+  mapping of the current event's time through the warp. A fit treats the
+  playhead's time as content, so the playhead never lies in a break.
+- A segment that holds only timers of the payment, and no message, goes
+  behind a break; segment width goes to segments with messages.
+- An arrow that leaves the window ends at the edge on a line aimed at its
+  target lane, with a note naming the target and its time.
+- Ticks are round values (1, 2, or 5 times a power of ten) per segment; a
+  segment where none fits has no tick. No tick label lies within 4 px of
+  the playhead's badge or of a break. Every time in the recorder (badge,
+  notes, captions, readout, event table) uses the axis unit.
+- Bursts of identical retries fold into one arrow with a count, except on
+  the freeze-frame chain and the narrated steps.
+
+Rule 7 now keeps at least three ticks, two on a canvas under 400 px wide.
+Rule 8 now asks for 2 px between badges, badges clear of the diamond's
+outline, and leaders of at most 16 px. The rules are also tested at the
+canvas sizes the app measures: 890 x 270 at 1366 px and 964 x 386 at
+1440 px. Rule 5 holds at every playback step at 1440 px; at 1366 px one
+arrow of the clean and recovery payments can fall into the "+1 unlabelled"
+note at some steps, a gap recorded in docs/STATUS.md.

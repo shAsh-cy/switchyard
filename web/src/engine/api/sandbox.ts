@@ -160,8 +160,13 @@ export class SandboxApi {
     }
   }
 
+  /** The call that creates a sandbox, to show before it is made. */
+  createSandboxCall(): ApiCall {
+    return { method: "POST", url: `${this.baseUrl}/v1/sandboxes`, headers: {} };
+  }
+
   createSandbox(signal?: AbortSignal): Promise<SandboxCreated> {
-    return this.send({ method: "POST", url: `${this.baseUrl}/v1/sandboxes`, headers: {} }, signal);
+    return this.send(this.createSandboxCall(), signal);
   }
 
   getAccount(apiKey: string, id: string, signal?: AbortSignal): Promise<Account> {

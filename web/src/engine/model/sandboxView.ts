@@ -1,4 +1,5 @@
 import { curlDisplay, curlFor, failed, type AccountSummary, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
+import { msgKindNames } from "../../gen/constants.ts";
 import { formatPaise } from "./units.ts";
 
 /**
@@ -6,7 +7,7 @@ import { formatPaise } from "./units.ts";
  * sequence, the curl log, and account labels. The API returns, per payment,
  * the switch's transitions with their time and cause (the message or timer
  * that caused each); it returns no record of the requests the switch sent,
- * so the sequence shows only what the switch received.
+ * so each reply's request is inferred from the reply's kind and marked so.
  */
 
 /** What caused a transition, parsed from its cause text ("ReserveReply RESERVED from bank1", "timer CreditDeadline"). */
@@ -25,26 +26,67 @@ export function parseCause(cause: string | undefined): Cause | null {
   return { kind: "other", label: text };
 }
 
+/** A request the switch must have sent for a reply to arrive: the API does not report it. */
+export interface InferredRequest {
+  /** The request's message name, "DebitReserve" for a ReserveReply. */
+  readonly label: string;
+  /** The lane the request went to: the reply's sender. */
+  readonly to: string;
+}
+
 export interface SequenceRow {
   readonly state: SwitchStateName;
-  /** Milliseconds since the payment was created. */
+  /** Milliseconds since the payment was created, to the microsecond. */
   readonly ms: number;
   readonly cause: Cause | null;
+  /** The request that the cause, a reply, answers. */
+  readonly inferred: InferredRequest | null;
 }
 
 export interface PaymentSequence {
   /** psp, switch, then the banks in name order. */
   readonly lanes: readonly string[];
   readonly rows: readonly SequenceRow[];
+  /** Whether every row has the same time, so a time column would say nothing. */
+  readonly sameTime: boolean;
 }
 
 const bankOf = (accounts: readonly AccountSummary[], id: string) => accounts.find((a) => a.id === id)?.bank;
 
+/** Message kind codes by name, from the generated table. */
+const kindByName = new Map(Object.entries(msgKindNames).map(([k, name]) => [name, Number(k)]));
+
+/**
+ * The request a reply answers. In the generated message kinds each reply's
+ * code is its request's code plus one (DebitReserve 20, ReserveReply 21).
+ */
+export function requestFor(cause: Cause | null): InferredRequest | null {
+  if (cause?.kind !== "message" || cause.from === "switch") return null;
+  const name = cause.label.split(/\s/, 1)[0] ?? "";
+  const kind = kindByName.get(name);
+  if (!name.endsWith("Reply") || kind === undefined) return null;
+  const request = msgKindNames[kind - 1];
+  return request === undefined || request.endsWith("Reply") ? null : { label: request, to: cause.from };
+}
+
+/**
+ * Milliseconds since the epoch, to the microsecond: the API writes six
+ * fractional digits, and Date.parse keeps only three.
+ */
+export function parseMicros(iso: string): number {
+  const frac = /\.(\d+)/.exec(iso)?.[1] ?? "";
+  return Date.parse(iso.replace(/\.\d+/, "")) + Number(`0.${frac === "" ? "0" : frac}`) * 1000;
+}
+
 /** The payment's transitions in time order, with the lanes they involve: the PSP, the switch, the payer's and payee's banks, and any other sender. */
 export function paymentSequence(p: Payment, accounts: readonly AccountSummary[]): PaymentSequence {
-  const created = Date.parse(p.created_at);
+  const created = parseMicros(p.created_at);
   const rows = p.transitions
-    .map((t, i) => ({ i, row: { state: t.state, ms: Math.max(0, Date.parse(t.at) - created), cause: parseCause(t.cause) } }))
+    .map((t, i) => {
+      const cause = parseCause(t.cause);
+      const ms = Math.round(Math.max(0, parseMicros(t.at) - created) * 1000) / 1000;
+      return { i, row: { state: t.state, ms, cause, inferred: requestFor(cause) } };
+    })
     .sort((a, b) => a.row.ms - b.row.ms || a.i - b.i)
     .map((x) => x.row);
   const banks = new Set<string>();
@@ -55,7 +97,8 @@ export function paymentSequence(p: Payment, accounts: readonly AccountSummary[])
   for (const r of rows) {
     if (r.cause?.kind === "message" && r.cause.from !== "psp" && r.cause.from !== "switch") banks.add(r.cause.from);
   }
-  return { lanes: ["psp", "switch", ...[...banks].sort()], rows };
+  const first = rows[0]?.ms;
+  return { lanes: ["psp", "switch", ...[...banks].sort()], rows, sameTime: rows.every((r) => r.ms === first) };
 }
 
 /** A timer's API name in the recorder's words: "CreditDeadline" is "credit deadline". */
@@ -63,9 +106,16 @@ export function timerWords(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 }
 
-/** "+0 ms", "+12 ms", "+2.00 s". */
+/** Offsets below this many ms are shown in microseconds; below ten ms, to a tenth of a ms. */
+const SUB_MS = 1;
+const TENTHS_BELOW_MS = 10;
+
+/** "+0 ms", "+412 µs", "+1.4 ms", "+12 ms", "+2.00 s": offsets under a millisecond are kept so that rows within one millisecond still differ. */
 export function formatOffset(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 1) return "+0 ms";
+  const us = Math.round(ms * 1000);
+  if (!Number.isFinite(ms) || us <= 0) return "+0 ms";
+  if (us < SUB_MS * 1000) return `+${String(us)} µs`;
+  if (ms < TENTHS_BELOW_MS) return `+${ms.toFixed(1)} ms`;
   return ms < 1000 ? `+${String(Math.round(ms))} ms` : `+${(ms / 1000).toFixed(2)} s`;
 }
 

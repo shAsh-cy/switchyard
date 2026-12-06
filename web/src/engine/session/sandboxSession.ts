@@ -3,6 +3,7 @@ import {
   SandboxApi,
   isTerminal,
   type AccountSummary,
+  type ApiCall,
   type FetchFn,
   type LoggedCall,
   type Payment,
@@ -122,6 +123,11 @@ export class SandboxSession {
 
   get baseUrl(): string | null {
     return this.api?.baseUrl ?? null;
+  }
+
+  /** The request that creating a sandbox sends, null when no server is configured. */
+  get createCall(): ApiCall | null {
+    return this.api?.createSandboxCall() ?? null;
   }
 
   private patch(p: Partial<SandboxState>): void {

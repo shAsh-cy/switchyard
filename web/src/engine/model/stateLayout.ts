@@ -5,12 +5,13 @@ import { diagramEdges, diagramNodes } from "./stateDiagram.ts";
  * Two drawings of the switch state machine for How it works, both in CSS
  * pixels so the SVG is drawn at its natural size and the text keeps its
  * font size: a wide one from the grid in stateDiagram.ts, and a narrow one
- * for phones that stacks the states over three columns and marks each
- * transition with its number instead of its label, since the labels do not
- * fit beside the lines at that width (the key under the drawing names
- * them). Every label or number sits beside its line, clear of every line,
- * state, and other label. A picture of docs/PROTOCOL.md section 4; nothing
- * decides anything from it.
+ * for phones that stacks the states over three columns. Both mark each
+ * transition with its number in a circle, the number of its line in the key
+ * under the drawing; the wide drawing also writes the label after the
+ * number, while the narrow one has no room for labels beside the lines and
+ * leaves them to the key. Every number and label sits beside its line, clear
+ * of every line, state, and other label. A picture of docs/PROTOCOL.md
+ * section 4; nothing decides anything from it.
  */
 
 export interface Point {
@@ -38,14 +39,17 @@ export interface LaidEdge {
   readonly label: string;
   /** The transition's number, from 1 in diagramEdges order. */
   readonly n: number;
-  /** What is drawn beside the line: the label, or the number in a numbered drawing. */
-  readonly text: string;
+  /** The label drawn after the number, or null in a numbered drawing, where only the key names the transition. */
+  readonly text: string | null;
   /** Where the arrow leaves the source box and meets the target box. */
   readonly p: Point;
   readonly q: Point;
-  /** The centre and box of what is drawn beside the line. */
+  /** The centre and box of what is drawn beside the line: the number, and the label after it. */
   readonly at: Point;
   readonly box: Rect;
+  /** The centre of the number's circle, and of the label when there is one. */
+  readonly number: Point;
+  readonly labelAt: Point | null;
 }
 
 export interface StateLayout {
@@ -57,7 +61,7 @@ export interface StateLayout {
   /** Font sizes in px: state names and transition labels (both monospace). */
   readonly nodeFont: number;
   readonly labelFont: number;
-  /** Each transition is drawn with its number in a circle, named in the key under the drawing. */
+  /** Each transition is drawn with its number only, named in the key under the drawing; otherwise with its number and label. */
   readonly numbered: boolean;
   readonly nodes: readonly LaidNode[];
   readonly edges: readonly LaidEdge[];
@@ -80,7 +84,7 @@ interface Spec {
   readonly centres: ReadonlyMap<number, Point>;
 }
 
-const WIDE = { pad: 16, col: 280, row: 140, nodeW: 158, nodeH: 40 } as const;
+const WIDE = { pad: 16, col: 300, row: 140, nodeW: 158, nodeH: 40 } as const;
 
 function wideSpec(): Spec {
   const centres = new Map<number, Point>();
@@ -171,6 +175,13 @@ export function labelWidth(text: string, font: number): number {
 
 /** The diameter of a transition's number circle, in px. */
 export const NUMBER_SIZE = 18;
+/** The space between a number's circle and the label after it, in px. */
+export const NUMBER_GAP = 2;
+
+/** The width of what is drawn beside a line: the number's circle, then the label when there is one. */
+export function markWidth(label: string | null, font: number): number {
+  return label === null ? NUMBER_SIZE : NUMBER_SIZE + NUMBER_GAP + labelWidth(label, font);
+}
 
 /**
  * Candidate label centres: beside the edge at several points along it, on
@@ -228,9 +239,9 @@ function place(spec: Spec): StateLayout {
   const laid = new Map<(typeof diagramEdges)[number], LaidEdge>();
   for (const { e, p, q } of order) {
     const n = diagramEdges.indexOf(e) + 1;
-    const text = spec.numbered ? String(n) : e.label;
-    const w = spec.numbered ? NUMBER_SIZE : labelWidth(text, spec.labelFont);
-    const h = spec.numbered ? NUMBER_SIZE : spec.labelFont + 4;
+    const text = spec.numbered ? null : e.label;
+    const w = markWidth(text, spec.labelFont);
+    const h = Math.max(NUMBER_SIZE, spec.labelFont + 4);
     let best: { at: Point; box: Rect; hits: number } | null = null;
     for (const c of candidates(p, q, w, h)) {
       const box = { x1: c.x - w / 2, y1: c.y - h / 2, x2: c.x + w / 2, y2: c.y + h / 2 };
@@ -240,7 +251,9 @@ function place(spec: Spec): StateLayout {
     }
     const chosen = best ?? { at: p, box: { x1: p.x, y1: p.y, x2: p.x, y2: p.y }, hits: 0 };
     placed.push(chosen.box);
-    laid.set(e, { from: e.from, to: e.to, label: e.label, n, text, p, q, at: chosen.at, box: chosen.box });
+    const number = { x: chosen.box.x1 + NUMBER_SIZE / 2, y: chosen.at.y };
+    const labelAt = text === null ? null : { x: chosen.box.x1 + NUMBER_SIZE + NUMBER_GAP + labelWidth(text, spec.labelFont) / 2, y: chosen.at.y };
+    laid.set(e, { from: e.from, to: e.to, label: e.label, n, text, p, q, at: chosen.at, box: chosen.box, number, labelAt });
   }
   const edges = diagramEdges.flatMap((e) => laid.get(e) ?? []);
   const height = Math.ceil(Math.max(...boxes.map((r) => r.y2), ...edges.map((e) => e.box.y2))) + 4;
