@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { bracketX } from "./Scrubber.tsx";
 
 describe("conservation meter", () => {
@@ -61,5 +61,13 @@ describe("overview window outline", () => {
     expect(bracketX({ from: 51, to: 100 }, 100, 400)).toEqual([200, 400]);
     const [a, b] = bracketX({ from: 10, to: 10 }, 100, 400);
     expect(b - a).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("withMinus", () => {
+  it("writes a negative amount with the minus sign and leaves others as they are", () => {
+    expect(withMinus("-4,925.91")).toBe("−4,925.91");
+    expect(withMinus("+4,925.91")).toBe("+4,925.91");
+    expect(withMinus("0.00")).toBe("0.00");
   });
 });
