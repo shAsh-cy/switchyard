@@ -154,6 +154,8 @@ const SUMMARY_GAP_PX = 48;
 const REPEAT_GAP_PX = 220;
 /** Identical retries whose sends (or firings) follow each other within this many pixels are one burst. */
 const RETRY_BURST_PX = 40;
+/** A chip's leader stops this far from the centre of its event's dot. */
+const CHIP_DOT_CLEAR = 5;
 /** Up to this many arrows in view, crowded arrow labels are given their places first in a few more layouts. */
 const FEW_ARROWS = 40;
 /** With few arrows, how many more times the labels are laid out to give crowded arrow labels room. */
@@ -168,6 +170,8 @@ const LEADER_END_PX = 6;
 const NEAR_PART_PX = 48;
 /** On a narrow plot only this many arrows nearest the playhead carry a label. */
 const NEAR_ARROWS = 3;
+/** On a narrow plot, the state chips (and, apart, the timers' labels) owed a place: the ones of the events nearest the playhead. */
+const NEAR_TEXTS = 2;
 /** Alpha of the selected payment's arrows that are not on a freeze-frame's chain. */
 const QUIET_ALPHA = 0.22;
 /** Lane roles shortened when the full text does not fit the gutter. */
@@ -333,6 +337,8 @@ interface Placing {
   readonly which: "violation" | "states" | "timers";
   /** Places for each arrow's label clear of the arrows, shared by the layouts of one frame. */
   readonly memo: Map<string, readonly Spot[]>;
+  /** State chips with no room over their dots, placed off them with a leader once the arrows have their labels. */
+  readonly later: (() => PlacedText | null)[];
 }
 
 /** A node-down or partition band in view. */
@@ -1394,7 +1400,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const memo = this.spotMemo.memo;
     // One layout of the labels; `first` are arrows whose labels go before the state chips.
     const layout = (first: ReadonlySet<number>) => {
-      const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states", memo };
+      const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states", memo, later: [] };
       const pass = (which: Placing["which"]) => (labelled ? this.placeEventTexts(g, v, m, events, { ...o, which }) : []);
       const violation = pass("violation");
       // On a narrow plot the arrows nearest the playhead go before the state chips.
@@ -1409,6 +1415,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         deadlines.push(...pass("timers"));
       }
       const notes = pre.noted.flatMap((a) => this.placeEndNotes(v, a, o));
+      for (const f of o.later) {
+        const t = f();
+        if (t !== null) states.push(t);
+      }
       const arrowTexts = {
         texts: [...pre.texts, ...rest.texts, ...notes],
         labels: pre.labels + rest.labels,
@@ -2141,6 +2151,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const font = `600 10px ${p.font}`;
     const pos = Math.floor(v.position);
     const order = events.filter((s) => this.wantsText(v, m, s, o)).sort((a, b) => rank(d.kind(a)) - rank(d.kind(b)) || Math.abs(a - pos) - Math.abs(b - pos) || a - b);
+    // On a narrow plot, as with the arrows, only the labels of the events nearest the playhead are owed: the others
+    // are placed where there is room, and one without room is not counted in a "+N unlabelled" note.
+    const owed = o.mode === "near" ? new Set(order.filter((q) => d.kind(q) !== EventKind.EvViolation).slice(0, NEAR_TEXTS)) : null;
     /** Chips placed, by lane: their event's time and seq, and their box, to keep their order in time. */
     const placed: { lane: number; t: number; seq: number; box: Box }[] = [];
     const inOrder = (lane: number, t: number, seq: number, b: Box) =>
@@ -2210,14 +2223,62 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const at = { x, y };
       const blocked = chip ? (b: Box) => o.avoid.onBreak(b) || o.avoid.crossesArrow(b, undefined, at) : (b: Box) => o.avoid.onLine(b) || o.avoid.crossesArrow(b, undefined, at);
       const box = o.placer.placeClear(candidates, blocked);
-      if (box === null) {
-        o.missed.push(x);
+      const miss = () => {
+        if (owed === null || kind === EventKind.EvViolation || owed.has(s)) o.missed.push(x);
+      };
+      const dim = this.alpha(v, s) < 1;
+      if (box === null && chip) {
+        // A chip with no room over its dot sits nearby in its lane with a leader to the dot, as an arrow's label
+        // does, once the arrows have their labels: an arrow's label goes first.
+        o.later.push(() => {
+          const off = this.chipLeaderSpot(g, { x, y }, w, band, o, blocked, (b) => inOrder(lane, t, s, b));
+          if (off === null) {
+            miss();
+            return null;
+          }
+          placed.push({ lane, t, seq: s, box: off.box });
+          return { box: off.box, text, color, dim, seq: s, border, bold, size: CHIP_FONT, leader: off.leader };
+        });
         continue;
       }
-      out.push({ box, text, color, dim: this.alpha(v, s) < 1, seq: s, border, bold, size: CHIP_FONT });
+      if (box === null) {
+        miss();
+        continue;
+      }
+      out.push({ box, text, color, dim, seq: s, border, bold, size: CHIP_FONT });
       if (chip) placed.push({ lane, t, seq: s, box });
     }
     return out;
+  }
+
+  /**
+   * A place for a state chip of width w off its dot `at`, inside its lane's
+   * band, nearest first: its leader, from the chip to just outside the dot,
+   * at most LEADER_MAX_PX long and across no arrow. Placed, or null.
+   */
+  private chipLeaderSpot(g: Geometry, at: { readonly x: number; readonly y: number }, w: number, band: Extent, o: Placing, blocked: (b: Box) => boolean, ordered: (b: Box) => boolean): { box: Box; leader: { x: number; y: number } } | null {
+    const spots: { box: Box; d: number }[] = [];
+    for (let y = band.top + 2; y + CHIP_H <= band.bottom - 2; y += 3) {
+      for (let x = at.x - w - LEADER_MAX_PX; x <= at.x + LEADER_MAX_PX; x += 4) {
+        const box = { x: clampInto(x, w, g.gutter + 2, g.right - 2), y, w, h: CHIP_H };
+        const near = nearestOnBox(box, at.x, at.y);
+        const d = Math.hypot(near.x - at.x, near.y - at.y);
+        if (d > CHIP_DOT_CLEAR + 2 && d <= LEADER_MAX_PX + CHIP_DOT_CLEAR) spots.push({ box, d });
+      }
+    }
+    spots.sort((a, b) => a.d - b.d);
+    for (const { box, d } of spots) {
+      if (!o.placer.fits(box) || !ordered(box) || blocked(box)) continue;
+      const near = nearestOnBox(box, at.x, at.y);
+      // The leader stops just outside the dot, where the event's own arrows leave it.
+      const k = CHIP_DOT_CLEAR / d;
+      const leader = { x: at.x + (near.x - at.x) * k, y: at.y + (near.y - at.y) * k };
+      const from = nearestOnBox(box, leader.x, leader.y);
+      if (o.avoid.lineCrosses({ x0: from.x, y0: from.y, x1: leader.x, y1: leader.y }, -1)) continue;
+      o.placer.block(box);
+      return { box, leader };
+    }
+    return null;
   }
 
   /**
