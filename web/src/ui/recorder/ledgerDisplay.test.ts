@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
+import { conservationNote, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { bracketX } from "./Scrubber.tsx";
 
 describe("conservation meter", () => {
@@ -69,5 +69,15 @@ describe("withMinus", () => {
     expect(withMinus("-4,925.91")).toBe("−4,925.91");
     expect(withMinus("+4,925.91")).toBe("+4,925.91");
     expect(withMinus("0.00")).toBe("0.00");
+  });
+});
+
+describe("conservationNote", () => {
+  it("says both lines must be zero once every payment is terminal, and which is not (design review 10, finding 22)", () => {
+    expect(conservationNote(5n, -5n, 2)).toBe("Both lines above must be zero once every payment is terminal (I7).");
+    expect(conservationNote(0n, 0n, 0)).toBe("Every payment is terminal, and both lines above are zero (I7).");
+    expect(conservationNote(5n, 0n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Customer money + holds − initial is not.");
+    expect(conservationNote(0n, 5n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Payables + receivables is not.");
+    expect(conservationNote(5n, -5n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Neither line is.");
   });
 });

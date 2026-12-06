@@ -7,7 +7,7 @@ import { invariantName } from "../../engine/model/describe.ts";
 import { afterText, type StoryStep } from "../../engine/narration/position.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
+import { conservationNote, DRIFT_LINE, GAP_LINE, inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { ConservationMeter } from "./ConservationMeter.tsx";
 
 export interface LedgerTabProps {
@@ -30,7 +30,8 @@ const meterText: Record<string, [Tone, string]> = {
 /**
  * The Role column. The account's label already says payable or receivable
  * ("bank1/payable"), so the role says only "settlement" and the column
- * stays one word wide instead of wrapping.
+ * stays one word wide instead of wrapping; in a narrow panel the role goes
+ * under the account.
  */
 const roleText: Record<AccountRole, string> = {
   payer: "payer",
@@ -51,29 +52,33 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
     <div className="space-y-4">
       <Conservation state={state} selectedTxn={selectedTxn} />
       {payment !== null && selectedTxn !== null && (
-        <table className="num w-full text-sm" data-testid="payment-ledger">
-          <caption className="mb-1 text-left font-sans text-sm font-semibold">
-            Accounts of txn {selectedTxn.toString()} {afterText(seq, step)}
-          </caption>
-          <thead>
-            <tr className="text-left text-xs text-muted">
-              <th scope="col" className="py-1 font-semibold">Account</th>
-              <th scope="col" className="hidden py-1 font-semibold sm:table-cell">Role</th>
-              <th scope="col" className="py-1 text-right font-semibold">Balance</th>
-              <th scope="col" className="py-1 pr-2 pl-3 text-right font-semibold" title="Moved by this payment so far">Change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {mergeByAccount(payment).map((r) => (
-              <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
-                <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted sm:hidden">{rolesText(r.roles, roleText)}</span></th>
-                <td className="hidden py-0.5 pr-2 font-sans whitespace-nowrap text-muted sm:table-cell">{rolesText(r.roles, roleText)}</td>
-                <td className="py-0.5 text-right">{withMinus(formatPaise(r.balance))}</td>
-                <td className="py-0.5 pr-2 pl-3 text-right">{withMinus(formatDelta(r.change))}</td>
+        // The Role column needs about 390 px with the 16 px padding kept on the right; in a narrower panel (beside
+        // the timeline, on a phone) each role goes under its account instead (design review 10, J8).
+        <div className="@container">
+          <table className="num w-full text-sm" data-testid="payment-ledger">
+            <caption className="mb-1 text-left font-sans text-sm font-semibold">
+              Accounts of txn {selectedTxn.toString()} {afterText(seq, step)}
+            </caption>
+            <thead>
+              <tr className="text-left text-xs text-muted">
+                <th scope="col" className="py-1 font-semibold">Account</th>
+                <th scope="col" className="hidden py-1 font-semibold @md:table-cell">Role</th>
+                <th scope="col" className="py-1 text-right font-semibold">Balance</th>
+                <th scope="col" className="py-1 pr-2 pl-3 text-right font-semibold" title="Moved by this payment so far">Change</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {mergeByAccount(payment).map((r) => (
+                <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
+                  <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted @md:hidden">{rolesText(r.roles, roleText)}</span></th>
+                  <td className="hidden py-0.5 pr-2 font-sans whitespace-nowrap text-muted @md:table-cell">{rolesText(r.roles, roleText)}</td>
+                  <td className="py-0.5 text-right">{withMinus(formatPaise(r.balance))}</td>
+                  <td className="py-0.5 pr-2 pl-3 text-right">{withMinus(formatDelta(r.change))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <div>
         {toggle !== null && (
@@ -137,14 +142,14 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
         <dt className="text-muted">Initial total</dt>
         <dd className="text-right">{formatPaise(s.initial)}</dd>
         {/* Short enough for one line beside a payment-sized change (design review 7, finding 21). */}
-        <dt className="text-muted">Customer money + holds − initial</dt>
-        <dd className="text-right" style={{ color: bad ? "var(--violation)" : undefined }}>{withMinus(formatDelta(s.customerDrift))}</dd>
-        <dt className="text-muted">Payables + receivables</dt>
-        <dd className="text-right">{withMinus(formatDelta(s.settlementGap))}</dd>
+        <dt className="text-muted">{DRIFT_LINE}</dt>
+        <dd className="text-right" style={{ color: bad && s.customerDrift !== 0n ? "var(--violation)" : undefined }}>{withMinus(formatDelta(s.customerDrift))}</dd>
+        <dt className="text-muted">{GAP_LINE}</dt>
+        <dd className="text-right" style={{ color: bad && s.settlementGap !== 0n ? "var(--violation)" : undefined }}>{withMinus(formatDelta(s.settlementGap))}</dd>
         <dt className="text-muted">Trial balance, all banks (I1)</dt>
         <dd className="text-right">{formatPaise(s.trialBalance)}</dd>
       </dl>
-      <p className="mt-1 text-xs text-muted">Both differences return to zero once every payment is terminal (I7).</p>
+      <p className="mt-1 text-xs text-muted" data-testid="conservation-note">{conservationNote(s.customerDrift, s.settlementGap, c.openPayments)}</p>
     </>
   );
   return alarm ? (

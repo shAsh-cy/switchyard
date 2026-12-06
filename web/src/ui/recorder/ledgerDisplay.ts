@@ -28,6 +28,23 @@ export function inFlightText(open: number): string {
   return open === 1 ? "1 payment still in flight" : `${open} payments still in flight`;
 }
 
+/** The conservation lines that must be zero once every payment is terminal (I7), as the ledger names them. */
+export const DRIFT_LINE = "Customer money + holds − initial";
+export const GAP_LINE = "Payables + receivables";
+
+/**
+ * The note under the conservation totals. It says that both lines must be
+ * zero once every payment is terminal (I7), and, when every payment is
+ * terminal and one is not zero, which one (design review 10, finding 22).
+ */
+export function conservationNote(drift: bigint, gap: bigint, open: number): string {
+  if (open > 0) return "Both lines above must be zero once every payment is terminal (I7).";
+  const off = [drift !== 0n ? DRIFT_LINE : null, gap !== 0n ? GAP_LINE : null].filter((s) => s !== null);
+  if (off.length === 0) return "Every payment is terminal, and both lines above are zero (I7).";
+  const which = off.length === 2 ? "Neither line is" : `${off[0] ?? ""} is not`;
+  return `Every payment is terminal, so both lines above must be zero (I7). ${which}.`;
+}
+
 /** A row of a payment's ledger: an account, the role it plays, and whether the current event posted to it. */
 interface RoleRow {
   readonly account: bigint;
