@@ -60,12 +60,12 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
                 {s.n}
               </span>
               <span className="min-w-0 flex-1">
-                <span className="sr-only">Step {s.n}: </span>
+                <span className="sr-only">Freeze-frame step {s.n}: </span>
                 {s.text}
               </span>
               {/* The event links sit in their own column, so a step's text never wraps for its link. */}
               <span className="shrink-0">
-                <TextButton aria-label={`Go to step ${s.n}, event ${s.seq}`} onClick={() => { onStep(s.seq); }} data-testid={`violation-step-${s.n}`}>
+                <TextButton aria-label={`Go to freeze-frame step ${s.n}, event ${s.seq}`} onClick={() => { onStep(s.seq); }} data-testid={`violation-step-${s.n}`}>
                   <span className="num whitespace-nowrap text-xs">event {s.seq}</span>
                 </TextButton>
               </span>

@@ -492,7 +492,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               <Card className="flex min-h-0 flex-1 flex-col gap-2">
                 <h2 className="text-sm font-semibold">
                   {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
-                  {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} steps</span>}
+                  {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
                 </h2>
                 {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
                 <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />

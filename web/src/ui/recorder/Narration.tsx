@@ -38,19 +38,20 @@ export interface CaptionBarProps {
   readonly txn: bigint | null;
   /**
    * The event at the playhead; when playback has moved past the caption's own
-   * event, the caption says it is the last story step and names its event.
+   * event, the caption names its own event and the playhead's.
    */
   readonly seq?: number;
 }
 
 /**
  * The caption at the playhead, with buttons that step the playhead through
- * the payment's story. The step count and the playhead's event are in the
- * one position readout under the timeline; between two steps the caption
- * says it lags the playhead and names its own event ("last story step,
- * event 7:", design review 7, F7), so it never reads as the event the
- * readout shows. On the step's own event it has no prefix. Every event number here is the same sequence number the
- * readout, the ledger, and the inspector show, written "event N".
+ * the payment's story. The story step count and the playhead's event are in
+ * the one position readout under the timeline; between two story steps the
+ * caption names its own event and the playhead's ("Narrating event 209
+ * (playhead at 217):", design review 8, finding 10), so it never reads as the
+ * event the readout shows. On the step's own event it has no prefix. Every
+ * event number here is the same sequence number the readout, the ledger, and
+ * the inspector show, written "event N".
  */
 export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarProps) {
   const c = captions[current];
@@ -59,7 +60,7 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
     <div className="flex items-center gap-2 rounded-sm bg-surface-2 px-2 py-1.5" data-testid="caption-bar">
       <IconButton
         icon="chevron-left"
-        label="Previous step of the story"
+        label="Previous story step"
         disabled={current <= 0}
         onClick={() => { onStep(current - 1); }}
         data-testid="caption-prev"
@@ -68,13 +69,13 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
         {txn === null ? (
           <span className="text-muted">Pick a payment to follow its story step by step.</span>
         ) : c === undefined ? (
-          <span className="text-muted">{n > 0 ? `Press play or Next step: ${n} steps in this payment's story.` : "This payment has no recorded steps."}</span>
+          <span className="text-muted">{n > 0 ? `Press play or Next story step: ${n} story steps in this payment.` : "This payment has no recorded story steps."}</span>
         ) : (
           <>
             <Mark tone={c.tone} />
             {seq !== undefined && seq !== c.seq && (
               <span className="num shrink-0 self-center text-xs text-muted" data-testid="caption-at">
-                last story step, event {c.seq}:
+                Narrating event {c.seq} (playhead at {seq}):
               </span>
             )}
             <span className="min-w-0">{c.text}</span>
@@ -83,7 +84,7 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
       </p>
       <IconButton
         icon="chevron-right"
-        label="Next step of the story"
+        label="Next story step"
         disabled={current >= n - 1}
         onClick={() => { onStep(current + 1); }}
         data-testid="caption-next"
@@ -138,7 +139,7 @@ function Steps({ captions, current, onStep, from = 0, to = captions.length }: Na
             <span className="num w-6 shrink-0 text-right text-xs leading-5 text-muted">{i + 1}</span>
             <span className="mt-1"><Mark tone={c.tone} /></span>
             <span className="min-w-0 flex-1">{c.text}</span>
-            <TextButton aria-label={`Go to step ${i + 1}, event ${c.seq}`} onClick={() => { onStep(i); }}>
+            <TextButton aria-label={`Go to story step ${i + 1}, event ${c.seq}`} onClick={() => { onStep(i); }}>
               <span className="num whitespace-nowrap text-xs">event {c.seq}</span>
             </TextButton>
           </li>

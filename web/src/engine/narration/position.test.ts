@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { flowWindow, positionText } from "./position.ts";
 
 describe("positionText", () => {
-  it("names the story step and the event at the playhead in one readout", () => {
-    expect(positionText(8, 49, { index: 1, count: 30 })).toBe("step 2 of 30, event 8");
+  it("names the event and the story step at the playhead in one readout, one word for each (design review 8, finding 10)", () => {
+    expect(positionText(8, 49, { index: 1, count: 30 })).toBe("event 8 of 49, story step 2 of 30");
   });
 
   it("says the playhead is before the first step", () => {
-    expect(positionText(0, 49, { index: -1, count: 30 })).toBe("before step 1 of 30, event 0");
+    expect(positionText(0, 49, { index: -1, count: 30 })).toBe("event 0 of 49, before story step 1 of 30");
   });
 
   it("counts the run's events without a payment or without steps", () => {
