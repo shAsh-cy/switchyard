@@ -12,18 +12,22 @@ export function overlaps(a: Box, b: Box, gap = 0): boolean {
 
 /** Width of a column of the placer's index, in pixels. */
 const COLUMN_PX = 32;
+/** Height of a row of the placer's index, in pixels: about one label. */
+const ROW_PX = 16;
+/** A cell's key is column * CELL_KEY + row, one key per cell for rows within half of it either side of 0 (8 million px). */
+const CELL_KEY = 2 ** 20;
 
 /**
  * Greedy label placement without overlaps. Callers offer candidate boxes in
  * order of preference; the first that fits inside the bounds and clear of
  * every box placed so far wins. Labels are placed in priority order, so the
  * most important ones claim space first. Boxes placed are indexed by the
- * columns of the plot they span, so a candidate is checked only against
- * boxes near it.
+ * cells (columns and rows) of the plot they span, so a candidate is checked
+ * only against boxes near it.
  */
 export class LabelPlacer {
   private readonly placed: Box[] = [];
-  private readonly columns = new Map<number, Box[]>();
+  private readonly cells = new Map<number, Box[]>();
   private readonly bounds: Box;
   private readonly gap: number;
   /** Extra room kept either side of each box placed (not of those blocked), so placed labels keep gap + apart from each other. */
@@ -35,18 +39,19 @@ export class LabelPlacer {
     this.apart = apart;
   }
 
-  /** The columns a box, widened by the gap, spans. */
-  private span(b: Box): [number, number] {
-    return [Math.floor((b.x - this.gap) / COLUMN_PX), Math.floor((b.x + b.w + this.gap) / COLUMN_PX)];
-  }
-
   private add(b: Box): void {
     this.placed.push(b);
-    const [lo, hi] = this.span(b);
-    for (let c = lo; c <= hi; c++) {
-      const list = this.columns.get(c);
-      if (list === undefined) this.columns.set(c, [b]);
-      else list.push(b);
+    // The cells the box, widened by the gap, spans.
+    const gap = this.gap;
+    const top = Math.floor((b.y - gap) / ROW_PX);
+    const bottom = Math.floor((b.y + b.h + gap) / ROW_PX);
+    for (let c = Math.floor((b.x - gap) / COLUMN_PX), hi = Math.floor((b.x + b.w + gap) / COLUMN_PX); c <= hi; c++) {
+      for (let r = top; r <= bottom; r++) {
+        const key = c * CELL_KEY + r;
+        const list = this.cells.get(key);
+        if (list === undefined) this.cells.set(key, [b]);
+        else list.push(b);
+      }
     }
   }
 
@@ -59,13 +64,60 @@ export class LabelPlacer {
   fits(b: Box, except: Box | null = null): boolean {
     const o = this.bounds;
     if (b.x < o.x || b.y < o.y || b.x + b.w > o.x + o.w || b.y + b.h > o.y + o.h) return false;
-    const [lo, hi] = this.span(b);
-    for (let c = lo; c <= hi; c++) {
-      for (const p of this.columns.get(c) ?? []) {
-        if (p !== except && overlaps(b, p, this.gap)) return false;
+    // Called for every candidate of every label, so it allocates nothing. Two boxes within the gap of each other
+    // share a cell: each is indexed in the cells it spans widened by the gap.
+    const gap = this.gap;
+    const top = Math.floor((b.y - gap) / ROW_PX);
+    const bottom = Math.floor((b.y + b.h + gap) / ROW_PX);
+    for (let c = Math.floor((b.x - gap) / COLUMN_PX), hi = Math.floor((b.x + b.w + gap) / COLUMN_PX); c <= hi; c++) {
+      for (let r = top; r <= bottom; r++) {
+        const list = this.cells.get(c * CELL_KEY + r);
+        if (list === undefined) continue;
+        for (const p of list) {
+          if (p !== except && overlaps(b, p, gap)) return false;
+        }
       }
     }
     return true;
+  }
+
+  /**
+   * fits for a search over many candidates inside `area`, while nothing is
+   * placed: the boxes placed or blocked near the area are looked up once,
+   * and the one that ruled out the last candidate is tried first, as
+   * neighbouring candidates overlap. A box outside the area is never fitted.
+   */
+  searcher(area: Box): (b: Box) => boolean {
+    const o = this.bounds;
+    const gap = this.gap;
+    const near = this.near(area);
+    return (b: Box) => {
+      if (b.x < area.x || b.y < area.y || b.x + b.w > area.x + area.w || b.y + b.h > area.y + area.h) return false;
+      if (b.x < o.x || b.y < o.y || b.x + b.w > o.x + o.w || b.y + b.h > o.y + o.h) return false;
+      for (let i = 0; i < near.length; i++) {
+        const p = near[i];
+        if (p === undefined || !overlaps(b, p, gap)) continue;
+        // To the front, for the next candidate.
+        near[i] = near[0] ?? p;
+        near[0] = p;
+        return false;
+      }
+      return true;
+    };
+  }
+
+  /** The boxes placed or blocked within the gap of `area`, each once: any that overlaps a box inside the area is one. */
+  private near(area: Box): Box[] {
+    const gap = this.gap;
+    const out = new Set<Box>();
+    const top = Math.floor((area.y - gap) / ROW_PX);
+    const bottom = Math.floor((area.y + area.h + gap) / ROW_PX);
+    for (let c = Math.floor((area.x - gap) / COLUMN_PX), hi = Math.floor((area.x + area.w + gap) / COLUMN_PX); c <= hi; c++) {
+      for (let r = top; r <= bottom; r++) {
+        for (const p of this.cells.get(c * CELL_KEY + r) ?? []) if (overlaps(area, p, gap)) out.add(p);
+      }
+    }
+    return [...out];
   }
 
   /** Adds a placed box, widened by `apart` on either side. */
@@ -155,29 +207,39 @@ export function entersBand(s: Segment, b: Box): boolean {
   return segmentHitsBox(s, { x: b.x + BAND_INSET_PX, y: b.y, w: b.w - 2 * BAND_INSET_PX, h: b.h });
 }
 
-/** Whether a segment passes through a box (Liang-Barsky clipping). */
+/**
+ * Whether a segment passes through a box (Liang-Barsky clipping). Label
+ * placement calls it for every candidate box against each arrow near it, so
+ * it allocates nothing and branches little: the part of the segment inside
+ * the box's sides is [t0, t1] of its length, empty when t0 > t1.
+ */
 export function segmentHitsBox(s: Segment, b: Box): boolean {
   const dx = s.x1 - s.x0;
   const dy = s.y1 - s.y0;
+  // How far inside each side the segment's start lies.
+  const left = s.x0 - b.x;
+  const right = b.x + b.w - s.x0;
+  const top = s.y0 - b.y;
+  const bottom = b.y + b.h - s.y0;
+  // A segment parallel to two sides misses the box when it lies outside either.
+  if ((dx === 0 && (left < 0 || right < 0)) || (dy === 0 && (top < 0 || bottom < 0))) return false;
   let t0 = 0;
   let t1 = 1;
-  const edges: readonly [number, number][] = [
-    [-dx, s.x0 - b.x],
-    [dx, b.x + b.w - s.x0],
-    [-dy, s.y0 - b.y],
-    [dy, b.y + b.h - s.y0],
-  ];
-  for (const [p, q] of edges) {
-    if (p === 0) {
-      if (q < 0) return false;
-      continue;
-    }
-    const r = q / p;
-    if (p < 0) t0 = Math.max(t0, r);
-    else t1 = Math.min(t1, r);
-    if (t0 > t1) return false;
+  if (dx > 0) {
+    t0 = Math.max(t0, left / -dx);
+    t1 = Math.min(t1, right / dx);
+  } else if (dx < 0) {
+    t1 = Math.min(t1, left / -dx);
+    t0 = Math.max(t0, right / dx);
   }
-  return true;
+  if (dy > 0) {
+    t0 = Math.max(t0, top / -dy);
+    t1 = Math.min(t1, bottom / dy);
+  } else if (dy < 0) {
+    t1 = Math.min(t1, top / -dy);
+    t0 = Math.max(t0, bottom / dy);
+  }
+  return !(t0 > t1);
 }
 
 /** A numbered badge at a point. */
@@ -407,6 +469,29 @@ export interface Gap {
   readonly from: { readonly x: number; readonly y: number };
   readonly to: { readonly x: number; readonly y: number };
   readonly length: number;
+}
+
+/**
+ * The length of boxToSegment's line, worked out the same way without
+ * building it: leader placement measures many boxes and keeps few.
+ */
+export function boxToSegmentLength(b: Box, s: Segment): number {
+  if (segmentHitsBox(s, b)) return 0;
+  const right = b.x + b.w;
+  const bottom = b.y + b.h;
+  const dx = s.x1 - s.x0;
+  const dy = s.y1 - s.y0;
+  const l2 = dx * dx + dy * dy;
+  // The box's corners to the segment, then the segment's ends to the box.
+  const corners = Math.min(pointToSegment(s, dx, dy, l2, b.x, b.y), pointToSegment(s, dx, dy, l2, right, b.y), pointToSegment(s, dx, dy, l2, b.x, bottom), pointToSegment(s, dx, dy, l2, right, bottom));
+  const ends = Math.min(Math.hypot(Math.max(b.x, Math.min(right, s.x0)) - s.x0, Math.max(b.y, Math.min(bottom, s.y0)) - s.y0), Math.hypot(Math.max(b.x, Math.min(right, s.x1)) - s.x1, Math.max(b.y, Math.min(bottom, s.y1)) - s.y1));
+  return Math.min(corners, ends);
+}
+
+/** The distance from (x, y) to its nearest point on segment s of extent (dx, dy) and squared length l2 (nearestOnSegment), with the same arithmetic. */
+function pointToSegment(s: Segment, dx: number, dy: number, l2: number, x: number, y: number): number {
+  const f = l2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - s.x0) * dx + (y - s.y0) * dy) / l2));
+  return Math.hypot(s.x0 + dx * f - x, s.y0 + dy * f - y);
 }
 
 /**

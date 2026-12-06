@@ -2,7 +2,7 @@ import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState } from "../../
 import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
-import { BADGE_GAP, LabelPlacer, diamondDistance, type Diamond, boxToSegment, clampInto, entersBand, nearestOnBox, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Gap, type Segment } from "./labels.ts";
+import { BADGE_GAP, LabelPlacer, diamondDistance, type Diamond, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
@@ -437,6 +437,16 @@ interface Spot {
   readonly leader?: { readonly x: number; readonly y: number };
 }
 
+/** The places for labels worked out for one scene, by the scene's key (CanvasTimelineRenderer.spotMemos). */
+interface SpotMemo {
+  readonly key: string;
+  readonly memo: Map<string, Iterable<Spot>>;
+  readonly chips: Map<string, ChipPlaces>;
+}
+
+/** How many scenes' label places are kept: a view and the one drawn between two of its frames, and a few more. */
+const SPOT_MEMOS = 4;
+
 /** Which labels a frame asks for (CanvasTimelineRenderer.labelMode). */
 type LabelMode = "all" | "near" | "chain";
 
@@ -451,7 +461,7 @@ interface Placing {
   /** Event labels: state chips and the violation, or timers. */
   readonly which: "violation" | "states" | "timers";
   /** Places for each arrow's label clear of the arrows, shared by the layouts of one frame. */
-  readonly memo: Map<string, readonly Spot[]>;
+  readonly memo: Map<string, Iterable<Spot>>;
   /** State chips with no room over their dots, placed off them with a leader once the arrows have their labels. */
   readonly later: (() => PlacedText | null)[];
   /** Notes at arrows' broken ends with no room in the arrows' lanes: they go to the row under the lanes. */
@@ -463,6 +473,98 @@ interface Placing {
    * segment and from its start (design review 9, H1 to H3), sits over the line rather than go unlabelled.
    */
   readonly head: Box | null;
+}
+
+/**
+ * A list worked out only as far as it is read, and kept for the next
+ * reader: each source gives its candidates, best first, and the test that
+ * keeps a candidate (as what it gives) or drops it (null). The sources are
+ * read in turn, the next only once those before it run out. Label places
+ * are searched this way: the first that fits is often near the front.
+ */
+class LazyList<C, T> implements Iterable<T> {
+  private readonly items: T[] = [];
+  private readonly sources: readonly (() => LazySource<C, T>)[];
+  private source = 0;
+  private current: LazySource<C, T> | null = null;
+  private next = 0;
+
+  constructor(sources: readonly (() => LazySource<C, T>)[]) {
+    this.sources = sources;
+  }
+
+  /** Works out items until there are more than i, or none are left: the item at i, or undefined. */
+  private at(i: number): T | undefined {
+    while (this.items.length <= i) {
+      if (this.current === null || this.next >= this.current.candidates.length) {
+        const make = this.sources[this.source];
+        if (make === undefined) return undefined;
+        this.source++;
+        this.current = make();
+        this.next = 0;
+        continue;
+      }
+      const c = this.current.candidates[this.next++];
+      const kept = c === undefined ? null : this.current.keep(c);
+      if (kept !== null) this.items.push(kept);
+    }
+    return this.items[i];
+  }
+
+  *[Symbol.iterator](): Iterator<T> {
+    for (let i = 0; ; i++) {
+      const s = this.at(i);
+      if (s === undefined) return;
+      yield s;
+    }
+  }
+}
+
+/** One source of a LazyList: candidates, best first, and the test that keeps one. */
+interface LazySource<C, T> {
+  readonly candidates: readonly C[];
+  readonly keep: (c: C) => T | null;
+}
+
+/**
+ * The places for a state chip of width w off its dot `at` (chipLeaderSpot),
+ * nearest first: its middle in its lane's band, inside [left, right], and
+ * between just clear of the dot and a leader's reach from it.
+ */
+function chipSpotsAround(at: { readonly x: number; readonly y: number }, w: number, band: Extent, left: number, right: number): ChipSpots {
+  const spots: { box: Box; d: number }[] = [];
+  // Its middle in its lane, as a chip over its dot (design review 8, G2).
+  for (let y = band.top - CHIP_H / 2 + 1; y + CHIP_H / 2 <= band.bottom - 1; y += 3) {
+    for (let x = at.x - w - LEADER_MAX_PX; x <= at.x + LEADER_MAX_PX; x += 4) {
+      const bx = clampInto(x, w, left, right);
+      // The distance from the dot to the box (nearestOnBox), without building the point.
+      const d = Math.hypot(Math.max(bx, Math.min(bx + w, at.x)) - at.x, Math.max(y, Math.min(y + CHIP_H, at.y)) - at.y);
+      if (d > CHIP_DOT_CLEAR + 2 && d <= LEADER_MAX_PX + CHIP_DOT_CLEAR) spots.push({ box: { x: bx, y, w, h: CHIP_H }, d });
+    }
+  }
+  spots.sort((a, b) => a.d - b.d);
+  if (spots.length === 0) return { spots, area: { x: 0, y: 0, w: 0, h: 0 } };
+  // The box that holds them all.
+  const x0 = Math.min(...spots.map((p) => p.box.x));
+  const y0 = Math.min(...spots.map((p) => p.box.y));
+  const x1 = Math.max(...spots.map((p) => p.box.x + p.box.w));
+  const y1 = Math.max(...spots.map((p) => p.box.y + p.box.h));
+  return { spots, area: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+}
+
+/** The places around a state chip's dot, nearest first, and the box that holds them. */
+interface ChipSpots {
+  readonly spots: readonly { readonly box: Box; readonly d: number }[];
+  readonly area: Box;
+}
+
+/**
+ * The places around a state chip's dot (ChipSpots), and for each one
+ * tested so far its leader when it is clear of the arrows and breaks, or
+ * null when it is not.
+ */
+interface ChipPlaces extends ChipSpots {
+  readonly clear: ({ readonly x: number; readonly y: number } | null | undefined)[];
 }
 
 /** A note at an arrow's broken end that goes to the row under the lanes: its text, and the x of the end. */
@@ -577,11 +679,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** The drawn parts of the arrows of the last frame. */
   private pieces: readonly Piece[] = [];
   /**
-   * The places clear of arrows and lines for each arrow's label, kept while
-   * what they depend on (the arrows, the glyphs, the breaks, the size) stays
-   * the same: playback moves only the playhead, so its frames reuse them.
+   * The places clear of arrows and lines for each arrow's label, and the
+   * places around each state chip's dot (chipLeaderSpot), for the last few
+   * scenes drawn, newest first: kept while what they depend on (the arrows,
+   * the glyphs, the breaks, the size) stays the same. Playback moves only
+   * the playhead, so its frames reuse them, and so does a view drawn again
+   * after another (a payment with and without the other traffic).
    */
-  private spotMemo: { readonly key: string; readonly memo: Map<string, readonly Spot[]> } | null = null;
+  private spotMemos: SpotMemo[] = [];
+  /** The places around each state chip's dot of the scene being drawn (spotMemos). */
+  private chipSpots = new Map<string, ChipPlaces>();
   /** The axis breaks drawn in the last frame, by canvas x. */
   private breakSpans: readonly { readonly x0: number; readonly x1: number }[] = [];
   /** Boxes of the glyphs of the last frame (events, arrowheads, crosses, clocks), which no label covers. */
@@ -625,7 +732,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // The places worked out for labels were sized with the old widths: kept, a label measured in the fallback face
     // would be drawn in the web font on a pill too narrow for it, and the arrows and crosses beside it would cut
     // its first and last letters (design review 7, finding 1).
-    this.spotMemo = null;
+    this.spotMemos = [];
     this.tickCache = null;
   }
 
@@ -1792,8 +1899,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // violation, state chips and deadlines, then the other arrows.
     const priority = this.priorityArrows(v, arrows);
     const spotKey = [this.width, this.height, mode, v.palette.font, events.length, events[0] ?? 0, events.at(-1) ?? 0, this.pieces.map((q) => `${String(q.send)}:${q.x0.toFixed(1)},${q.y0.toFixed(1)},${q.x1.toFixed(1)},${q.y1.toFixed(1)}`).join(";"), breaks.map((b) => `${b.x0.toFixed(1)}-${b.x1.toFixed(1)}`).join(";"), (marks ?? []).map((b) => `${b.x.toFixed(1)},${b.y.toFixed(1)}`).join(";")].join("|");
-    if (this.spotMemo?.key !== spotKey) this.spotMemo = { key: spotKey, memo: new Map() };
-    const memo = this.spotMemo.memo;
+    const kept = this.spotMemos.find((e) => e.key === spotKey) ?? { key: spotKey, memo: new Map<string, Iterable<Spot>>(), chips: new Map<string, ChipPlaces>() };
+    this.spotMemos = [kept, ...this.spotMemos.filter((e) => e !== kept)].slice(0, SPOT_MEMOS);
+    const memo = kept.memo;
+    this.chipSpots = kept.chips;
     // One layout of the labels; `first` are arrows whose labels go before the state chips.
     const layout = (first: ReadonlySet<number>) => {
       const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states", memo, later: [], rowNotes: [], noted: new Set(), head: headBox };
@@ -2535,7 +2644,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * clear of the arrows and lines are worked out once per frame (`memo`);
    * each layout only checks them against the labels placed so far.
    */
-  private placeArrowLabel(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer, avoid: Avoid, twin: (b: Box, text: string) => boolean, memo: Map<string, readonly Spot[]>, head: Box | null = null): PlacedText | null {
+  private placeArrowLabel(v: TimelineViewState, a: ArrowLabel, placer: LabelPlacer, avoid: Avoid, twin: (b: Box, text: string) => boolean, memo: Map<string, Iterable<Spot>>, head: Box | null = null): PlacedText | null {
     // The places off the arrow are worked out only when none beside it is free; over the playhead's line last.
     const passes = head === null ? ([[false, null], [true, null]] as const) : ([[false, null], [true, null], [false, head], [true, head]] as const);
     for (const [leader, except] of passes) {
@@ -2579,11 +2688,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     return { from, to };
   }
 
-  /** Places off arrow `a` with a leader: the short name, then the name alone. */
-  private leaderForms(v: TimelineViewState, a: ArrowLabel, avoid: Avoid): Spot[] {
+  /**
+   * Places off arrow `a` with a leader: the short name, then the name alone.
+   * Worked out as far as they are read (LazyList): the first that fits is
+   * usually near the front.
+   */
+  private leaderForms(v: TimelineViewState, a: ArrowLabel, avoid: Avoid): Iterable<Spot> {
     const font = `600 ${ARROW_FONT}px ${v.palette.font}`;
-    const forms = shorter(a);
-    return forms.flatMap((text) => this.leaderSpots(a, text, font, avoid, this.labelBlocked(a, avoid)));
+    // What the places depend on is read now, from this frame: only the search is put off.
+    const forms = shorter(a).map((text) => ({ text, w: this.textWidth(text, font) + ARROW_PILL_PAD, blocked: this.labelBlocked(a, avoid) }));
+    return new LazyList(forms.map(({ text, w, blocked }) => () => this.leaderSpots(a, text, w, avoid, blocked)));
   }
 
   /**
@@ -2636,12 +2750,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * of the arrow less its ends (where other arrows meet it at the same dot),
    * each with a leader to the arrow that crosses no other arrow.
    */
-  private leaderSpots(a: ArrowLabel, text: string, font: string, avoid: Avoid, blocked: (b: Box) => boolean): Spot[] {
+  private leaderSpots(a: ArrowLabel, text: string, w: number, avoid: Avoid, blocked: (b: Box) => boolean): LazySource<{ readonly box: Box; readonly length: number }, Spot> {
     const len = Math.hypot(a.x1 - a.x0, a.y1 - a.y0);
     const k = len > 4 * LEADER_END_PX ? LEADER_END_PX / len : 0.25;
     const inner: Segment = { x0: a.x0 + (a.x1 - a.x0) * k, y0: a.y0 + (a.y1 - a.y0) * k, x1: a.x1 - (a.x1 - a.x0) * k, y1: a.y1 - (a.y1 - a.y0) * k };
-    const w = this.textWidth(text, font) + ARROW_PILL_PAD;
-    const far: { box: Box; gap: Gap }[] = [];
+    const far: { box: Box; length: number }[] = [];
     const yLo = Math.min(inner.y0, inner.y1);
     const yHi = Math.max(inner.y0, inner.y1);
     // The x of the arrow at a height, clamped to its ends.
@@ -2656,18 +2769,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         const hi = Math.max(reachA, reachB) + LEADER_MAX_PX;
         for (let x = lo; x <= hi; x += 6) {
           const box = { x, y, w, h: LABEL_H };
-          const gap = boxToSegment(box, inner);
-          if (gap.length > 4 && gap.length <= LEADER_MAX_PX) far.push({ box, gap });
+          const length = boxToSegmentLength(box, inner);
+          if (length > 4 && length <= LEADER_MAX_PX) far.push({ box, length });
         }
       }
     }
-    far.sort((p, q) => p.gap.length - q.gap.length);
-    const out: Spot[] = [];
-    for (const { box, gap } of far) {
-      if (blocked(box) || avoid.lineCrosses({ x0: gap.from.x, y0: gap.from.y, x1: gap.to.x, y1: gap.to.y }, a.send)) continue;
-      out.push({ box, text, leader: gap.to });
-    }
-    return out;
+    far.sort((p, q) => p.length - q.length);
+    // A place is kept when it is not blocked and its leader crosses no other arrow: tested only when it is read.
+    const keep = ({ box }: { readonly box: Box }): Spot | null => {
+      if (blocked(box)) return null;
+      const gap = boxToSegment(box, inner);
+      return avoid.lineCrosses({ x0: gap.from.x, y0: gap.from.y, x1: gap.to.x, y1: gap.to.y }, a.send) ? null : { box, text, leader: gap.to };
+    };
+    return { candidates: far, keep };
   }
 
   /**
@@ -2696,7 +2810,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         for (const x of xs) {
           const b = { x: clampInto(x, w, left, right), y: p.y + dy, w, h: LABEL_H };
           // Within a leader's reach of its arrow, so the note reads as that arrow's.
-          const near = a.pieces.some((q) => boxToSegment(b, q).length <= LEADER_MAX_PX);
+          const near = a.pieces.some((q) => boxToSegmentLength(b, q) <= LEADER_MAX_PX);
           if (near && this.inBands(b, a.bands)) candidates.push(b);
         }
       }
@@ -2841,29 +2955,40 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * at most LEADER_MAX_PX long and across no arrow. Placed, or null.
    */
   private chipLeaderSpot(g: Geometry, at: { readonly x: number; readonly y: number }, w: number, band: Extent, o: Placing, blocked: (b: Box) => boolean, ordered: (b: Box) => boolean): { box: Box; leader: { x: number; y: number } } | null {
-    const spots: { box: Box; d: number }[] = [];
-    // Its middle in its lane, as a chip over its dot (design review 8, G2).
-    for (let y = band.top - CHIP_H / 2 + 1; y + CHIP_H / 2 <= band.bottom - 1; y += 3) {
-      for (let x = at.x - w - LEADER_MAX_PX; x <= at.x + LEADER_MAX_PX; x += 4) {
-        const box = { x: clampInto(x, w, g.gutter + 2, g.right - 2), y, w, h: CHIP_H };
-        const near = nearestOnBox(box, at.x, at.y);
-        const d = Math.hypot(near.x - at.x, near.y - at.y);
-        if (d > CHIP_DOT_CLEAR + 2 && d <= LEADER_MAX_PX + CHIP_DOT_CLEAR) spots.push({ box, d });
-      }
+    const key = `${String(at.x)},${String(at.y)},${String(w)},${String(band.top)},${String(band.bottom)},${String(g.gutter)},${String(g.right)}`;
+    let places = this.chipSpots.get(key);
+    if (places === undefined) {
+      places = { ...chipSpotsAround(at, w, band, g.gutter + 2, g.right - 2), clear: [] };
+      this.chipSpots.set(key, places);
     }
-    spots.sort((a, b) => a.d - b.d);
-    for (const { box, d } of spots) {
-      if (!o.placer.fits(box) || !ordered(box) || blocked(box)) continue;
-      const near = nearestOnBox(box, at.x, at.y);
-      // The leader stops just outside the dot, where the event's own arrows leave it.
-      const k = CHIP_DOT_CLEAR / d;
-      const leader = { x: at.x + (near.x - at.x) * k, y: at.y + (near.y - at.y) * k };
-      const from = nearestOnBox(box, leader.x, leader.y);
-      if (o.avoid.lineCrosses({ x0: from.x, y0: from.y, x1: leader.x, y1: leader.y }, -1)) continue;
-      o.placer.block(box);
-      return { box, leader };
+    // Neighbouring places overlap: one placed label rules out many of them (LabelPlacer.searcher).
+    const fits = o.placer.searcher(places.area);
+    const { spots, clear } = places;
+    for (let i = 0; i < spots.length; i++) {
+      const spot = spots[i];
+      if (spot === undefined || !fits(spot.box) || !ordered(spot.box)) continue;
+      // Whether a place is clear of the arrows and breaks depends on the scene only, not on the labels placed: each
+      // layout of the frame, and the frames that reuse its places (spotMemos), test it once.
+      let leader = clear[i];
+      if (leader === undefined) {
+        leader = blocked(spot.box) ? null : this.chipLeader(spot, at, o.avoid);
+        clear[i] = leader;
+      }
+      if (leader === null) continue;
+      o.placer.block(spot.box);
+      return { box: spot.box, leader };
     }
     return null;
+  }
+
+  /** The leader from a chip's place to just outside its dot `at`, or null when it crosses an arrow. */
+  private chipLeader({ box, d }: { readonly box: Box; readonly d: number }, at: { readonly x: number; readonly y: number }, avoid: Avoid): { x: number; y: number } | null {
+    const near = nearestOnBox(box, at.x, at.y);
+    // The leader stops just outside the dot, where the event's own arrows leave it.
+    const k = CHIP_DOT_CLEAR / d;
+    const leader = { x: at.x + (near.x - at.x) * k, y: at.y + (near.y - at.y) * k };
+    const from = nearestOnBox(box, leader.x, leader.y);
+    return avoid.lineCrosses({ x0: from.x, y0: from.y, x1: leader.x, y1: leader.y }, -1) ? null : leader;
   }
 
   /**
