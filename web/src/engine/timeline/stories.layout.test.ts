@@ -11,7 +11,7 @@ import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { chainFit, isQuiet, onLanes, wholeFit, type ViewFit } from "./fit.ts";
 import { formatAxisPoint } from "./axis.ts";
-import { boxToSegment, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
+import { boxToSegment, diamondDistance, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
 import { TimelineModel } from "./model.ts";
 import { CanvasTimelineRenderer, gutterFor, noteHeightFor, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { TimelineViewport } from "./viewport.ts";
@@ -38,7 +38,9 @@ import { TimelineViewport } from "./viewport.ts";
 //     delivery, with its label when rule 5 asks for one (in a freeze-frame,
 //     the payment's other messages are faint context, unlabelled).
 //  7. The ruler keeps at least three labelled ticks, none repeated.
-//  8. Step badges keep clear of each other and of the violation's diamond.
+//  8. Step badges keep 2 px clear of each other and of the violation's
+//     diamond (measured from its outline), which is drawn over them; a badge
+//     set apart from its event has a leader at most 16 px long.
 //  9. The playhead's line, its time label, and the dots of the messages in
 //     flight read one time through one axis: the line is at the x of the time
 //     its label reads, the current event's own, and each dot lies on its
@@ -280,12 +282,25 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     }
   }
   expectRoundTicks(r, v, size, where);
-  // 8. Badges clear of each other and of the violation's diamond.
-  const box = (x: { x: number; y: number }): Box => ({ x: x.x - BADGE_R, y: x.y - BADGE_R, w: 2 * BADGE_R, h: 2 * BADGE_R });
+  // 8. Badges (with their 1 px halo) 2 px clear of each other and of the violation's diamond, inside the plot, and
+  // a badge set apart from its event has a leader at most 16 px long (E3).
+  const outer = BADGE_R + 1;
   const violations = l.events.filter((q) => l.d.kind(q) === EventKind.EvViolation).map((q) => dot(l, v, size, q));
   r.stepBadges.forEach((p, i) => {
-    for (const q of r.stepBadges.slice(i + 1)) expect(overlaps(box(p), box(q)), `badges ${String(p.n)} and ${String(q.n)} ${where}`).toBe(false);
-    for (const d of violations) expect(overlaps(box(p), { x: d.x - 9, y: d.y - 9, w: 18, h: 18 }), `badge ${String(p.n)} on the violation ${where}`).toBe(false);
+    for (const q of r.stepBadges.slice(i + 1)) {
+      const gap = Math.hypot(p.x - q.x, p.y - q.y) - 2 * outer;
+      expect(gap, `badges ${String(p.n)} and ${String(q.n)} ${where}`).toBeGreaterThanOrEqual(2 - 0.01);
+    }
+    for (const d of violations) {
+      const gap = diamondDistance({ x: d.x, y: d.y, r: 9 }, p.x, p.y) - outer;
+      expect(gap, `badge ${String(p.n)} on the violation ${where}`).toBeGreaterThanOrEqual(2 - 0.01);
+    }
+    expect(p.x - outer, `badge ${String(p.n)} ${where}`).toBeGreaterThanOrEqual(left);
+    expect(p.x + outer, `badge ${String(p.n)} ${where}`).toBeLessThanOrEqual(size.width - RIGHT_PAD);
+    if (p.ax !== undefined && p.ay !== undefined) {
+      const leader = Math.hypot(p.ax - p.x, p.ay - p.y) - BADGE_R;
+      expect(leader, `leader of badge ${String(p.n)} ${where}`).toBeLessThanOrEqual(16 + 0.01);
+    }
   });
 }
 

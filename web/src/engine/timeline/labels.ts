@@ -169,6 +169,30 @@ export interface Badge {
 
 /** How far above its lane a callout row of badges sits, beyond the badge radius. */
 const CALLOUT_RISE = 4;
+/** Badges keep this gap from each other and from what they must not cover. */
+export const BADGE_GAP = 2;
+/** The longest leader line from a badge's rim to its event. */
+export const BADGE_LEADER_MAX = 16;
+/** Points closer than this along a lane are one point: their badges fan out around it. */
+const FAN_SPAN = 4;
+
+/** A violation's diamond: its centre and its half-diagonal. */
+export interface Diamond {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+}
+
+/** The distance from (x, y) to a diamond (0 inside it). */
+export function diamondDistance(d: Diamond, x: number, y: number): number {
+  const ax = Math.abs(x - d.x);
+  const ay = Math.abs(y - d.y);
+  if (ax + ay <= d.r) return 0;
+  // Beyond a vertex the nearest point is the vertex; else it lies on an edge.
+  if (ax - ay >= d.r) return Math.hypot(ax - d.r, ay);
+  if (ay - ax >= d.r) return Math.hypot(ax, ay - d.r);
+  return (ax + ay - d.r) / Math.SQRT2;
+}
 
 interface BadgeGroup {
   readonly y: number;
@@ -178,18 +202,23 @@ interface BadgeGroup {
 }
 
 /**
- * Places round badges of radius r for points that are numbered in causal
- * order. A badge alone on its point, clear of every obstacle, stays on it.
- * Badges whose points sit closer than one badge apart on the same lane, or a
- * badge on an obstacle (the violation's diamond), move to a callout row just
- * above the lane (below it, or moved along, when that row meets an obstacle):
- * in numeric order left to right, centred over their points,
- * inside [minX, maxX], each with its point kept as (ax, ay) for a leader
- * line. Rows that would touch merge, so the order holds across them.
+ * Places round badges of outer radius r (with their halo) for points that
+ * are numbered in causal order, BADGE_GAP apart from each other, from the
+ * `obstacles`, and from the `diamonds`. A badge alone on its point, clear of
+ * them, stays on it. Badges whose points are one point (within FAN_SPAN)
+ * fan out around it on a ring, in numeric order left to right, above it
+ * first, each with a leader at most BADGE_LEADER_MAX long. Badges whose
+ * points sit closer than one badge apart along the lane, or a badge on an
+ * obstacle that no ring spot clears, move to a callout row just above the
+ * lane (below it, or moved along, when that row meets an obstacle): in
+ * numeric order left to right, centred over their points, inside
+ * [minX, maxX], each with its point kept as (ax, ay) for a leader line. Rows
+ * that would touch merge, so the order holds across them.
  */
-export function layoutBadges(points: readonly Badge[], r: number, obstacles: readonly Box[], minX: number, maxX: number): Badge[] {
-  const step = 2 * r + 2;
+export function layoutBadges(points: readonly Badge[], r: number, obstacles: readonly Box[], minX: number, maxX: number, diamonds: readonly Diamond[] = []): Badge[] {
+  const step = 2 * r + BADGE_GAP;
   const box = (x: number, y: number): Box => ({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
+  const free = (x: number, y: number) => !obstacles.some((o) => overlaps(box(x, y), o, BADGE_GAP)) && !diamonds.some((d) => diamondDistance(d, x, y) < r + BADGE_GAP);
   const sorted = [...points].sort((a, b) => a.n - b.n);
   // Group by lane, then merge neighbours closer than one badge.
   const lanes = new Map<number, Badge[]>();
@@ -209,13 +238,37 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
       else groups.push({ y, members: [p], centre: p.x });
     }
     for (const g of groups) g.centre = g.members.reduce((s, m) => s + m.x, 0) / g.members.length;
-    const callout = (g: BadgeGroup) => g.members.length > 1 || obstacles.some((o) => overlaps(box(g.members[0]?.x ?? 0, y), o));
+    const callout = (g: BadgeGroup) => g.members.length > 1 || !free(g.members[0]?.x ?? 0, y);
+    // Badges of one point fan out around it, clear of each other and of what is already placed.
+    const fanned = (g: BadgeGroup): Badge[] | null => {
+      const xs = g.members.map((m) => m.x);
+      if (Math.max(...xs) - Math.min(...xs) > FAN_SPAN || g.members.length > 6) return null;
+      const members = [...g.members].sort((a, b) => a.n - b.n);
+      const ring = BADGE_LEADER_MAX + r - 1 - FAN_SPAN / 2;
+      const k = members.length;
+      // Slots 60 degrees apart (so neighbours keep their gap), centred above the point, else below it, else around it.
+      const arcs = [-90, 90].flatMap((mid) => [0, -30, 30].map((turn) => Array.from({ length: k }, (_, i) => mid + turn + (i - (k - 1) / 2) * 60 * (mid < 0 ? 1 : -1))));
+      for (const angles of arcs) {
+        const spots = angles.map((a) => ({ x: g.centre + ring * Math.cos((a * Math.PI) / 180), y: y + ring * Math.sin((a * Math.PI) / 180) }));
+        const clear = spots.every((p) => p.x >= minX + r && p.x <= maxX - r && free(p.x, p.y) && !out.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 2 * r + BADGE_GAP));
+        if (!clear) continue;
+        // Left to right in numeric order.
+        const byX = [...spots].sort((a, b) => a.x - b.x || a.y - b.y);
+        return members.map((m, i) => ({ x: byX[i]?.x ?? m.x, y: byX[i]?.y ?? y, n: m.n, ax: m.x, ay: y }));
+      }
+      return null;
+    };
     // Rows of callouts: merge while two rows would overlap.
     const rows: BadgeGroup[] = [];
     for (const g of groups) {
       if (!callout(g)) {
         const m = g.members[0];
         if (m !== undefined) out.push({ x: Math.max(minX + r, Math.min(maxX - r, m.x)), y, n: m.n });
+        continue;
+      }
+      const fan = fanned(g);
+      if (fan !== null) {
+        out.push(...fan);
         continue;
       }
       rows.push(g);
@@ -240,7 +293,7 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
         for (const shift of [0, step, -step, 2 * step, -2 * step, 3 * step, -3 * step]) {
           const l = at(shift);
           const yy = y + rise * (2 * r + CALLOUT_RISE);
-          if (members.every((_, i) => !obstacles.some((o) => overlaps(box(l + r + i * step, yy), o)))) {
+          if (members.every((_, i) => free(l + r + i * step, yy))) {
             left = l;
             ry = yy;
             break search;
@@ -262,26 +315,29 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
  * foreign line crosses it, it lies inside `bounds`, and it keeps off every
  * other badge. A badge with no clear spot stays where it is.
  */
-export function moveOffLines(badges: readonly Badge[], r: number, crossed: (b: Box, n: number) => boolean, bounds: Box): Badge[] {
+export function moveOffLines(badges: readonly Badge[], r: number, crossed: (b: Box, n: number) => boolean, bounds: Box, diamonds: readonly Diamond[] = []): Badge[] {
   const out = [...badges];
   const box = (x: number, y: number): Box => ({ x: x - r, y: y - r, w: 2 * r, h: 2 * r });
-  const d = 2 * r + 6;
+  // Around the point, as far as a leader of BADGE_LEADER_MAX reaches (from the badge's drawn rim, r - 1).
+  const d = BADGE_LEADER_MAX + r - 1;
+  const q = d / Math.SQRT2;
   const offsets: readonly (readonly [number, number])[] = [
     [0, -d],
     [0, d],
-    [-d, -d],
-    [d, -d],
-    [-d, d],
-    [d, d],
-    [-d - 4, 0],
-    [d + 4, 0],
+    [-q, -q],
+    [q, -q],
+    [-q, q],
+    [q, q],
+    [-d, 0],
+    [d, 0],
   ];
   out.forEach((b, i) => {
     if (b.ax !== undefined || !crossed(box(b.x, b.y), b.n)) return;
     for (const [dx, dy] of offsets) {
       const c = box(b.x + dx, b.y + dy);
       if (c.x < bounds.x || c.y < bounds.y || c.x + c.w > bounds.x + bounds.w || c.y + c.h > bounds.y + bounds.h) continue;
-      if (crossed(c, b.n) || out.some((o, j) => j !== i && overlaps(c, box(o.x, o.y), 2))) continue;
+      if (crossed(c, b.n) || out.some((o, j) => j !== i && Math.hypot(o.x - b.x - dx, o.y - b.y - dy) < 2 * r + BADGE_GAP)) continue;
+      if (diamonds.some((dm) => diamondDistance(dm, b.x + dx, b.y + dy) < r + BADGE_GAP)) continue;
       out[i] = { x: b.x + dx, y: b.y + dy, n: b.n, ax: b.x, ay: b.y };
       return;
     }

@@ -2,7 +2,7 @@ import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState } from "../../
 import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
-import { LabelPlacer, boxToSegment, clampInto, nearestOnBox, clusterXs, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Gap, type Segment } from "./labels.ts";
+import { BADGE_GAP, LabelPlacer, diamondDistance, type Diamond, boxToSegment, clampInto, nearestOnBox, clusterXs, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Gap, type Segment } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
@@ -117,6 +117,8 @@ const BACKGROUND_HEADS = 2000;
 const SEGMENT_BUDGET = 300;
 /** Radius of a freeze-frame step badge. */
 const BADGE_R = 8;
+/** Half-diagonal of the violation's diamond. */
+const VIOLATION_R = 9;
 /** Height of one tooth of an axis break's zigzag edge, and how far a tooth reaches either side of its edge's line. */
 const ZIGZAG = 6;
 const ZIGZAG_HALF = 3;
@@ -402,6 +404,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private tickTexts: readonly string[] = [];
   private tickPlaces: readonly { readonly label: string; readonly box: Box; readonly ns: number }[] = [];
   private headBox: Box | null = null;
+  /** The violation diamonds drawn in this frame, drawn again over the step badges. */
+  private diamonds: { readonly x: number; readonly y: number }[] = [];
   private tickUnderHead = 0;
   /** Lost and delayed messages' glyphs drawn in the last frame, at their centres. */
   private faultMarks: { readonly send: number; readonly x: number; readonly y: number }[] = [];
@@ -2188,6 +2192,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * unlabelled ticks.
    */
   private drawEventGlyphs(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], mode: LabelMode, marks: Box[] | null): number {
+    this.diamonds = [];
     const ctx = this.ctx;
     const p = v.palette;
     const d = m.decoder;
@@ -2271,13 +2276,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         ctx.moveTo(x, RULER);
         ctx.lineTo(x, this.height);
         ctx.stroke();
-        diamond(ctx, x, y, 9, p.violation);
-        ctx.fillStyle = p.bg;
-        ctx.font = `700 11px ${p.font}`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText("!", x, y + 0.5);
-        ctx.textAlign = "left";
+        this.violationGlyph(p, x, y);
+        this.diamonds.push({ x, y });
         break;
       case EventKind.EvCrash:
       case EventKind.EvRestart:
@@ -2343,11 +2343,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const d = m.decoder;
     const points: Badge[] = [];
     const onArrows: Badge[] = [];
-    const diamonds: Box[] = [];
+    const diamonds: Diamond[] = [];
+    // A badge's halo reaches a pixel beyond its fill.
+    const outer = BADGE_R + 1;
     const seqOf = new Map<number, number>();
     const bySend = new Map(arrows.map((a) => [a.send, a]));
     const byEnd = new Map(arrows.map((a) => [a.end, a]));
-    const box = (x: number, y: number): Box => ({ x: x - BADGE_R, y: y - BADGE_R, w: 2 * BADGE_R, h: 2 * BADGE_R });
+    const box = (x: number, y: number): Box => ({ x: x - outer, y: y - outer, w: 2 * outer, h: 2 * outer });
     const steps = [...v.steps].sort((a, b) => a[1] - b[1]);
     // The violation's diamonds first, so no badge on an arrow covers one.
     for (const [seq] of steps) {
@@ -2356,7 +2358,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (lane === null) continue;
       const x = this.x(g, m.timeOf(seq));
       const y = this.laneY(g, lane);
-      diamonds.push({ x: x - 9, y: y - 9, w: 18, h: 18 });
+      diamonds.push({ x, y, r: VIOLATION_R });
     }
     for (const [seq, n] of steps) {
       if (seq < 1 || seq > m.length) continue;
@@ -2365,7 +2367,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const own = kind === EventKind.EvSend ? bySend.get(seq) : kind === EventKind.EvDeliver || kind === EventKind.EvDrop ? byEnd.get(seq) : undefined;
       const piece = kind === EventKind.EvSend ? own?.pieces[0] : own?.pieces.at(-1);
       if (own !== undefined && piece !== undefined) {
-        const clear = (x: number, y: number) => !onArrows.some((b) => overlaps(box(x, y), box(b.x, b.y), 2)) && !diamonds.some((dm) => overlaps(box(x, y), dm, 1));
+        const clear = (x: number, y: number) => !onArrows.some((b) => Math.hypot(b.x - x, b.y - y) < 2 * outer + BADGE_GAP) && !diamonds.some((dm) => diamondDistance(dm, x, y) < outer + BADGE_GAP);
         const along = this.badgeOnPiece(piece, kind === EventKind.EvSend, clear, g);
         if (along !== null) {
           onArrows.push({ ...along, n });
@@ -2380,7 +2382,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       points.push({ x, y, n });
       seqOf.set(n, seq);
     }
-    const laid = layoutBadges(points, BADGE_R, [...diamonds, ...onArrows.map((b) => box(b.x, b.y))], g.gutter, g.right);
+    const laid = layoutBadges(points, outer, onArrows.map((b) => box(b.x, b.y)), g.gutter, g.right, diamonds);
     const lines = this.pieces.length <= SEGMENT_BUDGET ? this.pieces : [];
     // A line that starts or ends at the badge's point meets it there; only a line passing through it misleads.
     const meets = (x: number, y: number, b: Box) => x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2;
@@ -2388,7 +2390,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const seq = seqOf.get(n);
       return lines.some((l) => l.send !== seq && l.end !== seq && !meets(l.x0, l.y0, b) && !meets(l.x1, l.y1, b) && segmentHitsBox(l, b));
     };
-    const moved = moveOffLines(laid, BADGE_R, crossed, { x: g.gutter, y: RULER, w: g.right - g.gutter, h: g.bottom - RULER });
+    // The badges on arrows stay where they are (an anchor of their own keeps moveOffLines off them); the others keep clear of them.
+    const moved = moveOffLines([...laid, ...onArrows.map((b) => ({ ...b, ax: b.x, ay: b.y }))], outer, crossed, { x: g.gutter, y: RULER, w: g.right - g.gutter, h: g.bottom - RULER }, diamonds).slice(0, laid.length);
     return [...moved, ...onArrows].sort((a, b) => a.n - b.n);
   }
 
@@ -2412,6 +2415,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /** Draws the step badges where layoutSteps put them. */
+  /** The violation's diamond with its "!", at (x, y). */
+  private violationGlyph(p: TimelinePalette, x: number, y: number): void {
+    const ctx = this.ctx;
+    ctx.globalAlpha = 1;
+    diamond(ctx, x, y, VIOLATION_R, p.violation);
+    ctx.fillStyle = p.bg;
+    ctx.font = `700 11px ${p.font}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("!", x, y + 0.5);
+    ctx.textAlign = "left";
+  }
+
   private drawBadges(p: TimelinePalette, badges: readonly Badge[]): void {
     const ctx = this.ctx;
     this.badges = badges;
@@ -2444,6 +2460,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       ctx.fillText(String(n), x, y + 0.5);
       ctx.textAlign = "left";
     }
+    // The violation's diamond stays on top: no badge or leader ever covers it.
+    for (const d of this.diamonds) this.violationGlyph(p, d.x, d.y);
   }
 
   hitTest(x: number, y: number, v: TimelineViewState): number | null {
