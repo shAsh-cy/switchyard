@@ -170,7 +170,7 @@ function touched(l: Loaded, send: number): number[] {
 /** The canvas x and y of an event's dot. */
 function dot(l: Loaded, v: View, size: Size, seq: number): { x: number; y: number } {
   const lane = l.lanes.findIndex((ln) => ln.nodes.includes(l.d.node(seq)));
-  const top = RULER + 18;
+  const top = RULER + 24;
   const laneH = (size.height - noteHeightFor(size.width) - top) / l.lanes.length;
   return { x: gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(seq))), y: top + laneH * (lane + 0.5) };
 }

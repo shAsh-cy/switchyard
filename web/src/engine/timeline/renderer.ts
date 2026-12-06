@@ -93,8 +93,13 @@ export function laneColor(p: TimelinePalette, lane: Lane | undefined): string {
 const RULER = 32;
 /** Height of the ruler's lower row, which holds the tick labels; the playhead's time sits above it. */
 const TICK_ROW = 14;
-/** Height of the thin client lane under the ruler: the client's requests leave from it and its replies end on it. */
-const CLIENT_H = 18;
+/**
+ * Height of the client lane under the ruler, the payer's app: the client's
+ * requests leave from it and its replies end on it. Shorter than the other
+ * lanes (nothing happens on it but those ends), with room for its name and
+ * role.
+ */
+const CLIENT_H = 24;
 const RIGHT_PAD = 12;
 const NARROW = 560;
 /** Shortest drawn arrow, so a message lost the instant it was sent still points somewhere. */
@@ -749,9 +754,17 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
     const room = g.gutter - 20;
+    // The client lane has the lanes' treatment, its accent the dim text colour: it is no node of the simulation.
+    const cy = this.laneY(g, -1);
     ctx.fillStyle = p.textDim;
-    ctx.font = `10px ${p.font}`;
-    ctx.fillText("client", 16, this.laneY(g, -1));
+    ctx.fillRect(6, cy - 9, 4, 18);
+    ctx.fillStyle = p.text;
+    const clientFont = `600 11px ${p.font}`;
+    ctx.font = clientFont;
+    ctx.fillText(this.fit("client", clientFont, room), 16, cy - 4);
+    ctx.fillStyle = p.textDim;
+    ctx.font = `9px ${p.font}`;
+    ctx.fillText(this.fit("payer app", `9px ${p.font}`, room), 16, cy + 6);
     v.lanes.forEach((lane, i) => {
       const y = this.laneY(g, i);
       ctx.fillStyle = laneColor(p, lane);
