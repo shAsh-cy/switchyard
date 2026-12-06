@@ -54,7 +54,8 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
           <span className="ui-label">How it happened</span>
           <span className="text-xs text-muted">stopped at <span className="num text-text">{eventName(seq)}</span></span>
         </h3>
-        <ol className={tight ? "mt-1 text-xs leading-4" : "mt-1.5 space-y-0.5 text-xs leading-snug"} data-testid="violation-steps">
+        {/* 4 px between steps, so each reads as its own line where one wraps (design review 10, J8). */}
+        <ol className={tight ? "mt-1 space-y-1 text-xs leading-4" : "mt-1.5 space-y-1 text-xs leading-snug"} data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">
               <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-on-highlight)]" aria-hidden="true">
