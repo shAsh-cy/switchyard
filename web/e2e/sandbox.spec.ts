@@ -59,10 +59,11 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   expect(await pay(page)).toBe("FAILED");
   await captureAll(page, "sandbox", "payment-insufficient_funds");
 
-  // Validation: the server refuses a payment to the payer's own account.
-  await page.getByLabel("Amount (INR)").fill("10.00");
+  // The form offers no payment to the payer's own account (design review 9, finding 23).
   const payer = await page.getByLabel("Payer").inputValue();
-  await page.getByLabel("Payee").selectOption(payer);
+  expect(await page.getByLabel("Payee").locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).not.toContain(payer);
+  // Validation: the server refuses an amount over its limit (100,000,000.00 INR).
+  await page.getByLabel("Amount (INR)").fill("999999999.00");
   await page.getByTestId("send-payment").click();
   const error = page.getByTestId("sandbox-error");
   await expect(error).toHaveAttribute("data-kind", "validation", { timeout: 15_000 });
