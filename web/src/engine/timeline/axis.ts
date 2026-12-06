@@ -130,7 +130,10 @@ function smallerStep(step: number): number {
  * they never repeat and read as round numbers. When that leaves fewer than
  * `minTicks` ticks, the step shrinks through the 1-2-5 sequence while the
  * ticks stay at least `floorPx` apart, so a short window still gets a
- * readable ruler. Labels are in the unit for `unitMaxNs`, so the stretches
+ * readable ruler. When no multiple of such a step falls in the window, it
+ * gets one tick at a step down to half its length, so the tick is as round
+ * as the window allows ("2.3" in 2.22 to 2.36), and none when even that
+ * finds no multiple. Labels are in the unit for `unitMaxNs`, so the stretches
  * of an axis with breaks can share one unit. No step is finer than
  * `minStep`, so one ruler never needs more decimals than it can show.
  */
@@ -150,16 +153,15 @@ export function timeTicks(
   const count = (s: number) => Math.floor(toNs / s) - Math.ceil(fromNs / s) + 1;
   for (;;) {
     const next = smallerStep(step);
-    // Finer than the floor only to find one tick for a stretch that has none.
-    if (count(step) >= minTicks || (next / nsPerPx < floorPx && count(step) >= 1) || next < Math.max(1, minStep)) break;
+    if (count(step) >= minTicks || next / nsPerPx < floorPx || next < Math.max(1, minStep)) break;
     step = next;
   }
+  // None at the floor: one tick, at the coarsest step down to half the window that has a multiple in it.
+  const half = (toNs - fromNs) / 2;
+  while (count(step) === 0 && smallerStep(step) >= Math.max(half, minStep, 1)) step = smallerStep(step);
   let first = Math.ceil(fromNs / step);
   let last = Math.floor(toNs / step);
-  if (step / nsPerPx < floorPx) {
-    // Ticks closer than the floor: keep only the middle one.
-    first = last = Math.floor((first + last) / 2);
-  }
+  if (step / nsPerPx < floorPx) first = last = Math.round((fromNs + toNs) / 2 / step);
   for (let i = first; i <= last; i++) {
     const ns = i * step;
     ticks.push({ ns, label: formatAxisTime(ns, step, unitMaxNs) });

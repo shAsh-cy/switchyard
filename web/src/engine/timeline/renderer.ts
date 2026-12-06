@@ -127,6 +127,8 @@ const CLOCK_PX = 22;
 const TICK_GAP_PX = 120;
 /** Tick labels keep this far from an axis break's zigzag. */
 const BREAK_CLEAR_PX = 4;
+/** A tick's label keeps this far from the playhead's time and from a break's zigzag. */
+const TICK_CLEAR_PX = 4;
 /** About the width of a tick's label (\"0.125\"). */
 const TICK_LABEL_PX = 28;
 /** A stretch of the axis shorter than this is one instant (allotWidths): it gets no ticks. */
@@ -135,8 +137,8 @@ const INSTANT_NS = 50_000;
 const MAX_DECIMALS = 5;
 /** The ruler aims for this many ticks, shared among its stretches by width. */
 const MIN_TICKS = 5;
-/** The fewest ticks the ruler keeps when its stretches have room for them. */
-const RULER_TICKS = 3;
+/** The fewest ticks the ruler plans when its stretches have room for them: one more than it keeps, as the playhead's time may hide one. */
+const RULER_TICKS = 4;
 /** The closest two ticks may come: a bare number ("140") and a gap. */
 const TICK_NARROW_PX = 30;
 /** Arrows without room for a label, closer than this many pixels, share one "+N unlabelled" note. */
@@ -398,6 +400,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private tickCache: { t0: number; nsPerPx: number; gutter: number; right: number; warp: TimeWarp; runEnd: number; ticks: readonly Tick[] } | null = null;
   /** Tick labels drawn on the ruler in the last frame. */
   private tickTexts: readonly string[] = [];
+  private tickPlaces: readonly { readonly label: string; readonly box: Box; readonly ns: number }[] = [];
+  private headBox: Box | null = null;
+  private tickUnderHead = 0;
   /** Lost and delayed messages' glyphs drawn in the last frame, at their centres. */
   private faultMarks: { readonly send: number; readonly x: number; readonly y: number }[] = [];
   /** The drawn parts of the arrows of the last frame. */
@@ -453,6 +458,21 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** Tick labels on the ruler in the last frame. */
   get ticksDrawn(): readonly string[] {
     return this.tickTexts;
+  }
+
+  /** Tick labels on the ruler in the last frame, with their boxes. */
+  get tickLabels(): readonly { readonly label: string; readonly box: Box; readonly ns: number }[] {
+    return this.tickPlaces;
+  }
+
+  /** Ticks in the last frame whose labels only the playhead's time kept out. */
+  get ticksUnderPlayhead(): number {
+    return this.tickUnderHead;
+  }
+
+  /** The box of the playhead's time on the ruler in the last frame, or null. */
+  get playheadLabelBox(): Box | null {
+    return this.headBox;
   }
 
   /** The cross of each lost message and the clock of each delayed one in the last frame, by the message's send. */
@@ -873,29 +893,43 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.beginPath();
     const drawn: Box[] = [];
     const labels: string[] = [];
+    const placed: { label: string; box: Box; ns: number }[] = [];
+    let underHead = 0;
     for (const t of ticks) {
       const x = Math.round(this.x(g, t.ns)) + 0.5;
       ctx.moveTo(x, RULER - 5);
       ctx.lineTo(x, RULER);
       const w = this.textWidth(t.label, font);
-      // Centred on its tick, or beside it at an edge or a break.
-      for (const bx of [x - w / 2, x + 3, x - 3 - w]) {
+      // Centred on its tick, else slid along it as little as it takes, as far as just beside it.
+      const lefts = [x - w / 2];
+      for (let d = 2; d <= w / 2 + 3; d += 2) lefts.push(x - w / 2 + Math.min(d, w / 2 + 3), x - w / 2 - Math.min(d, w / 2 + 3));
+      let done = false;
+      for (const bx of lefts) {
         const box = { x: bx, y: RULER - TICK_ROW, w, h: TICK_ROW };
         const clear =
           box.x >= g.gutter &&
           box.x + w <= this.width &&
           !drawn.some((d) => overlaps(box, d, 4)) &&
-          !breaks.some((b) => box.x < b.x1 + BREAK_CLEAR_PX && box.x + w > b.x0 - BREAK_CLEAR_PX);
-        if (clear) {
+          // Clear of the zigzags (which reach ZIGZAG_HALF beyond their lines) by TICK_CLEAR_PX.
+          !breaks.some((b) => box.x < b.x1 - 2 + ZIGZAG_HALF + TICK_CLEAR_PX && box.x + w > b.x0 + 2 - ZIGZAG_HALF - TICK_CLEAR_PX);
+        // And of the playhead's time, by as much.
+        if (clear && !(head !== null && overlaps(box, head.box, TICK_CLEAR_PX))) {
           ctx.fillText(t.label, bx, row);
           drawn.push(box);
           labels.push(t.label);
+          placed.push({ label: t.label, box, ns: t.ns });
+          done = true;
           break;
         }
       }
+      // A tick whose label the playhead's time keeps out keeps its mark; the playhead's label reads that time.
+      if (!done && head !== null && x > head.box.x - TICK_CLEAR_PX - w && x < head.box.x + head.box.w + TICK_CLEAR_PX + w) underHead++;
     }
+    this.tickUnderHead = underHead;
     ctx.stroke();
     this.tickTexts = labels;
+    this.tickPlaces = placed;
+    this.headBox = head?.box ?? null;
     // The ruler's unit, once, in the corner above the lane names.
     ctx.fillStyle = p.bg;
     ctx.fillRect(0, 0, g.gutter, RULER);
@@ -947,8 +981,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * Ticks for the window. Each stretch of linear axis between two breaks
    * gets round ticks at a 1-2-5 step, TICK_GAP_PX apart or closer (down to
    * TICK_NARROW_PX) so that every stretch wide enough has one and the ruler
-   * has MIN_TICKS; a segment of one instant gets one tick at that instant.
-   * Every label has the number of decimals the finest step needs, in the
+   * has MIN_TICKS. A stretch where no such multiple falls gets one tick as
+   * round as it allows, or none (timeTicks); a segment of one instant has
+   * none, so every tick reads as a round value of its segment. Every label has the number of decimals the finest step needs, in the
    * run's unit, so the ruler reads with one precision. Stretches are
    * disjoint, so no two ticks repeat a value. Before and after the fitted
    * extent the scale is another: those stretches get ticks only when no
@@ -972,28 +1007,18 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const visible = whole.map((s) => ({ ...s, va: Math.max(s.a, g.t0), vb: Math.min(s.b, uTo) })).filter((s) => s.vb - s.va > 0);
     const unitMax = g.runEnd;
     const out: { ns: number; step: number }[] = [];
-    const instants: number[] = [];
     // Each stretch wide enough for a label, narrowed so its ticks' labels keep clear of the breaks at its ends.
     const runs: { from: number; to: number; px: number; local: number }[] = [];
     const stretch = (s: (typeof visible)[number]) => {
       const ta = w.t(s.va);
       const tb = w.t(s.vb);
-      if (Number.isFinite(s.a) && Number.isFinite(s.b) && w.t(s.b) - w.t(s.a) < INSTANT_NS) {
-        // A segment of one instant: one tick at it, when its middle is in view.
-        const mid = w.t((s.a + s.b) / 2);
-        if (mid >= ta && mid <= tb) instants.push(mid);
-        return;
-      }
+      // A segment of one instant has no round value of its own to mark.
+      if (Number.isFinite(s.a) && Number.isFinite(s.b) && w.t(s.b) - w.t(s.a) < INSTANT_NS) return;
       if ((s.vb - s.va) / g.nsPerPx < TICK_LABEL_PX + 2 * BREAK_CLEAR_PX) return;
       const pad = (TICK_LABEL_PX / 3 + BREAK_CLEAR_PX) * g.nsPerPx;
-      let va = s.a > -Infinity && s.va === s.a ? s.va + pad : s.va;
-      let vb = s.b < Infinity && s.vb === s.b ? s.vb - pad : s.vb;
-      if (vb - va < 4 * g.nsPerPx) {
-        // A short stretch: one tick near its middle.
-        const mid = (s.va + s.vb) / 2;
-        va = mid - 2 * g.nsPerPx;
-        vb = mid + 2 * g.nsPerPx;
-      }
+      const va = s.a > -Infinity && s.va === s.a ? s.va + pad : s.va;
+      const vb = s.b < Infinity && s.vb === s.b ? s.vb - pad : s.vb;
+      if (vb <= va) return;
       // Virtual nanoseconds per pixel in this stretch.
       runs.push({ from: w.t(va), to: w.t(vb), px: (vb - va) / g.nsPerPx, local: g.nsPerPx / (w.gainAt((ta + tb) / 2) || 1) });
     };
@@ -1002,7 +1027,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const part = runs.slice(from);
       const want = part.map((r) => Math.max(1, Math.round((MIN_TICKS * r.px) / plot)));
       const byWidth = part.map((_, i) => i).sort((i, j) => (part[j]?.px ?? 0) - (part[i]?.px ?? 0));
-      for (let k = 0; out.length + want.reduce((x, y) => x + y, 0) + instants.length < RULER_TICKS && k < byWidth.length; k++) {
+      for (let k = 0; out.length + want.reduce((x, y) => x + y, 0) < RULER_TICKS && k < byWidth.length; k++) {
         const i = byWidth[k] ?? 0;
         want[i] = Math.max(want[i] ?? 1, Math.floor((part[i]?.px ?? 0) / TICK_NARROW_PX) + 1);
       }
@@ -1014,7 +1039,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     for (const s of visible) if (s.inner) stretch(s);
     share(0);
     // Outside the fitted extent, at another scale, only when the stretches inside it leave the ruler short.
-    if (out.length + instants.length < RULER_TICKS) {
+    if (out.length < RULER_TICKS) {
       const inner = runs.length;
       for (const s of visible) if (!s.inner) stretch(s);
       share(inner);
@@ -1024,7 +1049,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const l = formatAxisTime(ns, finest, unitMax);
       return l.slice(0, l.lastIndexOf(" "));
     };
-    const ticks = [...out.map((t) => ({ ns: t.ns, label: label(t.ns) })), ...instants.map((ns) => ({ ns, label: label(ns) }))].sort((a, b) => a.ns - b.ns);
+    const ticks = out.map((t) => ({ ns: t.ns, label: label(t.ns) })).sort((a, b) => a.ns - b.ns);
     const unique = ticks.filter((t, i) => ticks.findIndex((x) => x.label === t.label) === i);
     this.tickCache = { t0: g.t0, nsPerPx: g.nsPerPx, gutter: g.gutter, right: g.right, warp: g.warp, runEnd: g.runEnd, ticks: unique };
     return unique;

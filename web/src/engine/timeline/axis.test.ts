@@ -57,6 +57,15 @@ describe("time axis ticks", () => {
     expect(timeTicks(10, 5, 1, 100).ticks).toEqual([]);
   });
 
+  it("gives a narrow window one tick as round as it allows, never a finer step than half its length (E5)", () => {
+    // 2.22 s to 2.36 s over 40 px: no multiple of a step 30 px apart falls in it, so one tick at 0.1 s.
+    const narrow = timeTicks(2220 * MS, 2360 * MS, (140 * MS) / 40, 120, 1, 30, 3 * S);
+    expect(narrow.ticks.map((t) => t.ns)).toEqual([2300 * MS]);
+    // 2.301 s to 2.309 s: the coarsest step down to half of it is 5 ms, so "2.305", not a millisecond tick.
+    const tiny = timeTicks(2301 * MS, 2309 * MS, (8 * MS) / 20, 120, 1, 30, 3 * S);
+    expect(tiny.ticks.map((t) => t.ns)).toEqual([2305 * MS]);
+  });
+
   it("formats a point in the ruler's unit and a span to about two digits", () => {
     expect(formatAxisPoint(358.998 * MS, 1.4 * S)).toBe("0.359 s");
     expect(formatAxisPoint(46.346 * MS, 75 * MS)).toBe("46.346 ms");

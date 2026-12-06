@@ -77,6 +77,8 @@ const SIZES = [
   { name: "390", width: 338, height: 318 },
 ] as const;
 type Size = (typeof SIZES)[number];
+/** Canvases narrower than this are a phone's. */
+const NARROW_CANVAS = 400;
 const RULER = 32;
 const RIGHT_PAD = 12;
 /** A payment with at most this many events has every arrow labelled at 1366 px. */
@@ -262,9 +264,22 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     expect(Math.abs((own[0]?.x0 ?? 0) - xs), `message ${String(send)} starts at its send ${where}`).toBeLessThan(2);
     if (labelCrosser(send)) expect(texts.some((t) => t.flight === send), `label of message ${String(send)} across a break ${where}`).toBe(true);
   }
-  // 7. At least three ticks, none repeated.
-  expect(r.ticksDrawn.length, `ticks ${where}: ${r.ticksDrawn.join(" ")}`).toBeGreaterThanOrEqual(3);
+  // 7. At least three ticks (two on a phone), none repeated; a tick's label is left out only where the playhead's
+  // time stands, which reads that time itself (E5). Ticks are round (E5 below), so a phone's plot, where a payment's
+  // burst may be 150 px for 50 ms, can have room for two only: a third would need a step like 0.005 s, 15 px apart.
+  expect(r.ticksDrawn.length + r.ticksUnderPlayhead, `ticks ${where}: ${r.ticksDrawn.join(" ")}`).toBeGreaterThanOrEqual(size.width < NARROW_CANVAS ? 2 : 3);
+  expect(r.ticksDrawn.length, `tick labels ${where}`).toBeGreaterThanOrEqual(1);
   expect(new Set(r.ticksDrawn).size).toBe(r.ticksDrawn.length);
+  // E5: tick labels clear of the playhead's time and of every break's zigzag by 4 px, and round: each a whole
+  // multiple of a 1, 2 or 5 step, so it has at most as many significant digits as that step allows.
+  const headBox = r.playheadLabelBox;
+  for (const t of r.tickLabels) {
+    if (headBox !== null && overlaps(t.box, headBox, 4)) expect.fail(`tick ${t.label} at the playhead's time ${where}`);
+    for (const b of r.breaksDrawn) {
+      if (t.box.x < b.x1 + 1 + 4 && t.box.x + t.box.w > b.x0 - 1 - 4) expect.fail(`tick ${t.label} at a break ${where}`);
+    }
+  }
+  expectRoundTicks(r, v, size, where);
   // 8. Badges clear of each other and of the violation's diamond.
   const box = (x: { x: number; y: number }): Box => ({ x: x.x - BADGE_R, y: x.y - BADGE_R, w: 2 * BADGE_R, h: 2 * BADGE_R });
   const violations = l.events.filter((q) => l.d.kind(q) === EventKind.EvViolation).map((q) => dot(l, v, size, q));
@@ -347,6 +362,47 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     });
   }
 });
+
+/**
+ * E5: every tick is round in its segment of the axis. The ticks between two
+ * breaks are whole multiples of one 1, 2 or 5 step (their closest gap, or a
+ * half or third of it where the playhead's time hides a tick); a segment's
+ * lone tick is a multiple of such a step at least a fifth of the time the
+ * segment shows, so a narrow segment never gets a tick like "3.04".
+ */
+function expectRoundTicks(r: CanvasTimelineRenderer, v: View, size: Size, where: string): void {
+  const left = gutterFor(size.width);
+  const right = size.width - RIGHT_PAD;
+  const breaks = [...r.breaksDrawn].sort((a, b) => a.x0 - b.x0);
+  const isStep = (s: number) => {
+    const m = s / 10 ** Math.floor(Math.log10(s) + 1e-9);
+    return [1, 2, 5, 10].some((k) => Math.abs(m - k) < 1e-6);
+  };
+  const multiple = (ns: number, s: number) => Math.abs(ns / s - Math.round(ns / s)) < 1e-6;
+  const nsAt = (x: number) => v.fit.warp.t(v.vp.t0 + (x - left) * v.vp.nsPerPx);
+  const groups = new Map<number, number[]>();
+  for (const t of r.tickLabels) {
+    const x = t.box.x + t.box.w / 2;
+    const k = breaks.filter((b) => b.x1 <= x).length;
+    groups.set(k, [...(groups.get(k) ?? []), t.ns]);
+  }
+  for (const [k, list] of groups) {
+    const ns = [...list].sort((a, b) => a - b);
+    if (ns.length >= 2) {
+      const gap = Math.min(...ns.slice(1).map((x, i) => x - (ns[i] ?? 0)));
+      const ok = [1, 2, 3].some((d) => isStep(gap / d) && ns.every((x) => multiple(x, gap / d)));
+      if (!ok) expect.fail(`ticks ${ns.map((x) => (x / 1e9).toFixed(4)).join(" ")} not round ${where}`);
+      continue;
+    }
+    const only = ns[0] ?? 0;
+    const x0 = Math.max(left, breaks[k - 1]?.x1 ?? left);
+    const x1 = Math.min(right, breaks[k]?.x0 ?? right);
+    const span = nsAt(x1) - nsAt(x0);
+    let s = 1;
+    while (multiple(only, s * 10) || multiple(only, s * 5) || multiple(only, s * 2)) s = multiple(only, s * 10) ? s * 10 : multiple(only, s * 5) ? s * 5 : s * 2;
+    if (s < span / 5) expect.fail(`lone tick ${(only / 1e9).toFixed(4)} not round in a segment of ${(span / 1e9).toFixed(4)} s ${where}`);
+  }
+}
 
 /** How the recorder's Timeline moves the playhead: the event's own time, with the axis fitted again when a break holds it. */
 function follow(l: Loaded, size: Size, v: View, seq: number, all: boolean): View {
