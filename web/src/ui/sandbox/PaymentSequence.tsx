@@ -89,8 +89,8 @@ function CauseNote({ cause, style }: { readonly cause: Cause; readonly style: CS
  * to the switch (replies dashed), or the timer that fired. The API reports
  * what the switch received, not the requests it sent, so the request a reply
  * answers, and the Credit a credit deadline gave up on, are drawn faintly
- * above it and labelled as inferred. Times take the decimals that keep rows
- * at different times apart. When every row has the same time the time column
+ * above it and labelled as inferred. Times are since the first row, in one
+ * unit and with the decimals that keep rows at different times apart. When every row has the same time the time column
  * is left out.
  */
 export function PaymentSequence({ payment, accounts, pending }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[]; readonly pending: boolean }) {
@@ -107,7 +107,7 @@ export function PaymentSequence({ payment, accounts, pending }: { readonly payme
     ));
   return (
     <div className="grid min-w-0" style={template} data-testid="payment-sequence">
-      {showTime && <span className="ui-label self-end pb-1">Time</span>}
+      {showTime && <span className="ui-label self-end pb-1" title="Time since the first state, in one unit">Time</span>}
       {seq.lanes.map((l) => (
         <span key={l} className="num truncate border-b-2 pb-1 text-center text-xs font-semibold" style={{ borderColor: laneColor(l) }}>{l}</span>
       ))}

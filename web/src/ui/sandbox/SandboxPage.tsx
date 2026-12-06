@@ -125,7 +125,7 @@ function ConnectionLine({ base }: { readonly base: string }) {
  */
 function Waking() {
   return (
-    <Card edge="warning" aria-labelledby="waking-title" className="grid gap-x-8 gap-y-4 lg:grid-cols-2" data-testid="sandbox-waking">
+    <Card edge="warning" aria-labelledby="waking-title" data-testid="sandbox-waking">
       <div className="min-w-0">
         <h2 id="waking-title" className="text-md font-semibold"><Status tone="warning">Waking the sandbox server</Status></h2>
         <p className="mt-1 max-w-prose text-sm text-muted">
@@ -138,8 +138,7 @@ function Waking() {
           <li><Chip>Ready</Chip></li>
         </ol>
       </div>
-      {/* Fills the wide card beside the steps; on a phone the create card below already says what comes next. */}
-      <SandboxPreview title="Once it answers, this page" className="hidden lg:block" />
+      {/* What comes next is said once, by the create card below (design review 9, finding 24). */}
     </Card>
   );
 }
@@ -290,7 +289,12 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
   const [scenario, setScenario] = useState<Scenario>("none");
   const paise = /^\d{1,9}(\.\d{1,2})?$/.test(amount) ? Math.round(Number(amount) * 100) : null;
   const payerAccount = accounts.find((a) => a.id === payer);
-  const same = payer !== "" && payer === payee;
+  // The payee list leaves out the payer, so the two cannot match and no error is needed (design review 9,
+  // finding 23); choosing the payee's account as payer moves the payee to another.
+  const choosePayer = (id: string) => {
+    setPayer(id);
+    if (id === payee) setPayee(defaultPayee(accounts, id));
+  };
 
   const submit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -298,27 +302,22 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
     void svc.sandbox.sendPayment({ payer, payee, amount: paise, scenario });
   };
 
-  const accountOptions = accounts.map((a) => (
-    <option key={a.id} value={a.id}>{accountOption(a)}</option>
-  ));
+  const option = (a: (typeof accounts)[number]) => <option key={a.id} value={a.id}>{accountOption(a)}</option>;
 
   return (
     <Card aria-labelledby="pay-title" className="min-w-0">
       <h2 id="pay-title" className="text-md font-semibold">Send a payment</h2>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submit} data-testid="payment-form">
-        <Select id="pay-payer" label="Payer" className="min-w-0" value={payer} onChange={(e) => { setPayer(e.target.value); }}>{accountOptions}</Select>
+        <Select id="pay-payer" label="Payer" className="min-w-0" value={payer} onChange={(e) => { choosePayer(e.target.value); }}>{accounts.map(option)}</Select>
         <div className="min-w-0">
           <Select
             id="pay-payee"
             label="Payee"
             value={payee}
             onChange={(e) => { setPayee(e.target.value); }}
-            aria-invalid={same}
-            aria-describedby={same ? "payee-error" : undefined}
           >
-            {accountOptions}
+            {accounts.filter((a) => a.id !== payer).map(option)}
           </Select>
-          {same && <p id="payee-error" className="mt-1 text-sm text-violation" data-testid="payee-error">Payer and payee must differ.</p>}
         </div>
         <TextInput
           id="pay-amount"
