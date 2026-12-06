@@ -179,6 +179,8 @@ const MIN_SEGMENT_PX = 40;
 const AFTER_SHARE = 0.6;
 /** The most of a break's idle time that room for a leaving message's label may take, so the break stays. */
 const AFTER_GAP_SHARE = 0.5;
+/** How many times the segments are laid out again for the room their labels reach past their last anchor. */
+const REACH_PASSES = 3;
 /** The least room before a segment's single instant. */
 const INSTANT_LEAD_PX = 12;
 /** The shortest time the axis draws linearly, so a burst at one instant still has a width. */
@@ -205,6 +207,13 @@ export function readableScale(marks: readonly number[], binPx: number, perBin: n
 export interface Weight {
   readonly t: number;
   readonly px: number;
+  /**
+   * How far right of its time the label reaches, in pixels: a message's label starts at its sender and stays in
+   * its segment (design review 9, H2 and H3), so the segment keeps that room after its last send.
+   */
+  readonly reach?: number;
+  /** Only the room its label reaches: the event does not weigh in its segment's share (a delivery). */
+  readonly only?: boolean;
 }
 
 /** A message by its send and delivery times, and the width of the label it takes when it crosses a break. */
@@ -466,7 +475,10 @@ interface Segment {
  */
 function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], plotPx: number, a: Allotment): TimeWarp {
   let gaps = [...breaks];
-  for (;;) {
+  // Room each segment keeps after its last anchor for the labels that reach past it (Weight.reach), found by laying
+  // the segments out and asking again, as the room depends on the segment's own scale.
+  let reachAfter: number[] = [];
+  for (let pass = 0; ; pass++) {
     const segments: Segment[] = [];
     let start = anchors[0] ?? 0;
     for (const g of gaps) {
@@ -482,7 +494,7 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
     const at = (t: number) => segments.find((x) => t >= x.from && t <= x.to);
     for (const w of a.weights) {
       const s = at(w.t);
-      if (s === undefined || !open(s)) continue;
+      if (s === undefined || !open(s) || w.only === true) continue;
       s.weight++;
       s.label = Math.max(s.label, w.px);
     }
@@ -490,6 +502,9 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
       const s = at(c.from);
       if (s !== undefined && c.to > s.to) s.after = Math.max(s.after, c.px);
     }
+    segments.forEach((s, i) => {
+      s.after = Math.max(s.after, reachAfter[i] ?? 0);
+    });
     const room = plotPx - gaps.length * (a.gap + 2 * a.margin) + (tail === undefined ? 0 : a.margin);
     const empty = Math.min(EMPTY_SEGMENT_PX, plotPx * EMPTY_SHARE);
     const wanted = segments.map((s) => (s.weight > 0 ? Math.min(a.maxMinPx, Math.max(MIN_SEGMENT_PX, s.label + 8, s.after)) : empty));
@@ -535,8 +550,21 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
     }
     const bad = out.findIndex((b) => b.to - b.from <= 0);
     const extent = { from: (segments[0]?.from ?? 0) - (layout[0]?.before ?? 0), to: end };
-    if (bad < 0) return new TimeWarp(out, a.gap * nsPerPx, layout.map((l) => l.gain), extent);
+    if (bad < 0) {
+      // The labels that reach past their segment's last anchor at these scales, where a break follows it.
+      const short = segments.map((s, i) => {
+        const gain = layout[i]?.gain ?? 1;
+        const kept = ((layout[i]?.after ?? 0) * gain) / nsPerPx;
+        let need = 0;
+        for (const w of a.weights) if (w.reach !== undefined && w.t >= s.from && w.t <= s.to) need = Math.max(need, w.reach - ((s.to - w.t) * gain) / nsPerPx);
+        return i < gaps.length && need > kept + 1 ? need : 0;
+      });
+      if (pass >= REACH_PASSES || short.every((x) => x === 0)) return new TimeWarp(out, a.gap * nsPerPx, layout.map((l) => l.gain), extent);
+      reachAfter = segments.map((_, i) => Math.max(reachAfter[i] ?? 0, (short[i] ?? 0) + 2));
+      continue;
+    }
     gaps = gaps.filter((_, i) => i !== bad);
+    reachAfter = [];
     if (gaps.length === 0) return TimeWarp.IDENTITY;
   }
 }

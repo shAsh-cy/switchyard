@@ -244,11 +244,13 @@ test("measures hunt throughput in the browser", async ({ page }) => {
 test("keyboard: space plays, arrows step, slash focuses the seed, ? opens the sheet", async ({ page }) => {
   const clean = story("clean");
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=10&txn=${clean.focusTxn}`);
-  await expect(page.getByTestId("position")).toContainText(/\bevent 10 of /);
+  // The readout names the step ("step 2 of 30"); the event number is its data and tooltip (design review 9, H7).
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "10");
+  await expect(page.getByTestId("position")).toHaveAttribute("title", /^event 10 of /);
   await page.locator("body").press("ArrowRight");
-  await expect(page.getByTestId("position")).toContainText(/\bevent 11 of /);
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "11");
   await page.locator("body").press("Shift+ArrowRight");
-  await expect(page.getByTestId("position")).not.toContainText(/\bevent 11 of /);
+  await expect(page.getByTestId("position")).not.toHaveAttribute("data-seq", "11");
   await page.locator("body").press("/");
   await expect(page.getByLabel("Seed", { exact: true })).toBeFocused();
   // Typing "?" into the seed field must not open the sheet; outside it, it does.

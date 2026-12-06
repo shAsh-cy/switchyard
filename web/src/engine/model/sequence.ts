@@ -68,8 +68,8 @@ export function happyPath(push = statusPush()): SequenceItem[] {
     { over: "switch", label: state(SwitchState.SwitchCompleted) },
   ];
   if (push !== null) {
-    // The recorder labels the pushed StatusReply "notify COMPLETED".
-    items.push({ from: "switch", to: "psp", label: `notify ${completed}`, reply: true, hint: true });
+    // The recorder labels the pushed StatusReply as it labels a reply: its name and its result.
+    items.push({ from: "switch", to: "psp", label: `${msg(MsgKind.MsgStatusReply)} ${completed}`, reply: true, hint: true });
   }
   items.push(
     { from: "psp", to: "switch", label: msg(MsgKind.MsgStatus), reply: false },

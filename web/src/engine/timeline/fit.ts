@@ -64,10 +64,17 @@ export function isQuiet(kind: number): boolean {
   return kind === EventKind.EvTimer || kind === EventKind.EvIgnored;
 }
 
-/** The pixels a fitted range spans: the plot without its margins (TimelineViewport.fit). */
-function fittedPx(plotPx: number): number {
-  return Math.max(1, plotPx * (1 - 2 * FIT_PAD));
+/** The pixels a fitted range spans: the plot without its margins, `pad` of it on each side (TimelineViewport.fit). */
+function fittedPx(plotPx: number, pad: number = FIT_PAD): number {
+  return Math.max(1, plotPx * (1 - 2 * pad));
 }
+
+/**
+ * The margin a payment's view keeps on each side of its events, as a share of the plot: less than the viewport's
+ * FIT_PAD, as labels start at their senders and every pixel of the payment's segments is room for them (design review
+ * 9, H2). The first chip and the edge notes need little.
+ */
+const PAYMENT_PAD = 0.02;
 
 /** A freeze-frame takes one break at most per this many pixels of plot. */
 const CHAIN_PX_PER_BREAK = 50;
@@ -119,8 +126,29 @@ function labelPx(model: FitSource, seq: number): number {
 
 /** The events that weigh in a view: their times and label widths. */
 function weightsOf(model: FitSource, seqs: readonly number[]): Weight[] {
-  return seqs.filter((s) => isMark(model.decoder.kind(s))).map((s) => ({ t: model.timeOf(s), px: labelPx(model, s) }));
+  const reach = (s: number) => reachOf(model, s);
+  const out: Weight[] = [];
+  for (const s of seqs) {
+    const kind = model.decoder.kind(s);
+    const t = model.timeOf(s);
+    // A message's label starts near its sender and stays in its segment (H2, H3); with the playhead on its send, it
+    // starts just right of the playhead's line. Its name at the width it is drawn (7 px a character), its pill, and
+    // that clearance.
+    if (isMark(kind)) out.push(kind === EventKind.EvSend ? { t, px: labelPx(model, s), reach: reach(s) } : { t, px: labelPx(model, s) });
+    // With the playhead on a delivery, the playhead's line may leave its message's label room only right of it.
+    else if (kind === EventKind.EvDeliver) out.push({ t, px: 0, reach: reach(s), only: true });
+  }
+  return out;
 }
+
+/** How far right of its message's event a label reaches: its name at the width it is drawn, its pill and clearance. */
+function reachOf(model: FitSource, s: number): number {
+  return msgName(model.decoder.msg?.(s) ?? 0).length * DRAWN_CHAR_PX + REACH_PAD_PX;
+}
+
+/** A character of a label as Chromium draws it at 11 px, and the pill and the playhead's clearance around a label. */
+const DRAWN_CHAR_PX = 7;
+const REACH_PAD_PX = 24;
 
 /** The payment's delivered messages from seq `from` to `to`, with the label each takes across a break. */
 function crossingsOf(model: FitSource, from: number, to: number): Crossing[] {
@@ -149,8 +177,11 @@ interface WarpPlan {
   readonly weights: readonly Weight[];
   readonly minStretchPx?: number;
   readonly pxPerBreak?: number;
-  /** Use the whole plot, with no fit margin: the axis's own room before and after its end instants stands for it (rangeOf). */
-  readonly whole?: boolean;
+  /**
+   * The fit margin on each side as a share of the plot (FIT_PAD when absent); 0 uses the whole plot, the axis's own
+   * room before and after its end instants standing for it (rangeOf).
+   */
+  readonly pad?: number;
   /** Fold stretches of timers alone into breaks, and give width only to stretches with other events (BreakOptions.content). */
   readonly foldTimers?: boolean;
   /**
@@ -174,7 +205,7 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
   const marks = events.filter((s) => isMark(model.decoder.kind(s))).map((s) => model.timeOf(s));
   const keepOpen = plan.content ?? (plan.foldTimers === true ? events.filter((s) => !isQuiet(model.decoder.kind(s))) : undefined);
   const content = keepOpen === undefined ? undefined : [...keepOpen.map((s) => model.timeOf(s)), ...(plan.extra ?? [])].sort((a, b) => a - b);
-  return chooseBreaks(anchors, plan.whole === true ? plotPx : fittedPx(plotPx), {
+  return chooseBreaks(anchors, fittedPx(plotPx, plan.pad), {
     scale: readableScale(marks, READABLE_BIN_PX, READABLE_MARKS),
     keep: keptSpans(model, first, last),
     weights: plan.weights,
@@ -187,14 +218,15 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
 }
 
 /** The range to fit for events from time a to time b: the axis's extent when it has breaks, so segments of one instant keep their room. */
-function rangeOf(warp: TimeWarp, a: number, b: number, whole = false): ViewFit {
+function rangeOf(warp: TimeWarp, a: number, b: number, pad: number = FIT_PAD): ViewFit {
   const e = warp.extent;
   const from = warp.u(Math.min(a, e?.from ?? a));
   const to = warp.u(Math.max(b, e?.to ?? b));
-  if (!whole || e === null) return { warp, from, to };
-  // The viewport pads a fit by FIT_PAD on each side: fit a range that much inside, so the extent fills the plot.
-  const pad = (to - from) * FIT_PAD;
-  return { warp, from: from + pad, to: to - pad };
+  if (pad === FIT_PAD || (e === null && pad === 0)) return { warp, from, to };
+  // The viewport pads a fit by FIT_PAD on each side: fit a range that much inside, so the extent keeps `pad` of the
+  // plot on each side.
+  const inset = ((to - from) * (1 - (1 - 2 * FIT_PAD) / (1 - 2 * pad))) / 2;
+  return { warp, from: from + inset, to: to - inset };
 }
 
 /**
@@ -213,8 +245,33 @@ export function wholeFit(model: FitSource, events: readonly number[], plotPx: nu
   const a = model.timeOf(first);
   const b = model.timeOf(last);
   const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
-  const warp = warpFor(model, events, plotPx, { extra, weights: weightsOf(model, events), foldTimers: true });
-  return rangeOf(warp, a, b);
+  const warp = warpFor(model, events, plotPx, { extra, weights: weightsOf(model, events), foldTimers: true, pad: PAYMENT_PAD });
+  return rangeOf(warp, a, roomAfter(model, events, warp, a, b, plotPx), PAYMENT_PAD);
+}
+
+/**
+ * The end of a payment's view, `b` or past it: far enough that the label of every message sent (or delivered, with
+ * the playhead's line there) near the end fits right of it, from its arrow's start (design review 9, H2): the
+ * segments before a break keep that room (allotWidths); the last keeps it here.
+ */
+function roomAfter(model: FitSource, events: readonly number[], warp: TimeWarp, a: number, b: number, plotPx: number): number {
+  const ua = warp.u(a);
+  const ub = warp.u(b);
+  const range = ub - ua;
+  const plot = plotPx * (1 - 2 * PAYMENT_PAD);
+  if (range <= 0 || plot <= 0) return b;
+  let extra = 0;
+  for (const s of events) {
+    const kind = model.decoder.kind(s);
+    if (kind !== EventKind.EvSend && kind !== EventKind.EvDeliver) continue;
+    const t = model.timeOf(s);
+    if (t < a || t > b) continue;
+    const reach = reachOf(model, s);
+    if (reach >= plot / 2) continue;
+    // The room the view gains, in axis units, so the label's reach fits between the event and the view's end.
+    extra = Math.max(extra, ((reach * range) / plot - (ub - warp.u(t))) / (1 - reach / plot));
+  }
+  return extra > 0 ? warp.t(ub + extra) : b;
 }
 
 /** A payment of at most this many events always opens whole (E4, E6). */
@@ -232,6 +289,8 @@ const MIN_WINDOW_LABEL_PX = 480;
 const EDGE_WEIGHT = 0.25;
 /** What each message cut by a window's edge takes off that edge's worth (windowOf). */
 const CUT_WEIGHT = 0.5;
+/** What a window that cuts none of the payment's messages gains over any that cuts one (windowOf). */
+const UNCUT_BONUS = 4;
 
 /** The label pixels each of `seqs` asks for: a message, a state change, a deadline, a violation; a retry like the mark before it, none. */
 function labelDemands(model: FitSource, seqs: readonly number[]): number[] {
@@ -267,7 +326,9 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
   const room = Math.max(plotPx * LABEL_PX_PER_PLOT_PX, MIN_WINDOW_LABEL_PX);
   const ask = labelDemands(model, events);
   const total = ask.reduce((x, y) => x + y, 0);
-  if (events.length <= SHORT_PAYMENT || total <= room) return null;
+  // A phone opens a short payment on a window too: whole, its labels would not fit beside their arrows (design review
+  // 9, H6).
+  if ((events.length <= SHORT_PAYMENT && plotPx >= NARROW_PLOT_PX) || total <= room) return null;
   const n = events.length;
   const t = (i: number) => model.timeOf(events[i] ?? 0);
   const sum = [0];
@@ -291,11 +352,23 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
   let p = 0;
   if (atNs !== undefined) while (p + 1 < n && t(p + 1) <= atNs) p++;
   let best = { lo: p, hi: p + 1, score: -Infinity };
-  for (let lo = p; lo >= 0; lo--) {
+  // A window whose edges cut none of the payment's messages comes before any that cuts one: a cut arrow needs a note
+  // at its broken end, and a phone's row under the lanes has room for few (design review 9, H1).
+  const whole = (i: number) => i <= 0 || i >= n || (cuts[i] ?? 0) === 0;
+  // The message delivered at the playhead's event is drawn whole: the story step there is its arrow (design review 9, H6).
+  // (Of every event at the playhead's time: the last of them is the playhead's event.)
+  let start = p;
+  for (let j = p; j >= 0 && t(j) === t(p); j--) {
+    const sent = (model.flights ?? []).find((f) => f.end === events[j])?.send;
+    if (sent !== undefined) start = Math.min(start, index.get(sent) ?? start);
+  }
+  // Unless its send is so far back that the labels between would not fit: a long-delayed message's arrival.
+  if ((sum[p + 1] ?? 0) - (sum[start] ?? 0) > room) start = p;
+  for (let lo = start; lo >= 0; lo--) {
     for (let hi = p + 1; hi <= n; hi++) {
       const used = (sum[hi] ?? 0) - (sum[lo] ?? 0);
       if (used > room && hi > p + 1) break;
-      const score = Math.min(1, used / room) + EDGE_WEIGHT * (edge(lo) + edge(hi));
+      const score = Math.min(1, used / room) + EDGE_WEIGHT * (edge(lo) + edge(hi)) + (whole(lo) && whole(hi) ? UNCUT_BONUS : 0);
       if (score > best.score) best = { lo, hi, score };
     }
     if ((sum[p + 1] ?? 0) - (sum[lo] ?? 0) > room) break;
@@ -325,8 +398,10 @@ export function paymentFit(model: FitSource, events: readonly number[], plotPx: 
   const a = model.timeOf(first);
   const b = atNs !== undefined && atNs >= a && atNs < until ? Math.max(model.timeOf(last), atNs) : model.timeOf(last);
   const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
-  const warp = warpFor(model, part, plotPx, { extra, weights: weightsOf(model, part), foldTimers: true });
-  return { ...rangeOf(warp, a, b), window: { first, last, since, until } };
+  const warp = warpFor(model, part, plotPx, { extra, weights: weightsOf(model, part), foldTimers: true, pad: PAYMENT_PAD });
+  // The room after the window's last event stops short of the next event of the payment, which is not drawn.
+  const end = Math.max(b, Math.min(roomAfter(model, part, warp, a, b, plotPx), until - 1));
+  return { ...rangeOf(warp, a, end, PAYMENT_PAD), window: { first, last, since, until } };
 }
 
 /**
@@ -351,8 +426,8 @@ export function chainFit(model: FitSource, chain: readonly number[], plotPx: num
   // Only the chain keeps a stretch open: a stretch with the payment's events off the chain alone goes behind one break
   // with the idle time either side, so the chain's stretches get the width and the frame shows no fragments of the
   // payment beside it (design review 8, G3); the break's note counts the events it holds.
-  const warp = warpFor(model, all, plotPx, { weights: weightsOf(model, chain), minStretchPx: 0, pxPerBreak: CHAIN_PX_PER_BREAK, whole, content: chain });
-  const fit = rangeOf(warp, model.timeOf(first), model.timeOf(last), whole);
+  const warp = warpFor(model, all, plotPx, { weights: weightsOf(model, chain), minStretchPx: 0, pxPerBreak: CHAIN_PX_PER_BREAK, pad: whole ? 0 : FIT_PAD, content: chain });
+  const fit = rangeOf(warp, model.timeOf(first), model.timeOf(last), whole ? 0 : FIT_PAD);
   if (!whole) return fit;
   // The last step is the violation, its badges around its diamond: on a phone they keep a badge's room to its right.
   return { ...fit, to: fit.to + ((fit.to - fit.from) * CHAIN_END_PX) / Math.max(1, plotPx - CHAIN_END_PX) };

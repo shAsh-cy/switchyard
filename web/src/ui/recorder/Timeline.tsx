@@ -5,7 +5,8 @@ import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
 import { chainFit, onLanes, paymentFit, wholeFit, type PaymentWindow, type ViewFit } from "../../engine/timeline/fit.ts";
-import { FIT_ZOOM, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
+import { narratedAt } from "../../engine/narration/position.ts";
+import { FIT_ZOOM, FOLLOW_MARGIN, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
 import { TimeWarp } from "../../engine/timeline/warp.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
@@ -39,6 +40,11 @@ export interface TimelineProps {
   readonly visible?: Store<SeqRange | null>;
   /** Draws messages in flight at the playhead; off under reduced motion. */
   readonly animate?: boolean;
+  /**
+   * The events of the selected payment's story steps, in order: the step at the playhead is kept in view as the
+   * playhead follows, and its arrow is labelled first (design review 9, H1 and H6).
+   */
+  readonly storySteps?: readonly number[];
 }
 
 /** Few enough events to fit a whole run without a selected payment. */
@@ -60,14 +66,17 @@ interface Pointer {
  * it fits the selected payment, follows the playhead when it leaves the
  * window, and turns wheel, drag, and pinch into zoom and pan.
  */
+const NO_STEPS: readonly number[] = [];
+
 export function Timeline(props: TimelineProps) {
-  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, fitTo = null, visible, animate = true } = props;
+  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, fitTo = null, visible, animate = true, storySteps = NO_STEPS } = props;
   const rendererRef = useRef<CanvasTimelineRenderer | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<TimelineViewState | null>(null);
   const onPickRef = useRef(onPick);
   const stepsRef = useRef(steps);
+  const storyRef = useRef(storySteps);
   const lanesRef = useRef(lanes);
   const redrawRef = useRef<(() => void) | null>(null);
   const fitRef = useRef<((r: SeqRange) => void) | null>(null);
@@ -88,6 +97,10 @@ export function Timeline(props: TimelineProps) {
     lanesRef.current = lanes;
     redrawRef.current?.();
   }, [lanes]);
+  useEffect(() => {
+    storyRef.current = storySteps;
+    redrawRef.current?.();
+  }, [storySteps]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -163,6 +176,7 @@ export function Timeline(props: TimelineProps) {
       // The picture changes only at events: playback between two events moves
       // nothing on the canvas, so the timeline is drawn at the event rate.
       const position = f.seq;
+      const narrated = f.selectedTxn === null ? null : narratedAt(storyRef.current, position);
       // The playhead is its event's own time, in every mode: its line, its time label, and the messages in
       // flight read that one time through the axis.
       const playheadNs = model.timeAt(position);
@@ -179,8 +193,10 @@ export function Timeline(props: TimelineProps) {
           const first = part?.first ?? events[0] ?? 1;
           const last = part?.last ?? events.at(-1) ?? 1;
           target = Math.max(model.timeOf(first), Math.min(model.timeOf(last), playheadNs));
+          // The narrated step's event first, so its arrow is in view with the playhead's (design review 9, H6).
+          if (narrated !== null && narrated >= first && narrated <= last) vp.ensureVisible(warp.u(model.timeOf(narrated)), FOLLOW_MARGIN);
         }
-        vp.ensureVisible(warp.u(target));
+        vp.ensureVisible(warp.u(target), FOLLOW_MARGIN);
         lastPosition = position;
       }
       const fseq = focus.get();
@@ -206,6 +222,7 @@ export function Timeline(props: TimelineProps) {
         focus: fseq,
         chain: chainSet,
         steps: stepsRef.current,
+        narrated,
         inFlight: animate,
         palette,
       };

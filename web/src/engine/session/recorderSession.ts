@@ -8,6 +8,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { TraceFormatError } from "../trace/format.ts";
 import { explainViolation, type ViolationExplanation } from "../model/explain.ts";
 import { Store } from "./store.ts";
+import { EventKind } from "../../gen/constants.ts";
 
 export interface LoadedRun {
   /** Increments on every load, so views can reset per run. */
@@ -44,6 +45,8 @@ export interface ShowOptions {
   readonly atFirstViolation?: boolean;
   /** Opens on the last event. */
   readonly atEnd?: boolean;
+  /** Opens on the focus payment's first send of this message kind (a story's opening step), unless `at` is given. */
+  readonly atFirstSend?: number;
 }
 
 export const DEFAULT_ZOOM = 18;
@@ -111,6 +114,10 @@ export class RecorderSession {
     let seq = opts.at ?? 0;
     if (opts.atFirstViolation === true && firstViolation !== undefined) seq = firstViolation;
     else if (opts.atEnd === true) seq = decoder.length;
+    else if (opts.atFirstSend !== undefined && opts.at == null) {
+      const kind = opts.atFirstSend;
+      seq = (result.focusTxn === null ? [] : index.eventsOf(result.focusTxn)).find((q) => decoder.kind(q) === EventKind.EvSend && decoder.msg(q) === kind) ?? 0;
+    }
     const controller = new TracePlaybackController(index, this.scheduler, {
       seq,
       txn: opts.txn ?? result.focusTxn,
