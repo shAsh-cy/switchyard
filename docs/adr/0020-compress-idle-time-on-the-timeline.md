@@ -200,3 +200,43 @@ text under 11 px, and phone lanes without roles. Changes:
   ("payer", "payee", "app"), and the plot keeps at least 270 of 338 px.
 - The layout tests measure text as Chromium draws JetBrains Mono: 7 px a
   character at 11 px, 6 px at 10 px.
+
+## Amended 2026-12-06 (fourth)
+
+The ninth review found the narrated step's arrow unlabelled at the window's
+edge, labels left of their arrows and across breaks and outages, edge notes
+without a message name, and three counters that disagreed. Changes:
+
+- Labels are placed in order of need: on a phone the state chip at the
+  playhead first, then the arrow of the narrated step and the selected
+  payment's in-flight arrows, then the rest. Any arrow label may sit over
+  the playhead's line as a last resort.
+- An arrow cut by the window's edge ends in a note naming the message, its
+  peer and its time ("ReserveReply to switch, 1.423 s"; "Credit from
+  bank2, 0.090 s"), in the lanes near the cut end or, without room there,
+  in the note row. A stub of at least 6 px is kept in view so every cut
+  arrow has an end to carry it.
+- A label lies within its arrow's x-span plus 12 px, never left of its
+  start, and in the axis segment of its start (the point where it comes
+  into view), never across a break. It enters no node-down band its arrow
+  does not; an arrow that starts or ends on a band's edge does not enter it.
+  The band's edges carry a crash mark and a restart mark, both in the
+  legend.
+- The fits reserve room for each message's label after its send and after
+  the window's last delivery; a phone windows short payments too, and the
+  window prefers edges that cut no message. The view follows the narrated
+  step with a 1% margin.
+- On a phone the note row holds one "+N unlabelled" note; a break's note
+  may reach two and a half times its width from its break.
+- In all-traffic mode the selected payment keeps its focus strokes; other
+  payments are 1 px at 30% opacity in one hue.
+- In a freeze-frame a lane where no chain event happens is a 20 px named
+  row; the chain's lanes share the rest.
+- Labels use the CamelCase message names of docs/PROTOCOL.md (the pushed
+  status is a StatusReply), then the result, then the target where it is
+  ambiguous. Timer chips are italic with a clock glyph.
+- The layout tests check these rules at every step of every story at every
+  measured size. Views where a cut arrow's note or the narrated step's
+  label finds no room are counted per story and size (H1_MISSES, mostly on
+  a phone), as are phone steps over three unlabelled (H6_MISSES); the
+  counts may only fall.

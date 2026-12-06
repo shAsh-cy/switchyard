@@ -292,9 +292,29 @@ docs and web) reported 47 findings. Fixed:
 - On a phone the lane roles are six characters at most: the PSP's "payer
   PSP" reads "payer", as the bank paying does; the lane names tell them
   apart.
-- Two notes at the ends of an arrow that crosses the whole window may not
-  both find room; the note of the far end ("to switch, 1.423 s") is checked
-  for arrows sent in view.
+- Edge notes (design review 9, H1). Every arrow cut by the window's edge
+  should carry a note naming the message, its peer and its time, and the
+  narrated step's arrow should be labelled. Where neither the lanes nor
+  the note row have room, the tests count the view as a miss, per story
+  and size, and hold the counts reached (H1_MISSES in
+  stories.layout.test.ts): on a phone (338 px) the timeout story misses at
+  650 steps, the bug story at 315, already-credited at 104 and the clean
+  payment at 4; at 1366 px the timeout story at 92 (88 on a first visit),
+  already-credited at 36 (16), the bug story at 20; at 1440 px the timeout
+  story at 32 and already-credited at 4. The note row of a phone holds
+  about two whole notes.
+- Phone steps (design review 9, H6). The clean payment meets the limit of
+  three unlabelled, with the narrated and next arrows and the playhead's
+  chip drawn, at every step. The others do not at every step: the timeout
+  story misses at 13 steps, the bug story at 12, already-credited at 9
+  (H6_MISSES), for example the playhead's chip at already-credited event
+  14 and bug event 108.
+- Since labels keep to their arrows' spans (H2), the clean payment leaves
+  up to two arrows unlabelled at 1366 px at its last steps, and a phone
+  shows two of four state chips in the renderer's edge test.
+- In a phone's freeze-frame the late Credit and the CreditCancel may find
+  no room in the 50 px segments of their sends, which they keep to (H3);
+  they are named in the "+N unlabelled" note.
 - The freeze card fits a 1366x768 screen on a first visit with about 8 px
   to spare; a longer explanation brings back its fade. The e2e test of the
   whole card fails if it does.
