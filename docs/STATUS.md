@@ -264,15 +264,24 @@ docs and web) reported 47 findings. Fixed:
   `217ecfd`.
 - Commit `e9425af` (timeline segments by content) is one large commit: its
   parts depend on each other, and split commits failed the web tests.
-- Timeline labelling at the measured canvas sizes (design review 6, E4 and
-  E6). At 1440 px (964x386) every arrow of the short payments is labelled at
-  every step. At 1366 px the canvas is 890x270, not the 890x300 earlier tests
-  used, and there one arrow goes to a "+1 unlabelled" note at some steps: the
-  clean payment's DebitCommit at events 31 to 34 and the recovery payment's
-  ReserveReply at events 6 to 13. Some state chips in the dense bursts also go
-  to notes. On a 390 px phone the clean payment's note reaches "+4
-  unlabelled" at event 12, one over E4's limit of 3. The tests at 890x300
-  still hold; the stricter checks for these cases are not yet added.
+- Timeline labelling (design review 7, F4). The layout tests now open every
+  story at each of its events, and play it, in both traffic modes, at the
+  canvas sizes the app measures (890x302, 890x270, 964x398, 964x386, and
+  338x318 on a phone). The clean payment, the timeout story, and the bug
+  story meet F4's limits there. Two do not: the already-credited payment
+  leaves one arrow unlabelled at some events on desktop (ReserveReply at
+  event 12, one of the two CreditReply arrows at event 32), and the recovery
+  payment leaves up to two at 1366 px (890 wide), its opening included,
+  where the first burst (88 to 96 ms) is drawn whole beside the crash. The
+  tests hold these two at the counts reached, under F4's target, and name
+  them as exceptions.
+- The freeze-frame shows no state chips for chain steps 4 and 6 (design
+  review 7, finding 6): at the measured sizes the chain's arrows and badges
+  leave no free place beside those commits. The event table and the
+  narration name both states.
+- Two notes at the ends of an arrow that crosses the whole window may not
+  both find room; the note of the far end ("to switch, 1.423 s") is checked
+  for arrows sent in view.
 - Lighthouse and API latency are measured on a shared machine whose load
   (5 to 40 from unrelated jobs) moves both by more than the margins; each
   committed figure states the load it was measured at.
