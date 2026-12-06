@@ -62,6 +62,11 @@ function isStoryId(v: string): v is StoryId {
   return v === "clean" || v === "timeout" || v === "already-credited" || v === "recovery" || v === "bug";
 }
 
+/** Short names of caught bugs for the story chip, which must fit a 390 px phone's strip whole. */
+const SHORT_BUG: Partial<Record<MutationName, string>> = {
+  M05: "no cancel tombstone",
+};
+
 function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]): { title: string; summary: string } {
   switch (id) {
     case "clean":
@@ -88,8 +93,10 @@ function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]
       const name = mutations.join(", ");
       const row = mutationTable.mutations.find((m) => m.id === mutations[0]);
       const what = row === undefined ? "" : `${row.title}. `;
-      // The chip names the bug in words, not its mutation id (design review 10, finding 30).
-      const plain = row === undefined ? name : `${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}`;
+      // The chip names the bug in words, not its mutation id (design review 10, finding 30): a short form where the
+      // mutation's title would not fit a phone's story strip, else its title.
+      const short = mutations[0] === undefined ? undefined : SHORT_BUG[mutations[0]];
+      const plain = short ?? (row === undefined ? name : `${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}`);
       return {
         title: `A caught bug: ${plain}`,
         summary: `With ${name} injected: ${what}The invariant checker stops the run: ${e.violation?.detail ?? "no violation recorded"}.`,

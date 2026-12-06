@@ -506,15 +506,23 @@
   }
 
   /* Sideways strip on phones ------------------------------------------------ */
-  /* Below 640 px a row of items scrolls sideways, snaps to whole items, and
-     fades its right edge until it is scrolled to the end, so an item cut by
-     the edge reads as "more this way", not as a clipped word. */
+  /* Below 640 px a row of items scrolls sideways and snaps to whole items:
+     room after the last item (--strip-end, set by the view) lets every item,
+     the last included, snap to the left edge, so no item stops cut there.
+     The right edge fades out fully over its last 56 px until the row is
+     scrolled to the end, so an item cut there reads as "more this way" in
+     the dark theme too (design review 10, finding 17). */
   @media (max-width: 639.98px) {
     .ui-hscroll-sm {
       overflow-x: auto;
       scroll-snap-type: x mandatory;
       scrollbar-width: none;
-      mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 8px));
+    }
+    /* A flex item rather than padding, so the items' max-width (the row's width) is not reduced by it. */
+    .ui-hscroll-sm::after {
+      content: "";
+      flex: 0 0 var(--strip-end, 0px);
     }
     .ui-hscroll-sm > * {
       scroll-snap-align: start;
@@ -526,17 +534,18 @@
       }
     }
   }
-  /* Scrolled along, the left edge fades too, so a chip cut there reads as more that way (design review 9, 17). */
+  /* Scrolled along, the left edge fades a little too, a hint of more that way over a whole item (design review 9, 17;
+     review 10, 17). */
   @keyframes ui-hscroll-end {
     0% {
-      mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 8px));
     }
     4%,
     96% {
-      mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+      mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 56px), transparent calc(100% - 8px));
     }
     100% {
-      mask-image: linear-gradient(to right, transparent, #000 40px);
+      mask-image: linear-gradient(to right, transparent, #000 12px);
     }
   }
 

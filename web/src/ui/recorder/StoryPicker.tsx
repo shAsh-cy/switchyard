@@ -12,8 +12,6 @@ export interface StoryPickerProps {
 
 /** Where the stories scroll in one row (below Tailwind's sm breakpoint). */
 const PHONE_ROW = "(max-width: 639.98px)";
-/** Room left of the current story when the row scrolls to it, so the previous one peeks in. */
-const STRIP_LEAD = 24;
 
 /**
  * A compact strip of the bundled stories, one button each, built from the
@@ -27,13 +25,36 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
   // only on a phone, so a desktop's first frame does no extra layout.
   useEffect(() => {
     const list = listRef.current;
-    if (list === null || current === null || !window.matchMedia(PHONE_ROW).matches) return;
-    const i = stories.findIndex((s) => s.id === current);
-    const item = list.children[i];
-    if (!(item instanceof HTMLElement)) return;
-    const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
-    const right = left + item.offsetWidth;
-    if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, left - STRIP_LEAD);
+    if (list === null || typeof window.matchMedia !== "function") return;
+    const phone = window.matchMedia(PHONE_ROW);
+    // Room after the last story (--strip-end, read only below 640 px), so every story, the last included, can snap to
+    // the left edge: the strip never stops with a story cut there ("mmit and send", design review 10, finding 17).
+    // Measured again when the strip or the last story changes size, as when the web fonts arrive.
+    const room = () => {
+      const last = list.lastElementChild;
+      if (!phone.matches || !(last instanceof HTMLElement)) return;
+      const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+      list.style.setProperty("--strip-end", `${String(Math.max(0, list.clientWidth - last.offsetWidth - gap))}px`);
+    };
+    const place = () => {
+      if (!phone.matches) return;
+      room();
+      if (current === null) return;
+      const item = list.children[stories.findIndex((s) => s.id === current)];
+      if (!(item instanceof HTMLElement)) return;
+      const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+      const right = left + item.offsetWidth;
+      if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, left);
+    };
+    place();
+    phone.addEventListener("change", place);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(room);
+    ro?.observe(list);
+    if (list.lastElementChild !== null) ro?.observe(list.lastElementChild);
+    return () => {
+      phone.removeEventListener("change", place);
+      ro?.disconnect();
+    };
   }, [current, stories]);
   return (
     <nav aria-label="Recorded stories" className="min-w-0 max-w-full space-y-1" data-testid="stories">
@@ -42,10 +63,11 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
         <span className="ui-label mb-0 shrink-0">Stories</span>
         <ol ref={listRef} className="ui-hscroll-sm flex min-w-0 flex-1 gap-2 pb-1 sm:flex-wrap sm:pb-0" data-testid="story-list">
           {stories.map((s, i) => (
-            <li key={s.id} className="min-w-0 shrink-0 sm:shrink">
+            <li key={s.id} className="max-w-full min-w-0 shrink-0 sm:shrink">
 
               <Button
                 size="sm"
+                className="max-w-full"
                 aria-pressed={current === s.id}
                 title={s.summary}
                 onClick={() => {
