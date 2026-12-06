@@ -10,6 +10,7 @@ import { FIT_ZOOM, FOLLOW_MARGIN, TimelineViewport, clampZoom, type SeqRange } f
 import { TimeWarp } from "../../engine/timeline/warp.ts";
 import type { Theme } from "../theme.ts";
 import { readPalette } from "../theme.ts";
+import type { TimelinePalette } from "../../engine/timeline/renderer.ts";
 
 export interface TimelineProps {
   readonly model: TimelineModel;
@@ -115,7 +116,9 @@ export function Timeline(props: TimelineProps) {
     rendererRef.current = renderer;
     renderer.setModel(model);
     const vp = new TimelineViewport(model.startNs, model.endNs);
-    let palette = readPalette();
+    // Read on the first draw, not here: reading the theme's tokens forces a style pass, which on mount would add to
+    // the task that commits the page.
+    let palette: TimelinePalette | null = null;
     let pending = 0;
     let seen: { seq: number; playing: boolean; txn: bigint | null } = { seq: -1, playing: false, txn: null };
     let base = zoom.get();
@@ -224,8 +227,9 @@ export function Timeline(props: TimelineProps) {
         steps: stepsRef.current,
         narrated,
         inFlight: animate,
-        palette,
+        palette: (palette ??= readPalette()),
       };
+      askFont(v.palette.font);
       viewRef.current = v;
       const stats = renderer.render(v);
       const shown = visible?.get();
@@ -254,9 +258,7 @@ export function Timeline(props: TimelineProps) {
     };
     let sized = "";
     const resize = () => {
-      // The observer's first callback repeats the size the mount just drew
-      // at; a second full draw before the first paint is wasted main-thread
-      // time while the page loads.
+      // The observer's first callback repeats the size the mount just set.
       const size = `${String(wrap.clientWidth)}x${String(wrap.clientHeight)}@${String(window.devicePixelRatio || 1)}`;
       if (size === sized) return;
       sized = size;
@@ -267,7 +269,9 @@ export function Timeline(props: TimelineProps) {
       // Segment widths and a busy payment's window follow the plot's width: a new width fits again.
       if (fittedTxn === undefined || (widened && fitToRef.current === null)) refit();
       else if (widened && fitToRef.current !== null) fitRef.current?.(fitToRef.current);
-      draw();
+      // Drawn in the next animation frame, before it is painted, not in the task that mounted or resized the
+      // canvas: on load that task also commits the page, and the fit and the labels' layout would lengthen it.
+      schedule();
     };
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
@@ -376,10 +380,14 @@ export function Timeline(props: TimelineProps) {
       renderer.clearTextCache();
       schedule();
     };
-    if ("fonts" in document) {
-      void document.fonts.load(`600 11px ${palette.font}`).then(remeasure, remeasure);
-      document.fonts.addEventListener("loadingdone", remeasure);
-    }
+    // Asked for on the first draw, which reads the palette (and the face's name).
+    let fontAsked = false;
+    const askFont = (font: string) => {
+      if (fontAsked || !("fonts" in document)) return;
+      fontAsked = true;
+      void document.fonts.load(`600 11px ${font}`).then(remeasure, remeasure);
+    };
+    if ("fonts" in document) document.fonts.addEventListener("loadingdone", remeasure);
     const offs = [
       // Playback emits a frame on every animation frame; only a new event, a
       // pause, or another payment changes what is drawn.
@@ -403,7 +411,7 @@ export function Timeline(props: TimelineProps) {
         schedule();
       }) ?? (() => undefined),
       theme.subscribe(() => {
-        palette = readPalette();
+        palette = null;
         schedule();
       }),
     ];
