@@ -33,8 +33,11 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
       <div className="flex items-center gap-1" role="group" aria-label="Playback">
         <IconButton variant="secondary" icon="jump-start" label="Go to start" onClick={() => { c.seek(0); }} />
         <IconButton variant="secondary" icon="step-back" label="Previous event" shortcut={{ keys: "Left", aria: "ArrowLeft" }} onClick={() => { c.step(-1); }} />
+        {/* Secondary, like the buttons beside it, with an active state while playing: the page keeps one primary
+            action, "Watch a bug get caught" (design review 8, G6). Not aria-pressed: the name says Play or Pause. */}
         <IconButton
-          variant="primary"
+          variant="secondary"
+          data-active={cursor.playing ? "true" : undefined}
           icon={cursor.playing ? "pause" : "play"}
           label={cursor.playing ? "Pause" : "Play"}
           shortcut={{ keys: "Space", aria: "Space" }}

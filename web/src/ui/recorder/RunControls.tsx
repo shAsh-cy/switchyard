@@ -91,7 +91,7 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
           <option key={m} value={m}>{m} {titles.get(m) ?? ""}</option>
         ))}
       </Select>
-      <Button type="submit" variant="primary" icon="play" disabled={parsed === null || busy || failed} aria-describedby={failed ? "run-unavailable" : undefined} data-testid="run">
+      <Button type="submit" variant="secondary" icon="play" disabled={parsed === null || busy || failed} aria-describedby={failed ? "run-unavailable" : undefined} data-testid="run">
         {busy ? "Running" : "Run"}
       </Button>
       {/* The same action and name as the freeze card's (design review 7, finding 18). */}

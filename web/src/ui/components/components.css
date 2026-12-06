@@ -63,8 +63,10 @@
     color: var(--text);
   }
   /* Pressed: a two-pixel accent outline and the accent background, so a
-     toggle's state reads at a glance next to unpressed buttons. */
-  .ui-btn[aria-pressed="true"] {
+     toggle's state reads at a glance next to unpressed buttons. The play
+     button wears it while playing (data-active), without the primary fill. */
+  .ui-btn[aria-pressed="true"],
+  .ui-btn[data-active="true"] {
     background: var(--accent-bg);
     border-color: var(--accent);
     box-shadow: inset 0 0 0 1px var(--accent);
