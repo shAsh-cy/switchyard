@@ -21,7 +21,8 @@ import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
 import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
-import { formatAmountsIn } from "../../engine/model/units.ts";
+import { formatAmountsIn, formatDelta } from "../../engine/model/units.ts";
+import { conservation } from "../../engine/state/ledgerView.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
 import { plotWidthFor } from "../../engine/timeline/renderer.ts";
@@ -247,6 +248,14 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     return freezeSteps(run.decoder, caps, run.index.causalChain(frozen.seq), frozen.text.cites);
   }, [frozen, run, txn, captions]);
   const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
+  // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
+  const balance = useMemo(() => {
+    if (frozen === null) return null;
+    const c = conservation(recorder.stateAt(frozen.seq));
+    if (c.status !== "unbalanced") return null;
+    const drift = c.summary.customerDrift;
+    return `${formatDelta(drift)}\u00a0INR ${drift > 0n ? "created" : "lost"}, money not conserved`;
+  }, [frozen, recorder]);
   // The freeze-frame fits its whole numbered chain, first step to last, into the timeline.
   const chainRange = useMemo<SeqRange | null>(() => {
     if (steps === null || steps.length === 0) return null;
@@ -367,6 +376,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         }}
         onCopy={() => void onShareLink()}
         copied={copied}
+        balance={balance}
         tight={wide}
       />
     );

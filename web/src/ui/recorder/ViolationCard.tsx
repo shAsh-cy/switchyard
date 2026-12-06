@@ -13,6 +13,13 @@ export interface ViolationCardProps {
   readonly onCopy: () => void;
   readonly copied: boolean;
   /**
+   * The conservation status at the violation in one line, when money is not
+   * conserved there ("+105,312.23 INR created, money not conserved"), so it
+   * reads with the card even where the ledger's meter is below the fold
+   * (design review 7, finding 7).
+   */
+  readonly balance?: string | null;
+  /**
    * Beside the timeline, above the folded inspector: the "How it happened"
    * line is for assistive technology only (the position readout names the
    * event it stopped at), so the steps, the explanation, the rule, and the
@@ -22,7 +29,7 @@ export interface ViolationCardProps {
 }
 
 /** The freeze-frame card shown while playback is stopped on a violation. */
-export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, tight = false }: ViolationCardProps) {
+export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, balance = null, tight = false }: ViolationCardProps) {
   return (
     // The card is as tall as its text, with the actions directly under the
     // rule; only when the column is shorter than that does the text scroll.
@@ -32,6 +39,11 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
           <span className="mt-1.5"><Shape tone="violation" size={12} /></span>
           <span>{text.headline}</span>
         </h2>
+        {balance !== null && (
+          <p className="num mt-1 text-sm font-semibold text-violation" data-testid="violation-balance">
+            {balance}
+          </p>
+        )}
         <h3 className={tight ? "sr-only" : "mt-1.5 flex items-baseline justify-between gap-2"}>
           <span className="ui-label">How it happened</span>
           <span className="text-xs text-muted">stopped at event <span className="num text-text">{seq}</span></span>

@@ -367,6 +367,8 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await page.goto(bugUrl);
       const card = page.getByTestId("violation-card");
       await expect(card).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
+      // The card says money is not conserved, so the meter below the fold is not needed to read it (finding 7).
+      await expect(card.getByTestId("violation-balance")).toContainText("INR created, money not conserved");
       // On a phone the violation is named above the timeline, before the card further down.
       if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
       await shot("freeze-frame", width, theme);
