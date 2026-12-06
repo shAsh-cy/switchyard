@@ -108,6 +108,14 @@
   .ui-text-btn:hover {
     color: var(--accent);
   }
+  .ui-text-btn[data-variant="link"] {
+    color: var(--accent);
+    text-decoration-style: solid;
+  }
+  .ui-text-btn:disabled {
+    color: var(--text-muted);
+    cursor: not-allowed;
+  }
 
   /* Form fields ------------------------------------------------------------ */
   .ui-label {

@@ -1,12 +1,12 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
-import { SCENARIOS, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
+import { SCENARIOS, curlDisplay, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
 import { accountLabel, accountOption, curlLog, defaultPayee, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
 import { isSoftError, kindOf, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Button, Card, Chip, Select, Stat, Status, TextInput, type ChipTone } from "../components/index.ts";
+import { Button, Card, Chip, Select, Stat, Status, TextButton, TextInput, type ChipTone } from "../components/index.ts";
 import { PaymentSequence } from "./PaymentSequence.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
@@ -56,7 +56,8 @@ export function SandboxPage() {
         </div>
       )}
       {s.payment !== null && <PaymentResult payment={s.payment} accounts={s.accounts} polling={s.busy === "polling"} />}
-      {s.calls.length > 0 && <Calls state={s} />}
+      {/* Health checks are not listed, so the panel waits for the first sandbox call rather than standing empty. */}
+      {curlLog(s.calls).length > 0 && <Calls state={s} />}
     </div>
   );
 }
@@ -84,20 +85,48 @@ function ConnectionLine({ base }: { readonly base: string }) {
   }
 }
 
+/**
+ * The server is starting. The steps carry the status shapes the page uses
+ * elsewhere: a circle for done, the triangle of the heading for the step under
+ * way; the step still to come has no shape, as it has no status yet. Beside
+ * them, what the page will do once the server answers.
+ */
 function Waking() {
   return (
-    <Card edge="warning" aria-labelledby="waking-title" data-testid="sandbox-waking">
-      <h2 id="waking-title" className="text-md font-semibold"><Status tone="warning">Waking the sandbox server</Status></h2>
-      <p className="mt-1 max-w-prose text-sm text-muted">
-        The free-tier host stops the server when it is idle and takes up to a minute to start it again. This page checks
-        again with increasing delays and continues on its own. The recorder, hunt, and bug gallery work meanwhile.
-      </p>
-      <ol className="mt-3 flex flex-wrap gap-2 text-xs">
-        <li><Chip tone="ok" shape>Request sent</Chip></li>
-        <li><Chip tone="warning" shape>Server starting</Chip></li>
-        <li><Chip shape>Ready</Chip></li>
-      </ol>
+    <Card edge="warning" aria-labelledby="waking-title" className="grid gap-x-8 gap-y-4 lg:grid-cols-2" data-testid="sandbox-waking">
+      <div className="min-w-0">
+        <h2 id="waking-title" className="text-md font-semibold"><Status tone="warning">Waking the sandbox server</Status></h2>
+        <p className="mt-1 max-w-prose text-sm text-muted">
+          The free-tier host stops the server when it is idle and takes up to a minute to start it again. This page checks
+          again with increasing delays and continues on its own. The recorder, hunt, and bug gallery work meanwhile.
+        </p>
+        <ol className="mt-3 flex flex-wrap gap-2 text-xs" aria-label="Progress">
+          <li><Chip tone="ok" shape>Request sent</Chip></li>
+          <li aria-current="step"><Chip tone="warning" shape>Server starting</Chip></li>
+          <li><Chip>Ready</Chip></li>
+        </ol>
+      </div>
+      {/* Fills the wide card beside the steps; on a phone the create card below already says what comes next. */}
+      <SandboxPreview title="Once it answers, this page" className="hidden lg:block" />
     </Card>
+  );
+}
+
+/** What a connected sandbox offers, so a page without one says what is coming rather than standing empty. */
+function SandboxPreview({ title, className = "" }: { readonly title: string; readonly className?: string }) {
+  return (
+    <div className={`max-w-prose min-w-0 ${className}`} data-testid="sandbox-preview">
+      <h2 className="text-md font-semibold">{title}</h2>
+      <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
+        <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
+        <li>
+          sends a payment between two accounts, with a scenario that forces a protocol path (
+          {SCENARIOS.filter((x) => x !== "none").map((x) => scenarioNames[x]).join(", ")});
+        </li>
+        <li>draws the payment&apos;s switch states with the recorder&apos;s chips and arrows;</li>
+        <li>shows every request it made as a curl command you can copy.</li>
+      </ul>
+    </div>
   );
 }
 
@@ -124,15 +153,22 @@ function ErrorCard({ error }: { readonly error: SandboxError }) {
 function CreateCard({ state }: { readonly state: SandboxState }) {
   const svc = useServices();
   const ready = state.connection.kind === "online";
+  const call = svc.sandbox.createCall;
   return (
     <Card className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-testid="sandbox-create">
-      <div>
+      <div className="min-w-0">
         <h2 className="text-md font-semibold">Create a sandbox</h2>
         <p className="mt-1 max-w-prose text-sm text-muted">
           A sandbox is a tenant of its own with two seeded accounts in each of three banks, an API key that is shown once,
           and an expiry. Each payment moves money between two of the banks, a payer bank and a payee bank, as in the
           recorder. Nothing is shared with other sandboxes, and all money is fake.
         </p>
+        {call !== null && (
+          <>
+            <p className="mt-3 text-sm text-muted">It sends this request, which needs no key:</p>
+            <pre className="mt-1 overflow-x-auto rounded-sm border border-border bg-bg p-2 text-xs whitespace-pre" data-testid="create-curl">{curlDisplay(call)}</pre>
+          </>
+        )}
       </div>
       <Button
         variant="primary"
@@ -268,7 +304,14 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
           <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || busy !== null} data-testid="send-payment">
             {busy === "paying" || busy === "polling" ? "Sending" : "Send"}
           </Button>
-          <Button
+        </div>
+        <p id="amount-help" className="text-sm text-muted sm:col-span-2" data-testid="amount-help">
+          The API takes amounts in paise, so{" "}
+          <span className="num">{paise === null || paise < 1 ? "500.00" : formatPaise(BigInt(paise))}</span> INR is sent as{" "}
+          <span className="num">&quot;amount&quot;:{paise === null || paise < 1 ? "50000" : String(paise)}</span>. Insufficient funds is
+          not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.{" "}
+          <TextButton
+            variant="link"
             disabled={payerAccount === undefined}
             onClick={() => {
               if (payerAccount === undefined) return;
@@ -278,14 +321,9 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
             }}
             data-testid="overdraw"
           >
-            Send more than the balance
-          </Button>
-        </div>
-        <p id="amount-help" className="text-sm text-muted sm:col-span-2" data-testid="amount-help">
-          The API takes amounts in paise, so{" "}
-          <span className="num">{paise === null || paise < 1 ? "500.00" : formatPaise(BigInt(paise))}</span> INR is sent as{" "}
-          <span className="num">&quot;amount&quot;:{paise === null || paise < 1 ? "50000" : String(paise)}</span>. Insufficient funds is
-          not a scenario: send more than the payer&apos;s available balance and the payment ends FAILED.
+            Set the amount above the balance
+          </TextButton>
+          .
         </p>
       </form>
       {latest !== null && <LatestResult payment={latest} accounts={accounts} />}
@@ -473,19 +511,7 @@ function Unconfigured() {
           This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
           browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
         </p>
-        {/* What a connected sandbox offers, so the page says what is missing rather than standing empty. */}
-        <div className="max-w-prose" data-testid="sandbox-preview">
-          <h2 className="text-md font-semibold">With a server, this page</h2>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
-            <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
-            <li>
-              sends a payment between two accounts, with a scenario that forces a protocol path (
-              {SCENARIOS.filter((x) => x !== "none").map((x) => scenarioNames[x]).join(", ")});
-            </li>
-            <li>draws the payment&apos;s switch states with the recorder&apos;s chips and arrows;</li>
-            <li>shows every request it made as a curl command you can copy.</li>
-          </ul>
-        </div>
+        <SandboxPreview title="With a server, this page" />
       </div>
       <div id="sandbox-setup" className="min-w-0 space-y-2">
         <h2 className="text-md font-semibold">Run the sandbox yourself</h2>
