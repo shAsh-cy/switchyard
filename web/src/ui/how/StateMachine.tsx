@@ -4,6 +4,9 @@ import { NUMBER_SIZE, stateLayoutFor, type Point, type Rect } from "../../engine
 import { transitionKey, type TransitionStory } from "../../engine/model/transitionStories.ts";
 import { useContainerWidth } from "./useContainerWidth.ts";
 
+/** A payer bank's decline of the reserve: the sandbox takes it with an amount over the payer's balance. */
+const DECLINE_KEY = transitionKey(SwitchState.SwitchInitiated, SwitchState.SwitchFailed);
+
 const TERMINAL: ReadonlySet<number> = new Set([SwitchState.SwitchCompleted, SwitchState.SwitchFailed, SwitchState.SwitchReversed]);
 
 /** A transparent box from the label to the nearest point of its line, so the label and the gap point at the edge. */
@@ -29,8 +32,9 @@ export interface StateMachineProps {
  * The switch state machine of docs/PROTOCOL.md section 4, with a key that
  * lists every transition and its trigger. Each transition that a bundled
  * story takes is a link, in the drawing and in the key, that plays that
- * story in the recorder from just before the transition. On a phone the
- * drawing numbers the transitions and the key names them.
+ * story in the recorder from just before the transition. The drawing and the
+ * key number the transitions alike (on a phone the drawing shows only the
+ * numbers), and pointing at one in either highlights it in both.
  */
 export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
   const [active, setActive] = useState<string | null>(null);
@@ -80,22 +84,43 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
               />
               {/* The label sits beside its line; a transparent box over the gap and the label makes both point at the edge. */}
               <HitBox box={e.box} at={at} p={p} q={q} />
-              {l.numbered && (
-                <circle cx={at.x} cy={at.y} r={NUMBER_SIZE / 2} fill="var(--surface-2)" stroke={on ? "var(--accent)" : "var(--control-border)"} strokeWidth="1.5" />
-              )}
+              {/* The number, as in the key: outlined in the accent when it plays a story, filled when pointed at. */}
+              <circle
+                cx={e.number.x}
+                cy={e.number.y}
+                r={NUMBER_SIZE / 2 - 0.75}
+                fill={on ? "var(--accent)" : "var(--surface-2)"}
+                stroke={on || story !== null ? "var(--accent)" : "var(--control-border)"}
+                strokeWidth="1.5"
+              />
               <text
-                x={at.x}
-                y={at.y}
+                x={e.number.x}
+                y={e.number.y}
                 dy="0.35em"
                 textAnchor="middle"
                 fontSize={l.labelFont}
-                fontWeight={l.numbered ? 600 : undefined}
+                fontWeight={600}
                 fontFamily="var(--font-code)"
-                fill={on ? "var(--accent)" : "var(--text)"}
-                data-label={e.label}
+                fill={on ? "var(--accent-text)" : "var(--text)"}
+                data-label={e.labelAt === null ? e.label : undefined}
               >
-                {e.text}
+                {e.n}
               </text>
+              {e.labelAt !== null && (
+                <text
+                  x={e.labelAt.x}
+                  y={e.labelAt.y}
+                  dy="0.35em"
+                  textAnchor="middle"
+                  fontSize={l.labelFont}
+                  fontFamily="var(--font-code)"
+                  fill={on ? "var(--accent)" : "var(--text)"}
+                  textDecoration={on ? "underline" : undefined}
+                  data-label={e.label}
+                >
+                  {e.text}
+                </text>
+              )}
             </>
           );
           if (story === null) {
@@ -147,13 +172,25 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
           );
         })}
       </svg>
-      <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-1 text-sm md:grid-cols-2 xl:grid-cols-3" data-testid="transition-list">
+      {/* Columns, so the numbers read down each column in order, as the drawing numbers the transitions. */}
+      <ol className="mt-3 columns-1 gap-x-6 text-sm md:columns-2 xl:columns-3" data-testid="transition-list">
         {l.edges.map((e) => {
           const key = transitionKey(e.from, e.to);
           const t = stories?.get(key);
+          const on = active === key;
           return (
-            <li key={key} className="flex min-w-0 items-baseline gap-x-2" data-transition-key={key}>
-              {l.numbered && <span className="num w-5 shrink-0 text-right text-xs font-semibold">{e.n}</span>}
+            <li
+              key={key}
+              className={`mb-1 flex min-w-0 break-inside-avoid items-baseline gap-x-2 rounded-sm px-1 py-0.5 ${on ? "bg-accent-bg" : ""}`}
+              data-transition-key={key}
+              data-active={on ? "true" : undefined}
+            >
+              <span
+                className={`num inline-flex size-[18px] shrink-0 items-center justify-center self-center rounded-full border-[1.5px] text-[11px] font-semibold ${on ? "border-accent bg-accent text-accent-text" : t === undefined ? "border-control-border" : "border-accent"}`}
+                aria-hidden="true"
+              >
+                {e.n}
+              </span>
               <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                 <span className="num text-xs">
                   {stateNames[e.from]} to {stateNames[e.to]} <span className="text-muted">on</span> {e.label}
@@ -164,6 +201,10 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                   <a
                     className="text-xs"
                     href={hrefFor(t)}
+                    onMouseEnter={() => { setActive(key); }}
+                    onMouseLeave={() => { setActive(null); }}
+                    onFocus={() => { setActive(key); }}
+                    onBlur={() => { setActive(null); }}
                     onClick={(ev) => {
                       if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
                       ev.preventDefault();
@@ -173,15 +214,24 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                     {t.story.title}
                   </a>
                 )}
-                {/* Only a run with a bug injected takes this transition: say so, so a normal step does not read as the bug. */}
+                {/* A clean run is preferred, so a story with a bug here means no clean bundled run takes this transition:
+                    say so, so a normal step does not read as the bug. */}
                 {t !== undefined && t.story.mutations.length > 0 && (
-                  <span className="text-xs text-muted" data-testid={`injected-${key}`}>(run with {t.story.mutations.join(", ")} injected)</span>
+                  <span className="text-xs text-muted" data-testid={`injected-${key}`}>
+                    (run with {t.story.mutations.join(", ")} injected: no clean bundled run takes this transition
+                    {key === DECLINE_KEY ? (
+                      <>
+                        ; without a bug, send more than the balance in the <a href="?view=sandbox">sandbox</a>
+                      </>
+                    ) : null}
+                    )
+                  </span>
                 )}
               </span>
             </li>
           );
         })}
-      </ul>
+      </ol>
     </div>
   );
 }
