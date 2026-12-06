@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "./stateDiagram.ts";
-import { LABEL_GAP, NUMBER_GAP, NUMBER_SIZE, WIDE_MIN_WIDTH, grow, labelWidth, narrowLayout, overlaps, segmentHitsRect, stateLayoutFor, wideLayout, type Point, type Rect, type StateLayout } from "./stateLayout.ts";
+import { LABEL_GAP, NUMBER_GAP, NUMBER_SIZE, WIDE_MIN_WIDTH, gapToSegment, grow, labelWidth, narrowLayout, overlaps, segmentHitsRect, stateLayoutFor, wideLayout, type Point, type Rect, type StateLayout } from "./stateLayout.ts";
 
 function rectOf(l: StateLayout, state: number): Rect {
   const n = l.nodes.find((x) => x.state === state);
@@ -82,6 +82,13 @@ describe.each([
       expect(e.number.x - NUMBER_SIZE / 2).toBeCloseTo(e.box.x1);
       if (e.labelAt !== null) expect(e.labelAt.x + labelWidth(e.label, l.labelFont) / 2).toBeCloseTo(e.box.x2);
     });
+  });
+
+  it("sets each label nearer its own transition's line than any other's", () => {
+    for (const e of l.edges) {
+      const own = gapToSegment(e.box, e.p, e.q);
+      for (const f of l.edges) if (f !== e) expect(gapToSegment(e.box, f.p, f.q), `${e.label} nearer ${f.label}`).toBeGreaterThanOrEqual(own);
+    }
   });
 
   it("crosses transitions at most once", () => {

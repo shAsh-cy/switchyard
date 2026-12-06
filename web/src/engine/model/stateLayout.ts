@@ -209,6 +209,23 @@ function candidates(p: Point, q: Point, w: number, h: number): Point[] {
   return out;
 }
 
+/** The distance from a point to a segment. */
+export function distanceToSegment(c: Point, p: Point, q: Point): number {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((c.x - p.x) * dx + (c.y - p.y) * dy) / len2));
+  return Math.hypot(c.x - p.x - dx * t, c.y - p.y - dy * t);
+}
+
+/** The gap between a box and a segment: 0 where the segment touches it. */
+export function gapToSegment(b: Rect, p: Point, q: Point): number {
+  if (segmentHitsRect(p, q, b)) return 0;
+  const corners = [{ x: b.x1, y: b.y1 }, { x: b.x2, y: b.y1 }, { x: b.x1, y: b.y2 }, { x: b.x2, y: b.y2 }];
+  const toBox = (c: Point) => Math.hypot(Math.max(b.x1 - c.x, 0, c.x - b.x2), Math.max(b.y1 - c.y, 0, c.y - b.y2));
+  return Math.min(...corners.map((c) => distanceToSegment(c, p, q)), toBox(p), toBox(q));
+}
+
 function nodeRect(c: Point, spec: Spec): Rect {
   return { x1: c.x - spec.nodeW / 2, y1: c.y - spec.nodeH / 2, x2: c.x + spec.nodeW / 2, y2: c.y + spec.nodeH / 2 };
 }
@@ -245,7 +262,10 @@ function place(spec: Spec): StateLayout {
     let best: { at: Point; box: Rect; hits: number } | null = null;
     for (const c of candidates(p, q, w, h)) {
       const box = { x1: c.x - w / 2, y1: c.y - h / 2, x2: c.x + w / 2, y2: c.y + h / 2 };
-      const hits = collisions(box, spec.width, placed, boxes, segments);
+      // A label nearer another transition's line than its own reads as that one's (design review 9, finding 20).
+      const own = gapToSegment(box, p, q);
+      const nearer = segments.filter((o) => o.e !== e && gapToSegment(box, o.p, o.q) < own).length;
+      const hits = collisions(box, spec.width, placed, boxes, segments) + nearer;
       if (best === null || hits < best.hits) best = { at: c, box, hits };
       if (hits === 0) break;
     }
