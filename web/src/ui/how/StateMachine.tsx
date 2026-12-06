@@ -22,6 +22,45 @@ function HitBox({ box, at, p, q }: { readonly box: Rect; readonly at: Point; rea
   return <rect x={x1} y={y1} width={Math.max(box.x2, fx) - x1} height={Math.max(box.y2, fy) - y1} fill="transparent" />;
 }
 
+/** Width of a monospace digit, as a share of the font size. */
+const DIGIT_EM = 0.62;
+/** Room either side of a number inside its pill. */
+const PILL_PAD = 3;
+
+/** The width of a transition number's pill: a circle for one digit, wider for more. */
+function pillWidth(n: number, font: number): number {
+  return Math.max(NUMBER_SIZE - 1.5, String(n).length * font * DIGIT_EM + 2 * PILL_PAD);
+}
+
+interface StoryLinkProps {
+  readonly t: TransitionStory;
+  readonly k: string;
+  readonly hrefFor: (t: TransitionStory) => string;
+  readonly setActive: (k: string | null) => void;
+  readonly onPlay: (t: TransitionStory) => void;
+}
+
+/** A transition's story in the key: a link that plays it, and highlights the transition while pointed at. */
+function StoryLink({ t, k, hrefFor, setActive, onPlay }: StoryLinkProps) {
+  return (
+    <a
+      className="text-xs"
+      href={hrefFor(t)}
+      onMouseEnter={() => { setActive(k); }}
+      onMouseLeave={() => { setActive(null); }}
+      onFocus={() => { setActive(k); }}
+      onBlur={() => { setActive(null); }}
+      onClick={(ev) => {
+        if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+        ev.preventDefault();
+        onPlay(t);
+      }}
+    >
+      {t.story.title}
+    </a>
+  );
+}
+
 export interface StateMachineProps {
   readonly stories: ReadonlyMap<string, TransitionStory> | null;
   readonly hrefFor: (t: TransitionStory) => string;
@@ -85,10 +124,13 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
               {/* The label sits beside its line; a transparent box over the gap and the label makes both point at the edge. */}
               <HitBox box={e.box} at={at} p={p} q={q} />
               {/* The number, as in the key: outlined in the accent when it plays a story, filled when pointed at. */}
-              <circle
-                cx={e.number.x}
-                cy={e.number.y}
-                r={NUMBER_SIZE / 2 - 0.75}
+              {/* A pill as wide as its number, so "10" stays inside it (design review 8, finding 23); one digit is round. */}
+              <rect
+                x={e.number.x - pillWidth(e.n, l.labelFont) / 2}
+                y={e.number.y - NUMBER_SIZE / 2 + 0.75}
+                width={pillWidth(e.n, l.labelFont)}
+                height={NUMBER_SIZE - 1.5}
+                rx={NUMBER_SIZE / 2 - 0.75}
                 fill={on ? "var(--accent)" : "var(--surface-2)"}
                 stroke={on || story !== null ? "var(--accent)" : "var(--control-border)"}
                 strokeWidth="1.5"
@@ -186,7 +228,7 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
               data-active={on ? "true" : undefined}
             >
               <span
-                className={`num inline-flex size-[18px] shrink-0 items-center justify-center self-center rounded-full border-[1.5px] text-[11px] font-semibold ${on ? "border-accent bg-accent text-accent-text" : t === undefined ? "border-control-border" : "border-accent"}`}
+                className={`num inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center self-center rounded-full px-[3px] border-[1.5px] text-[11px] font-semibold ${on ? "border-accent bg-accent text-accent-text" : t === undefined ? "border-control-border" : "border-accent"}`}
                 aria-hidden="true"
               >
                 {e.n}
@@ -197,35 +239,24 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                 </span>
                 {t === undefined ? (
                   <span className="text-xs text-muted">{stories === null ? "" : "no bundled story"}</span>
-                ) : (
-                  <a
-                    className="text-xs"
-                    href={hrefFor(t)}
-                    onMouseEnter={() => { setActive(key); }}
-                    onMouseLeave={() => { setActive(null); }}
-                    onFocus={() => { setActive(key); }}
-                    onBlur={() => { setActive(null); }}
-                    onClick={(ev) => {
-                      if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
-                      ev.preventDefault();
-                      onPlay(t);
-                    }}
-                  >
-                    {t.story.title}
-                  </a>
-                )}
-                {/* A clean run is preferred, so a story with a bug here means no clean bundled run takes this transition:
-                    say so, so a normal step does not read as the bug. */}
-                {t !== undefined && t.story.mutations.length > 0 && (
+                ) : t.story.mutations.length > 0 ? (
+                  // A clean run is preferred, so a story with a bug here means no clean bundled run takes this
+                  // transition. Say that first, with the sandbox where it can take it, and offer the run with the bug
+                  // after it, so a normal step does not read as the bug (design review 8, finding 24).
                   <span className="text-xs text-muted" data-testid={`injected-${key}`}>
-                    {/* Sentences, not a parenthesis holding another (design review 7, finding 29). */}
-                    Run with {t.story.mutations.join(", ")} injected: no clean bundled run takes this transition.
+                    No clean bundled story
                     {key === DECLINE_KEY ? (
                       <>
-                        {" "}Without a bug, send more than the balance in the <a href="?view=sandbox">sandbox</a>.
+                        ; try the <a href="?view=sandbox">sandbox</a> with more than the balance.
                       </>
-                    ) : null}
+                    ) : (
+                      "."
+                    )}{" "}
+                    Also in a run with {t.story.mutations.join(", ")} injected:{" "}
+                    <StoryLink t={t} k={key} hrefFor={hrefFor} setActive={setActive} onPlay={onPlay} />
                   </span>
+                ) : (
+                  <StoryLink t={t} k={key} hrefFor={hrefFor} setActive={setActive} onPlay={onPlay} />
                 )}
               </span>
             </li>
