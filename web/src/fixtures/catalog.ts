@@ -88,8 +88,10 @@ function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]
       const name = mutations.join(", ");
       const row = mutationTable.mutations.find((m) => m.id === mutations[0]);
       const what = row === undefined ? "" : `${row.title}. `;
+      // The chip names the bug in words, not its mutation id (design review 10, finding 30).
+      const plain = row === undefined ? name : `${row.title.charAt(0).toLowerCase()}${row.title.slice(1)}`;
       return {
-        title: `A caught bug: ${name}`,
+        title: `A caught bug: ${plain}`,
         summary: `With ${name} injected: ${what}The invariant checker stops the run: ${e.violation?.detail ?? "no violation recorded"}.`,
       };
     }

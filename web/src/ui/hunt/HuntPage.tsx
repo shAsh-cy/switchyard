@@ -172,7 +172,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             <p className="mt-1 max-w-prose text-sm text-muted" data-testid="hunt-workload">
               {workload === null
                 ? "Each seed runs the simulator's default workload."
-                : `Each seed runs the workload of the bundled story "${workload.story.title}": ${describeWorkload(workload.workload)}.`}
+                : `Each seed runs the workload of the bundled story \u201c${workload.story.title}\u201d: ${describeWorkload(workload.workload)}.`}
             </p>
           </div>
         </div>
