@@ -6,7 +6,7 @@ import { mutationTable } from "../../engine/model/mutationTable.ts";
 import type { HuntStatus } from "../../engine/session/huntSession.ts";
 import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
-import { formatMs, undetected } from "../../engine/model/mutationFacets.ts";
+import { equivalentAdr, equivalentText, formatMs, undetected } from "../../engine/model/mutationFacets.ts";
 import { NotDetectedChip } from "../bugs/ChipKey.tsx";
 import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useEngineStatus, useStore } from "../hooks.ts";
@@ -90,6 +90,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   const lanes = useMemo(() => progress?.lanes ?? idleLanes(caps.maxWorkers), [progress, caps.maxWorkers]);
   const previous = usePrevious(lanes);
   const row = rows.get(mutation);
+  const equivalent = row === undefined ? null : equivalentAdr(row);
 
   return (
     <div className="space-y-4">
@@ -183,10 +184,15 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
                 <span className="font-semibold">{row.title}</span>
               </p>
               <p className="mt-2 text-sm text-muted">{row.description}</p>
-              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                <span className="text-muted">Should break</span>
-                {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
-              </p>
+              {equivalent === null ? (
+                <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="text-muted">Should break</span>
+                  {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
+                </p>
+              ) : (
+                // As the bug gallery words it (design review 10, J10).
+                <p className="mt-3 text-sm text-muted">{equivalentText(equivalent)}.</p>
+              )}
               {/* An undetected mutation is marked once, under the picker, so this card does not repeat it. */}
               {!undetected(mutationTable, row) && (
                 <p className="mt-2 text-sm text-muted" data-testid="hunt-measured">

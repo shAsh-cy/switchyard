@@ -310,6 +310,9 @@ describe("views", () => {
     }
     const gallery = render(<BugGallery />);
     for (const id of missed) expect(gallery.querySelector(`[data-testid='bug-${id}'] [data-not-detected='true']`)).not.toBeNull();
+    // The equivalent mutation names its decision record, not an invariant it "should break" (design review 10, J10).
+    expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe("Equivalent mutation (ADR 0017): no invariant can catch it");
+    expect(gallery.querySelector("[data-testid='expected-M02']")?.textContent).toMatch(/^Should break I\d+/);
   });
 
   it("hunt draws one row per worker from the engine's lanes, with the violating seed", () => {

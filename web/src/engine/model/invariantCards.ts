@@ -45,6 +45,10 @@ export interface InvariantCard {
   readonly when: CheckedWhen | null;
   /** Mutations that made it fire, most often first, then mutations only expected to. */
   readonly hits: readonly MutationHit[];
+  /** The hits that made it fire first in some search: "Violated by" (design review 10, J10). */
+  readonly violatedBy: readonly MutationHit[];
+  /** The hits expected to break it that never made it fire first, caught by another invariant or not at all. */
+  readonly notCaught: readonly MutationHit[];
 }
 
 /**
@@ -63,6 +67,8 @@ export function invariantCards(t: MutationTable): InvariantCard[] {
         .filter((h) => h.count > 0 || h.expected)
         .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id, "en", { numeric: true }));
       const s = statements[id];
-      return { id, code, name: invariantNames[id] ?? code, statement: s?.text ?? null, when: s?.when ?? null, hits };
+      const violatedBy = hits.filter((h) => h.count > 0);
+      const notCaught = hits.filter((h) => h.count === 0);
+      return { id, code, name: invariantNames[id] ?? code, statement: s?.text ?? null, when: s?.when ?? null, hits, violatedBy, notCaught };
     });
 }

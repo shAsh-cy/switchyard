@@ -9,7 +9,7 @@ import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
 import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
-import { actorOf, diffFiles, firedCounts, formatMs, matches, mutationNotes, neverFired, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
+import { actorOf, diffFiles, equivalentAdr, equivalentText, firedCounts, formatMs, matches, mutationNotes, neverFired, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
 import { mutationTable, type MutationRow } from "./mutationTable.ts";
 import { PARTICIPANTS, ROLES, happyPath, isNote, statusPush } from "./sequence.ts";
 import { diagramEdges } from "./stateDiagram.ts";
@@ -206,6 +206,25 @@ describe("invariantCards", () => {
       }
       for (const code of m.expected) expect(cards.find((c) => c.code === code)?.hits.some((h) => h.id === m.id)).toBe(true);
     }
+  });
+
+  it("splits the mutations that made it fire from those expected to that it never caught first (design review 10, J10)", () => {
+    for (const c of invariantCards(mutationTable)) {
+      expect(c.violatedBy.every((h) => h.count > 0)).toBe(true);
+      expect(c.notCaught.every((h) => h.count === 0 && h.expected)).toBe(true);
+      expect(c.violatedBy.length + c.notCaught.length).toBe(c.hits.length);
+    }
+    const i11 = invariantCards(mutationTable).find((c) => c.code === "I11");
+    expect(i11?.notCaught.map((h) => h.id)).toContain("M01");
+    expect(i11?.violatedBy.map((h) => h.id)).not.toContain("M01");
+  });
+
+  it("names an equivalent mutation and its decision record from the table's notes", () => {
+    const m01 = mutationTable.mutations.find((m) => m.id === "M01");
+    if (m01 === undefined) throw new Error("no M01");
+    expect(equivalentAdr(m01)).toBe("0017");
+    expect(equivalentText("0017")).toBe("Equivalent mutation (ADR 0017): no invariant can catch it");
+    for (const m of mutationTable.mutations.filter((r) => r.id !== "M01")) expect(equivalentAdr(m), m.id).toBeNull();
   });
 
   it("marks a mutation that no measured search detected, from the table alone", () => {
