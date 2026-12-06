@@ -4,7 +4,7 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { chainFit, defaultFit, onLanes, wholeFit, type ViewFit } from "../../engine/timeline/fit.ts";
+import { chainFit, onLanes, wholeFit, type ViewFit } from "../../engine/timeline/fit.ts";
 import { FIT_ZOOM, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
 import { TimeWarp } from "../../engine/timeline/warp.ts";
 import type { Theme } from "../theme.ts";
@@ -125,20 +125,16 @@ export function Timeline(props: TimelineProps) {
     };
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
-    /**
-     * Fits the selected payment, or without one the run or the events around
-     * the playhead. A payment opens on its legible part (defaultFit); "Fit the
-     * payment" (`whole`) shows all of it, however dense.
-     */
-    const refit = (whole = false) => {
+    /** Fits the selected payment, whole (wholeFit), or without one the run or the events around the playhead. */
+    const refit = () => {
       const f = controller.frame;
       const events = paymentEvents(f.selectedTxn);
       fittedTxn = f.selectedTxn;
       base = zoom.get();
       // The playhead's time is never inside a break.
-      const at = events === null ? undefined : model.timeAt(f.seq, allTraffic?.get() === true ? null : events);
+      const at = events === null ? undefined : model.timeAt(f.seq);
       const source = onLanes(model, lanesRef.current, f.selectedTxn);
-      const range = events === null ? null : whole ? wholeFit(source, events, vp.plotWidth, at) : defaultFit(source, events, vp.plotWidth, f.seq, at);
+      const range = events === null ? null : wholeFit(source, events, vp.plotWidth, at);
       if (range !== null) {
         apply(range);
       } else if (model.length <= SMALL_RUN) {
@@ -155,13 +151,15 @@ export function Timeline(props: TimelineProps) {
       const f = controller.frame;
       if (f.selectedTxn !== fittedTxn) refit();
       const events = paymentEvents(f.selectedTxn);
-      const focusOnly = f.selectedTxn !== null && allTraffic?.get() !== true;
       // The picture changes only at events: playback between two events moves
       // nothing on the canvas, so the timeline is drawn at the event rate.
       const position = f.seq;
-      // Playback that moves on into an axis break waits at its edge: a break holds idle time only.
-      const at = model.timeAt(position, focusOnly ? events : null);
-      const playheadNs = warp.breakAt(at)?.from ?? at;
+      // The playhead is its event's own time, in every mode: its line, its time label, and the messages in
+      // flight read that one time through the axis.
+      const playheadNs = model.timeAt(position);
+      // A break holds idle time only: when the playhead's event (another payment's, or a timer of this one)
+      // lies in one, the payment's axis is fitted again with the playhead's time kept off every break.
+      if (fitToRef.current === null && events !== null && warp.breakAt(playheadNs) !== null) refit();
       if (position !== lastPosition) {
         // Follow the playhead, but within the selected payment only, so its
         // whole story stays framed while playback crosses other traffic.
@@ -355,7 +353,7 @@ export function Timeline(props: TimelineProps) {
       zoom.subscribe(onZoom),
       allTraffic?.subscribe(schedule) ?? (() => undefined),
       fit?.subscribe(() => {
-        refit(true);
+        refit();
         schedule();
       }) ?? (() => undefined),
       theme.subscribe(() => {

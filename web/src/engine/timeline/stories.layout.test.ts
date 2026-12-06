@@ -9,11 +9,12 @@ import { freezeSteps } from "../narration/steps.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { chainFit, defaultFit, onLanes, type ViewFit } from "./fit.ts";
+import { chainFit, isQuiet, onLanes, wholeFit, type ViewFit } from "./fit.ts";
+import { formatAxisPoint } from "./axis.ts";
 import { boxToSegment, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
 import { TimelineModel } from "./model.ts";
 import { CanvasTimelineRenderer, gutterFor, noteHeightFor, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
-import { READABLE_BIN_PX, READABLE_MARKS, TimelineViewport, densestWindow } from "./viewport.ts";
+import { TimelineViewport } from "./viewport.ts";
 
 // The bundled stories, laid out the way the recorder opens them, at the
 // timeline's size on a 1366 px screen and on a 390 px phone. The layout
@@ -27,8 +28,10 @@ import { READABLE_BIN_PX, READABLE_MARKS, TimelineViewport, densestWindow } from
 //     arrow's label lies within 24 px of the part of its arrow near the sender.
 //  3. Along a lane, state chips read left to right in the order of their
 //     events in time.
-//  4. No event of the payment, no playhead, and no node-down or partition
-//     period lies inside an axis break: a break holds idle time only.
+//  4. No event of the payment but a timer (a timer firing, or a stale one
+//     ignored), no playhead, and no node-down or partition period lies inside
+//     an axis break: a break holds idle time and timers only, and its note
+//     counts the timers.
 //  5. At 1366 px every arrow of a payment of at most 40 events is labelled,
 //     and in a freeze-frame every arrow of the causal chain at both sizes.
 //  6. A message that crosses a break is one arrow from its send to its
@@ -36,6 +39,13 @@ import { READABLE_BIN_PX, READABLE_MARKS, TimelineViewport, densestWindow } from
 //     the payment's other messages are faint context, unlabelled).
 //  7. The ruler keeps at least three labelled ticks, none repeated.
 //  8. Step badges keep clear of each other and of the violation's diamond.
+//  9. The playhead's line, its time label, and the dots of the messages in
+//     flight read one time through one axis: the line is at the x of the time
+//     its label reads, the current event's own, and each dot lies on its
+//     arrow at that x (a lost message's stops at its cross).
+// 10. An arrow's visible ends lie on its own lanes: one that leaves or enters
+//     the window ends at the edge on the lane of its other end, never on a
+//     lane it passes.
 
 /** A 2D context that draws nothing; text is measured at 6.6 px per character. */
 function fakeContext(): CanvasRenderingContext2D {
@@ -93,10 +103,25 @@ interface View {
   readonly u: (t: number) => number;
 }
 
+/** One renderer per trace and canvas size, as the recorder keeps one for its canvas across frames. */
+const renderers = new WeakMap<TimelineModel, Map<string, CanvasTimelineRenderer>>();
+
+function rendererFor(l: Loaded, size: Size): CanvasTimelineRenderer {
+  let bySize = renderers.get(l.model);
+  if (bySize === undefined) renderers.set(l.model, (bySize = new Map<string, CanvasTimelineRenderer>()));
+  const key = `${String(size.width)}x${String(size.height)}`;
+  let r = bySize.get(key);
+  if (r === undefined) {
+    r = new CanvasTimelineRenderer(fakeContext(), null);
+    r.setModel(l.model);
+    r.resize(size.width, size.height, 1);
+    bySize.set(key, r);
+  }
+  return r;
+}
+
 function draw(l: Loaded, s: StoryInfo, size: Size, view: View, over: Partial<TimelineViewState> = {}) {
-  const r = new CanvasTimelineRenderer(fakeContext(), null);
-  r.setModel(l.model);
-  r.resize(size.width, size.height, 1);
+  const r = rendererFor(l, size);
   const position = l.events[0] ?? 0;
   const v: TimelineViewState = {
     position,
@@ -127,8 +152,9 @@ function view(l: Loaded, width: number, fit: ViewFit | null): View {
   return { vp, fit, u: (t) => fit.warp.u(t) };
 }
 
+/** The view the recorder opens a payment on, with the playhead on event `at` (0 before the first event). */
 function opening(l: Loaded, size: Size, at = 0): View {
-  return view(l, size.width, defaultFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width), at));
+  return view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width), at > 0 ? l.model.timeAt(at) : undefined));
 }
 
 /** The lanes a message touches, in the drawn lane order; the client's lane is -1. */
@@ -160,22 +186,23 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     expect(a.box.x + a.box.w, name).toBeLessThanOrEqual(size.width - RIGHT_PAD);
     expect(a.box.y, name).toBeGreaterThanOrEqual(RULER);
     expect(a.box.y + a.box.h, name).toBeLessThanOrEqual(size.height);
-    for (const b of texts.slice(i + 1)) expect(overlaps(a.box, b.box), `${name} / "${b.text}"`).toBe(false);
-    for (const b of r.stepBadges) expect(overlaps(a.box, { x: b.x - BADGE_R + 2, y: b.y - BADGE_R + 2, w: 2 * BADGE_R - 4, h: 2 * BADGE_R - 4 }), `${name} on badge ${String(b.n)}`).toBe(false);
-    for (const gl of r.glyphs) expect(overlaps(a.box, gl), `${name} on a glyph at ${gl.x.toFixed(0)},${gl.y.toFixed(0)}`).toBe(false);
+    // (Each check runs as plain code and asserts only when it fails: a frame has thousands of them.)
+    for (const b of texts.slice(i + 1)) if (overlaps(a.box, b.box)) expect.fail(`${name} / "${b.text}"`);
+    for (const b of r.stepBadges) if (overlaps(a.box, { x: b.x - BADGE_R + 2, y: b.y - BADGE_R + 2, w: 2 * BADGE_R - 4, h: 2 * BADGE_R - 4 })) expect.fail(`${name} on badge ${String(b.n)}`);
+    for (const gl of r.glyphs) if (overlaps(a.box, gl)) expect.fail(`${name} on a glyph at ${gl.x.toFixed(0)},${gl.y.toFixed(0)}`);
     // Not on a foreign arrow.
     const at = a.seq > 0 ? dot(l, v, size, a.seq) : null;
     for (const p of pieces) {
       if (a.flight !== undefined && p.send === a.flight) continue;
       if (at !== null && (near(at, p.x0, p.y0) || near(at, p.x1, p.y1))) continue;
-      expect(segmentHitsBox(p, a.box), `${name} on message ${String(p.send)}`).toBe(false);
+      if (segmentHitsBox(p, a.box)) expect.fail(`${name} on message ${String(p.send)}`);
     }
     // A leader is short and crosses no other arrow.
     if (a.leader !== undefined) {
       const from = nearestOnBox(a.box, a.leader.x, a.leader.y);
       expect(Math.hypot(from.x - a.leader.x, from.y - a.leader.y), `leader of ${name}`).toBeLessThanOrEqual(LEADER_MAX + 0.5);
       const line = { x0: from.x, y0: from.y, x1: a.leader.x, y1: a.leader.y };
-      for (const p of pieces) if (p.send !== a.flight) expect(segmentsCross(p, line), `leader of ${name} across message ${String(p.send)}`).toBe(false);
+      for (const p of pieces) if (p.send !== a.flight && segmentsCross(p, line)) expect.fail(`leader of ${name} across message ${String(p.send)}`);
     }
     // A message's label lies in its own lanes, on or beside its own arrow.
     if (a.flight !== undefined) {
@@ -185,6 +212,18 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     }
   }
   for (const f of r.faultGlyphs) expect(touched(l, f.send), `glyph of message ${String(f.send)} ${where}`).toContain(r.laneAt(f.y, l.lanes.length));
+  // 10. The visible ends of every arrow lie on its own lanes.
+  for (const p of pieces) {
+    const own = touched(l, p.send);
+    for (const [x, y] of [
+      [p.x0, p.y0],
+      [p.x1, p.y1],
+    ] as const) {
+      if (x < left || x > size.width - RIGHT_PAD) continue;
+      const lane = r.laneAt(y, l.lanes.length);
+      if (lane === null || !own.includes(lane)) expect.fail(`an end of message ${String(p.send)} at ${x.toFixed(0)},${y.toFixed(0)} ${where} not on its lanes ${own.join(",")}`);
+    }
+  }
   // 3. Chips along a lane in time order.
   const chips = texts.filter((t) => t.seq > 0 && l.d.kind(t.seq) === EventKind.EvTransition);
   const byLane = new Map<number, typeof chips>();
@@ -200,7 +239,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
   }
   // 4. A break holds idle time only.
   const warp = v.fit.warp;
-  for (const q of l.events) expect(warp.breakAt(l.model.timeOf(q)), `event ${String(q)} in a break ${where}`).toBeNull();
+  for (const q of l.events) if (!isQuiet(l.d.kind(q)) && warp.breakAt(l.model.timeOf(q)) !== null) expect.fail(`event ${String(q)} in a break ${where}`);
   expect(warp.breakAt(view.playheadNs), `the playhead in a break ${where}`).toBeNull();
   const nodes = new Set(l.lanes.flatMap((x) => x.nodes));
   for (const c of [...l.model.crashes.filter((x) => nodes.has(x.node)), ...l.model.partitions.filter((x) => nodes.has(x.node) && nodes.has(x.peer))]) {
@@ -242,9 +281,14 @@ function expectAccounted(l: Loaded, v: View, stats: RenderStats, texts: readonly
   if (stats.after > 0) expect(texts.some((t) => t.startsWith(`${String(stats.after)} more`))).toBe(true);
   // Arrows without room for a label are summarised.
   if (stats.unlabelled > 0) expect(texts.some((t) => /^\+\d+ unlabelled$/.test(t))).toBe(true);
-  // Every axis break in view says how much idle time it cuts.
+  // Every axis break in view says how much time it cuts, and how many of the payment's timers fire in it.
   const breaks = v.fit.warp.breaks.filter((b) => v.u(b.from) >= v.vp.t0 && v.u(b.from) <= v.vp.t1);
-  expect(texts.filter((t) => t.endsWith(" idle")).length).toBe(breaks.length);
+  const notes = texts.filter((t) => / idle$|, \d+ timers?$/.test(t));
+  expect(notes.length).toBe(breaks.length);
+  for (const b of breaks) {
+    const n = l.events.filter((q) => l.d.kind(q) === EventKind.EvTimer && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
+    expect(notes.some((t) => (n === 0 ? t.endsWith(" idle") : t.endsWith(`, ${String(n)} ${n === 1 ? "timer" : "timers"}`)))).toBe(true);
+  }
 }
 
 describe.each(STORIES)("the $id story's focus payment", (s) => {
@@ -256,19 +300,8 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     expect(first).toBeGreaterThanOrEqual(v.vp.t0);
     expect(first).toBeLessThanOrEqual(v.vp.t1);
     const { r, stats, v: state } = draw(l, s, size, v);
-    if (size.name === "1366" && l.events.length > SHORT_PAYMENT) {
-      // On a desktop the labelled events of a long payment in view are no denser than a reader can follow;
-      // a short one opens whole, every arrow labelled (rule 5).
-      const d = l.d;
-      const marks = l.events
-        .filter((q) => [EventKind.EvSend, EventKind.EvTransition, EventKind.EvViolation].includes(d.kind(q) as never))
-        .map((q) => v.u(l.model.timeOf(q)))
-        .filter((t) => t >= v.vp.t0 && t <= v.vp.t1);
-      expect(densestWindow(marks, READABLE_BIN_PX * v.vp.nsPerPx)).toBeLessThanOrEqual(READABLE_MARKS);
-    } else {
-      // On a phone the whole payment is in view (D7), as on a desktop for a short one; labels go near the playhead.
-      expect(stats.before + stats.after).toBe(0);
-    }
+    // On every screen the whole payment is in view (E4): its timers alone fold into breaks, so its messages get the room.
+    expect(stats.before + stats.after).toBe(0);
     expectRules(l, size, v, r, state, "at the opening", () => size.name === "1366");
     expectAccounted(l, v, stats, r.texts.map((t) => t.text));
   });
@@ -283,9 +316,9 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
   });
 
   it.each(SIZES)("keeps the layout rules at every step of its playback at $name px", (size) => {
-    const v = opening(l, size);
+    let v = opening(l, size);
     for (const seq of l.events) {
-      v.vp.ensureVisible(v.u(l.model.timeOf(seq)));
+      v = follow(l, size, v, seq, false);
       const { r, v: state } = draw(l, s, size, v, { position: seq, playheadNs: l.model.timeOf(seq) });
       const where = `at event ${String(seq)}`;
       expectRules(l, size, v, r, state, where, () => false);
@@ -313,6 +346,65 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       expect(stats.unlabelled).toBe(0);
     });
   }
+});
+
+/** How the recorder's Timeline moves the playhead: the event's own time, with the axis fitted again when a break holds it. */
+function follow(l: Loaded, size: Size, v: View, seq: number, all: boolean): View {
+  const ns = l.model.timeAt(seq);
+  let out = v;
+  if (v.fit.warp.breakAt(ns) !== null) {
+    const lanes = all ? l.model.lanesWithOthers(l.txn) : l.lanes;
+    out = view(l, size.width, wholeFit(onLanes(l.model, lanes, l.txn), l.events, plotWidthFor(size.width), ns));
+  }
+  const first = l.model.timeOf(l.events[0] ?? 1);
+  const last = l.model.timeOf(l.events.at(-1) ?? 1);
+  out.vp.ensureVisible(out.u(Math.max(first, Math.min(last, ns))));
+  return out;
+}
+
+/** Rule 9 for one frame: the playhead's line, its label, and the in-flight dots agree. */
+function expectPlayhead(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, seq: number, where: string): void {
+  const ns = l.model.timeOf(seq);
+  expect(v.fit.warp.breakAt(ns), `the playhead in a break ${where}`).toBeNull();
+  const x = gutterFor(size.width) + v.vp.x(v.u(ns));
+  const head = r.playhead;
+  if (x < gutterFor(size.width) || x > size.width - RIGHT_PAD) {
+    expect(head, where).toBeNull();
+    return;
+  }
+  expect(head, where).not.toBeNull();
+  if (head === null) return;
+  expect(head.ns, `the playhead's label ${where}`).toBe(ns);
+  expect(head.text, where).toBe(formatAxisPoint(ns, l.model.endNs));
+  expect(Math.abs(head.x - x), `the playhead's line at the x of its label's time ${where}`).toBeLessThanOrEqual(1);
+  for (const d of r.inFlightDots) {
+    const own = r.arrowPieces.filter((p) => p.send === d.send);
+    const dot: Box = { x: d.x - 1.5, y: d.y - 1.5, w: 3, h: 3 };
+    expect(own.some((p) => segmentHitsBox(p, dot)), `the dot of message ${String(d.send)} on its arrow ${where}`).toBe(true);
+    // At the playhead, or held at the end of its drawn line (a lost message's cross, the window's edge) before it.
+    const held = own.some((p) => Math.abs(p.x1 - d.x) <= 1 && Math.abs(p.y1 - d.y) <= 1 && p.x1 < head.x);
+    expect(Math.abs(d.x - head.x) <= 1 || held, `the dot of message ${String(d.send)} at the playhead ${where}`).toBe(true);
+  }
+}
+
+describe.each(STORIES)("the $id story's playhead", (s) => {
+  const l = load(s);
+  const first = l.events[0] ?? 1;
+  const last = l.events.at(-1) ?? 1;
+  describe.each(SIZES)("at $name px", (size) => {
+    it.each([
+      { mode: "only its payment", all: false },
+      { mode: "all traffic", all: true },
+    ])("reads one time on its line, its label, and the messages in flight at every event, with $mode", ({ all }) => {
+      const lanes = all ? l.model.lanesWithOthers(l.txn) : l.lanes;
+      let v = opening(l, size);
+      for (let seq = first; seq <= last; seq++) {
+        v = follow(l, size, v, seq, all);
+        const { r } = draw(l, s, size, v, { position: seq, playheadNs: l.model.timeAt(seq), allTraffic: all, lanes });
+        expectPlayhead(l, size, v, r, seq, `at event ${String(seq)}`);
+      }
+    });
+  });
 });
 
 describe("the timeline on a phone", () => {

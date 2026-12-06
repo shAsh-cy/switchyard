@@ -29,54 +29,6 @@ export const READABLE_BIN_PX = 100;
 /** Most labelled marks (messages sent, state changes) a strip that wide can carry legibly. */
 export const READABLE_MARKS = 8;
 
-/** The most marks of `times` (sorted) that fall within any window of `widthNs`. */
-export function densestWindow(times: readonly number[], widthNs: number): number {
-  let best = 0;
-  let lo = 0;
-  for (let hi = 0; hi < times.length; hi++) {
-    const t = times[hi] ?? 0;
-    while ((times[lo] ?? 0) < t - widthNs) lo++;
-    best = Math.max(best, hi - lo + 1);
-  }
-  return best;
-}
-
-/**
- * The time span a payment's default view fits, in nanoseconds: from its
- * first mark to its last when the whole payment can be drawn legibly in
- * `plotPx` pixels, or else the longest span from its first mark in which no
- * READABLE_BIN_PX-wide strip carries more than READABLE_MARKS marks. A
- * payment too dense to read whole, even with its idle gaps compressed
- * (fit.ts), opens on its opening, and the rest leaves the view as broken
- * arrows with their destination and time.
- *
- * `marks` are the axis positions of the payment's labelled events (sends and
- * state changes), sorted. Returns null without marks.
- */
-export function readableSpan(marks: readonly number[], plotPx: number): [number, number] | null {
-  const first = marks[0];
-  const last = marks.at(-1);
-  if (first === undefined || last === undefined) return null;
-  const px = Math.max(1, plotPx * (1 - 2 * FIT_PAD));
-  const readable = (span: number) => {
-    let end = marks.length;
-    // The fitted view shows a margin beyond the span (FIT_PAD), so marks there count too.
-    const reach = first + span + (span * FIT_PAD) / (1 - 2 * FIT_PAD);
-    while (end > 0 && (marks[end - 1] ?? 0) > reach) end--;
-    return densestWindow(marks.slice(0, end), (span * READABLE_BIN_PX) / px) <= READABLE_MARKS;
-  };
-  const full = Math.max(MIN_FIT_NS, last - first);
-  if (readable(full)) return [first, last];
-  let lo: number = MIN_FIT_NS;
-  let hi = full;
-  if (!readable(lo)) return [first, first + lo];
-  for (let i = 0; i < 40 && hi - lo > MIN_NS_PER_PX; i++) {
-    const mid = (lo + hi) / 2;
-    if (readable(mid)) lo = mid;
-    else hi = mid;
-  }
-  return [first, first + lo];
-}
 
 /** A range of events by sequence number, both ends included. */
 

@@ -10,14 +10,20 @@ export function overlaps(a: Box, b: Box, gap = 0): boolean {
   return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 }
 
+/** Width of a column of the placer's index, in pixels. */
+const COLUMN_PX = 32;
+
 /**
  * Greedy label placement without overlaps. Callers offer candidate boxes in
  * order of preference; the first that fits inside the bounds and clear of
  * every box placed so far wins. Labels are placed in priority order, so the
- * most important ones claim space first.
+ * most important ones claim space first. Boxes placed are indexed by the
+ * columns of the plot they span, so a candidate is checked only against
+ * boxes near it.
  */
 export class LabelPlacer {
   private readonly placed: Box[] = [];
+  private readonly columns = new Map<number, Box[]>();
   private readonly bounds: Box;
   private readonly gap: number;
 
@@ -26,16 +32,34 @@ export class LabelPlacer {
     this.gap = gap;
   }
 
+  /** The columns a box, widened by the gap, spans. */
+  private span(b: Box): [number, number] {
+    return [Math.floor((b.x - this.gap) / COLUMN_PX), Math.floor((b.x + b.w + this.gap) / COLUMN_PX)];
+  }
+
+  private add(b: Box): void {
+    this.placed.push(b);
+    const [lo, hi] = this.span(b);
+    for (let c = lo; c <= hi; c++) {
+      const list = this.columns.get(c);
+      if (list === undefined) this.columns.set(c, [b]);
+      else list.push(b);
+    }
+  }
+
   /** Reserves a box that labels must avoid (a glyph, the playhead label), without a bounds check. */
   block(b: Box): void {
-    this.placed.push(b);
+    this.add(b);
   }
 
   fits(b: Box): boolean {
     const o = this.bounds;
     if (b.x < o.x || b.y < o.y || b.x + b.w > o.x + o.w || b.y + b.h > o.y + o.h) return false;
-    for (const p of this.placed) {
-      if (overlaps(b, p, this.gap)) return false;
+    const [lo, hi] = this.span(b);
+    for (let c = lo; c <= hi; c++) {
+      for (const p of this.columns.get(c) ?? []) {
+        if (overlaps(b, p, this.gap)) return false;
+      }
     }
     return true;
   }
@@ -55,19 +79,19 @@ export class LabelPlacer {
     for (const c of candidates) {
       if (!this.fits(c)) continue;
       if (!avoid(c)) {
-        this.placed.push(c);
+        this.add(c);
         return c;
       }
       fallback ??= c;
     }
-    if (fallback !== null) this.placed.push(fallback);
+    if (fallback !== null) this.add(fallback);
     return fallback;
   }
 
   /** A placer with the same bounds and the boxes placed so far, to try a layout on. */
   clone(): LabelPlacer {
     const c = new LabelPlacer(this.bounds, this.gap);
-    c.placed.push(...this.placed);
+    for (const b of this.placed) c.add(b);
     return c;
   }
 
@@ -79,7 +103,7 @@ export class LabelPlacer {
   placeClear(candidates: readonly Box[], blocked: (b: Box) => boolean): Box | null {
     for (const c of candidates) {
       if (this.fits(c) && !blocked(c)) {
-        this.placed.push(c);
+        this.add(c);
         return c;
       }
     }
