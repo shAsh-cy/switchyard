@@ -818,6 +818,8 @@ describe("the timeline on a phone", () => {
       const { r } = draw(l, s, size, v, at(l, seq, false));
       const notes = r.texts.map((t) => /^\+(\d+)( unlabelled)?$/.exec(t.text)).reduce((n, m) => n + Number(m?.[1] ?? 0), 0);
       if (notes > 3) misses.push(`${String(notes)} unlabelled at event ${String(seq)}: ${r.unlabelledNotes.flatMap((n) => n.names).join(", ")}`);
+      // One "+N unlabelled" note at most, never a bare "+1" beside another (design review 9, finding 12).
+      expect(r.texts.filter((t) => /^\+\d+( unlabelled)?$/.test(t.text)).length, `notes at event ${String(seq)}: ${r.texts.map((t) => t.text).join(" | ")}`).toBeLessThanOrEqual(1);
       const { narrated, nextStep } = storyAt(l, seq);
       const inView = (q: number) => {
         const t = v.u(l.model.timeOf(q));

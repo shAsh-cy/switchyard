@@ -2057,7 +2057,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       }
       return null;
     };
-    let clusters = summaryClusters(missed);
+    // On a phone the row holds one note for the whole view, so it reads "+N unlabelled" and never a bare "+1" beside
+    // it (design review 9, finding 12).
+    const found = summaryClusters(missed);
+    let clusters =
+      this.width < NARROW && found.length > 1
+        ? [{ x: found.reduce((s, c) => s + c.x * c.n, 0) / found.reduce((s, c) => s + c.n, 0), n: found.reduce((s, c) => s + c.n, 0), names: found.flatMap((c) => c.names) }]
+        : found;
     let spots: ({ box: Box; text: string } | null)[] = [];
     for (;;) {
       spots = [];
