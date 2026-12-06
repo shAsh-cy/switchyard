@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import type { AccountSummary, Payment, SwitchStateName } from "../../engine/api/sandbox.ts";
-import { formatOffset, paymentSequence, timerWords, type Cause } from "../../engine/model/sandboxView.ts";
+import { formatOffsets, paymentSequence, timerWords, type Cause } from "../../engine/model/sandboxView.ts";
 
 /** Terminal states get the recorder's heavier chip outline. */
 const terminal: ReadonlySet<SwitchStateName> = new Set<SwitchStateName>(["COMPLETED", "FAILED", "REVERSED"]);
@@ -88,12 +88,15 @@ function CauseNote({ cause, style }: { readonly cause: Cause; readonly style: CS
  * created, with the message that caused it drawn as an arrow from its sender
  * to the switch (replies dashed), or the timer that fired. The API reports
  * what the switch received, not the requests it sent, so the request a reply
- * answers is drawn faintly above it and labelled as inferred. When every row
- * has the same time the time column is left out.
+ * answers, and the Credit a credit deadline gave up on, are drawn faintly
+ * above it and labelled as inferred. Times take the decimals that keep rows
+ * at different times apart. When every row has the same time the time column
+ * is left out.
  */
 export function PaymentSequence({ payment, accounts, pending }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[]; readonly pending: boolean }) {
   const seq = paymentSequence(payment, accounts);
   const showTime = !seq.sameTime;
+  const times = formatOffsets(seq.rows.map((r) => r.ms));
   const cols = columns(showTime ? 2 : 1);
   const sw = seq.lanes.indexOf("switch");
   const lanesTemplate = `repeat(${String(seq.lanes.length)}, minmax(0, 1fr))`;
@@ -117,7 +120,7 @@ export function PaymentSequence({ payment, accounts, pending }: { readonly payme
           return (
             <li key={i} className="relative col-span-full grid grid-cols-subgrid gap-y-1 pt-2 pb-2" data-state={r.state}>
               {lifelines(top + 1)}
-              {showTime && <span className="num self-end text-xs text-muted" style={{ gridColumn: 1, gridRow: top }}>{formatOffset(r.ms)}</span>}
+              {showTime && <span className="num self-end text-xs text-muted" style={{ gridColumn: 1, gridRow: top }}>{times[i]}</span>}
               {r.inferred !== null && top === 2 && (
                 <Arrow from={sw} to={target} label={r.inferred.label} sender="switch" style={cols.span(sw, target, 1)} inferred />
               )}

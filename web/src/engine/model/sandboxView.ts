@@ -78,6 +78,25 @@ export function parseMicros(iso: string): number {
   return Date.parse(iso.replace(/\.\d+/, "")) + Number(`0.${frac === "" ? "0" : frac}`) * 1000;
 }
 
+/** What became of the Credit when the credit deadline fired, by scenario: the message the scenario is about. */
+const creditFate: Partial<Record<NonNullable<Payment["scenario"]>, string>> = {
+  credit_timeout: "Credit, held in transit",
+  credit_result_lost: "Credit, every reply lost",
+};
+
+/**
+ * The Credit the switch sent and heard nothing back from, when the credit
+ * deadline fires: the API reports the timer, not the Credit, so it is drawn
+ * as inferred, to the payee's bank, named with what the scenario did to it
+ * (design review 8, finding 13).
+ */
+function unansweredCredit(cause: Cause | null, p: Payment, accounts: readonly AccountSummary[]): InferredRequest | null {
+  if (cause?.kind !== "timer" || cause.label !== "CreditDeadline") return null;
+  const to = bankOf(accounts, p.payee);
+  if (to === undefined) return null;
+  return { label: (p.scenario === undefined ? undefined : creditFate[p.scenario]) ?? "Credit, no reply", to };
+}
+
 /** The payment's transitions in time order, with the lanes they involve: the PSP, the switch, the payer's and payee's banks, and any other sender. */
 export function paymentSequence(p: Payment, accounts: readonly AccountSummary[]): PaymentSequence {
   const created = parseMicros(p.created_at);
@@ -85,7 +104,7 @@ export function paymentSequence(p: Payment, accounts: readonly AccountSummary[])
     .map((t, i) => {
       const cause = parseCause(t.cause);
       const ms = Math.round(Math.max(0, parseMicros(t.at) - created) * 1000) / 1000;
-      return { i, row: { state: t.state, ms, cause, inferred: requestFor(cause) } };
+      return { i, row: { state: t.state, ms, cause, inferred: requestFor(cause) ?? unansweredCredit(cause, p, accounts) } };
     })
     .sort((a, b) => a.row.ms - b.row.ms || a.i - b.i)
     .map((x) => x.row);
@@ -117,6 +136,37 @@ export function formatOffset(ms: number): string {
   if (us < SUB_MS * 1000) return `+${String(us)} µs`;
   if (ms < TENTHS_BELOW_MS) return `+${ms.toFixed(1)} ms`;
   return ms < 1000 ? `+${String(Math.round(ms))} ms` : `+${(ms / 1000).toFixed(2)} s`;
+}
+
+/** Decimals an offset is written with at the least: seconds to the hundredth, small milliseconds to the tenth. */
+const BASE_DECIMALS = { s: 2, ms: 0, smallMs: 1 } as const;
+/** Decimals that reach a microsecond, the API's resolution. */
+const MICRO_DECIMALS = { s: 6, ms: 3 } as const;
+/** Most extra decimals tried. */
+const MAX_EXTRA = 4;
+
+function offsetWith(ms: number, extra: number): string {
+  if (extra === 0) return formatOffset(ms);
+  const us = Math.round(ms * 1000);
+  if (!Number.isFinite(ms) || us <= 0) return "+0 ms";
+  if (us < SUB_MS * 1000) return `+${String(us)} µs`;
+  if (ms < TENTHS_BELOW_MS) return `+${ms.toFixed(Math.min(MICRO_DECIMALS.ms, BASE_DECIMALS.smallMs + extra))} ms`;
+  if (ms < 1000) return `+${ms.toFixed(Math.min(MICRO_DECIMALS.ms, BASE_DECIMALS.ms + extra))} ms`;
+  return `+${(ms / 1000).toFixed(Math.min(MICRO_DECIMALS.s, BASE_DECIMALS.s + extra))} s`;
+}
+
+/**
+ * The time column of a payment's rows: formatOffset, with as many more
+ * decimals, the same for every row, as it takes for rows at different times
+ * to read differently ("+2.000 s", "+2.004 s" rather than "+2.00 s" twice;
+ * design review 8, finding 13). Rows at one time read the same.
+ */
+export function formatOffsets(ms: readonly number[]): string[] {
+  for (let extra = 0; extra < MAX_EXTRA; extra++) {
+    const out = ms.map((m) => offsetWith(m, extra));
+    if (out.every((t, i) => i === 0 || ms[i] === ms[i - 1] || t !== out[i - 1])) return out;
+  }
+  return ms.map((m) => offsetWith(m, MAX_EXTRA));
 }
 
 export interface CurlEntry {

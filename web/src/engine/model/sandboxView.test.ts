@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { accountOption, curlLog, defaultPayee, formatOffset, formatOffsets, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -58,8 +58,12 @@ describe("paymentSequence", () => {
     expect(paymentSequence(same, accounts).sameTime).toBe(true);
   });
 
-  it("infers the request behind each reply", () => {
-    expect(paymentSequence(p, accounts).rows.map((r) => r.inferred?.label ?? null)).toEqual([null, "DebitReserve", null, "CreditCancel"]);
+  it("infers the request behind each reply, and the unanswered Credit when the credit deadline fires", () => {
+    // Finding 13: the Credit the deadline gave up on is the scenario's message, drawn as inferred to the payee's bank.
+    expect(paymentSequence(p, accounts).rows.map((r) => r.inferred?.label ?? null)).toEqual([null, "DebitReserve", "Credit, no reply", "CreditCancel"]);
+    expect(paymentSequence(p, accounts).rows[2]?.inferred?.to).toBe("bank2");
+    expect(paymentSequence({ ...p, scenario: "credit_timeout" }, accounts).rows[2]?.inferred?.label).toBe("Credit, held in transit");
+    expect(paymentSequence({ ...p, scenario: "credit_result_lost" }, accounts).rows[2]?.inferred?.label).toBe("Credit, every reply lost");
   });
 
   it("has a lane for the PSP, the switch, and each bank involved", () => {
@@ -79,6 +83,14 @@ describe("formatOffset", () => {
     expect(formatOffset(0.412)).toBe("+412 µs");
     expect(formatOffset(1.46)).toBe("+1.5 ms");
     expect(formatOffset(0.0004)).toBe("+0 ms");
+  });
+});
+
+describe("formatOffsets", () => {
+  it("adds decimals, the same for every row, until rows at different times read differently", () => {
+    expect(formatOffsets([0, 2000, 2004])).toEqual(["+0 ms", "+2.000 s", "+2.004 s"]);
+    expect(formatOffsets([0, 2000.123, 2000.124, 2000.124])).toEqual(["+0 ms", "+2.000123 s", "+2.000124 s", "+2.000124 s"]);
+    expect(formatOffsets([0, 12, 412])).toEqual(["+0 ms", "+12 ms", "+412 ms"]);
   });
 });
 
