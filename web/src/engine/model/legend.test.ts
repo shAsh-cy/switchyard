@@ -44,6 +44,8 @@ describe("faintMeaning", () => {
   it("names only the faint arrows the view draws", () => {
     expect(faintMeaning({ frozen: false, allTraffic: false })).toBe("not reached yet");
     expect(faintMeaning({ frozen: false, allTraffic: true })).toBe("not reached yet or another payment");
-    expect(faintMeaning({ frozen: true, allTraffic: true })).toBe("not reached yet, off the freeze-frame's chain, or another payment");
+    // A freeze-frame leaves its payment's messages off the chain out: no faint arrow is one of those.
+    expect(faintMeaning({ frozen: true, allTraffic: false })).toBe("not reached yet");
+    expect(faintMeaning({ frozen: true, allTraffic: true })).toBe("not reached yet or another payment");
   });
 });

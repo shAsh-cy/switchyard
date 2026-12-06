@@ -18,7 +18,7 @@ export interface LegendProps {
  * colour. The full key lists only the glyphs the current view draws, so it
  * stays short enough to sit above the fold.
  */
-export function Legend({ id, compact = false, present, faint = "not reached yet, off the freeze-frame's chain, or another payment" }: LegendProps) {
+export function Legend({ id, compact = false, present, faint = "not reached yet or another payment" }: LegendProps) {
   // What the full key adds after an entry's name.
   const more: Partial<Record<LegendKey, string>> = {
     faint: faint,
