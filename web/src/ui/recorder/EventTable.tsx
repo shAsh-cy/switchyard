@@ -51,10 +51,10 @@ function rowLook(run: LoadedRun, s: number, seq: number, selectedTxn: bigint | n
   };
 }
 
-function GoTo({ run, session, s }: { readonly run: LoadedRun; readonly session: RecorderSession; readonly s: number }) {
+function GoTo({ run, session, s, cause = false }: { readonly run: LoadedRun; readonly session: RecorderSession; readonly s: number; readonly cause?: boolean }) {
   return (
     <TextButton
-      aria-label={`Go to event ${s}`}
+      aria-label={cause ? `Go to event ${s}, the cause` : `Go to event ${s}`}
       onClick={() => {
         run.controller.seek(s);
         session.setFocus(s);
@@ -117,19 +117,25 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
     >
       <table className="num w-full table-fixed text-xs" aria-rowcount={total + 1}>
         <caption className="sr-only">Every event of the run, {total} rows. The current event is marked.</caption>
-        {/* Narrow number, time, and node columns: the event text is what needs the width. */}
+        {/* Narrow number, time, node, payment, and cause columns: the event text is what needs the width, and takes
+            the rest of it. The payment and the event that caused this one fill a wide screen's row with what the
+            text does not say (design review 7, finding 12); on a narrower table they are hidden. */}
         <colgroup>
           <col style={{ width: "4rem" }} />
           <col style={{ width: "5.75rem" }} />
           <col style={{ width: "4rem" }} />
+          <col className="hidden xl:table-column" style={{ width: "5rem" }} />
           <col />
+          <col className="hidden xl:table-column" style={{ width: "6.5rem" }} />
         </colgroup>
         <thead className="sticky top-0 z-10 border-b border-border bg-surface">
           <tr aria-rowindex={1} className="text-left text-muted" style={{ height: ROW }}>
             <th scope="col" className="px-2 font-semibold">#</th>
             <th scope="col" className="px-2 font-semibold">Time</th>
             <th scope="col" className="px-2 font-semibold">Node</th>
+            <th scope="col" className="hidden px-2 font-semibold xl:table-cell">Payment</th>
             <th scope="col" className="px-2 font-semibold">Event</th>
+            <th scope="col" className="hidden px-2 font-semibold xl:table-cell">Caused by</th>
           </tr>
         </thead>
         <tbody>
@@ -144,7 +150,11 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
                 </td>
                 <td className="truncate px-2">{formatAxisPoint(d.timeNs(s), run.model.endNs)}</td>
                 <td className="truncate px-2">{node}</td>
+                <td className="hidden truncate px-2 xl:table-cell">{d.txn(s) === 0n ? "" : `txn ${d.txn(s).toString()}`}</td>
                 <td className="truncate px-2" title={full}>{text}</td>
+                <td className="hidden px-2 xl:table-cell">
+                  {d.causeSeq(s) > 0 && d.causeSeq(s) < s ? <GoTo run={run} session={session} s={d.causeSeq(s)} cause /> : null}
+                </td>
               </tr>
             );
           })}
