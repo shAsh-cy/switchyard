@@ -148,6 +148,10 @@ const MIN_TICKS = 5;
 const RULER_TICKS = 4;
 /** The closest two ticks may come: a bare number ("140") and a gap. */
 const TICK_NARROW_PX = 30;
+/** The least distance between two ticks of the ruler, centre to centre: a short number and a gap. */
+const TICK_APART_PX = 32;
+/** The least gap between two tick numbers. */
+const TICK_LABEL_GAP_PX = 8;
 /** Arrows without room for a label, closer than this many pixels, share one "+N unlabelled" note. */
 const SUMMARY_GAP_PX = 48;
 /** Two "+N unlabelled" notes whose groups are closer than this would abut: they are one note. */
@@ -1028,7 +1032,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         const clear =
           box.x >= g.gutter &&
           box.x + w <= this.width &&
-          !drawn.some((d) => overlaps(box, d, 4)) &&
+          // Apart from the last number by a clear gap, so two never read as one (design review 7, finding 20).
+          !drawn.some((d) => overlaps(box, d, TICK_LABEL_GAP_PX)) &&
           // Clear of the zigzags (which reach ZIGZAG_HALF beyond their lines) by TICK_CLEAR_PX.
           !breaks.some((b) => box.x < b.x1 - 2 + ZIGZAG_HALF + TICK_CLEAR_PX && box.x + w > b.x0 + 2 - ZIGZAG_HALF - TICK_CLEAR_PX);
         // And of the playhead's time, by as much.
@@ -1171,7 +1176,14 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       return l.slice(0, l.lastIndexOf(" "));
     };
     const ticks = out.map((t) => ({ ns: t.ns, label: label(t.ns) })).sort((a, b) => a.ns - b.ns);
-    const unique = ticks.filter((t, i) => ticks.findIndex((x) => x.label === t.label) === i);
+    const distinct = ticks.filter((t, i) => ticks.findIndex((x) => x.label === t.label) === i);
+    // Ticks of two stretches either side of a break may land close together: one of a pair under TICK_APART_PX
+    // apart is dropped, so their numbers never read as one (design review 7, finding 20).
+    const unique: Tick[] = [];
+    for (const t of distinct) {
+      const last = unique[unique.length - 1];
+      if (last === undefined || this.x(g, t.ns) - this.x(g, last.ns) >= TICK_APART_PX) unique.push(t);
+    }
     this.tickCache = { t0: g.t0, nsPerPx: g.nsPerPx, gutter: g.gutter, right: g.right, warp: g.warp, runEnd: g.runEnd, ticks: unique };
     return unique;
   }
@@ -2056,7 +2068,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       origin: arriveAt === null ? null : `from ${nodeName(d.node(send))}, ${formatAxisPoint(m.timeOf(send), g.runEnd)}`,
       originAt: arriveAt === null ? null : at(arriveAt),
       full: notice ? `notify ${outcome ?? ""}${suffix}${times}` : `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}${times}`,
-      short: notice ? `notify${suffix}${times}` : `${name}${suffix}${times}`,
+      // A lost message names where it was going in its short form too, its arrow ending short of the receiver
+      // (design review 7, finding 19); the bare form is the name alone.
+      short: notice ? `notify${suffix}${times}` : `${name}${lost ? to : ""}${suffix}${times}`,
       bare: notice ? `notify${times}` : `${name}${times}`,
       color: onChain ? p.text : status === FlightStatus.Delivered ? p.text : color,
       dim: alpha < 1,

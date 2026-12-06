@@ -504,6 +504,12 @@ function expectRoundTicks(r: CanvasTimelineRenderer, v: View, size: Size, where:
   };
   const multiple = (ns: number, s: number) => Math.abs(ns / s - Math.round(ns / s)) < 1e-6;
   const nsAt = (x: number) => v.fit.warp.t(v.vp.t0 + (x - left) * v.vp.nsPerPx);
+  // Finding 20: a clear gap of 8 px between two tick numbers, even either side of a break.
+  const boxes = r.tickLabels.map((t) => t.box).sort((a, b) => a.x - b.x);
+  for (let i = 1; i < boxes.length; i++) {
+    const [a, b] = [boxes[i - 1], boxes[i]];
+    if (a !== undefined && b !== undefined) expect(b.x - (a.x + a.w), `${where}: tick numbers apart`).toBeGreaterThanOrEqual(8);
+  }
   const groups = new Map<number, number[]>();
   for (const t of r.tickLabels) {
     const x = t.box.x + t.box.w / 2;
