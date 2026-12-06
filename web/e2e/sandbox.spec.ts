@@ -64,11 +64,17 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   expect(await page.getByLabel("Payee").locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).not.toContain(payer);
   // Validation: the server refuses an amount over its limit (100,000,000.00 INR).
   await page.getByLabel("Amount (INR)").fill("999999999.00");
+  // The field says what to change in INR, under it and tied to it (design review 10, J11).
+  await expect(page.getByTestId("amount-error")).toHaveText("Amount must be 0.01 to 100,000,000.00 INR.");
+  await expect(page.getByLabel("Amount (INR)")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByLabel("Amount (INR)")).toHaveAttribute("aria-describedby", /\bamount-error\b/);
   await page.getByTestId("send-payment").click();
   const error = page.getByTestId("sandbox-error");
   await expect(error).toHaveAttribute("data-kind", "validation", { timeout: 15_000 });
+  // The banner keeps the HTTP details: status, problem code, and the server's own detail.
   await expect(error).toContainText("422");
   await expect(error).toContainText("validation_failed");
+  await expect(error.getByTestId("sandbox-error-detail")).toContainText("amount must be");
   // The refused payment heads the curl list as rejected, not as the latest payment.
   const first = page.getByTestId("curl-entry").first();
   await expect(first).toHaveAttribute("data-rejected", "true");

@@ -1,5 +1,5 @@
 import { curlDisplay, curlFor, failed, type AccountSummary, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
-import { msgKindNames } from "../../gen/constants.ts";
+import { Paise, msgKindNames } from "../../gen/constants.ts";
 import { formatPaise } from "./units.ts";
 
 /**
@@ -230,6 +230,21 @@ export function accountOption(a: AccountSummary): string {
 export function defaultPayee(accounts: readonly AccountSummary[], payer: string): string {
   const bank = bankOf(accounts, payer);
   return (accounts.find((a) => a.id !== payer && a.bank !== bank) ?? accounts.find((a) => a.id !== payer))?.id ?? "";
+}
+
+/** An amount typed in INR, with up to two decimals, in paise; null when it is not a number of that form. */
+export function parseAmount(text: string): number | null {
+  return /^\d{1,12}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : null;
+}
+
+/**
+ * The Amount field's error, in INR with grouping as the form takes it
+ * ("Amount must be 0.01 to 100,000,000.00 INR."), or null for an amount the
+ * API accepts: from 1 paisa to Paise.MaxPaymentAmount (design review 10, J11).
+ */
+export function amountError(paise: number | null): string | null {
+  if (paise !== null && paise >= 1 && paise <= Paise.MaxPaymentAmount) return null;
+  return `Amount must be ${formatPaise(1n)} to ${formatPaise(BigInt(Paise.MaxPaymentAmount))} INR.`;
 }
 
 /** A server message as a sentence: capitalised, ending in a full stop. */
