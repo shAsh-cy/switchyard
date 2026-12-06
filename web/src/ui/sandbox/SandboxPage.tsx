@@ -354,7 +354,8 @@ function PaymentResult({ payment, accounts, polling }: { readonly payment: Payme
         <h3 className="text-sm font-semibold">Timeline</h3>
         <p className="mb-3 max-w-prose text-xs text-muted">
           Each row is a state change at the switch, at its time since the payment was created, with the message or timer
-          that caused it. The API reports what the switch received; it does not report the requests the switch sent.
+          that caused it. The API reports what the switch received, not the requests it sent: the request each reply
+          answers is drawn faintly and marked inferred.
         </p>
         <PaymentSequence payment={payment} accounts={accounts} pending={!isTerminal(payment)} />
       </div>

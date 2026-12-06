@@ -498,15 +498,18 @@ describe("views", () => {
             { state: "INITIATED", at: at(0), cause: "Pay from psp" },
             { state: "DEBIT_RESERVED", at: at(4) },
             { state: "CREDIT_UNCERTAIN", at: at(2004), cause: "timer CreditDeadline" },
-            { state: "REVERSAL_PENDING", at: at(2010) },
+            { state: "REVERSAL_PENDING", at: at(2010), cause: "CancelReply CANCELLED from bank2" },
             { state: "REVERSED", at: at(2016) },
           ],
         },
       });
     });
     const states = [...el.querySelectorAll("[data-testid='status-timeline'] li[data-state]")];
+    // The API reports only the reply; its request is drawn and marked inferred.
+    expect(states[3]?.querySelector("[data-inferred='true']")?.textContent).toBe("CreditCancel (inferred)");
+    expect(states[0]?.querySelector("[data-inferred]")).toBeNull();
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
-    expect(states[1]?.textContent).toContain("+4 ms");
+    expect(states[1]?.textContent).toContain("+4.0 ms");
     expect(states[2]?.textContent).toContain("+2.00 s");
     // Timers read as in the recorder, with its clock glyph; state chips are the recorder's lane-coloured chips.
     expect(states[2]?.textContent).toContain("credit deadline");

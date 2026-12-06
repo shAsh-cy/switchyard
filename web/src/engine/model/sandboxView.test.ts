@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { accountOption, curlLog, defaultPayee, formatOffset, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -44,6 +44,22 @@ describe("paymentSequence", () => {
     const s = paymentSequence(p, accounts);
     expect(s.rows.map((r) => r.state)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING"]);
     expect(s.rows.map((r) => r.ms)).toEqual([0, 1, 2000, 2004]);
+    expect(s.sameTime).toBe(false);
+  });
+
+  it("measures to the microsecond and notes when every row has one time", () => {
+    const at = (us: string) => `2026-12-04T10:00:00.000${us}Z`;
+    const fast = { ...p, created_at: at("000"), transitions: [
+      { state: "INITIATED", at: at("000"), cause: "Pay from psp" },
+      { state: "DEBIT_RESERVED", at: at("412"), cause: "ReserveReply RESERVED from bank1" },
+    ] } as Payment;
+    expect(paymentSequence(fast, accounts).rows.map((r) => r.ms)).toEqual([0, 0.412]);
+    const same = { ...fast, transitions: fast.transitions.map((t) => ({ ...t, at: at("000") })) };
+    expect(paymentSequence(same, accounts).sameTime).toBe(true);
+  });
+
+  it("infers the request behind each reply", () => {
+    expect(paymentSequence(p, accounts).rows.map((r) => r.inferred?.label ?? null)).toEqual([null, "DebitReserve", null, "CreditCancel"]);
   });
 
   it("has a lane for the PSP, the switch, and each bank involved", () => {
@@ -57,6 +73,27 @@ describe("formatOffset", () => {
     expect(formatOffset(0)).toBe("+0 ms");
     expect(formatOffset(12.4)).toBe("+12 ms");
     expect(formatOffset(2004)).toBe("+2.00 s");
+  });
+
+  it("keeps offsets under a millisecond", () => {
+    expect(formatOffset(0.412)).toBe("+412 µs");
+    expect(formatOffset(1.46)).toBe("+1.5 ms");
+    expect(formatOffset(0.0004)).toBe("+0 ms");
+  });
+});
+
+describe("requestFor", () => {
+  it("infers the request a reply answers from the generated message kinds", () => {
+    expect(requestFor(parseCause("ReserveReply RESERVED from bank1"))).toEqual({ label: "DebitReserve", to: "bank1" });
+    expect(requestFor(parseCause("CancelReply CANCELLED from bank2"))).toEqual({ label: "CreditCancel", to: "bank2" });
+    expect(requestFor(parseCause("CreditReply CREDITED from bank2"))).toEqual({ label: "Credit", to: "bank2" });
+    expect(requestFor(parseCause("CommitReply COMMITTED from bank1"))).toEqual({ label: "DebitCommit", to: "bank1" });
+  });
+
+  it("infers nothing for a request, a timer, or an unknown message", () => {
+    expect(requestFor(parseCause("Pay from psp"))).toBeNull();
+    expect(requestFor(parseCause("timer CreditDeadline"))).toBeNull();
+    expect(requestFor(parseCause("FooReply from bank1"))).toBeNull();
   });
 });
 
