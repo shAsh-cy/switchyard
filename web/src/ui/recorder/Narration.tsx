@@ -38,7 +38,7 @@ export interface CaptionBarProps {
   readonly txn: bigint | null;
   /**
    * The event at the playhead; when playback has moved past the caption's own
-   * event, the caption names its event.
+   * event, the caption says it is the last story step and names its event.
    */
   readonly seq?: number;
 }
@@ -47,8 +47,9 @@ export interface CaptionBarProps {
  * The caption at the playhead, with buttons that step the playhead through
  * the payment's story. The step count and the playhead's event are in the
  * one position readout under the timeline; between two steps the caption
- * names its own event ("event 7:"), so it never reads as the event the
- * readout shows. Every event number here is the same sequence number the
+ * says it lags the playhead and names its own event ("last story step,
+ * event 7:", design review 7, F7), so it never reads as the event the
+ * readout shows. On the step's own event it has no prefix. Every event number here is the same sequence number the
  * readout, the ledger, and the inspector show, written "event N".
  */
 export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarProps) {
@@ -73,7 +74,7 @@ export function CaptionBar({ captions, current, onStep, txn, seq }: CaptionBarPr
             <Mark tone={c.tone} />
             {seq !== undefined && seq !== c.seq && (
               <span className="num shrink-0 self-center text-xs text-muted" data-testid="caption-at">
-                event {c.seq}:
+                last story step, event {c.seq}:
               </span>
             )}
             <span className="min-w-0">{c.text}</span>
