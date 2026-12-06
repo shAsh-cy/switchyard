@@ -93,7 +93,9 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
 
   return (
     <div className="space-y-4">
-      <Card className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      {/* The text column keeps a reading width; the card about the mutation takes the rest, so no empty band
+          opens between them on a wide screen (design review 10, finding 25). */}
+      <Card className="grid gap-6 lg:grid-cols-[minmax(0,40rem)_minmax(20rem,1fr)]">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold">Hunt a bug</h1>
           <p className="mt-1 max-w-prose text-muted">
@@ -334,7 +336,8 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
               <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
             </h2>
             {/* Seeds explored is in the Search card below, so it is not repeated here. */}
-            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+            {/* Stats sized to their values, side by side, not spread across the card (finding 25). */}
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,max-content)] sm:gap-x-12">
               <Stat label="Seed" value={v.seed.toString()} />
               {/* The code is the stat; the name is a caption under it, so a long name never sets the card's width. */}
               <Stat

@@ -95,10 +95,10 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
           const next = laneNext(r.lane);
           return (
             <li key={i} data-testid={`worker-${String(i + 1)}`} data-explored={r.lane.explored}>
-              {/* One line per worker: the seed list gives way first, the counts and the chip never wrap. On a phone
-                  the chip of a violating seed takes a line of its own under the row, so the row keeps its seed list
-                  like the others (design review 7, finding 25). */}
-              <div className="mb-1 flex items-center gap-x-3 gap-y-1 text-xs max-sm:flex-wrap">
+              {/* One line per worker: the seed list gives way first, the counts and the chip never wrap. On a phone the
+                  chip of a violating seed stays on its row too, with tighter gaps, so no row is taller than the
+                  others (design review 10, finding 26); the seed list keeps its start (design review 7, finding 25). */}
+              <div className="mb-1 flex items-center gap-x-2 text-xs sm:gap-x-3">
                 <span className="shrink-0 font-semibold whitespace-nowrap">Worker {i + 1}</span>
                 <span className="num min-w-0 truncate text-muted">seeds {laneSeeds(r.lane)}</span>
                 <span className="num ml-auto shrink-0 whitespace-nowrap">
@@ -109,7 +109,7 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
                   )}
                 </span>
                 {r.lane.found !== null && (
-                  <span className="shrink-0 whitespace-nowrap max-sm:basis-full">
+                  <span className="shrink-0 whitespace-nowrap">
                     <Chip tone="violation" shape>seed <span className="num">{r.lane.found.toString()}</span></Chip>
                   </span>
                 )}
