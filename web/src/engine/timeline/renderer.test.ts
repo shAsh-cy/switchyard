@@ -203,15 +203,15 @@ describe("CanvasTimelineRenderer", () => {
       r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
       const chips = r.texts.filter((t) => t.seq > 0);
       const wanted = ["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED"];
-      if (width > 400) expect(chips.map((c) => c.text), String(width)).toEqual(expect.arrayContaining(wanted));
-      else {
-        // On a phone the Credit that arrives from before this window starts at its sender's lane at the left edge
-        // (E2) and passes the switch's lane, so of two chips close together there one may have no room clear of it:
-        // it is counted in a "+N unlabelled" note, never dropped unseen.
-        const shown = wanted.filter((w) => chips.some((c) => c.text === w));
-        expect(shown.length, String(width)).toBeGreaterThanOrEqual(wanted.length - 1);
-        if (shown.length < wanted.length) expect(r.texts.some((t) => /^\+\d+ unlabelled$/.test(t.text)), String(width)).toBe(true);
-      }
+      // The Credit that arrives from before this window starts at its sender's lane at the left edge (E2) and passes
+      // the switch's lane, so of two chips close together there one may have no room clear of it: it is counted in a
+      // "+N unlabelled" note that names it, never dropped unseen. On a phone, and on this 300 px high canvas since
+      // the client's lane is as high as the others (design review 7, finding 11), which leaves each node's lane
+      // too low for a chip above or below its dot.
+      const shown = wanted.filter((w) => chips.some((c) => c.text === w));
+      expect(shown.length, String(width)).toBeGreaterThanOrEqual(wanted.length - 1);
+      const named = r.unlabelledNotes.flatMap((n) => n.names);
+      for (const w of wanted) if (!shown.includes(w)) expect(named, `${w} at ${String(width)}`).toContain(w);
       // A timer's label with no room beside its clock clear of every arrow is counted in a "+N unlabelled" note instead (D4).
       // The delayed Credit that leaves this window runs to its target lane at the edge (E2), across the clock's lane, so
       // at either width the deadline's label may have no such room.

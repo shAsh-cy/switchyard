@@ -4,7 +4,7 @@ import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
-import { chainFit, onLanes, wholeFit, type ViewFit } from "../../engine/timeline/fit.ts";
+import { chainFit, onLanes, paymentFit, wholeFit, type PaymentWindow, type ViewFit } from "../../engine/timeline/fit.ts";
 import { FIT_ZOOM, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
 import { TimeWarp } from "../../engine/timeline/warp.ts";
 import type { Theme } from "../theme.ts";
@@ -115,8 +115,13 @@ export function Timeline(props: TimelineProps) {
     let chainSet: ReadonlySet<number> | null = null;
     /** The time axis of the current fit: breaks where the payment (or a freeze-frame's chain) is idle. */
     let warp = TimeWarp.IDENTITY;
+    /** The part of a busy payment the view shows, or null when it shows the whole payment (paymentFit). */
+    let part: PaymentWindow | null = null;
+    /** Set by "Fit the payment": the whole payment, however busy, until another payment or a freeze-frame. */
+    let whole = false;
     const apply = (fit: ViewFit) => {
       warp = fit.warp;
+      part = fit.window ?? null;
       vp.setBounds(warp.u(model.startNs), warp.u(model.endNs));
       vp.fit(fit.from, fit.to);
     };
@@ -125,16 +130,20 @@ export function Timeline(props: TimelineProps) {
     };
 
     const paymentEvents = (txn: bigint | null) => (txn === null ? null : index.eventsOf(txn));
-    /** Fits the selected payment, whole (wholeFit), or without one the run or the events around the playhead. */
+    /**
+     * Fits the selected payment around the playhead (paymentFit: the whole payment, or the window of a busy one),
+     * the whole of it after "Fit the payment" (wholeFit), or without one the run or the events around the playhead.
+     */
     const refit = () => {
       const f = controller.frame;
       const events = paymentEvents(f.selectedTxn);
+      if (fittedTxn !== f.selectedTxn) whole = false;
       fittedTxn = f.selectedTxn;
       base = zoom.get();
       // The playhead's time is never inside a break.
       const at = events === null ? undefined : model.timeAt(f.seq);
       const source = onLanes(model, lanesRef.current, f.selectedTxn);
-      const range = events === null ? null : wholeFit(source, events, vp.plotWidth, at);
+      const range = events === null ? null : (whole ? wholeFit : paymentFit)(source, events, vp.plotWidth, at);
       if (range !== null) {
         apply(range);
       } else if (model.length <= SMALL_RUN) {
@@ -159,13 +168,17 @@ export function Timeline(props: TimelineProps) {
       const playheadNs = model.timeAt(position);
       // A break holds idle time only: when the playhead's event (another payment's, or a timer of this one)
       // lies in one, the payment's axis is fitted again with the playhead's time kept off every break.
-      if (fitToRef.current === null && events !== null && warp.breakAt(playheadNs) !== null) refit();
+      // A window of a busy payment serves the playhead times it says; outside them the next window is fitted.
+      const left = part !== null && (playheadNs < part.since || playheadNs >= part.until);
+      if (fitToRef.current === null && events !== null && (left || warp.breakAt(playheadNs) !== null)) refit();
       if (position !== lastPosition) {
-        // Follow the playhead, but within the selected payment only, so its
-        // whole story stays framed while playback crosses other traffic.
+        // Follow the playhead, but within the selected payment (or its window) only, so its
+        // story stays framed while playback crosses other traffic.
         let target = playheadNs;
         if (events !== null && events.length > 0) {
-          target = Math.max(model.timeOf(events[0] ?? 1), Math.min(model.timeOf(events.at(-1) ?? 1), playheadNs));
+          const first = part?.first ?? events[0] ?? 1;
+          const last = part?.last ?? events.at(-1) ?? 1;
+          target = Math.max(model.timeOf(first), Math.min(model.timeOf(last), playheadNs));
         }
         vp.ensureVisible(warp.u(target));
         lastPosition = position;
@@ -188,6 +201,7 @@ export function Timeline(props: TimelineProps) {
         lanes: lanesRef.current,
         selectedTxn: f.selectedTxn,
         paymentEvents: events,
+        window: part,
         allTraffic: allTraffic?.get() === true,
         focus: fseq,
         chain: chainSet,
@@ -211,6 +225,7 @@ export function Timeline(props: TimelineProps) {
       const chainSeqs = [...links, r.from, r.to].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
       const fit = chainFit(onLanes(model, lanesRef.current, controller.frame.selectedTxn), chainSeqs, vp.plotWidth, paymentEvents(controller.frame.selectedTxn) ?? chainSeqs);
       base = zoom.get();
+      whole = false;
       if (fit !== null) apply(fit);
       lastPosition = Number.NaN;
       schedule();
@@ -227,10 +242,13 @@ export function Timeline(props: TimelineProps) {
       const size = `${String(wrap.clientWidth)}x${String(wrap.clientHeight)}@${String(window.devicePixelRatio || 1)}`;
       if (size === sized) return;
       sized = size;
+      const widened = wrap.clientWidth !== width;
       width = wrap.clientWidth;
       renderer.resize(width, wrap.clientHeight, window.devicePixelRatio || 1);
       vp.setWidth(plotWidthFor(width));
-      if (fittedTxn === undefined) refit();
+      // Segment widths and a busy payment's window follow the plot's width: a new width fits again.
+      if (fittedTxn === undefined || (widened && fitToRef.current === null)) refit();
+      else if (widened && fitToRef.current !== null) fitRef.current?.(fitToRef.current);
       draw();
     };
     const ro = new ResizeObserver(resize);
@@ -284,9 +302,18 @@ export function Timeline(props: TimelineProps) {
       moved = 0;
       pinch = spread();
     };
+    // A "+N unlabelled" note under the pointer names what it leaves out, in the canvas's tooltip (design review 7, F4).
+    const hint = (p: Pointer) => {
+      const names = renderer.unlabelledAt(p.x, p.y);
+      const title = names === null ? "" : `No room for: ${names.join("; ")}`;
+      if (canvas.title !== title) canvas.title = title;
+    };
     const onMove = (e: PointerEvent) => {
       const prev = pointers.get(e.pointerId);
-      if (prev === undefined) return;
+      if (prev === undefined) {
+        hint(local(e));
+        return;
+      }
       const p = local(e);
       pointers.set(e.pointerId, p);
       if (pointers.size >= 2) {
@@ -353,6 +380,7 @@ export function Timeline(props: TimelineProps) {
       zoom.subscribe(onZoom),
       allTraffic?.subscribe(schedule) ?? (() => undefined),
       fit?.subscribe(() => {
+        whole = true;
         refit();
         schedule();
       }) ?? (() => undefined),

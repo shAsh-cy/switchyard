@@ -140,7 +140,7 @@
   --tl-on-highlight: #12161b;
   --tl-playhead: #e7eaee;
   --tl-partition: rgba(108, 182, 255, 0.12);
-  --tl-crash: rgba(154, 164, 178, 0.12);
+  --tl-crash: rgba(154, 164, 178, 0.2);
   color-scheme: dark;
 }
 
@@ -198,6 +198,6 @@
   --tl-on-highlight: #12161b;
   --tl-playhead: #12161b;
   --tl-partition: rgba(28, 100, 200, 0.1);
-  --tl-crash: rgba(95, 107, 122, 0.1);
+  --tl-crash: rgba(95, 107, 122, 0.22);
   color-scheme: light;
 }

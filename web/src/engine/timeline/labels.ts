@@ -350,25 +350,6 @@ function merged(a: BadgeGroup, b: BadgeGroup): BadgeGroup {
   return { y: a.y, members, centre: members.reduce((s, m) => s + m.x, 0) / members.length };
 }
 
-/**
- * Groups x positions (sorted or not) into runs whose neighbours lie within
- * `gap` of each other, and returns each run's count and its mean x, left to
- * right. Used to summarise labels that found no room.
- */
-export function clusterXs(xs: readonly number[], gap: number): { x: number; n: number }[] {
-  const sorted = [...xs].sort((a, b) => a - b);
-  const out: { x: number; n: number; sum: number; last: number }[] = [];
-  for (const x of sorted) {
-    const c = out.at(-1);
-    if (c !== undefined && x - c.last <= gap) {
-      c.n++;
-      c.sum += x;
-      c.last = x;
-    } else out.push({ x, n: 1, sum: x, last: x });
-  }
-  return out.map((c) => ({ x: c.sum / c.n, n: c.n }));
-}
-
 /** The point of a box nearest to (x, y): the point itself when it lies inside. */
 export function nearestOnBox(b: Box, x: number, y: number): { x: number; y: number } {
   return { x: Math.max(b.x, Math.min(b.x + b.w, x)), y: Math.max(b.y, Math.min(b.y + b.h, y)) };

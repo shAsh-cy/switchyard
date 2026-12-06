@@ -166,6 +166,8 @@ const PX_PER_BREAK = 80;
 const BREAK_GAIN = 1.5;
 /** A gap is idle when it is at least this many times the median gap between the events. */
 const IDLE_RATIO = 2;
+/** Anchors this close to an edge of a kept span, as a share of its length, belong to the edge, not inside it. */
+const EDGE_SHARE = 0.01;
 /** The fewest pixels of linear axis between two breaks, besides their margins. */
 const MIN_STRETCH_PX = 60;
 /** The width of a segment that holds none of the weighted events, and the most of the plot it takes. */
@@ -175,6 +177,8 @@ const EMPTY_SHARE = 0.04;
 const MIN_SEGMENT_PX = 40;
 /** The most of a segment's width kept after its last event for a leaving message's label. */
 const AFTER_SHARE = 0.6;
+/** The most of a break's idle time that room for a leaving message's label may take, so the break stays. */
+const AFTER_GAP_SHARE = 0.5;
 /** The least room before a segment's single instant. */
 const INSTANT_LEAD_PX = 12;
 /** The shortest time the axis draws linearly, so a burst at one instant still has a width. */
@@ -218,7 +222,7 @@ export interface BreakOptions {
   readonly minStretchPx?: number;
   /** The least linear margin on each side of a break, in pixels. */
   readonly margin?: number;
-  /** Spans of time no break may cut: node-down and partition periods. */
+  /** Node-down and partition periods: no break crosses an edge of one, and one with no anchor inside is never cut. */
   readonly keep?: readonly AxisBreak[];
   /**
    * The events whose number sets each segment's width (allotWidths): a
@@ -254,7 +258,9 @@ export interface BreakOptions {
  * room, and an evenly spread payment keeps a linear axis. A gap is taken
  * only when it is IDLE_RATIO times the median gap, only `o.minStretchPx`
  * (default MIN_STRETCH_PX) or more from the breaks already taken, and never
- * inside a span of `o.keep`, so a break holds idle time only. `o.margin`
+ * across an edge of a span of `o.keep`, nor inside one that holds no anchor
+ * of its own, so a break holds idle time only and never hides a crash or a
+ * restart. `o.margin`
  * widens the margins breakSizes gives. The segments between the breaks then
  * get their widths by content (allotWidths).
  */
@@ -267,6 +273,10 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   if (first === undefined || last === undefined || last <= first) return TimeWarp.IDENTITY;
   for (const k of keep) for (const t of [k.from, k.to]) if (t > first && t < last) all.push(t);
   all.sort((a, b) => a - b);
+  // A kept span with events of its own inside (a payment's retries lost while a node is down) may be cut between
+  // them, its start and end staying in view, so a long outage does not hold the whole axis linear (design review 7,
+  // F1); one with none inside is the story itself there (a crash and its restart) and stays whole.
+  const cuttable = (k: AxisBreak) => anchors.some((t) => t > k.from + (k.to - k.from) * EDGE_SHARE && t < k.to - (k.to - k.from) * EDGE_SHARE);
   const sizes = breakSizes(plotPx);
   const gap = sizes.gap;
   const margin = Math.max(sizes.margin, o.margin ?? 0);
@@ -277,17 +287,18 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   for (let i = 1; i < all.length; i++) {
     const from = all[i - 1] ?? 0;
     const to = all[i] ?? 0;
-    if (to > from && !keep.some((k) => k.from < to && k.to > from)) gaps.push({ from, to });
+    if (to > from && !keep.some((k) => k.from < to && k.to > from && !cuttable(k))) gaps.push({ from, to });
   }
   gaps.sort((a, b) => b.to - b.from - (a.to - a.from) || a.from - b.from);
   // The typical spacing of the events: a gap is idle only when it is far longer.
   const typical = gaps[Math.floor(gaps.length / 2)];
   const usual = typical === undefined ? 0 : typical.to - typical.from;
   const chosen: AxisBreak[] = [];
+  const maxBreaks = Math.min(MAX_BREAKS, Math.floor(plotPx / (o.pxPerBreak ?? PX_PER_BREAK)));
   let linear = last - first;
   for (const g of gaps) {
     const room = plotPx - (chosen.length + 1) * cost;
-    if (chosen.length >= Math.min(MAX_BREAKS, Math.floor(plotPx / (o.pxPerBreak ?? PX_PER_BREAK))) || room <= 0) break;
+    if (chosen.length >= maxBreaks || room <= 0) break;
     const len = g.to - g.from;
     const nsPerPx = Math.min(scale, Math.max(MIN_LINEAR_NS, linear) / (plotPx - chosen.length * cost));
     if (len < IDLE_RATIO * usual || len / nsPerPx < BREAK_GAIN * cost) break;
@@ -296,18 +307,55 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
     chosen.push(g);
     linear -= len;
   }
-  if (chosen.length === 0) return TimeWarp.IDENTITY;
-  chosen.sort((a, b) => a.from - b.from);
   // The edges of a kept span keep their segments open too, so no merge hides a node-down period.
   const content = o.content === undefined ? null : [...o.content, ...keep.flatMap((k) => [k.from, k.to])].sort((a, b) => a - b);
-  return allotWidths(all, content === null ? chosen : mergeQuiet(chosen, content), plotPx, {
-    gap,
-    margin,
-    weights: o.weights ?? anchors.map((t) => ({ t, px: 0 })),
-    crossings: o.crossings ?? [],
-    maxMinPx: o.maxMinPx ?? plotPx / 3,
-    content,
-  });
+  const build = (list: readonly AxisBreak[]) => {
+    if (list.length === 0) return TimeWarp.IDENTITY;
+    const sorted = [...list].sort((a, b) => a.from - b.from);
+    return allotWidths(all, content === null ? sorted : mergeQuiet(sorted, content), plotPx, {
+      gap,
+      margin,
+      weights: o.weights ?? anchors.map((t) => ({ t, px: 0 })),
+      crossings: o.crossings ?? [],
+      maxMinPx: o.maxMinPx ?? plotPx / 3,
+      content,
+    });
+  };
+  let warp = build(chosen);
+  // Then the idle gaps that the scales the segments get draw wide: a busy segment's own scale can make a gap of a
+  // few milliseconds inside it wider than a break, while the gap's burst on either side starves. Each becomes a
+  // break, widest first, so every burst gets width by what it holds (design review 7, F1).
+  const pxPerAxisNs = plotPx / Math.max(MIN_LINEAR_NS, last - first);
+  const px = (w: TimeWarp, a: number, b: number) => (w.u(b) - w.u(a)) * pxPerAxisNs;
+  const tried = new Set<AxisBreak>(chosen);
+  while (chosen.length < maxBreaks) {
+    const w = warp;
+    let best: AxisBreak | null = null;
+    let widest = BREAK_GAIN * cost;
+    for (const g of gaps) {
+      if (tried.has(g) || g.to - g.from < IDLE_RATIO * usual) continue;
+      const wide = px(w, g.from, g.to);
+      if (wide <= widest) continue;
+      // A stretch of timers alone between it and a break folds into one break with both (mergeQuiet): no stretch to keep.
+      const between = (c: AxisBreak): [number, number] => (c.to <= g.from ? [c.to, g.from] : [g.to, c.from]);
+      const quiet = (c: AxisBreak) => content !== null && !holds(content, ...between(c));
+      if (chosen.some((c) => !quiet(c) && px(w, ...between(c)) < minStretchPx)) continue;
+      best = g;
+      widest = wide;
+    }
+    if (best === null) break;
+    tried.add(best);
+    const next = build([...chosen, best]);
+    // Kept only when the axis cuts more idle time with it: allotWidths drops a break whose margins meet.
+    const cut = (x: TimeWarp) => x.breaks.reduce((n, b) => n + b.to - b.from, 0);
+    if (cut(next) <= cut(warp)) continue;
+    // And only when every stretch it leaves between two breaks is still wide enough for a tick and a note each.
+    const stretches = next.breaks.slice(1).map((b, i) => [next.breaks[i]?.to ?? 0, b.from] as const);
+    if (stretches.some(([a, b]) => (content === null || holds(content, a, b)) && px(next, a, b) < minStretchPx)) continue;
+    chosen.push(best);
+    warp = next;
+  }
+  return warp;
 }
 
 /** Whether a sorted list of times holds one in [from, to]. */
@@ -454,13 +502,22 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
         return { gain: (w * nsPerPx) / MIN_LINEAR_NS, before: MIN_LINEAR_NS - afterNs - span, after: afterNs };
       }
       // Room after the last event for the label of a message that leaves across the break; the events keep the rest.
-      const afterPx = Math.min(s.after, w * AFTER_SHARE);
+      // At most what half the idle time of the break after it gives at this segment's scale (see `out` below).
+      const idle = ((gaps[i]?.to ?? 0) - (gaps[i]?.from ?? 0)) * AFTER_GAP_SHARE;
+      const afterPx = Math.min(s.after, w * AFTER_SHARE, (idle * w) / (span + idle));
       const gain = ((w - afterPx) * nsPerPx) / span;
       return { gain, before: 0, after: (afterPx * nsPerPx) / gain };
     });
     // The margin beside a break, in the time of the segment it belongs to, beyond any room for an instant.
     const marginNs = (i: number) => (a.margin * nsPerPx) / (layout[i]?.gain ?? 1);
-    const out = gaps.map((g, i) => ({ from: g.from + (layout[i]?.after ?? 0) + marginNs(i), to: g.to - (layout[i + 1]?.before ?? 0) - marginNs(i + 1) }));
+    // The room for a leaving message's label comes out of the idle time after the segment, never more than half of
+    // what the margins leave of it: taken whole, it emptied the break, the break was dropped, and the room moved on to
+    // the next break until the burst and the idle stretches after it were one linear segment (design review 7, F1).
+    const out = gaps.map((g, i) => {
+      const to = g.to - (layout[i + 1]?.before ?? 0) - marginNs(i + 1);
+      const from = g.from + marginNs(i);
+      return { from: from + Math.min(layout[i]?.after ?? 0, Math.max(0, (to - from) * AFTER_GAP_SHARE)), to };
+    });
     // A tail break holds the last timers, just past the last of them, and nothing follows it.
     const end = tail === undefined ? (segments.at(-1)?.to ?? 0) + (layout.at(-1)?.after ?? 0) : tail.to + 1;
     const lastOut = out.at(-1);
