@@ -15,9 +15,11 @@ export interface LedgerTabProps {
   readonly selectedTxn: bigint | null;
 }
 
+// Money a payment in flight holds is balanced, not an imbalance: one status for both, "Balanced", and the count
+// of payments still in flight beside it (design review 7, finding 13).
 const meterText: Record<string, [Tone, string]> = {
   balanced: ["ok", "Balanced"],
-  "in-flight": ["muted", "Payments in flight"],
+  "in-flight": ["ok", "Balanced"],
   unbalanced: ["violation", "Money not conserved"],
 };
 
