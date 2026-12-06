@@ -502,7 +502,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               // freeze-frame's card goes above it and the inspector folds to its tabs.
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
-                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
+                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
               </div>
             ) : (
               violationCard ?? (
@@ -520,7 +520,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         </aside>
       </div>
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
-        {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />}
+        {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
           <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />

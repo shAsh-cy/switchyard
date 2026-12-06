@@ -4,6 +4,7 @@ import type { LoadedRun } from "../../engine/session/recorderSession.ts";
 import { conservation, ledgerRows, paymentLedger, type AccountRole } from "../../engine/state/ledgerView.ts";
 import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
+import { afterText, type StoryStep } from "../../engine/narration/position.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
 import { inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
@@ -14,6 +15,8 @@ export interface LedgerTabProps {
   readonly state: ReplayState;
   readonly seq: number;
   readonly selectedTxn: bigint | null;
+  /** The payment's story step at seq, named in the heading with the event; null without one. */
+  readonly step?: StoryStep | null;
 }
 
 // Money a payment in flight holds is balanced, not an imbalance: one status for both, "Balanced", and the count
@@ -37,7 +40,7 @@ const roleText: Record<AccountRole, string> = {
   receivable: "settlement",
 };
 
-export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
+export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerTabProps) {
   const [showAll, setShowAll] = useState(false);
   const payment = selectedTxn === null ? null : paymentLedger(state, run.decoder, run.index.eventsOf(selectedTxn), seq, selectedTxn);
   const mine = new Set(payment?.map((r) => r.account) ?? []);
@@ -50,7 +53,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
       {payment !== null && selectedTxn !== null && (
         <table className="num w-full text-sm" data-testid="payment-ledger">
           <caption className="mb-1 text-left font-sans text-sm font-semibold">
-            Accounts of txn {selectedTxn.toString()} after event {seq}
+            Accounts of txn {selectedTxn.toString()} {afterText(seq, step)}
           </caption>
           <thead>
             <tr className="text-left text-xs text-muted">
@@ -80,7 +83,7 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
         )}
         {expanded && rest.length > 0 && (
           <table id="other-accounts" className="num mt-1 w-full text-xs">
-            <caption className="sr-only">Balances after event {seq}, in INR</caption>
+            <caption className="sr-only">Balances {afterText(seq, step)}, in INR</caption>
             <thead>
               <tr className="text-left text-muted">
                 <th scope="col" className="py-1 font-semibold">Account</th>

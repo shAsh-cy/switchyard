@@ -244,7 +244,7 @@ test("measures hunt throughput in the browser", async ({ page }) => {
 test("keyboard: space plays, arrows step, slash focuses the seed, ? opens the sheet", async ({ page }) => {
   const clean = story("clean");
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=10&txn=${clean.focusTxn}`);
-  // The readout names the step ("step 2 of 30"); the event number is its data and tooltip (design review 9, H7).
+  // The readout names the step and the event ("step 2 of 30, event 10"; design review 10, J4); its data carries the event.
   await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "10");
   await expect(page.getByTestId("position")).toHaveAttribute("title", /^event 10 of /);
   await page.locator("body").press("ArrowRight");
