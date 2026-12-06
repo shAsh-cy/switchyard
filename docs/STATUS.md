@@ -343,8 +343,9 @@ Ranked by what they would change.
    0017 records M01 as equivalent under the current protocol).
 8. Make the sandbox read model durable with the journal, so it cannot miss
    observations queued at a crash.
-9. Take the WASM compile and the first story decode off the main thread's
-   load path, to give the Lighthouse budget margin on slow phones.
+9. Take the first story decode off the main thread's load path, to give
+   the Lighthouse budget margin on slow phones. The WASM compile already
+   runs in the first simulator worker.
 10. The UI review findings left open (listed in the last review round
     under UI overhaul), and a review by a person who has not seen the
     product.

@@ -3,6 +3,9 @@ import type { GoSimApi, WorkerRequest, WorkerResponse } from "./protocol.ts";
 /** Instantiates the compiled simulator and returns its API. */
 export type ApiLoader = (module: WebAssembly.Module) => Promise<GoSimApi>;
 
+/** Compiles sim.wasm from its URL (compileWasm). */
+export type Compiler = (url: string) => Promise<WebAssembly.Module>;
+
 export type Post = (msg: WorkerResponse, transfer: Transferable[]) => void;
 
 /**
@@ -13,11 +16,13 @@ export type Post = (msg: WorkerResponse, transfer: Transferable[]) => void;
 export class SimWorkerHost {
   private readonly post: Post;
   private readonly load: ApiLoader;
+  private readonly compile: Compiler;
   private api: GoSimApi | null = null;
 
-  constructor(post: Post, load: ApiLoader) {
+  constructor(post: Post, load: ApiLoader, compile: Compiler) {
     this.post = post;
     this.load = load;
+    this.compile = compile;
   }
 
   async handle(req: WorkerRequest): Promise<void> {
@@ -29,6 +34,12 @@ export class SimWorkerHost {
   }
 
   private async dispatch(req: WorkerRequest): Promise<void> {
+    if (req.kind === "compile") {
+      const module = await this.compile(req.url);
+      this.api = await this.load(module);
+      this.post({ id: req.id, ok: true, kind: "compile", version: this.api.version(), module }, []);
+      return;
+    }
     if (req.kind === "init") {
       this.api = await this.load(req.module);
       this.post({ id: req.id, ok: true, kind: "init", version: this.api.version() }, []);

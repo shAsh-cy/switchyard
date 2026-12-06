@@ -1,6 +1,8 @@
-// Entry point of a simulator worker. It receives the compiled module from the
-// main thread, starts the Go runtime (wasm_exec.js from the Go distribution,
-// copied by scripts/build-wasm.sh), and answers requests with SimWorkerHost.
+// Entry point of a simulator worker. The first worker compiles sim.wasm and
+// the others receive the compiled module from the main thread; each starts
+// the Go runtime (wasm_exec.js from the Go distribution, copied by
+// scripts/build-wasm.sh) and answers requests with SimWorkerHost.
+import { compileWasm } from "./compile.ts";
 import type { GoSimApi, WorkerRequest, WorkerResponse } from "./protocol.ts";
 import { SimWorkerHost } from "./workerHost.ts";
 
@@ -35,9 +37,13 @@ async function loadApi(module: WebAssembly.Module): Promise<GoSimApi> {
   return api;
 }
 
-const host = new SimWorkerHost((msg, transfer) => {
-  scope.postMessage(msg, transfer);
-}, loadApi);
+const host = new SimWorkerHost(
+  (msg, transfer) => {
+    scope.postMessage(msg, transfer);
+  },
+  loadApi,
+  (url) => compileWasm(url, (u) => fetch(u)),
+);
 
 scope.onmessage = (e) => {
   void host.handle(e.data);

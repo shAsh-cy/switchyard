@@ -8,8 +8,12 @@ import type { WorkerRequest, WorkerResponse } from "./protocol.ts";
 
 const wasmUrls = import.meta.glob<string>("../../wasm/sim.wasm", { query: "?url", import: "default", eager: true });
 
-/** URL of sim.wasm, or undefined when this build has none. */
-export const simWasmUrl: string | undefined = Object.values(wasmUrls)[0];
+/**
+ * URL of sim.wasm, or undefined when this build has none. Absolute, as the
+ * simulator worker that fetches it resolves a relative URL against its own.
+ */
+const wasmPath = Object.values(wasmUrls)[0];
+export const simWasmUrl: string | undefined = wasmPath === undefined ? undefined : new URL(wasmPath, document.baseURI).href;
 
 export function createWorkerPort(): WorkerPort {
   const worker = new Worker(new URL("./simWorker.ts", import.meta.url), { type: "module", name: "switchyard-sim" });
