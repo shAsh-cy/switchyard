@@ -244,11 +244,11 @@ test("measures hunt throughput in the browser", async ({ page }) => {
 test("keyboard: space plays, arrows step, slash focuses the seed, ? opens the sheet", async ({ page }) => {
   const clean = story("clean");
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=10&txn=${clean.focusTxn}`);
-  await expect(page.getByTestId("position")).toContainText(/\bevent 10,/);
+  await expect(page.getByTestId("position")).toContainText(/\bevent 10 of /);
   await page.locator("body").press("ArrowRight");
-  await expect(page.getByTestId("position")).toContainText(/\bevent 11,/);
+  await expect(page.getByTestId("position")).toContainText(/\bevent 11 of /);
   await page.locator("body").press("Shift+ArrowRight");
-  await expect(page.getByTestId("position")).not.toContainText(/\bevent 11,/);
+  await expect(page.getByTestId("position")).not.toContainText(/\bevent 11 of /);
   await page.locator("body").press("/");
   await expect(page.getByLabel("Seed", { exact: true })).toBeFocused();
   // Typing "?" into the seed field must not open the sheet; outside it, it does.
