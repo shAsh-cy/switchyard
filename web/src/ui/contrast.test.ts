@@ -56,6 +56,9 @@ const PAIRS: readonly Pair[] = [
   ...each(["text", "text-muted", "accent", ...TONES], SURFACES, TEXT, "text on surface"),
   // Primary button label; pressed buttons and the current navigation tab.
   { fg: "accent-text", bg: "accent", min: TEXT, what: "primary button label" },
+  // A disabled primary button: muted label on surface-2, in the control border (design review 10, finding 28).
+  { fg: "text-muted", bg: "surface-2", min: TEXT, what: "disabled primary button label" },
+  { fg: "control-border", bg: "surface-2", min: UI, what: "disabled primary button border" },
   { fg: "text", bg: "accent-bg", min: TEXT, what: "pressed button and current tab label" },
   { fg: "accent", bg: "accent-bg", min: UI, what: "pressed button border" },
   // Chips: the tone's text and border on the tone's background.

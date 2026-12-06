@@ -45,6 +45,16 @@
   .ui-btn-primary:hover:not(:disabled) {
     background: color-mix(in oklab, var(--accent) 86%, var(--text));
   }
+  /* A disabled primary button (the sandbox's "Waiting for the server") keeps
+     a readable label: muted text on surface-2 inside the control border, all
+     tested pairs, instead of the accent at half opacity, which fell below
+     WCAG AA (design review 10, finding 28). */
+  .ui-btn-primary:disabled {
+    opacity: 1;
+    background: var(--surface-2);
+    border-color: var(--control-border);
+    color: var(--text-muted);
+  }
   .ui-btn-secondary {
     background: var(--surface-2);
     border-color: var(--control-border);
