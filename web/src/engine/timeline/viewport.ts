@@ -12,6 +12,11 @@ export const ZOOM_STEP = 1.5;
 const MIN_NS_PER_PX = 100;
 /** Fraction of the plot left empty on each side of a fitted range. */
 export const FIT_PAD = 0.06;
+/**
+ * How near the plot's edges the playhead may come, as a share of its width, before the view follows it: inside a
+ * payment fitted with its narrow margins (fit.ts, PAYMENT_PAD), its first and last events stay where the fit put them.
+ */
+export const FOLLOW_MARGIN = 0.01;
 /** The narrowest fitted range, so a payment of one instant still has room. */
 const MIN_FIT_NS = Duration.Millisecond;
 

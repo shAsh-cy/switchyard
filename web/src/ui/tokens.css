@@ -198,6 +198,7 @@
   --tl-on-highlight: #12161b;
   --tl-playhead: #12161b;
   --tl-partition: rgba(28, 100, 200, 0.1);
-  --tl-crash: rgba(95, 107, 122, 0.22);
+  /* As light on the page as the dark theme's band is on its own (design review 8, finding 18). */
+  --tl-crash: rgba(95, 107, 122, 0.12);
   color-scheme: light;
 }

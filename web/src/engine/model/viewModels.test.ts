@@ -238,7 +238,7 @@ describe("sequence", () => {
     const labels = items.filter((i) => !isNote(i)).map((i) => i.label);
     expect(labels).toEqual(expect.arrayContaining([
       "StatusReply PENDING", "ReserveReply RESERVED", "CreditReply CREDITED", "CommitReply COMMITTED",
-      "notify COMPLETED", "StatusReply COMPLETED", "ClientReply COMPLETED",
+      "StatusReply COMPLETED", "StatusReply COMPLETED", "ClientReply COMPLETED",
     ]));
     expect(PARTICIPANTS).toEqual(["client", "psp", "switch", "bank1", "bank2"]);
     expect([ROLES.psp, ROLES.bank1, ROLES.bank2]).toEqual(["payer PSP", "payer bank", "payee bank"]);

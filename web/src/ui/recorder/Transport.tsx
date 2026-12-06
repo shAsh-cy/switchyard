@@ -3,7 +3,7 @@ import type { Cursor, LoadedRun } from "../../engine/session/recorderSession.ts"
 import type { Store } from "../../engine/session/store.ts";
 import { MAX_ZOOM, MIN_ZOOM, zoomStep } from "../../engine/timeline/viewport.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
-import { positionText, type StoryStep } from "../../engine/narration/position.ts";
+import { eventText, positionText, type StoryStep } from "../../engine/narration/position.ts";
 import { IconButton, Segmented, Select } from "../components/index.ts";
 
 export interface TransportProps {
@@ -85,7 +85,7 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
         <IconButton variant="secondary" icon="zoom-in" label="Zoom in" shortcut={{ keys: "+", aria: "+" }} disabled={zoomValue >= MAX_ZOOM} onClick={() => { zoom.set(zoomStep(zoomValue, 1)); }} />
         <IconButton variant="secondary" icon="zoom-fit" label={payment ? "Fit the payment" : "Fit the view"} onClick={onFit} data-testid="zoom-fit" />
       </div>
-      <p className="num ml-auto text-xs text-muted" aria-live="off" data-testid="position" data-seq={cursor.seq} data-events={length}>
+      <p className="num ml-auto text-xs text-muted" aria-live="off" title={eventText(cursor.seq, length)} data-testid="position" data-seq={cursor.seq} data-events={length}>
         <span className="text-text">{positionText(cursor.seq, length, step)}</span>, recorded at <span className="text-text">{time}</span>
       </p>
     </div>

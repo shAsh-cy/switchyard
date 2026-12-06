@@ -30,13 +30,13 @@ describe("legendKeys", () => {
 
   it("adds what the view state draws: a freeze-frame, all traffic, breaks, bands", () => {
     const keys = legendKeys(source, { ...base, frozen: true, allTraffic: true, breaks: true, bands: true, crowded: true, tones: new Set(["fault", "outcome"]) });
-    for (const k of ["freeze-frame step", "causal chain", "violation", "duplicated", "delayed", "axis break", "node down, partition", "+N unlabelled", "story step: fault or retry", "story step: outcome"]) {
+    for (const k of ["freeze-frame step", "causal chain", "violation", "duplicated", "delayed", "axis break", "node down, partition", "crash", "restart", "+N unlabelled", "story step: fault or retry", "story step: outcome"]) {
       expect(keys.has(k as never), k).toBe(true);
     }
   });
 
   it("keeps every entry without a payment", () => {
-    expect(legendKeys(source, { ...base, events: null, flights: null }).size).toBe(19);
+    expect(legendKeys(source, { ...base, events: null, flights: null }).size).toBe(21);
   });
 });
 
@@ -44,6 +44,8 @@ describe("faintMeaning", () => {
   it("names only the faint arrows the view draws", () => {
     expect(faintMeaning({ frozen: false, allTraffic: false })).toBe("not reached yet");
     expect(faintMeaning({ frozen: false, allTraffic: true })).toBe("not reached yet or another payment");
-    expect(faintMeaning({ frozen: true, allTraffic: true })).toBe("not reached yet, off the freeze-frame's chain, or another payment");
+    // A freeze-frame leaves its payment's messages off the chain out: no faint arrow is one of those.
+    expect(faintMeaning({ frozen: true, allTraffic: false })).toBe("not reached yet");
+    expect(faintMeaning({ frozen: true, allTraffic: true })).toBe("not reached yet or another payment");
   });
 });

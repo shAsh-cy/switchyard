@@ -32,7 +32,7 @@ describe("describeEvent", () => {
     w.push({ ...emptyRecord, kind: EventKind.EvIgnored, node: sw, peer: sw, txn: 1n, msg: MsgKind.MsgNone, result: TimerKind.TimerCreditDeadline });
     w.push({ ...emptyRecord, kind: EventKind.EvIgnored, node: sw, peer: NodeID.FirstBank, txn: 1n, msg: MsgKind.MsgReserveReply, result: Result.ResultReserved });
     const d = new BinaryTraceDecoder(w.finish());
-    expect(describeEvent(d, 1)).toBe("switch ignores a stale timer: CreditDeadline for txn 1, the payment has moved on");
+    expect(describeEvent(d, 1)).toBe("switch ignores a stale timer: credit deadline for txn 1, the payment has moved on");
     expect(describeEvent(d, 1)).not.toMatch(/msg 0|DECLINED/);
     expect(describeEvent(d, 2)).toBe("switch ignores ReserveReply RESERVED from bank1");
   });

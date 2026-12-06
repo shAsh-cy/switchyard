@@ -101,7 +101,7 @@ export function HowPage() {
               Requests are solid, replies dashed. The switch answers Pay at once with PENDING; the PSP polls with Status until the
               status is terminal.
               {/* The coloured arrow is named, so it does not read as unexplained (design review 7, finding 29). */}
-              {push !== null && " After the terminal commit the switch also pushes the status to the PSP: the coloured notify arrow, a best-effort hint; polling stays."}
+              {push !== null && " The switch also pushes the status to the PSP (the coloured StatusReply arrow). The PSP keeps polling anyway."}
             </p>
           </div>
           <SequenceDiagram items={items} label="Happy-path sequence between the client, the payer PSP, the switch, bank1 (the payer bank), and bank2 (the payee bank)" />

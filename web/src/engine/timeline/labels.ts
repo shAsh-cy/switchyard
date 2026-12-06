@@ -55,13 +55,14 @@ export class LabelPlacer {
     this.add(b);
   }
 
-  fits(b: Box): boolean {
+  /** Whether a box fits the bounds clear of every box placed or blocked, but `except` (one blocked box itself). */
+  fits(b: Box, except: Box | null = null): boolean {
     const o = this.bounds;
     if (b.x < o.x || b.y < o.y || b.x + b.w > o.x + o.w || b.y + b.h > o.y + o.h) return false;
     const [lo, hi] = this.span(b);
     for (let c = lo; c <= hi; c++) {
       for (const p of this.columns.get(c) ?? []) {
-        if (overlaps(b, p, this.gap)) return false;
+        if (p !== except && overlaps(b, p, this.gap)) return false;
       }
     }
     return true;
@@ -138,6 +139,20 @@ export interface Segment {
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
+}
+
+/** How far inside a band's sides an arrow must reach to enter it: one that starts or ends at its edge only touches it. */
+export const BAND_INSET_PX = 2;
+
+/**
+ * Whether a segment enters a band (a node-down period): passes through it
+ * more than BAND_INSET_PX inside its left and right sides. An arrow sent at
+ * a restart starts on the band's right edge and is not inside the outage
+ * (design review 9, finding 2).
+ */
+export function entersBand(s: Segment, b: Box): boolean {
+  if (b.w <= 2 * BAND_INSET_PX) return false;
+  return segmentHitsBox(s, { x: b.x + BAND_INSET_PX, y: b.y, w: b.w - 2 * BAND_INSET_PX, h: b.h });
 }
 
 /** Whether a segment passes through a box (Liang-Barsky clipping). */

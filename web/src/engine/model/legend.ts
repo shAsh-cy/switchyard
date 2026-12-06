@@ -19,6 +19,8 @@ export type LegendKey =
   | "freeze-frame step"
   | "causal chain"
   | "node down, partition"
+  | "crash"
+  | "restart"
   | "faint"
   | "axis break"
   | "+N unlabelled"
@@ -67,6 +69,8 @@ const ALL: readonly LegendKey[] = [
   "freeze-frame step",
   "causal chain",
   "node down, partition",
+  "crash",
+  "restart",
   "faint",
   "axis break",
   "+N unlabelled",
@@ -110,6 +114,11 @@ export function legendKeys(m: LegendSource, v: LegendView): Set<LegendKey> {
   }
   if (v.frozen || v.chain) keys.add("causal chain");
   if (v.bands) keys.add("node down, partition");
+  // A node-down band's edges: where the node crashed and where it came back (design review 9, H2).
+  if (v.bands) {
+    keys.add("crash");
+    keys.add("restart");
+  }
   if (v.breaks) keys.add("axis break");
   if (v.crowded) keys.add("+N unlabelled");
   if (v.tones.has("fault")) keys.add("story step: fault or retry");
@@ -117,10 +126,10 @@ export function legendKeys(m: LegendSource, v: LegendView): Set<LegendKey> {
   return keys;
 }
 
-/** What faint arrows mean in the view: always messages not reached yet, and the parts the view state adds. */
+/**
+ * What faint arrows mean in the view: always messages not reached yet, and with all traffic another payment's. A
+ * freeze-frame draws no message of its payment off the chain (its breaks count them), so it adds none.
+ */
 export function faintMeaning(v: Pick<LegendView, "frozen" | "allTraffic">): string {
-  const parts = ["not reached yet"];
-  if (v.frozen) parts.push("off the freeze-frame's chain");
-  if (v.allTraffic) parts.push("another payment");
-  return parts.length === 3 ? `${parts[0] ?? ""}, ${parts[1] ?? ""}, or ${parts[2] ?? ""}` : parts.join(" or ");
+  return v.allTraffic ? "not reached yet or another payment" : "not reached yet";
 }

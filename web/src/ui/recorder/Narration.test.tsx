@@ -36,18 +36,20 @@ const captions: Caption[] = [
 ];
 
 describe("CaptionBar", () => {
-  const at = (el: HTMLElement) => el.querySelector("[data-testid='caption-at']")?.textContent ?? null;
+  const lagging = (el: HTMLElement) => el.querySelector("[data-lagging='true']") !== null;
 
-  it("names the caption's own event when the playhead is on another one", () => {
-    expect(at(render(<CaptionBar captions={captions} current={1} onStep={() => undefined} txn={1n} seq={9} />))).toBeNull();
+  it("shows the step on its own event in the text colour", () => {
+    const el = render(<CaptionBar captions={captions} current={1} onStep={() => undefined} txn={1n} seq={9} />);
+    expect(lagging(el)).toBe(false);
+    expect(el.textContent).toContain("INITIATED");
   });
 
-  it("says it lags the playhead and names the step's event, without a second counter, between two steps", () => {
+  it("shows the last step muted between two steps, with no counter and no event number (design review 9, H7)", () => {
     const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
-    expect(at(el)).toBe("Narrating event 7 (playhead at 8):");
-    // The step count is in the position readout only.
-    expect(el.querySelector("[data-testid='caption-count']")).toBeNull();
-    expect(el.textContent).not.toMatch(/\d+ \/ \d+/);
+    expect(lagging(el)).toBe(true);
+    expect(el.querySelector("[data-lagging='true']")?.className).toContain("text-muted");
+    // The position is in the readout only: no "event 7", no "playhead at 8", no "1 / 2".
+    expect(el.textContent).not.toMatch(/event \d|playhead|\d+ \/ \d+|step \d+ of/);
   });
 });
 

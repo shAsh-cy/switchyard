@@ -77,7 +77,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
       </ScrollFade>
       {/* One row of actions and small text, so the steps, the explanation, and the rule fit beside the timeline on a 768 px high screen. */}
       <div className={`${tight ? "mt-1.5" : "mt-2"} flex flex-wrap items-center gap-2`}>
-        <Button variant="primary" size="sm" icon="step-back" onClick={onCause} data-testid="step-to-cause">Step back to cause</Button>
+        <Button size="sm" icon="step-back" onClick={onCause} data-testid="step-to-cause">Step back to cause</Button>
         <Button size="sm" icon="jump-start" onClick={onReplay}>Replay</Button>
         <Button size="sm" icon="copy" onClick={onCopy} data-testid="copy-link">{copied ? "Link copied" : "Copy link"}</Button>
       </div>

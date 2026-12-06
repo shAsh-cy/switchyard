@@ -166,3 +166,37 @@ The layout rules are tested at every event and playback step of every
 story, in both traffic modes, at 890 x 302, 890 x 270, 964 x 398,
 964 x 386, and 338 x 318. Two stories stay short of F4's labelling target;
 docs/STATUS.md lists them.
+
+## Amended 2026-12-06 (third)
+
+The eighth review found freeze-frame breaks with nothing between them,
+stretches without a time, unexplained grey marks, badges in the note row,
+text under 11 px, and phone lanes without roles. Changes:
+
+- A freeze-frame draws its chain alone. Its fit keeps open only stretches
+  that hold chain events, so the payment's other events fall inside breaks,
+  and each break's note counts them ("0.44 s, 5 events"). An arrow that
+  crosses a break is dashed there.
+- A last break with timers alone before it reaches back to the last
+  message, the gaps between those timers folded in.
+- Each stretch between breaks reads a time: a stretch with no round tick
+  gets one at its first event, to a thousandth of the unit. Round ticks of
+  one stretch are at least 64 px apart on a desktop (as close as 38 px when
+  the ruler would have fewer than four), 38 px on a phone; tick numbers keep
+  8 px from the playhead's time.
+- Notes in the row under the lanes keep 8 px apart, and a break's note may
+  reach one and a half times its width from the break.
+- Step badges at one instant fan out above their point, inside the lanes,
+  never below into the note row; they keep clear of each other, of the
+  diamond, and of every label (rule 8).
+- An arrow's label stays within 12 px of its arrow's ends in x, and out of
+  a node-down band its arrow does not enter (rule 8). Shortened, it keeps
+  its fault ("CancelReply (delayed)") before it is the name alone.
+- A state chip may reach past its lane's edge as long as its middle is in
+  the lane.
+- Chips, notes, lane roles and the axis title are 11 px; tick numbers stay
+  10 px. The fits weigh 6.7 px a character.
+- On a phone the gutter is 56 px: each lane shows its role under its name
+  ("payer", "payee", "app"), and the plot keeps at least 270 of 338 px.
+- The layout tests measure text as Chromium draws JetBrains Mono: 7 px a
+  character at 11 px, 6 px at 10 px.

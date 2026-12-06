@@ -36,10 +36,7 @@ export interface CaptionBarProps {
   readonly current: number;
   readonly onStep: (i: number) => void;
   readonly txn: bigint | null;
-  /**
-   * The event at the playhead; when playback has moved past the caption's own
-   * event, the caption names its own event and the playhead's.
-   */
+  /** The event at the playhead; past the caption's own event, the caption is muted. */
   readonly seq?: number;
   /** A phone's caption, between the timeline and the transport: smaller text, so most captions take two lines. */
   readonly small?: boolean;
@@ -47,13 +44,11 @@ export interface CaptionBarProps {
 
 /**
  * The caption at the playhead, with buttons that step the playhead through
- * the payment's story. The story step count and the playhead's event are in
- * the one position readout under the timeline; between two story steps the
- * caption names its own event and the playhead's ("Narrating event 209
- * (playhead at 217):", design review 8, finding 10), so it never reads as the
- * event the readout shows. On the step's own event it has no prefix. Every
- * event number here is the same sequence number the readout, the ledger, and
- * the inspector show, written "event N".
+ * the payment's story. The story step is in the one position readout under
+ * the timeline ("step 2 of 30"); the caption has no counter and names no
+ * event. Between two story steps it shows the last step in the muted text
+ * colour, so it reads as the story so far rather than as the event at the
+ * playhead (design review 9, H7).
  */
 export function CaptionBar({ captions, current, onStep, txn, seq, small = false }: CaptionBarProps) {
   const c = captions[current];
@@ -75,13 +70,7 @@ export function CaptionBar({ captions, current, onStep, txn, seq, small = false 
         ) : (
           <>
             <Mark tone={c.tone} />
-            {/* The prefix runs inline with the caption, so on a phone the two wrap together. */}
-            <span className="min-w-0">
-              {seq !== undefined && seq !== c.seq && (
-                <span className="num mr-2 text-xs text-muted" data-testid="caption-at">
-                  Narrating event {c.seq} (playhead at {seq}):
-                </span>
-              )}
+            <span className={`min-w-0 ${seq !== undefined && seq !== c.seq ? "text-muted" : ""}`} data-lagging={seq !== undefined && seq !== c.seq ? "true" : undefined}>
               {c.text}
             </span>
           </>

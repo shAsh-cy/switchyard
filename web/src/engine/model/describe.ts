@@ -19,7 +19,6 @@ import {
   resultNames,
   stateNames,
   statusNames,
-  timerNames,
 } from "../../gen/constants.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { accountLabel, msgStep, nodeName, postingStep } from "./ids.ts";
@@ -117,7 +116,7 @@ function messageLabel(d: TraceDecoder, seq: number): string {
   const outcome = d.kind(seq) === EventKind.EvSend ? messageOutcome(d, seq) : null;
   const name = msgName(d.msg(seq));
   const label = outcome === null ? name : `${name} ${outcome}`;
-  return isNotification(d, seq) ? `${label} (notification)` : label;
+  return label;
 }
 
 /**
@@ -148,7 +147,7 @@ export function describeEvent(d: TraceDecoder, seq: number): string {
     case EventKind.EvIgnored: {
       // A stale deadline (no message): result carries the timer kind, not a reply result.
       if (d.msg(seq) === MsgKind.MsgNone) {
-        return `${node} ignores a stale timer: ${timerNames[d.result(seq)] ?? d.result(seq)}${d.txn(seq) !== 0n ? ` for txn ${d.txn(seq)}` : ""}, the payment has moved on`;
+        return `${node} ignores a stale timer: ${timerName(d.result(seq))}${d.txn(seq) !== 0n ? ` for txn ${d.txn(seq)}` : ""}, the payment has moved on`;
       }
       const result = d.result(seq) === Result.ResultNone ? "" : (resultNames[d.result(seq)] ?? "");
       return `${node} ignores ${msgName(d.msg(seq))} ${result} from ${peer}`.replace("  ", " ");
@@ -161,7 +160,7 @@ export function describeEvent(d: TraceDecoder, seq: number): string {
     case EventKind.EvDrop:
       return `network drops ${msgName(d.msg(seq))} from ${peer} to ${node}`;
     case EventKind.EvTimer:
-      return `${node} timer fires: ${timerNames[d.result(seq)] ?? d.result(seq)}${d.txn(seq) !== 0n ? ` for txn ${d.txn(seq)}` : ""}`;
+      return `${node} timer fires: ${timerName(d.result(seq))}${d.txn(seq) !== 0n ? ` for txn ${d.txn(seq)}` : ""}`;
     case EventKind.EvCrash:
       return `${node} crashes${suffix}`;
     case EventKind.EvRestart:

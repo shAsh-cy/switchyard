@@ -6,11 +6,12 @@ import { captionIndexAt, narrate } from "../../engine/narration/narrate.ts";
 import { freezeSteps } from "../../engine/narration/steps.ts";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { StoryInfo, Workload } from "../../fixtures/catalog.ts";
+import { MsgKind } from "../../gen/constants.ts";
 import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { EventTable } from "./EventTable.tsx";
 import { EvidenceStrip } from "./EvidenceStrip.tsx";
-import { Inspector } from "./Inspector.tsx";
+import { BELOW_ID, Inspector } from "./Inspector.tsx";
 import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
 import { RunControls } from "./RunControls.tsx";
@@ -29,6 +30,11 @@ import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
 import { plotWidthFor } from "../../engine/timeline/renderer.ts";
 
 const TABLE_ID = "event-table";
+/**
+ * The step a story opens on, paused, as the first send of a message kind in its payment: story 2 (the lost Credit)
+ * opens on its Credit, so the story's title and the step it is about read first (design review 9, H4).
+ */
+const STORY_OPENING: Partial<Record<StoryInfo["id"], number>> = { timeout: MsgKind.MsgCredit };
 
 // The panes under the timeline re-render only when their own props change, and
 // they follow the playhead one render behind it (see useDeferredValue below).
@@ -65,7 +71,7 @@ export function RecorderView() {
   const bugStory = stories.find((s) => s.recorded.violation !== null) ?? null;
 
   /** Loads a run. A story passes its recorded workload so links to it replay the same trace. */
-  const run = (req: ReplayRequest, autoplay: boolean, workload: Workload | null = null) => {
+  const run = (req: ReplayRequest, autoplay: boolean, workload: Workload | null = null, opening: number | null = null) => {
     setShare(null);
     recorder.zoom.set(DEFAULT_ZOOM);
     nav.go(
@@ -83,11 +89,13 @@ export function RecorderView() {
       },
       "push",
     );
-    void recorder.load(req, { autoplay: autoplay && !reduced, atEnd: reduced });
+    // A story with an opening step opens paused on it, so its title and the step it is about read first.
+    if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
+    else void recorder.load(req, { autoplay: autoplay && !reduced, atEnd: reduced });
   };
 
   const pickStory = (s: StoryInfo) => {
-    run(s, true, s.workload);
+    run(s, true, s.workload, STORY_OPENING[s.id] ?? null);
   };
 
   const dismiss = () => {
@@ -226,6 +234,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const txn = cursor.selectedTxn;
   const captions = useMemo(() => (txn === null ? [] : narrate(run.decoder, run.index, txn)), [run, txn]);
   const current = captionIndexAt(captions, cursor.seq);
+  const storySeqs = useMemo(() => captions.map((c) => c.seq), [captions]);
 
   // With a payment selected and the rest hidden, playback steps through that payment's events.
   useEffect(() => {
@@ -385,7 +394,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       />
     );
   // The inspector is beside the timeline (xl) or beside the events, the same in every state.
-  const inspectorBeside = wide;
+  // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector, H8).
+  const [inspectorBelow, setInspectorBelow] = useState(false);
+  const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
@@ -431,6 +442,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             fitTo={chainRange}
             visible={visibleStore}
             animate={!reduced}
+            storySteps={storySeqs}
             onPick={goTo}
           />
           </div>
@@ -469,8 +481,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               aria-controls={LEGEND_ID}
               onClick={() => { setLegend(!legend); }}
             >
-              {/* Beside the one-line key the button offers the rest of the legend. */}
-              {!legend && !narrow ? "More legend" : "Legend"}
+              {/* One label whether the one-line key shows or not (design review 9, finding 14). */}
+              Legend
             </Button>
           </div>
           {/* While the full legend is closed, a one-line key names the glyphs met first. */}
@@ -486,7 +498,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               // freeze-frame's card goes above it and the inspector folds to its tabs.
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
-                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} />
+                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
               </div>
             ) : (
               violationCard ?? (
@@ -504,7 +516,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         </aside>
       </div>
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
-        {!inspectorBeside && <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />}
+        {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
           <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />
