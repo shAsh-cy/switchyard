@@ -212,7 +212,12 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           {/* Before a hunt, the workers the hunt will use, as the note above says. */}
           <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
           <Stat label="Elapsed" value={((progress?.elapsedMs ?? 0) / 1000).toFixed(2)} unit="s" />
-          <Stat label="Seeds/s" value={(rates.at(-1) ?? progress?.seedsPerSecond ?? 0).toFixed(1)} />
+          {/* The latest sample while the hunt runs; once it stops, seeds explored over the time elapsed, so the
+              three numbers agree (design review 7, finding 24). */}
+          <Stat
+            label={status.kind === "running" || status.kind === "idle" ? "Seeds/s" : "Seeds/s, average"}
+            value={(status.kind === "running" ? (rates.at(-1) ?? progress?.seedsPerSecond ?? 0) : (progress?.seedsPerSecond ?? 0)).toFixed(1)}
+          />
           <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">
             <Sparkline values={rates} unit="/s" done={status.kind !== "running"} label="Seeds per second over the hunt" />
           </div>

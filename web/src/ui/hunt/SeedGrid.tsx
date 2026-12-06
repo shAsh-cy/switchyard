@@ -95,12 +95,12 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
           const next = laneNext(r.lane);
           return (
             <li key={i} data-testid={`worker-${String(i + 1)}`} data-explored={r.lane.explored}>
-              {/* One line per worker at any width: the seed list gives way first, the counts and the chip never wrap.
-                  On a phone a row with a violating seed leaves the list out, since the chip leaves it too little room
-                  to read and a cut list ran into the count; the other rows still show the pattern. */}
-              <div className="mb-1 flex items-center gap-x-3 text-xs">
+              {/* One line per worker: the seed list gives way first, the counts and the chip never wrap. On a phone
+                  the chip of a violating seed takes a line of its own under the row, so the row keeps its seed list
+                  like the others (design review 7, finding 25). */}
+              <div className="mb-1 flex items-center gap-x-3 gap-y-1 text-xs max-sm:flex-wrap">
                 <span className="shrink-0 font-semibold whitespace-nowrap">Worker {i + 1}</span>
-                <span className={`num min-w-0 truncate text-muted ${r.lane.found === null ? "" : "max-sm:hidden"}`}>seeds {laneSeeds(r.lane)}</span>
+                <span className="num min-w-0 truncate text-muted">seeds {laneSeeds(r.lane)}</span>
                 <span className="num ml-auto shrink-0 whitespace-nowrap">
                   <span className="text-muted">ran </span>
                   {r.lane.explored.toLocaleString("en-US")}
@@ -109,7 +109,7 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
                   )}
                 </span>
                 {r.lane.found !== null && (
-                  <span className="shrink-0 whitespace-nowrap">
+                  <span className="shrink-0 whitespace-nowrap max-sm:basis-full">
                     <Chip tone="violation" shape>seed <span className="num">{r.lane.found.toString()}</span></Chip>
                   </span>
                 )}
@@ -139,7 +139,8 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
   );
 }
 
-const RAN = "color-mix(in srgb, var(--accent) 45%, transparent)";
+// 60%: apart from the grey of a cell not run in the light theme too (design review 7, finding 26).
+const RAN = "color-mix(in srgb, var(--accent) 60%, transparent)";
 
 /** A legend entry: the swatch and its words never wrap apart. */
 function Swatch({ color, children }: { readonly color: string; readonly children: ReactNode }) {
@@ -171,10 +172,10 @@ function RowCanvas({ grid, row, theme, width }: { readonly grid: Grid; readonly 
   return <canvas ref={ref} aria-hidden="true" className="block w-full" style={{ height: canvasHeight(grid) }} />;
 }
 
-/** The accent at 45% opacity, as an rgba string, for "ran" cells. */
+/** The accent at 60% opacity, as an rgba string, for "ran" cells (as RAN). */
 function mix(hex: string): string {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
   if (m === null) return hex;
   const [r, g, b] = [m[1], m[2], m[3]].map((x) => parseInt(x ?? "0", 16));
-  return `rgba(${String(r)}, ${String(g)}, ${String(b)}, 0.45)`;
+  return `rgba(${String(r)}, ${String(g)}, ${String(b)}, 0.6)`;
 }
