@@ -296,6 +296,8 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   const chosen: AxisBreak[] = [];
   const maxBreaks = Math.min(MAX_BREAKS, Math.floor(plotPx / (o.pxPerBreak ?? PX_PER_BREAK)));
   let linear = last - first;
+  // The edges of a kept span keep their segments open too, so no merge hides a node-down period.
+  const content = o.content === undefined ? null : [...o.content, ...keep.flatMap((k) => [k.from, k.to])].sort((a, b) => a - b);
   for (const g of gaps) {
     const room = plotPx - (chosen.length + 1) * cost;
     if (chosen.length >= maxBreaks || room <= 0) break;
@@ -307,8 +309,14 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
     chosen.push(g);
     linear -= len;
   }
-  // The edges of a kept span keep their segments open too, so no merge hides a node-down period.
-  const content = o.content === undefined ? null : [...o.content, ...keep.flatMap((k) => [k.from, k.to])].sort((a, b) => a - b);
+  // A last break with timers alone before it reaches back to the last content: the timers fire with nothing else of
+  // the payment around them, the gaps between them fold into the break (mergeQuiet), and the room goes to the
+  // payment's messages (design review 8, G2).
+  const lastContent = content?.at(-1);
+  const lastBreak = chosen.reduce<AxisBreak | undefined>((a, c) => (a === undefined || c.from > a.from ? c : a), undefined);
+  if (content !== null && lastContent !== undefined && lastBreak !== undefined && lastBreak.from >= lastContent && !holds(content, lastContent + 1, lastBreak.from)) {
+    for (const g of gaps) if (g.from >= lastContent && g.to <= lastBreak.from && !chosen.includes(g)) chosen.push(g);
+  }
   const build = (list: readonly AxisBreak[]) => {
     if (list.length === 0) return TimeWarp.IDENTITY;
     const sorted = [...list].sort((a, b) => a.from - b.from);

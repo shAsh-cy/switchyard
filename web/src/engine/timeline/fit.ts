@@ -72,9 +72,14 @@ function fittedPx(plotPx: number): number {
 /** A freeze-frame takes one break at most per this many pixels of plot. */
 const CHAIN_PX_PER_BREAK = 50;
 
-/** Width of a character of an arrow's label (11 px mono, semibold) and of a chip's (10 px), as the renderer draws them. */
+/**
+ * Width of a character of an arrow's label and of a chip's, as the fits weigh them. Both are drawn at 11 px, 7 px a
+ * character; the estimate stays a little under that, as a label may run past its event or arrow. A wider one moves
+ * short windows: their axis breaks between two arrows that then have no room for their labels, or the playhead
+ * comes to the window's right edge.
+ */
 const ARROW_CHAR_PX = 6.7;
-const CHIP_CHAR_PX = 6.1;
+const CHIP_CHAR_PX = 6.7;
 /** What a message's label adds when it crosses a break: ", delayed 1.02 s". */
 const DELAY_NOTE = ", delayed 1.02 s".length;
 

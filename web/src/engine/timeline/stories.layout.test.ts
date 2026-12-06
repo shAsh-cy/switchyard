@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { EventKind, NodeID } from "../../gen/constants.ts";
 import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
+import { timerName } from "../model/describe.ts";
 import { explainViolation } from "../model/explain.ts";
 import { narrate } from "../narration/narrate.ts";
 import { freezeSteps } from "../narration/steps.ts";
@@ -12,7 +13,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { SHORT_PAYMENT, chainFit, isQuiet, onLanes, paymentFit, wholeFit, type ViewFit } from "./fit.ts";
 import { formatAxisPoint } from "./axis.ts";
 import { boxToSegment, diamondDistance, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
-import { TimelineModel, type Lane } from "./model.ts";
+import { FlightStatus, TimelineModel, type Lane } from "./model.ts";
 import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, lanesFor, noteHeightFor, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { TimelineViewport } from "./viewport.ts";
 
@@ -64,9 +65,19 @@ import { TimelineViewport } from "./viewport.ts";
 //     labelled for the short payments and the recovered Credit; at most three
 //     go to "+N unlabelled" notes for the lost Credit and the caught bug, and
 //     each note names what it leaves out (F4). On a phone a busy payment
-//     opens on a window around the playhead, and the plot keeps 280 px (F5).
+//     opens on a window around the playhead, and the plot keeps 270 px beside lane names
+//     with their roles (F5, G1).
 
-/** A 2D context that draws nothing; text is measured at 6.6 px per character. */
+/**
+ * The advance of one character of the timeline's monospace face at a font size, as Chromium draws it in the
+ * screenshots: 0.6 em, rounded to whole pixels (6 px at 10 px, 7 px at 11 px). Earlier rounds measured 6.6 px for
+ * every size, so labels at 11 px were measured narrower than they are drawn (design review 8).
+ */
+function advance(size: number): number {
+  return Math.round(size * 0.6);
+}
+
+/** A 2D context that draws nothing; text is measured at the advance of its font's size. */
 function fakeContext(): CanvasRenderingContext2D {
   const props: Record<string, unknown> = {};
   return new Proxy(props, {
@@ -74,6 +85,13 @@ function fakeContext(): CanvasRenderingContext2D {
       if (typeof key !== "string") return undefined;
       if (key in target) return target[key];
       if (key === "canvas") return undefined;
+      if (key === "measureText") {
+        return (text: string) => {
+          const font = typeof target.font === "string" ? target.font : "";
+          const size = Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 11);
+          return { width: text.length * advance(size) };
+        };
+      }
       return () => undefined;
     },
     set(target, key, value) {
@@ -259,16 +277,26 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       // 12. A label (not a note at a broken end) lies by the part of its arrow near its sender.
       if (!/^(to|from) /.test(a.text)) {
         const near = Math.min(
-          ...own.map((p) => {
+          ...own.map((q) => {
+            // From where the arrow comes into view: a sender before the window's left edge is not on the canvas.
+            const k = q.x0 < left && q.x1 > q.x0 ? Math.min(1, (left - q.x0) / (q.x1 - q.x0)) : 0;
+            const p = { x0: q.x0 + (q.x1 - q.x0) * k, y0: q.y0 + (q.y1 - q.y0) * k, x1: q.x1, y1: q.y1 };
             const f = Math.min(1, NEAR_REACH_PX / Math.max(1, Math.hypot(p.x1 - p.x0, p.y1 - p.y0)));
             return boxToSegment(a.box, { x0: p.x0, y0: p.y0, x1: p.x0 + (p.x1 - p.x0) * f, y1: p.y0 + (p.y1 - p.y0) * f }).length;
           }),
         );
         if (near > LEADER_MAX + 0.5) expect.fail(`${name} ${near.toFixed(0)} px from the part of its arrow near its sender`);
+        // Finding 8: along its own arrow's span, between its ends in x (12 px either side), not beyond its sender.
+        const xs = own.flatMap((p) => [p.x0, p.x1]);
+        if (a.box.x + a.box.w < Math.min(...xs) - 12 - 0.5 || a.box.x > Math.max(...xs) + 12 + 0.5) expect.fail(`${name} beyond the ends of its arrow`);
+      }
+      // Finding 8: never in a node-down band its own arrow does not enter.
+      for (const d of r.downBands) {
+        if (overlaps(a.box, d) && !own.some((p) => segmentHitsBox(p, d))) expect.fail(`${name} in a node-down band its arrow does not enter`);
       }
     }
-    // 11. A pill as wide as its text (6.6 px a character here), and no message in flight drawn over it.
-    if (a.box.w < a.text.length * 6.6 - 0.5) expect.fail(`${name} on a pill narrower than its text`);
+    // 11. A pill as wide as its text, and no message in flight drawn over it.
+    if (a.box.w < a.text.length * advance(a.size) - 0.5) expect.fail(`${name} on a pill narrower than its text`);
     for (const d of r.inFlightDots) if (overlaps(a.box, { x: d.x - 4, y: d.y - 4, w: 8, h: 8 })) expect.fail(`${name} under the dot of message ${String(d.send)}`);
   }
   for (const f of r.faultGlyphs) expect(touched(l, f.send), `glyph of message ${String(f.send)} ${where}`).toContain(r.laneAt(f.y, l.lanes.length));
@@ -341,11 +369,11 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
   expect(r.ticksDrawn.length + r.ticksUnderPlayhead, `ticks ${where}: ${r.ticksDrawn.join(" ")}`).toBeGreaterThanOrEqual(size.width < NARROW_CANVAS ? 2 : 3);
   expect(r.ticksDrawn.length, `tick labels ${where}`).toBeGreaterThanOrEqual(1);
   expect(new Set(r.ticksDrawn).size).toBe(r.ticksDrawn.length);
-  // E5: tick labels clear of the playhead's time and of every break's zigzag by 4 px, and round: each a whole
+  // E5: tick labels clear of the playhead's time by 8 px (finding 17) and of every break's zigzag by 4 px, and round: each a whole
   // multiple of a 1, 2 or 5 step, so it has at most as many significant digits as that step allows.
   const headBox = r.playheadLabelBox;
   for (const t of r.tickLabels) {
-    if (headBox !== null && overlaps(t.box, headBox, 4)) expect.fail(`tick ${t.label} at the playhead's time ${where}`);
+    if (headBox !== null && overlaps(t.box, headBox, 8)) expect.fail(`tick ${t.label} at the playhead's time ${where}`);
     for (const b of r.breaksDrawn) {
       if (t.box.x < b.x1 + 1 + 4 && t.box.x + t.box.w > b.x0 - 1 - 4) expect.fail(`tick ${t.label} at a break ${where}`);
     }
@@ -625,12 +653,30 @@ describe.each(STORIES)("the $id story's playhead", (s) => {
   });
 });
 
+describe("the crash story at the switch's restart", () => {
+  // G2: a link to event 27 of story 4 at 1366 px labels the payment's first request out of the switch and the
+  // chips of the steps the story tells, as at 1440 px. (INITIATED shares its dot's one free place, in a 50 px lane,
+  // with DebitReserve's label: it is named in the "+N unlabelled" note; docs/STATUS.md, known issues.)
+  const s = STORIES.find((x) => x.id === "recovery");
+  if (s === undefined) throw new Error("no recovery story");
+  const l = load(s);
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("labels DebitReserve and the story's chips at $name px", (size) => {
+    const v = view(l, size.width, paymentFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width), l.model.timeAt(27)));
+    const { r } = draw(l, s, size, v, at(l, 27, false));
+    const texts = r.texts.map((t) => t.text);
+    expect(texts.some((t) => t.startsWith("DebitReserve")), texts.join(" | ")).toBe(true);
+    for (const chip of ["PSP_SUBMITTED", "CREDIT_POSTED", "CREDIT_APPLIED"]) expect(texts, chip).toContain(chip);
+    const named = r.unlabelledNotes.flatMap((n) => n.names);
+    expect([...texts, ...named]).toContain("INITIATED");
+  });
+});
+
 describe("the timeline on a phone", () => {
   const size = SIZES[2];
 
-  it("keeps 280 px of a 338 px canvas for the plot (F5)", () => {
+  it("keeps 270 px of a 338 px canvas for the plot beside the lanes' names and roles (G1)", () => {
     expect(size.width).toBe(338);
-    expect(plotWidthFor(size.width)).toBeGreaterThanOrEqual(280);
+    expect(plotWidthFor(size.width)).toBeGreaterThanOrEqual(270);
   });
 
   it("labels only the arrows nearest the playhead", () => {
@@ -675,7 +721,7 @@ describe("the crash story's outage", () => {
       if (all) continue;
       const x0 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.start)));
       const x1 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.end)));
-      // In view by at least the width of its short name ("switch down", 11 characters at 6.6 px, and the pill).
+      // In view by at least the width of its short name ("switch down", 11 characters at 7 px, and the pill).
       if (Math.min(x1, size.width - RIGHT_PAD) - Math.max(x0, gutterFor(size.width)) < 84) continue;
       const { r } = draw(l, s, size, v, at(l, seq, all));
       expect(r.texts.some((t) => t.text.startsWith("switch down")), where).toBe(true);
@@ -823,6 +869,25 @@ describe("the caught bug's freeze-frame", () => {
       if (!chainSeqs.some((q) => (x => x >= a && x <= b)(left + fv.vp.x(fv.u(l.model.timeOf(q)))))) continue;
       const reads = r.tickLabels.some((t) => t.box.x + t.box.w / 2 >= a && t.box.x + t.box.w / 2 <= b) || (r.playhead !== null && r.playhead.x >= a && r.playhead.x <= b);
       expect(reads, `the stretch from ${a.toFixed(0)} to ${b.toFixed(0)} px: ${r.ticksDrawn.join(" ")}`).toBe(true);
+    }
+  });
+
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("keeps the faults in its labels and labels or counts its timers, at $name px (G2)", (size) => {
+    const { r } = frozen(size);
+    // A delayed or lost message's label keeps its fault in its shorter forms ("CancelReply (delayed)"); only where
+    // none of those has room is it the name alone. The bug's CancelReply, step 3, keeps its fault at these sizes.
+    const faulted = (t: { flight?: number }) => {
+      const status = l.model.flightStatus[l.model.flightSend.indexOf(t.flight ?? 0)];
+      return status === FlightStatus.Delayed || status === FlightStatus.Dropped;
+    };
+    const cancel = r.texts.find((t) => t.flight !== undefined && t.text.startsWith("CancelReply") && faulted(t));
+    expect(cancel?.text, "the delayed CancelReply").toMatch(/delayed/);
+    // Every timer of the chain in view has its label, or is named in a "+N unlabelled" note.
+    const named = r.unlabelledNotes.flatMap((n) => n.names);
+    for (const q of chainSeqs) {
+      if (l.d.kind(q) !== EventKind.EvTimer) continue;
+      const name = timerName(l.d.result(q));
+      expect(r.texts.some((t) => t.text.startsWith(name)) || named.some((x) => x.startsWith(name)), `${name} labelled or counted`).toBe(true);
     }
   });
 
