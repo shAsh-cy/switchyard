@@ -61,4 +61,10 @@ describe("Legend", () => {
     const items = [...full.querySelectorAll("[data-testid='legend-compact'] li")].map((li) => li.lastChild?.textContent);
     expect(items).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "+N unlabelled"]);
   });
+
+  it("lists only the entries present in the view, with the view's meaning of faint", () => {
+    const el = render(<Legend present={new Set(["request", "faint", "axis break"])} faint="not reached yet" />);
+    const items = [...el.querySelectorAll("[data-testid='legend'] li")].map((li) => li.lastChild?.textContent);
+    expect(items).toEqual(["request", "faint: not reached yet", "axis break: idle time cut out"]);
+  });
 });

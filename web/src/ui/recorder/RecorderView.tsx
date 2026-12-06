@@ -22,6 +22,9 @@ import { ViolationCard } from "./ViolationCard.tsx";
 import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
 import { formatAmountsIn } from "../../engine/model/units.ts";
+import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
+import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
+import { plotWidthFor } from "../../engine/timeline/renderer.ts";
 
 const TABLE_ID = "event-table";
 
@@ -31,6 +34,17 @@ const LaggingInspector = memo(Inspector);
 const LaggingEventTable = memo(EventTable);
 const LaggingNarration = memo(NarrationList);
 const LEGEND_ID = "timeline-legend";
+/** Height of the one-line legend key, and of the rest of the timeline card under the timeline without it. */
+const LEGEND_LINE = 20;
+const BELOW_TIMELINE = 216;
+/** A phone's timeline is the screen less the page's and the card's padding. */
+const PHONE_INSET = 50;
+/**
+ * Where arrows may go unlabelled (the fit's rules, fit.ts): payments of this
+ * many events or more, and plots narrower than this many pixels.
+ */
+const SHORT_PAYMENT = 40;
+const NARROW_PLOT = 400;
 
 export function RecorderView() {
   const svc = useServices();
@@ -280,6 +294,10 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const topRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+  // The legend under the timeline (one line, or the full key when open) and the timeline's width, for the legend's axis-break entry.
+  const legendRef = useRef<HTMLDivElement>(null);
+  const [legendHeight, setLegendHeight] = useState(LEGEND_LINE);
+  const [timelineWidth, setTimelineWidth] = useState(() => window.innerWidth);
   useLayoutEffect(() => {
     // A phone's timeline has a fixed height, so nothing needs measuring;
     // skipping it saves a forced layout of the whole page while it loads.
@@ -289,6 +307,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       if (el === null) return;
       setTop(Math.round(el.getBoundingClientRect().top + window.scrollY));
       setViewportHeight(window.innerHeight);
+      setTimelineWidth(el.clientWidth);
+      setLegendHeight(legendRef.current?.offsetHeight ?? LEGEND_LINE);
     };
     measure();
     // Only what sits above the timeline moves it: the header, a status banner,
@@ -297,12 +317,40 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     // changed height during playback.
     const ro = new ResizeObserver(measure);
     for (const el of document.querySelectorAll("header, [data-testid='engine-status'], [data-testid='evidence'], #recorder-picker")) ro.observe(el);
+    if (legendRef.current !== null) ro.observe(legendRef.current);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
   }, [narrow]);
+
+  // The full legend lists only what the view draws; worked out only while it is open.
+  const legendView = useMemo(() => {
+    if (!legend) return null;
+    const view = { frozen: steps !== null, allTraffic };
+    const events = txn === null ? null : run.index.eventsOf(txn);
+    const source = onLanes(run.model, lanes, txn);
+    // The same fits the timeline makes (Timeline.tsx), to learn whether its axis has breaks.
+    const plotPx = plotWidthFor(narrow ? window.innerWidth - PHONE_INSET : timelineWidth);
+    const chainSeqs = steps?.map((s) => s.seq) ?? [];
+    const fit =
+      events === null ? null : chainSeqs.length > 0 ? chainFit(source, chainSeqs, plotPx, events) : wholeFit(source, events, plotPx);
+    const first = events?.[0] ?? 0;
+    const last = events?.at(-1) ?? 0;
+    const bands = [...(source.crashes ?? []), ...(source.partitions ?? [])].some((b) => b.start <= last && b.end >= first);
+    const keys = legendKeys(run.model, {
+      ...view,
+      events,
+      flights: txn === null ? null : run.model.flightsOf(txn),
+      bands,
+      tones: new Set(captions.map((c) => c.tone)),
+      chain: chainOn && focus !== null,
+      breaks: (fit?.warp.breaks.length ?? 0) > 0,
+      crowded: allTraffic || (events?.length ?? 0) >= SHORT_PAYMENT || plotPx < NARROW_PLOT,
+    });
+    return { keys, faint: faintMeaning(view) };
+  }, [legend, steps, allTraffic, txn, run, lanes, narrow, timelineWidth, captions, chainOn, focus]);
 
   const violationCard =
     frozen === null || steps === null ? null : (
@@ -327,7 +375,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption (and the legend, when open) under it.
-  const below = legend ? 256 : 236;
+  const below = BELOW_TIMELINE + (legend ? legendHeight : LEGEND_LINE);
 
   const height = narrow ? 320 : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
 
@@ -411,7 +459,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             </Button>
           </div>
           {/* While the full legend is closed, a one-line key names the glyphs met first. */}
-          {legend ? <Legend id={LEGEND_ID} /> : !narrow && <Legend compact />}
+          <div ref={legendRef}>
+            {legend ? <Legend id={LEGEND_ID} present={legendView?.keys} faint={legendView?.faint} /> : !narrow && <Legend compact />}
+          </div>
         </Card>
         <aside className="min-w-0 xl:relative" aria-label={frozen !== null ? (wide ? "Violation and inspector" : "Violation") : wide ? "Inspector" : "Story of the payment"}>
           {/* On a phone the column flows at its full height in the page: no box scrolls inside the scrolling page. */}
