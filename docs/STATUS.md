@@ -264,24 +264,40 @@ docs and web) reported 47 findings. Fixed:
   `217ecfd`.
 - Commit `e9425af` (timeline segments by content) is one large commit: its
   parts depend on each other, and split commits failed the web tests.
-- Timeline labelling (design review 7, F4). The layout tests now open every
+- Timeline labelling (design review 7, F4). The layout tests open every
   story at each of its events, and play it, in both traffic modes, at the
   canvas sizes the app measures (890x302, 890x270, 964x398, 964x386, and
-  338x318 on a phone). The clean payment, the timeout story, and the bug
+  338x318 on a phone), measuring text as Chromium draws it (7 px a
+  character at 11 px). The clean payment, the timeout story, and the bug
   story meet F4's limits there. Two do not: the already-credited payment
   leaves one arrow unlabelled at some events on desktop (ReserveReply at
   event 12, one of the two CreditReply arrows at event 32), and the recovery
-  payment leaves up to two at 1366 px (890 wide), its opening included,
-  where the first burst (88 to 96 ms) is drawn whole beside the crash. The
-  tests hold these two at the counts reached, under F4's target, and name
-  them as exceptions.
+  payment leaves up to two at 1366 px (890 wide) at some events of its
+  first burst (88 to 96 ms), drawn whole beside the crash. The tests hold
+  these two at the counts reached and name them as exceptions.
+- Story 4 at event 27 at 1366 px (design review 8, G2): DebitReserve and
+  the PSP_SUBMITTED, CREDIT_POSTED and CREDIT_APPLIED chips are drawn, but
+  INITIATED is named in the "+2 unlabelled" note with the switch's
+  DEBIT_RESERVED: in a 50 px lane its dot has one free place, below it, and
+  DebitReserve's label needs it. 1440 px draws both.
 - The freeze-frame shows no state chips for chain steps 4 and 6 (design
   review 7, finding 6): at the measured sizes the chain's arrows and badges
-  leave no free place beside those commits. The event table and the
-  narration name both states.
+  leave no free place beside those commits. At 1366 px the violation's
+  label ("I3 atomicity broken") is named in a "+1 unlabelled" note; the
+  diamond, step 7 and the card name it. The event table and the narration
+  name every state.
+- A delayed or lost message's label keeps its fault in its shorter forms
+  ("CancelReply (delayed)"), but where none of those has room it is the
+  name alone: the bug story's late Credit reads "Credit" at 890x270.
+- On a phone the lane roles are six characters at most: the PSP's "payer
+  PSP" reads "payer", as the bank paying does; the lane names tell them
+  apart.
 - Two notes at the ends of an arrow that crosses the whole window may not
   both find room; the note of the far end ("to switch, 1.423 s") is checked
   for arrows sent in view.
+- The freeze card fits a 1366x768 screen on a first visit with about 8 px
+  to spare; a longer explanation brings back its fade. The e2e test of the
+  whole card fails if it does.
 - Lighthouse and API latency are measured on a shared machine whose load
   (5 to 40 from unrelated jobs) moves both by more than the margins; each
   committed figure states the load it was measured at.
