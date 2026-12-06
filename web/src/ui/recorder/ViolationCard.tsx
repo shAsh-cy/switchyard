@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { FreezeStep } from "../../engine/narration/steps.ts";
 import { Button, Card, ScrollFade, Shape, TextButton } from "../components/index.ts";
@@ -19,6 +20,8 @@ export interface ViolationCardProps {
    * (design review 7, finding 7).
    */
   readonly balance?: string | null;
+  /** The conservation meter in small, under the balance, so the imbalance shows beside the steps (design review 8, G4). */
+  readonly meter?: ReactNode;
   /**
    * Beside the timeline, above the folded inspector: the "How it happened"
    * line is for assistive technology only (the position readout names the
@@ -29,26 +32,28 @@ export interface ViolationCardProps {
 }
 
 /** The freeze-frame card shown while playback is stopped on a violation. */
-export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, balance = null, tight = false }: ViolationCardProps) {
+export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, balance = null, meter = null, tight = false }: ViolationCardProps) {
   return (
     // The card is as tall as its text, with the actions directly under the
     // rule; only when the column is shorter than that does the text scroll.
-    <Card edge="violation" aria-labelledby="violation-title" data-testid="violation-card" className="flex min-h-0 flex-col">
+    // Beside the timeline it keeps 12 px padding, so its text fits a 768 px high screen whole.
+    <Card edge="violation" pad={tight ? "sm" : "md"} aria-labelledby="violation-title" data-testid="violation-card" className="flex min-h-0 flex-col">
       <ScrollFade className="flex-initial">
-        <h2 id="violation-title" className="flex items-start gap-2 text-base font-semibold">
-          <span className="mt-1.5"><Shape tone="violation" size={12} /></span>
+        <h2 id="violation-title" className={`flex items-start gap-2 text-base font-semibold ${tight ? "leading-snug" : ""}`}>
+          <span className={tight ? "mt-1" : "mt-1.5"}><Shape tone="violation" size={12} /></span>
           <span>{text.headline}</span>
         </h2>
         {balance !== null && (
-          <p className="num mt-1 text-sm font-semibold text-violation" data-testid="violation-balance">
+          <p className={`num ${tight ? "mt-0.5" : "mt-1"} text-sm font-semibold text-violation`} data-testid="violation-balance">
             {balance}
           </p>
         )}
+        {meter !== null && <div className={tight ? "mt-0.5" : "mt-1"}>{meter}</div>}
         <h3 className={tight ? "sr-only" : "mt-1.5 flex items-baseline justify-between gap-2"}>
           <span className="ui-label">How it happened</span>
           <span className="text-xs text-muted">stopped at event <span className="num text-text">{seq}</span></span>
         </h3>
-        <ol className="mt-1.5 space-y-0.5 text-xs leading-snug" data-testid="violation-steps">
+        <ol className={tight ? "mt-1 text-xs leading-4" : "mt-1.5 space-y-0.5 text-xs leading-snug"} data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">
               <span className="num inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--tl-highlight)] text-xs font-bold text-[var(--tl-on-highlight)]" aria-hidden="true">
@@ -67,11 +72,11 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
             </li>
           ))}
         </ol>
-        <p className="mt-2 text-xs leading-snug text-muted">{text.detail}</p>
-        <p className="mt-1.5 text-xs leading-snug"><span className="font-semibold">Rule: </span>{text.rule}</p>
+        <p className={tight ? "mt-1.5 text-xs leading-4 text-muted" : "mt-2 text-xs leading-snug text-muted"}>{text.detail}</p>
+        <p className={tight ? "mt-1 text-xs leading-4" : "mt-1.5 text-xs leading-snug"}><span className="font-semibold">Rule: </span>{text.rule}</p>
       </ScrollFade>
       {/* One row of actions and small text, so the steps, the explanation, and the rule fit beside the timeline on a 768 px high screen. */}
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className={`${tight ? "mt-1.5" : "mt-2"} flex flex-wrap items-center gap-2`}>
         <Button variant="primary" size="sm" icon="step-back" onClick={onCause} data-testid="step-to-cause">Step back to cause</Button>
         <Button size="sm" icon="jump-start" onClick={onReplay}>Replay</Button>
         <Button size="sm" icon="copy" onClick={onCopy} data-testid="copy-link">{copied ? "Link copied" : "Copy link"}</Button>

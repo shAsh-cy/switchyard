@@ -6,7 +6,8 @@ import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { inFlightText, mergeByAccount, otherAccountsLabel, rolesText } from "./ledgerDisplay.ts";
+import { ConservationMeter } from "./ConservationMeter.tsx";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -106,27 +107,12 @@ export function LedgerTab({ run, state, seq, selectedTxn }: LedgerTabProps) {
   );
 }
 
-/**
- * Money a payment in flight holds outside customer accounts: a neutral
- * hatched fill, since it is expected and not an imbalance. Only an actual
- * imbalance fills the meter red.
- */
-const FLIGHT_FILL = "repeating-linear-gradient(135deg, var(--muted) 0 3px, transparent 3px 6px)";
-
-/** The conservation meter. An imbalance turns the whole block into a violation callout. */
+/** The conservation status and meter. An imbalance turns the whole block into a violation callout. */
 function Conservation({ state, selectedTxn }: { readonly state: ReplayState; readonly selectedTxn: bigint | null }) {
   const c = conservation(state);
   const s = c.summary;
   const [tone, label] = meterText[c.status] ?? ["muted", c.status];
   const bad = c.status === "unbalanced";
-  // The meter spans plus or minus one payment's amount: the selected
-  // payment's, or else the largest seen. A drift of that payment's worth
-  // fills one side.
-  let ref = selectedTxn === null ? 0n : (state.txns.get(selectedTxn)?.amount ?? 0n);
-  if (ref === 0n) for (const t of state.txns.values()) if (t.amount > ref) ref = t.amount;
-
-  const scale = meterFraction(s.customerDrift, ref);
-  const span = ref > 0n ? ref : s.customerDrift < 0n ? -s.customerDrift : s.customerDrift;
   const broken = state.violations.at(-1);
   const alarm = bad || broken !== undefined;
   const body = (
@@ -143,34 +129,7 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
           {broken.amount !== 0n && <>: <span className="num whitespace-nowrap">{formatPaise(broken.amount)}{"\u00a0"}INR</span></>}.
         </p>
       )}
-      <div className="mt-2">
-        <div
-          className="relative h-4 rounded-sm border border-border bg-surface-2"
-          role="meter"
-          aria-label="Customer money plus holds compared with the initial total"
-          aria-valuemin={-100}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(scale * 100)}
-          aria-valuetext={`${formatDelta(s.customerDrift)} INR${c.status === "in-flight" ? ", in flight" : ""}`}
-          data-testid="conservation-meter"
-        >
-          <div
-            className="absolute inset-y-0"
-            style={{
-              background: bad ? "var(--violation)" : FLIGHT_FILL,
-              left: scale < 0 ? `${50 + scale * 50}%` : "50%",
-              width: `${Math.abs(scale) * 50}%`,
-            }}
-          />
-          <div className="absolute -inset-y-1 left-1/2 w-0.5 -translate-x-1/2 bg-text" />
-        </div>
-        <div className="num mt-0.5 grid grid-cols-3 text-xs text-muted" aria-hidden="true">
-          <span>{span > 0n ? formatDelta(-span) : ""}</span>
-          <span className="text-center">0</span>
-          <span className="text-right">{span > 0n ? formatDelta(span) : ""}</span>
-        </div>
-      </div>
-
+      <ConservationMeter state={state} selectedTxn={selectedTxn} />
       <dl className="num mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
         <dt className="text-muted">Initial total</dt>
         <dd className="text-right">{formatPaise(s.initial)}</dd>

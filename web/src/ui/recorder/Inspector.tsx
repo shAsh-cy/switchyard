@@ -43,9 +43,9 @@ export function Inspector(props: InspectorProps) {
     if (foldable) setUnfolded(t !== tab || !unfolded);
     setTab(t);
   };
-  const size = props.fill !== true ? "min-h-[360px] lg:h-[32.75rem]" : !foldable ? "min-h-0 flex-1" : folded ? "ui-fold flex-1 basis-0" : "min-h-[12rem] flex-1 basis-0";
+  const size = props.fill !== true ? "min-h-[360px] lg:h-[32.75rem]" : !foldable ? "min-h-0 flex-1" : "ui-fold-card";
 
-  return (
+  const card = (
     <Card pad="none" className={`flex flex-col ${size}`} aria-label="Inspector" data-folded={folded ? "true" : undefined}>
       <Tabs label="Inspector" items={TABS} value={tab} onChange={choose} panelClassName="min-h-0 flex-1 overflow-auto p-4">
         {(t) => (
@@ -59,4 +59,9 @@ export function Inspector(props: InspectorProps) {
       </Tabs>
     </Card>
   );
+  // Folded, the card sits in a box that takes the height the column has left, and is as tall as its tabs when that
+  // box is too short to read a panel in, so the card never stretches around a hidden panel: a bordered box with
+  // tabs and nothing under them read as a ledger that failed to draw (design review 8, finding 1).
+  if (!foldable) return card;
+  return <div className={folded ? "ui-fold flex-1 basis-0" : "flex min-h-[12rem] flex-1 basis-0 flex-col"}>{card}</div>;
 }
