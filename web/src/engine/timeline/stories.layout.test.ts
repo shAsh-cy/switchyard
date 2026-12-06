@@ -623,6 +623,58 @@ describe("the timeline on a phone", () => {
   });
 });
 
+describe("the crash story's outage", () => {
+  // Finding 10: the band of the switch's outage keeps its name on every screen, a phone's too.
+  const s = STORIES.find((x) => x.id === "recovery");
+  if (s === undefined) throw new Error("no recovery story");
+  const l = load(s);
+  const crash = l.model.crashes[0];
+
+  it.each(SIZES)("names the band of the outage wherever it is in view at $name px", (size) => {
+    expect(crash).toBeDefined();
+    if (crash === undefined) return;
+    let checked = 0;
+    for (const { v, seq, all, where } of views(l, size)) {
+      if (all) continue;
+      const x0 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.start)));
+      const x1 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.end)));
+      // In view by at least the width of its short name ("switch down", 11 characters at 6.6 px, and the pill).
+      if (Math.min(x1, size.width - RIGHT_PAD) - Math.max(x0, gutterFor(size.width)) < 84) continue;
+      const { r } = draw(l, s, size, v, at(l, seq, all));
+      expect(r.texts.some((t) => t.text.startsWith("switch down")), where).toBe(true);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe("a message that leaves the window", () => {
+  // Finding 9: story 2's ReserveReply, delayed 1.33 s, runs to the window's right edge: it says where it goes and when.
+  const s = STORIES.find((x) => x.id === "timeout");
+  if (s === undefined) throw new Error("no timeout story");
+  const l = load(s);
+  const late = [...l.model.flightsOf(l.txn)].find((i) => l.model.timeOf(l.model.flightEnd[i] ?? 0) - l.model.timeOf(l.model.flightSend[i] ?? 0) > 1e9);
+  const send = l.model.flightSend[late ?? 0] ?? 0;
+
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("ends at the edge with a note of its receiver and arrival at $name px", (size) => {
+    expect(late).toBeDefined();
+    let checked = 0;
+    for (const { v, seq, all, where } of views(l, size)) {
+      if (all || seq < send || seq >= (l.model.flightEnd[late ?? 0] ?? 0)) continue;
+      const { r } = draw(l, s, size, v, at(l, seq, all));
+      const own = r.arrowPieces.filter((p) => p.send === send);
+      // Sent in view, drawn to the right edge of the plot, and labelled: the edge note is placed with its label. (An
+      // arrow across the whole window has a note at each end, and the two may not both find room: STATUS.md.)
+      if (own.length === 0 || !own.some((p) => p.x1 >= size.width - RIGHT_PAD - 10 && p.x0 > gutterFor(size.width) + 10) || !r.texts.some((t) => t.flight === send && !t.text.startsWith("to "))) continue;
+      const note = r.texts.find((t) => t.flight === send && t.text.startsWith("to switch"));
+      // In full where there is room ("to switch, 1.423 s"), else the receiver alone.
+      expect(note?.text, where).toMatch(/^to switch(, 1\.4\d+ s)?$/);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+});
+
 describe("repeated messages", () => {
   it("share one label with a count", () => {
     const s = STORIES.find((x) => x.id === "timeout");

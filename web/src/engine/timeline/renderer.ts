@@ -952,18 +952,25 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const out: PlacedText[] = [];
     const font = `500 ${CHIP_FONT}px ${v.palette.font}`;
     for (const b of this.bandsInView(g, m)) {
-      const w = this.textWidth(b.label, font) + 6;
-      const x = Math.max(g.gutter + 2, b.x0 + 2);
-      const end = Math.min(b.x1, g.right);
-      const xs: number[] = [];
-      if (x + w <= end) for (let cx = x; cx + w <= end; cx += 8) xs.push(cx);
-      xs.push(x, x - w + 4, end - 4);
-      const ys = [b.top + 2, b.top + b.h - LABEL_H - 2, b.top + (b.h - LABEL_H) / 2];
-      const box = placer.placeClear(
-        ys.flatMap((cy) => xs.map((cx) => ({ x: clampInto(cx, w, g.gutter + 2, g.right - 2), y: cy, w, h: LABEL_H }))),
-        (c) => avoid.crossesArrow(c) || avoid.onLine(c),
-      );
-      if (box !== null) out.push({ box, text: b.label, color: v.palette.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT });
+      // The name and how long, else the name alone ("switch down"), so a phone keeps it too (design review 7,
+      // finding 10).
+      const short = b.label.split(",")[0] ?? b.label;
+      for (const text of short === b.label ? [b.label] : [b.label, short]) {
+        const w = this.textWidth(text, font) + 6;
+        const x = Math.max(g.gutter + 2, b.x0 + 2);
+        const end = Math.min(b.x1, g.right);
+        const xs: number[] = [];
+        if (x + w <= end) for (let cx = x; cx + w <= end; cx += 4) xs.push(cx);
+        xs.push(x, x - w + 4, end - 4);
+        const ys = [b.top + 2, b.top + b.h - LABEL_H - 2, b.top + (b.h - LABEL_H) / 2];
+        const box = placer.placeClear(
+          ys.flatMap((cy) => xs.map((cx) => ({ x: clampInto(cx, w, g.gutter + 2, g.right - 2), y: cy, w, h: LABEL_H }))),
+          (c) => avoid.crossesArrow(c) || avoid.onLine(c),
+        );
+        if (box === null) continue;
+        out.push({ box, text, color: v.palette.textDim, dim: false, seq: 0, border: null, bold: false, size: CHIP_FONT });
+        break;
+      }
     }
     return out;
   }
@@ -1621,11 +1628,14 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const twin = (b: Box, text: string) => prior.some((t) => near(t, b, text)) || texts.some((t) => near(t, b, text));
     const crowded: number[] = [];
     const noted: ArrowLabel[] = [];
+    // The notes at the broken ends first, of every arrow: each sits beside its end, where a label would otherwise
+    // go, and has few places, so an arrow that runs into the window's edge keeps its note (design review 7,
+    // finding 9). When they are deferred (`deferNotes`), the caller places them later with placeEndNotes.
     for (const a of wanted.slice(0, LABEL_BUDGET)) {
-      // The notes at a broken end first: they sit beside that end, where the label would otherwise go. When
-      // they are deferred (`deferNotes`), the caller places them later with placeEndNotes.
       if (deferNotes) noted.push(a);
       else texts.push(...this.placeEndNotes(v, a, o));
+    }
+    for (const a of wanted.slice(0, LABEL_BUDGET)) {
       const placed = this.placeArrowLabel(v, a, o.placer, o.avoid, twin, o.memo);
       if (placed === null) {
         crowded.push(a.send);
@@ -2270,23 +2280,30 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    */
   private placeEndNote(v: TimelineViewState, a: ArrowLabel, text: string | null, p: { readonly x: number; readonly y: number } | null, leaving: boolean, placer: LabelPlacer, avoid: Avoid): PlacedText | null {
     if (text === null || p === null) return null;
-    const w = this.textWidth(text, `${CHIP_FONT}px ${v.palette.font}`) + 6;
     const left = gutterFor(this.width) + 2;
     const right = this.width - RIGHT_PAD - 2;
-    const xs = leaving ? [p.x - w + 6, p.x - w / 2, p.x - 6, p.x - w - 8, p.x + 8] : [p.x - 6, p.x - w / 2, p.x - w + 6, p.x + 8, p.x - w - 8];
-    const candidates: Box[] = [];
-    // Beside the broken end, else at the edge of the nearer lane of the message when the end lies in a lane it passes.
-    const edges = a.bands.flatMap((e) => [e.top + 2 - p.y, e.bottom - LABEL_H - 2 - p.y]).sort((u, w2) => Math.abs(u) - Math.abs(w2));
-    for (const dy of [-LABEL_H - 6, 6, -LABEL_H / 2, -2 * LABEL_H - 8, LABEL_H + 8, -LABEL_H - 14, 14, ...edges]) {
-      for (const x of xs) {
-        const b = { x: clampInto(x, w, left, right), y: p.y + dy, w, h: LABEL_H };
-        // Within a leader's reach of its arrow, so the note reads as that arrow's.
-        const near = a.pieces.some((q) => boxToSegment(b, q).length <= LEADER_MAX_PX);
-        if (near && this.inBands(b, a.bands)) candidates.push(b);
+    // The note in full, else further back along the arrow from its end, else its first part alone ("to switch"),
+    // so an arrow that runs into the window's edge always says where it goes (design review 7, finding 9).
+    const short = text.split(",")[0] ?? text;
+    for (const form of short === text ? [text] : [text, short]) {
+      const w = this.textWidth(form, `${CHIP_FONT}px ${v.palette.font}`) + 6;
+      const back = leaving ? [p.x - w - 32, p.x - w - 64] : [p.x + 32, p.x + 64];
+      const xs = leaving ? [p.x - w + 6, p.x - w / 2, p.x - 6, p.x - w - 8, p.x + 8, ...back] : [p.x - 6, p.x - w / 2, p.x - w + 6, p.x + 8, p.x - w - 8, ...back];
+      const candidates: Box[] = [];
+      // Beside the broken end, else at the edge of the nearer lane of the message when the end lies in a lane it passes.
+      const edges = a.bands.flatMap((e) => [e.top + 2 - p.y, e.bottom - LABEL_H - 2 - p.y]).sort((u, w2) => Math.abs(u) - Math.abs(w2));
+      for (const dy of [-LABEL_H - 6, 6, -LABEL_H / 2, -2 * LABEL_H - 8, LABEL_H + 8, -LABEL_H - 14, 14, ...edges]) {
+        for (const x of xs) {
+          const b = { x: clampInto(x, w, left, right), y: p.y + dy, w, h: LABEL_H };
+          // Within a leader's reach of its arrow, so the note reads as that arrow's.
+          const near = a.pieces.some((q) => boxToSegment(b, q).length <= LEADER_MAX_PX);
+          if (near && this.inBands(b, a.bands)) candidates.push(b);
+        }
       }
+      const box = placer.placeClear(candidates, (b) => avoid.onLine(b) || avoid.crossesArrow(b, a.send));
+      if (box !== null) return { box, text: form, color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: false, size: CHIP_FONT };
     }
-    const box = placer.placeClear(candidates, (b) => avoid.onLine(b) || avoid.crossesArrow(b, a.send));
-    return box === null ? null : { box, text, color: a.color, dim: a.dim, seq: 0, flight: a.send, border: null, bold: false, size: CHIP_FONT };
+    return null;
   }
 
   /** Whether an event in view asks for a label of the given group (see placeEventTexts). */
