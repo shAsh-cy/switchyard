@@ -16,7 +16,7 @@ import { SHORT_PAYMENT, chainFit, isQuiet, onLanes, paymentFit, wholeFit, type V
 import { formatAxisPoint } from "./axis.ts";
 import { boxToSegment, diamondDistance, entersBand, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
 import { FlightStatus, TimelineModel, type Lane } from "./model.ts";
-import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, lanesFor, noteHeightFor, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
+import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, noteHeightFor, THIN_ROW_PX, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { FOLLOW_MARGIN, TimelineViewport } from "./viewport.ts";
 
 // The bundled stories, in every view a reader can reach: opened by a link
@@ -243,10 +243,10 @@ function touched(l: Loaded, send: number): number[] {
 }
 
 /** The canvas x and y of an event's dot. */
-function dot(l: Loaded, v: View, size: Size, seq: number): { x: number; y: number } {
+function dot(l: Loaded, v: View, size: Size, seq: number, r: CanvasTimelineRenderer): { x: number; y: number } {
   const lane = l.lanes.findIndex((ln) => ln.nodes.includes(l.d.node(seq)));
-  const { top, laneH } = lanesFor(size.width, size.height - noteHeightFor(size.width), l.lanes.length);
-  return { x: gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(seq))), y: top + laneH * (lane + 0.5) };
+  // The lanes as the frame drew them: in a freeze-frame a lane without a chain event is a thin row (H8).
+  return { x: gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(seq))), y: r.laneCentre(lane) };
 }
 
 /** Rules 1 to 4, 6, 7 and 8 for one frame; `where` names the frame in failures. */
@@ -270,7 +270,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     for (const b of r.stepBadges) if (overlaps(a.box, { x: b.x - BADGE_R + 2, y: b.y - BADGE_R + 2, w: 2 * BADGE_R - 4, h: 2 * BADGE_R - 4 })) expect.fail(`${name} on badge ${String(b.n)}`);
     for (const gl of r.glyphs) if (overlaps(a.box, gl)) expect.fail(`${name} on a glyph at ${gl.x.toFixed(0)},${gl.y.toFixed(0)}`);
     // Not on a foreign arrow.
-    const at = a.seq > 0 ? dot(l, v, size, a.seq) : null;
+    const at = a.seq > 0 ? dot(l, v, size, a.seq, r) : null;
     for (const p of pieces) {
       if (a.flight !== undefined && p.send === a.flight) continue;
       if (at !== null && (near(at, p.x0, p.y0) || near(at, p.x1, p.y1))) continue;
@@ -412,7 +412,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
   // 8. Badges (with their 1 px halo) 2 px clear of each other and of the violation's diamond, inside the plot, and
   // a badge set apart from its event has a leader at most 16 px long (E3).
   const outer = BADGE_R + 1;
-  const violations = l.events.filter((q) => l.d.kind(q) === EventKind.EvViolation).map((q) => dot(l, v, size, q));
+  const violations = l.events.filter((q) => l.d.kind(q) === EventKind.EvViolation).map((q) => dot(l, v, size, q, r));
   r.stepBadges.forEach((p, i) => {
     for (const q of r.stepBadges.slice(i + 1)) {
       const gap = Math.hypot(p.x - q.x, p.y - q.y) - 2 * outer;
@@ -428,10 +428,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       const leader = Math.hypot(p.ax - p.x, p.ay - p.y) - BADGE_R;
       expect(leader, `leader of badge ${String(p.n)} ${where}`).toBeLessThanOrEqual(16 + 0.01);
       // G4: set apart from its event, a badge goes above it, never below into the note row.
-      // (On a phone's freeze-frame, whose five lanes share 230 px, one may go below, inside the lanes: the thin rows
-      // for lanes without a chain event that would give it room above are not built yet; docs/STATUS.md.)
-      const phoneFrame = where === "in the freeze-frame" && size.width <= NARROW_CANVAS && p.y + outer <= bottom;
-      if (p.y > p.ay + 0.01 && !phoneFrame) expect.fail(`badge ${String(p.n)} below its event ${where}`);
+      if (p.y > p.ay + 0.01) expect.fail(`badge ${String(p.n)} below its event ${where}`);
     }
     // G4: inside the lanes, and clear of every label and note.
     if (p.y + outer > bottom + 0.01) expect.fail(`badge ${String(p.n)} in the note row ${where}`);
@@ -1039,7 +1036,7 @@ describe("the caught bug's freeze-frame", () => {
     // they keep to (design review 9, H3): they are named in the "+N unlabelled" note (docs/STATUS.md, known issues).
     const phone = size.width <= NARROW_CANVAS;
     const named = r.unlabelledNotes.flatMap((n) => n.names);
-    const out = (send: number) => phone && named.some((n) => n.startsWith(msgName(l.d.msg(send))));
+    const out = (send: number) => phone && named.some((n) => n === msgName(l.d.msg(send)) || n.startsWith(`${msgName(l.d.msg(send))} `) || n.startsWith(`${msgName(l.d.msg(send))},`));
     expectRules(l, size, fv, r, st, "in the freeze-frame", (send) => chain.has(send) && !out(send));
     // Chips name chain events only.
     for (const t of r.texts) if (t.seq > 0 && l.d.kind(t.seq) === EventKind.EvTransition) expect(chain.has(t.seq), t.text).toBe(true);
@@ -1096,6 +1093,21 @@ describe("the caught bug's freeze-frame", () => {
       if (l.d.kind(q) !== EventKind.EvTimer) continue;
       const name = timerName(l.d.result(q));
       expect(r.texts.some((t) => t.text.startsWith(name)) || named.some((x) => x.startsWith(name)), `${name} labelled or counted`).toBe(true);
+    }
+  });
+
+  it.each(SIZES)("draws a lane without a chain event as a thin named row, so the chain's lanes have the height, at $name px (H8)", (size) => {
+    const { r } = frozen(size);
+    const used = new Set([...chain].map((q) => l.d.node(q)));
+    const rows = r.laneRows;
+    expect(rows.length).toBe(l.lanes.length + 1);
+    const thin = [used.has(NodeID.NodeClient) ? null : 0, ...l.lanes.map((ln, i) => (ln.nodes.some((n) => used.has(n)) ? null : i + 1))].filter((i) => i !== null);
+    // The bug's chain never touches the client's lane or the PSP's.
+    expect(thin.length, "thin rows").toBeGreaterThan(0);
+    for (const [i, row] of rows.entries()) {
+      const h = row.bottom - row.top;
+      if (thin.includes(i)) expect(h, `row ${String(i)}`).toBe(THIN_ROW_PX);
+      else expect(h, `row ${String(i)}`).toBeGreaterThan(THIN_ROW_PX * 2);
     }
   });
 

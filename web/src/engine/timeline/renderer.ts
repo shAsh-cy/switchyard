@@ -235,6 +235,17 @@ const SMALL_FONT = 11;
  * its label there (design review 7, finding 11); on a phone it keeps 24 px, as the canvas is too short to give a
  * lane with no events of its own a full share.
  */
+/** The height of a freeze-frame's lane without a chain event: a named row (design review 9, H8). */
+export const THIN_ROW_PX = 20;
+
+/** Every lane's extent with even rows (lanesFor), the client's first. */
+function evenRows(width: number, bottom: number, lanes: number): Extent[] {
+  const { top, laneH } = lanesFor(width, bottom, lanes);
+  const out: Extent[] = [{ top: RULER, bottom: top }];
+  for (let i = 0; i < lanes; i++) out.push({ top: top + laneH * i, bottom: top + laneH * (i + 1) });
+  return out;
+}
+
 export function lanesFor(width: number, bottom: number, lanes: number): { top: number; laneH: number } {
   if (width < NARROW) {
     const top = RULER + NARROW_CLIENT_H;
@@ -290,6 +301,11 @@ interface Geometry {
   /** Bottom of the lanes; the note row lies below it. */
   readonly bottom: number;
   readonly laneH: number;
+  /**
+   * Each lane's extent, the client's first (index 0 for lane -1). Even rows of laneH, but in a freeze-frame a lane
+   * without a chain event is a thin named row of THIN_ROW_PX and the others share the rest (design review 9, H8).
+   */
+  readonly rows: readonly Extent[];
   readonly t0: number;
   readonly nsPerPx: number;
   /** Seq range whose times fall in the window, with a little slack. */
@@ -574,6 +590,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private dots: { readonly send: number; readonly x: number; readonly y: number }[] = [];
   /** The node-down bands of the last frame, which labels of other arrows keep out of. */
   private strokeOf = new Map<number, Stroke>();
+  /** The lanes' extents in the last frame (Geometry.rows), for laneAt and laneCentre. */
+  private lastRows: readonly Extent[] = [];
   private bgStroke: Stroke | null = null;
   private downBoxes: readonly Box[] = [];
   /** The crash and restart marks at the edges of the node-down bands of the last frame. */
@@ -699,9 +717,21 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** The lane a canvas y lies in for the last frame's lanes: -1 for the client lane, null above it or below the lanes. */
   laneAt(y: number, lanes: number): number | null {
     const bottom = this.height - noteHeightFor(this.width);
-    const { top, laneH } = lanesFor(this.width, bottom, lanes);
     if (y < RULER || y > bottom) return null;
-    return y < top ? -1 : Math.min(lanes - 1, Math.floor((y - top) / laneH));
+    const rows = this.lastRows.length === lanes + 1 ? this.lastRows : evenRows(this.width, bottom, lanes);
+    const i = rows.findIndex((row) => y < row.bottom);
+    return (i < 0 ? rows.length : i) - 1 >= lanes ? lanes - 1 : (i < 0 ? rows.length : i) - 1;
+  }
+
+  /** The lanes' extents in the last frame, the client's first. */
+  get laneRows(): readonly { readonly top: number; readonly bottom: number }[] {
+    return this.lastRows;
+  }
+
+  /** The y of a lane's line in the last frame; -1 is the client lane. */
+  laneCentre(lane: number): number {
+    const row = this.lastRows[lane + 1];
+    return row === undefined ? 0 : (row.top + row.bottom) / 2;
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -726,13 +756,43 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const right = this.width - RIGHT_PAD;
     const bottom = this.height - noteHeightFor(this.width);
     const { top, laneH } = lanesFor(this.width, bottom, v.lanes.length);
+    const rows = this.rowsFor(v, bottom);
+    this.lastRows = rows;
     const warp = v.warp ?? TimeWarp.IDENTITY;
     const slack = MIN_ARROW_PX * v.nsPerPx;
     const tFrom = warp.t(v.t0 - slack);
     const tTo = warp.t(v.t0 + (right - gutter) * v.nsPerPx + slack);
     const from = m === null ? 1 : Math.max(1, m.firstAtOrAfter(tFrom));
     const to = m === null ? 0 : Math.min(m.length, m.lastAtOrBefore(tTo));
-    return { gutter, top, warp, right, bottom, laneH, t0: v.t0, nsPerPx: v.nsPerPx, from, to, runEnd: m?.endNs ?? 0 };
+    return { gutter, top: rows[1]?.top ?? top, warp, right, bottom, laneH, rows, t0: v.t0, nsPerPx: v.nsPerPx, from, to, runEnd: m?.endNs ?? 0 };
+  }
+
+  /**
+   * The lanes' extents (see Geometry.rows): in a freeze-frame, the lanes where no event of the chain happens are thin
+   * named rows, so the lanes the story runs on have the height (design review 9, H8).
+   */
+  private rowsFor(v: TimelineViewState, bottom: number): Extent[] {
+    const even = evenRows(this.width, bottom, v.lanes.length);
+    const m = this.model;
+    if (m === null || v.chain == null || this.labelMode(v) !== "chain") return even;
+    const used = new Set<number>();
+    for (const q of v.chain) {
+      if (q < 1 || q > m.length) continue;
+      const lane = this.laneOrClient(m.decoder.node(q));
+      if (lane !== null) used.add(lane);
+    }
+    const thin = even.length - used.size;
+    if (used.size === 0 || thin === 0) return even;
+    const share = (bottom - RULER - thin * THIN_ROW_PX) / used.size;
+    if (share <= THIN_ROW_PX) return even;
+    const out: Extent[] = [];
+    let y = RULER;
+    for (let i = 0; i < even.length; i++) {
+      const h = used.has(i - 1) ? share : THIN_ROW_PX;
+      out.push({ top: y, bottom: y + h });
+      y += h;
+    }
+    return out;
   }
 
   /** Plot x of virtual time t. */
@@ -747,12 +807,25 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   /** The y of a lane's line; lane -1 is the client lane. */
   private laneY(g: Geometry, lane: number): number {
-    return lane < 0 ? (RULER + g.top) / 2 : g.top + g.laneH * (lane + 0.5);
+    const row = this.laneBand(g, lane);
+    return (row.top + row.bottom) / 2;
+  }
+
+  /** The height of the lane a canvas y lies in. */
+  private rowHAt(g: Geometry, y: number): number {
+    const row = g.rows.find((r) => y < r.bottom);
+    return row === undefined ? g.laneH : row.bottom - row.top;
+  }
+
+  /** The height of a lane, or of the client lane for -1. */
+  private laneH(g: Geometry, lane: number): number {
+    const row = this.laneBand(g, lane);
+    return row.bottom - row.top;
   }
 
   /** The vertical extent of a lane, or of the client lane for -1. */
   private laneBand(g: Geometry, lane: number): Extent {
-    return lane < 0 ? { top: RULER, bottom: g.top } : { top: g.top + g.laneH * lane, bottom: g.top + g.laneH * (lane + 1) };
+    return g.rows[Math.max(0, lane + 1)] ?? (lane < 0 ? { top: RULER, bottom: g.top } : { top: g.top + g.laneH * lane, bottom: g.top + g.laneH * (lane + 1) });
   }
 
   /** The lane of a node, with the client's lane as -1, or null when the node has no lane. */
@@ -907,7 +980,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const p = v.palette;
     v.lanes.forEach((_, i) => {
       ctx.fillStyle = i % 2 === 0 ? p.laneBg : p.laneBgAlt;
-      ctx.fillRect(g.gutter, g.top + g.laneH * i, this.width - g.gutter, g.laneH);
+      const row = this.laneBand(g, i);
+      ctx.fillRect(g.gutter, row.top, this.width - g.gutter, row.bottom - row.top);
       ctx.strokeStyle = p.grid;
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -942,24 +1016,28 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const room = g.gutter - 20;
     // The client lane has the lanes' treatment, its accent the dim text colour: it is no node of the simulation.
     const cy = this.laneY(g, -1);
+    const thinClient = this.laneH(g, -1) < 30;
     ctx.fillStyle = p.textDim;
-    ctx.fillRect(6, cy - 9, 4, 18);
+    ctx.fillRect(6, cy - (thinClient ? 7 : 9), 4, thinClient ? 14 : 18);
     ctx.fillStyle = p.text;
     const clientFont = `600 11px ${p.font}`;
     ctx.font = clientFont;
-    ctx.fillText(this.fit("client", clientFont, room), 16, cy - 4);
+    ctx.fillText(this.fit("client", clientFont, room), 16, thinClient ? cy : cy - 4);
     ctx.fillStyle = p.textDim;
     const roleFont = `${String(SMALL_FONT)}px ${p.font}`;
     ctx.font = roleFont;
-    ctx.fillText(this.fit("payer app", roleFont, room), 16, cy + 7);
+    if (!thinClient) ctx.fillText(this.fit("payer app", roleFont, room), 16, cy + 7);
     v.lanes.forEach((lane, i) => {
       const y = this.laneY(g, i);
+      // A thin row (a freeze-frame's lane without a chain event) has room for the name alone.
+      const thin = this.laneH(g, i) < 30;
       ctx.fillStyle = laneColor(p, lane);
-      ctx.fillRect(6, y - 12, 4, 24);
+      ctx.fillRect(6, y - (thin ? 7 : 12), 4, thin ? 14 : 24);
       ctx.fillStyle = p.text;
       const nameFont = `600 12px ${p.font}`;
       ctx.font = nameFont;
-      ctx.fillText(this.fit(lane.label, nameFont, room), 16, lane.role === "" ? y : y - 6);
+      ctx.fillText(this.fit(lane.label, nameFont, room), 16, lane.role === "" || thin ? y : y - 6);
+      if (thin) return;
 
       ctx.fillStyle = p.textDim;
       ctx.font = roleFont;
@@ -990,9 +1068,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       ctx.font = roleFont;
       ctx.fillText(this.fit(short, roleFont, room), 8, y + 6);
     };
-    name(this.laneY(g, -1), p.textDim, "client", "payer app", 20);
+    // A thin row (a freeze-frame's lane without a chain event) has room for the name alone.
+    const thin = (lane: number) => this.laneH(g, lane) < 30;
+    name(this.laneY(g, -1), p.textDim, "client", thin(-1) ? "" : "payer app", thin(-1) ? 14 : 20);
     v.lanes.forEach((lane, i) => {
-      name(this.laneY(g, i), laneColor(p, lane), lane.label, lane.role, 24);
+      name(this.laneY(g, i), laneColor(p, lane), lane.label, thin(i) ? "" : lane.role, thin(i) ? 14 : 24);
     });
   }
 
@@ -1027,7 +1107,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (lane < 0 || s === null) continue;
       const down = b.end > m.length ? "" : `, ${formatAxisSpan(m.timeOf(b.end) - m.timeOf(b.start), g.runEnd)}`;
       const restart = b.end > m.length ? undefined : this.x(g, m.timeOf(b.end));
-      out.push({ x0: s[0], x1: s[1], top: g.top + g.laneH * lane + 2, h: g.laneH - 4, label: `${nodeName(b.node)} down${down}`, crash: this.x(g, m.timeOf(b.start)), restart });
+      const row = this.laneBand(g, lane);
+      out.push({ x0: s[0], x1: s[1], top: row.top + 2, h: row.bottom - row.top - 4, label: `${nodeName(b.node)} down${down}`, crash: this.x(g, m.timeOf(b.start)), restart });
     }
     return out;
   }
@@ -2863,7 +2944,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const accent = laneColor(p, v.lanes[lane]);
       count++;
       this.glyph(g, v, kind, x, y, accent);
-      mark(x, y, kind === EventKind.EvViolation ? 20 : kind === EventKind.EvCrash || kind === EventKind.EvRestart ? 3 : 12, kind === EventKind.EvCrash || kind === EventKind.EvRestart ? g.laneH - 6 : kind === EventKind.EvViolation ? 20 : 12);
+      mark(x, y, kind === EventKind.EvViolation ? 20 : kind === EventKind.EvCrash || kind === EventKind.EvRestart ? 3 : 12, kind === EventKind.EvCrash || kind === EventKind.EvRestart ? this.laneH(g, lane) - 6 : kind === EventKind.EvViolation ? 20 : 12);
       if (v.focus === s) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = p.highlight;
@@ -2925,7 +3006,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       case EventKind.EvCrash:
       case EventKind.EvRestart:
         ctx.fillStyle = kind === EventKind.EvCrash ? p.dropped : p.textDim;
-        ctx.fillRect(x - 1, y - g.laneH / 2 + 3, 2, g.laneH - 6);
+        ctx.fillRect(x - 1, y - this.rowHAt(g, y) / 2 + 3, 2, this.rowHAt(g, y) - 6);
         break;
       case EventKind.EvSend:
         ctx.fillStyle = accent;
@@ -3118,7 +3199,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     }
     this.mapLanes(v.lanes);
     const g = this.geometry(v);
-    const lane = Math.floor((y - g.top) / g.laneH);
+    const at = g.rows.findIndex((row) => y < row.bottom);
+    const lane = (at < 0 ? g.rows.length : at) - 1;
     const reach = 10;
     const lo = m.firstAtOrAfter(this.timeAtX(g, x - reach));
     const hi = m.lastAtOrBefore(this.timeAtX(g, x + reach));
