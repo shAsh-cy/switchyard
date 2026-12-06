@@ -23,6 +23,8 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
   const more: Partial<Record<LegendKey, string>> = {
     faint: faint,
     "axis break": "idle time cut out",
+    crash: "the node went down",
+    restart: "the node came back",
     "+N unlabelled": "no room for a label; zoom in or see the event table",
     overview: "payment's events, faults",
   };
@@ -40,6 +42,8 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
     [<><circle cx="14" cy="7" r="6.5" fill="var(--tl-highlight)" stroke="var(--tl-halo)" strokeWidth="1" /><text x="14" y="10.5" textAnchor="middle" fontSize="9" fontWeight="700" fill="var(--tl-on-highlight)">1</text></>, "freeze-frame step"],
     [<><line x1="1" y1="7" x2="21" y2="7" stroke="var(--tl-halo)" strokeWidth="5" /><line x1="1" y1="7" x2="21" y2="7" stroke="var(--tl-highlight)" strokeWidth="2.5" /><path d="M27 7 19 2.5V11.5Z" fill="var(--tl-highlight)" stroke="var(--tl-halo)" strokeWidth="1" /></>, "causal chain"],
     [<><rect x="1" y="2" width="26" height="10" fill="var(--tl-grid)" /><line x1="1" y1="2.5" x2="27" y2="2.5" stroke="var(--text-muted)" strokeOpacity="0.4" /></>, "node down, partition"],
+    [<><rect x="13" y="1" width="2" height="13" fill="var(--tl-dropped)" /><path d="M10.5 1.5 17.5 8.5M17.5 1.5 10.5 8.5" stroke="var(--tl-dropped)" strokeWidth="1.5" /></>, "crash"],
+    [<><rect x="13" y="1" width="2" height="13" fill="var(--text)" /><path d="M14 1 18.5 8H9.5Z" fill="var(--text)" /></>, "restart"],
     [<><line x1="1" y1="7" x2="21" y2="7" stroke="var(--tl-delivered)" strokeOpacity="0.35" strokeWidth="1" /><path d="M27 7 20 3.5V10.5Z" fill="var(--tl-delivered)" fillOpacity="0.35" /></>, "faint"],
     [<path d="M9 0 12 3.5 9 7 12 10.5 9 14M17 0 20 3.5 17 7 20 10.5 17 14" fill="none" stroke="var(--text-muted)" strokeWidth="1.5" />, "axis break"],
     [<rect x="1.5" y="2" width="25" height="10" rx="2" fill="none" stroke="var(--text-muted)" />, "+N unlabelled"],

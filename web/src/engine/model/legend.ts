@@ -19,6 +19,8 @@ export type LegendKey =
   | "freeze-frame step"
   | "causal chain"
   | "node down, partition"
+  | "crash"
+  | "restart"
   | "faint"
   | "axis break"
   | "+N unlabelled"
@@ -67,6 +69,8 @@ const ALL: readonly LegendKey[] = [
   "freeze-frame step",
   "causal chain",
   "node down, partition",
+  "crash",
+  "restart",
   "faint",
   "axis break",
   "+N unlabelled",
@@ -110,6 +114,11 @@ export function legendKeys(m: LegendSource, v: LegendView): Set<LegendKey> {
   }
   if (v.frozen || v.chain) keys.add("causal chain");
   if (v.bands) keys.add("node down, partition");
+  // A node-down band's edges: where the node crashed and where it came back (design review 9, H2).
+  if (v.bands) {
+    keys.add("crash");
+    keys.add("restart");
+  }
   if (v.breaks) keys.add("axis break");
   if (v.crowded) keys.add("+N unlabelled");
   if (v.tones.has("fault")) keys.add("story step: fault or retry");
