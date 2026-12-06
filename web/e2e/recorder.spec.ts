@@ -428,6 +428,36 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
   }
 });
 
+test("a phone's story strip shows the story that is playing", async ({ page }) => {
+  // Finding 12: the strip scrolls sideways; the current story's button is scrolled into it, the page is not.
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const id of ["bug", "recovery", "clean"]) {
+    const s = story(id);
+    const mut = s.mutations.length > 0 ? `&mut=${s.mutations.join(",")}` : "";
+    await page.goto(`/?seed=${s.seed}&profile=${s.profile}${mut}&txn=${s.focusTxn}`);
+    await expect.poll(() => storyShown(page), id).toBe(true);
+    expect(await page.evaluate(() => window.scrollY), id).toBe(0);
+  }
+  // Picking another story by its button keeps it in view too.
+  await page.getByTestId("stories-more").click();
+  const fourth = page.getByTestId("story-list").getByRole("button").nth(3);
+  await fourth.click();
+  await expect(fourth).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => storyShown(page)).toBe(true);
+});
+
+/** Whether the current story's button lies whole inside the visible part of the story strip (to a pixel). */
+function storyShown(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const list = document.querySelector("[data-testid='story-list']");
+    const button = list?.querySelector("button[aria-pressed='true']");
+    if (list == null || button == null) return false;
+    const a = list.getBoundingClientRect();
+    const b = button.getBoundingClientRect();
+    return b.left >= a.left - 1 && b.right <= a.right + 1 && b.right <= window.innerWidth;
+  });
+}
+
 test("captures the recovery story's node-down band", async ({ page }) => {
   const recovery = story("recovery");
   // The playhead just after the crash, so the band and its name are in view.

@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { StoryInfo } from "../../fixtures/catalog.ts";
 import { Button, IconButton } from "../components/index.ts";
 
@@ -10,6 +10,11 @@ export interface StoryPickerProps {
   readonly onDismiss: () => void;
 }
 
+/** Where the stories scroll in one row (below Tailwind's sm breakpoint). */
+const PHONE_ROW = "(max-width: 639.98px)";
+/** Room left of the current story when the row scrolls to it, so the previous one peeks in. */
+const STRIP_LEAD = 24;
+
 /**
  * A compact strip of the bundled stories, one button each, built from the
  * fixture catalogue so it works for any number of stories. The current
@@ -17,6 +22,19 @@ export interface StoryPickerProps {
  */
 export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: StoryPickerProps) {
   const listRef = useRef<HTMLOListElement>(null);
+  // On a phone the row scrolls sideways: bring the current story's button into view on load and when it changes, by
+  // scrolling the row alone, so the page neither scrolls nor shifts (design review 8, finding 12). After paint, and
+  // only on a phone, so a desktop's first frame does no extra layout.
+  useEffect(() => {
+    const list = listRef.current;
+    if (list === null || current === null || !window.matchMedia(PHONE_ROW).matches) return;
+    const i = stories.findIndex((s) => s.id === current);
+    const item = list.children[i];
+    if (!(item instanceof HTMLElement)) return;
+    const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+    const right = left + item.offsetWidth;
+    if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, left - STRIP_LEAD);
+  }, [current, stories]);
   return (
     <nav aria-label="Recorded stories" className="min-w-0 max-w-full space-y-1" data-testid="stories">
       {/* On phones the stories scroll sideways in one row, so the timeline stays near the top. */}
