@@ -46,7 +46,7 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
       </div>
       <Select label="Speed" layout="inline" value={cursor.speed} onChange={(e) => { c.setSpeed(Number(e.target.value)); }}>
         {SPEEDS.map((s) => (
-          <option key={s} value={s}>{s}x</option>
+          <option key={s} value={s}>{s}×</option>
         ))}
       </Select>
       <Select
@@ -69,7 +69,8 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
           label="Messages drawn"
           options={[
             { id: "only", label: `Only txn ${selected}`, icon: "filter" },
-            { id: "all", label: run.payments.length > 1 ? `All ${String(run.payments.length)} payments` : "All traffic" },
+            // One name in every run (design review 7, finding 18), as the note of the others' messages counts them.
+            { id: "all", label: "All traffic" },
           ]}
           value={allTraffic ? "all" : "only"}
           onChange={(id) => { onAllTraffic(id === "all"); }}

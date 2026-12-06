@@ -19,9 +19,11 @@ import { StoryPicker } from "./StoryPicker.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
+import { ConservationMeter } from "./ConservationMeter.tsx";
 import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
-import { formatAmountsIn } from "../../engine/model/units.ts";
+import { formatAmountsIn, formatDelta } from "../../engine/model/units.ts";
+import { conservation } from "../../engine/state/ledgerView.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
 import { plotWidthFor } from "../../engine/timeline/renderer.ts";
@@ -247,6 +249,16 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     return freezeSteps(run.decoder, caps, run.index.causalChain(frozen.seq), frozen.text.cites);
   }, [frozen, run, txn, captions]);
   const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
+  // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
+  // With it, the meter in small, so the imbalance is on screen while the inspector is folded (design review 8, G4).
+  const frozenState = useMemo(() => (frozen === null ? null : recorder.stateAt(frozen.seq)), [frozen, recorder]);
+  const balance = useMemo(() => {
+    if (frozenState === null) return null;
+    const c = conservation(frozenState);
+    if (c.status !== "unbalanced") return null;
+    const drift = c.summary.customerDrift;
+    return `${formatDelta(drift)}\u00a0INR ${drift > 0n ? "created" : "lost"}, money not conserved`;
+  }, [frozenState]);
   // The freeze-frame fits its whole numbered chain, first step to last, into the timeline.
   const chainRange = useMemo<SeqRange | null>(() => {
     if (steps === null || steps.length === 0) return null;
@@ -367,6 +379,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         }}
         onCopy={() => void onShareLink()}
         copied={copied}
+        balance={balance}
+        meter={frozenState === null ? null : <ConservationMeter state={frozenState} selectedTxn={run.decoder.txn(frozen.seq)} compact />}
         tight={wide}
       />
     );
@@ -469,7 +483,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             {wide ? (
               // Beside the timeline the inspector keeps its place in every state; a
               // freeze-frame's card goes above it and the inspector folds to its tabs.
-              <div className="flex min-h-0 flex-1 flex-col gap-2">
+              <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
                 <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} />
               </div>
@@ -478,7 +492,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               <Card className="flex min-h-0 flex-1 flex-col gap-2">
                 <h2 className="text-sm font-semibold">
                   {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
-                  {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} steps</span>}
+                  {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
                 </h2>
                 {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
                 <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />

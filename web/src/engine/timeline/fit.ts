@@ -148,6 +148,11 @@ interface WarpPlan {
   readonly whole?: boolean;
   /** Fold stretches of timers alone into breaks, and give width only to stretches with other events (BreakOptions.content). */
   readonly foldTimers?: boolean;
+  /**
+   * The events that keep a stretch open, when not the payment's events but its timers (foldTimers): a
+   * freeze-frame's chain, so the payment's events off it fold into breaks with the idle time around them.
+   */
+  readonly content?: readonly number[];
 }
 
 /**
@@ -162,7 +167,8 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
   const first = anchors[0] ?? 0;
   const last = anchors.at(-1) ?? 0;
   const marks = events.filter((s) => isMark(model.decoder.kind(s))).map((s) => model.timeOf(s));
-  const content = plan.foldTimers === true ? [...events.filter((s) => !isQuiet(model.decoder.kind(s))).map((s) => model.timeOf(s)), ...(plan.extra ?? [])].sort((a, b) => a - b) : undefined;
+  const keepOpen = plan.content ?? (plan.foldTimers === true ? events.filter((s) => !isQuiet(model.decoder.kind(s))) : undefined);
+  const content = keepOpen === undefined ? undefined : [...keepOpen.map((s) => model.timeOf(s)), ...(plan.extra ?? [])].sort((a, b) => a - b);
   return chooseBreaks(anchors, plan.whole === true ? plotPx : fittedPx(plotPx), {
     scale: readableScale(marks, READABLE_BIN_PX, READABLE_MARKS),
     keep: keptSpans(model, first, last),
@@ -321,9 +327,11 @@ export function paymentFit(model: FitSource, events: readonly number[], plotPx: 
 /**
  * The view of a freeze-frame: its chain (`chain`, seqs in order) from the
  * first step to the last. Long gaps between the payment's events there
- * (`events`; the chain's own when absent) are compressed into breaks, so a
- * break holds idle time only, and each segment is as wide as the chain
- * events it holds ask, so steps close in time spread over the plot.
+ * (`events`; the chain's own when absent) are compressed into breaks, and
+ * so are stretches that hold none of the chain's events: a break holds idle
+ * time and the payment's events off the chain only. Each segment is as wide
+ * as the chain events it holds ask, so steps close in time spread over the
+ * plot.
  */
 export function chainFit(model: FitSource, chain: readonly number[], plotPx: number, events: readonly number[] = chain): ViewFit | null {
   const first = chain[0];
@@ -335,7 +343,10 @@ export function chainFit(model: FitSource, chain: readonly number[], plotPx: num
   // A chain's steps far apart in time each need a segment: more breaks than a payment's view takes.
   // On a phone the steps need every pixel: the room the axis keeps around its end instants is the only margin.
   const whole = plotPx < NARROW_PLOT_PX;
-  const warp = warpFor(model, all, plotPx, { weights: weightsOf(model, chain), minStretchPx: 0, pxPerBreak: CHAIN_PX_PER_BREAK, whole });
+  // Only the chain keeps a stretch open: a stretch with the payment's events off the chain alone goes behind one break
+  // with the idle time either side, so the chain's stretches get the width and the frame shows no fragments of the
+  // payment beside it (design review 8, G3); the break's note counts the events it holds.
+  const warp = warpFor(model, all, plotPx, { weights: weightsOf(model, chain), minStretchPx: 0, pxPerBreak: CHAIN_PX_PER_BREAK, whole, content: chain });
   const fit = rangeOf(warp, model.timeOf(first), model.timeOf(last), whole);
   if (!whole) return fit;
   // The last step is the violation, its badges around its diamond: on a phone they keep a badge's room to its right.

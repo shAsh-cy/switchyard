@@ -135,3 +135,34 @@ canvas sizes the app measures: 890 x 270 at 1366 px and 964 x 386 at
 1440 px. Rule 5 holds at every playback step at 1440 px; at 1366 px one
 arrow of the clean and recovery payments can fall into the "+1 unlabelled"
 note at some steps, a gap recorded in docs/STATUS.md.
+
+## Amended 2026-12-06 (second)
+
+The seventh review found story 2 and the bug story with most of their time
+uncut, labels stacked over arrows, chips that abut, and tests that only
+played each story from its opening. Changes:
+
+- A payment of more than 40 events opens on a window around the playhead
+  when its labels need more room than the plot gives (0.6 label pixels per
+  plot pixel), at least 480 label pixels wide so a phone keeps a whole
+  burst. A window edge that cuts a message costs half a message.
+- Widths and compression apply in every view. A message that crosses a
+  quiet gap takes after-room only up to a share of the gap, so later breaks
+  are kept. A down period that holds the payment's events may hold a break.
+  A gap drawn wider than its break would cost becomes a break when that cuts
+  more idle time and keeps every stretch with content at its least width.
+- On a phone the lane names are short and the gutter 46 px, so the plot is
+  at least 280 px. Lanes are of equal height on desktop; a phone keeps the
+  client lane at 24 px.
+- Labels are drawn last, on opaque pills; glyphs and arrow strokes are
+  obstacles. A label stays within 160 px of its arrow's sender end, and may
+  sit on its own arrow. "+N unlabelled" notes that would abut merge, and
+  read "+N" when the row is full; the tooltip names what they hold.
+- An arrow's broken-end note is placed before labels, and may read as the
+  receiver alone. A band's name may read as the node alone.
+- Ticks either side of a break are at least 32 px apart.
+
+The layout rules are tested at every event and playback step of every
+story, in both traffic modes, at 890 x 302, 890 x 270, 964 x 398,
+964 x 386, and 338 x 318. Two stories stay short of F4's labelling target;
+docs/STATUS.md lists them.

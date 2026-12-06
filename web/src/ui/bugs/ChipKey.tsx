@@ -51,11 +51,19 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
         <span className="shrink-0"><Chip tone="accent">{chip("I8")}</Chip></span>
         <span><span className="font-semibold text-text">Expected</span> to break: fired first in n of {searches} searches.</span>
       </li>
-      <li className={item}>
-        {!how && <span className="shrink-0">also</span>}
-        <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
-        <span><span className="font-semibold text-text">Not expected</span>: fired first in n of {searches} searches.</span>
-      </li>
+      {how ? (
+        <li className={item}>
+          <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
+          <span><span className="font-semibold text-text">Not expected</span>: fired first in n of {searches} searches.</span>
+        </li>
+      ) : (
+        // In the gallery these chips follow "also": the key reads the same way (design review 7, finding 28).
+        <li className={item}>
+          <span className="shrink-0"><span className="font-semibold text-text">Also fired</span> (not expected):</span>
+          <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
+          <span>first in n of {searches} searches.</span>
+        </li>
+      )}
       <li className={item}>
         <span className="shrink-0"><NeverFiredChip code="I2" /></span>
         <span><span className="font-semibold text-text">Caught, but not by the expected invariant</span>: another one always fired first.</span>

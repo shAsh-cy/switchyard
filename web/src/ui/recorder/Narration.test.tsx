@@ -44,7 +44,7 @@ describe("CaptionBar", () => {
 
   it("says it lags the playhead and names the step's event, without a second counter, between two steps", () => {
     const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
-    expect(at(el)).toBe("last story step, event 7:");
+    expect(at(el)).toBe("Narrating event 7 (playhead at 8):");
     // The step count is in the position readout only.
     expect(el.querySelector("[data-testid='caption-count']")).toBeNull();
     expect(el.textContent).not.toMatch(/\d+ \/ \d+/);

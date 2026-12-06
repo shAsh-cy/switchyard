@@ -53,7 +53,8 @@ export function Sparkline({ values, label, unit, done }: SparklineProps) {
           {last !== undefined && <circle cx={x(n - 1)} cy={y(last)} r="2.5" fill="var(--accent)" />}
         </svg>
       ) : (
-        <p className="flex items-center rounded-sm border border-dashed border-border px-3 text-xs text-muted" style={{ height: h }} data-testid="sparkline-empty">
+        // A note in the chart's place, not an empty frame (design review 7, finding 24).
+        <p className="flex items-center text-xs text-muted" style={{ height: h }} data-testid="sparkline-empty">
           {!done ? "The rate chart starts after three samples." : n === 0 ? "A rate chart appears here during a hunt." : "The hunt was too short for a rate chart."}
         </p>
       )}

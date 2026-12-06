@@ -367,6 +367,8 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await page.goto(bugUrl);
       const card = page.getByTestId("violation-card");
       await expect(card).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
+      // The card says money is not conserved, so the meter below the fold is not needed to read it (finding 7).
+      await expect(card.getByTestId("violation-balance")).toContainText("INR created, money not conserved");
       // On a phone the violation is named above the timeline, before the card further down.
       if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
       await shot("freeze-frame", width, theme);
@@ -378,6 +380,50 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await first.focus();
       await page.keyboard.press("Enter");
       await expect(page.getByTestId("position")).toHaveAttribute("data-seq", target);
+    }
+  }
+});
+
+test("the freeze-frame shows its whole card and the conservation meter on a laptop screen", async ({ browser }) => {
+  const bug = story("bug");
+  const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  // On a first visit the stories' introduction takes a line above the timeline, so the column beside it is shorter.
+  for (const firstVisit of [true, false]) {
+    for (const viewport of [
+      { width: 1366, height: 768 },
+      { width: 1440, height: 900 },
+    ]) {
+      const where = `${String(viewport.width)} px${firstVisit ? ", first visit" : ""}`;
+      const context = await browser.newContext({ viewport });
+      const page = await context.newPage();
+      if (!firstVisit) await page.addInitScript(() => {
+        localStorage.setItem("switchyard.firstRun", "done");
+      });
+      await page.goto(bugUrl);
+      const card = page.getByTestId("violation-card");
+      await expect(card, where).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
+      // G4: every step, the explanation, and the rule, with nothing cut behind a "More below" fade.
+      await expect(card.getByTestId("more-below"), where).toBeHidden();
+      await expect(card.getByText("Rule:"), where).toBeInViewport({ ratio: 1 });
+      await expect(card.getByTestId("violation-steps").locator("li").last(), where).toBeInViewport({ ratio: 1 });
+      await expect(card.getByTestId("step-to-cause"), where).toBeInViewport({ ratio: 1 });
+      // G5: the Conservation heading and the meter are on screen in the frozen state, in the card's header.
+      await expect(card.getByRole("heading", { name: "Conservation" }), where).toBeInViewport({ ratio: 1 });
+      await expect(card.getByTestId("card-meter"), where).toBeInViewport({ ratio: 1 });
+      await expect(card.getByTestId("card-meter"), where).toHaveAttribute("data-fill", "imbalance");
+      // Finding 1: under the card the inspector shows its panel, with the ledger's own heading and meter, or is its
+      // tabs alone; never a box with tabs and nothing under them.
+      const inspector = page.getByRole("region", { name: "Inspector" });
+      const panel = inspector.getByRole("tabpanel");
+      if (await panel.isVisible()) {
+        await expect(panel.getByRole("heading", { name: "Conservation" }), where).toBeVisible();
+        await expect(panel.getByTestId("conservation-meter"), where).toBeAttached();
+      } else {
+        const tabs = await inspector.getByRole("tablist").boundingBox();
+        const box = await inspector.boundingBox();
+        expect((box?.height ?? 0) - (tabs?.height ?? 0), `${where}: the folded inspector is its tabs alone`).toBeLessThanOrEqual(4);
+      }
+      await context.close();
     }
   }
 });

@@ -218,13 +218,13 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                     say so, so a normal step does not read as the bug. */}
                 {t !== undefined && t.story.mutations.length > 0 && (
                   <span className="text-xs text-muted" data-testid={`injected-${key}`}>
-                    (run with {t.story.mutations.join(", ")} injected: no clean bundled run takes this transition
+                    {/* Sentences, not a parenthesis holding another (design review 7, finding 29). */}
+                    Run with {t.story.mutations.join(", ")} injected: no clean bundled run takes this transition.
                     {key === DECLINE_KEY ? (
                       <>
-                        ; without a bug, send more than the balance in the <a href="?view=sandbox">sandbox</a>
+                        {" "}Without a bug, send more than the balance in the <a href="?view=sandbox">sandbox</a>.
                       </>
                     ) : null}
-                    )
                   </span>
                 )}
               </span>
