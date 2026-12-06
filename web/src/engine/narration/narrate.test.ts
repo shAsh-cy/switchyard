@@ -164,8 +164,8 @@ describe("narrate over the bundled stories", () => {
     const restart = captions.findIndex((c) => d.kind(c.seq) === EventKind.EvRestart);
     expect(restart).toBeGreaterThan(0);
     const next = captions.slice(restart + 1).find((c) => d.kind(c.seq) === EventKind.EvSend && d.node(c.seq) === d.node(captions[restart]?.seq ?? 0));
-    expect(next?.text).toMatch(/^After restarting, the switch /);
-    expect(captions.filter((c) => c.text.startsWith("After restarting, the switch ") && !c.text.includes("again"))).toHaveLength(1);
+    expect(next?.text).toMatch(/^The switch, back after its outage, /);
+    expect(captions.filter((c) => c.text.startsWith("The switch, back after its outage, ") && !c.text.includes("again"))).toHaveLength(1);
   });
 });
 

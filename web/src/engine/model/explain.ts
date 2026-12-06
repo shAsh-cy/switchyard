@@ -48,13 +48,16 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
     case InvariantID.InvI3: {
       if (t !== undefined && t.postings.void > 0 && t.postings.credit > t.postings.void) {
         const cancel = cancelWithoutTombstone(index, v.txn);
-        const earlier =
-          cancel === null
-            ? ""
-            : ` Earlier, at event ${cancel}, ${nodeName(index.decoder.node(cancel))} answered CreditCancel with CANCELLED without recording a CREDIT_CANCELLED tombstone, so nothing refused the late Credit.`;
+        // In the order it happened (design review 9, finding 11).
+        const told: [number, string][] = [[t.postings.void, `At event ${t.postings.void} the switch voided the reserved debit, returning the money to the payer.`]];
+        if (cancel !== null) told.push([cancel, `At event ${cancel} ${nodeName(index.decoder.node(cancel))} answered CreditCancel with CANCELLED without recording a CREDIT_CANCELLED tombstone, so nothing would refuse a late Credit.`]);
+        told.push([t.postings.credit, `At event ${t.postings.credit} ${nodeName(t.beneficiary)} applied a late Credit for the same payment, so the payee was paid with money the payer still holds.`]);
         return {
           headline: `Credit applied after the debit was voided: ${amount} created (${tag})`,
-          detail: `The switch voided the reserved debit at event ${t.postings.void}, returning the money to the payer. At event ${t.postings.credit} ${nodeName(t.beneficiary)} applied a late Credit for the same payment, so the payee was paid with money the payer still holds.${earlier}`,
+          detail: told
+            .sort((a, b) => a[0] - b[0])
+            .map(([, s]) => s)
+            .join(" "),
           rule,
           cites: sorted([cancel ?? 0, t.postings.void, t.postings.credit, v.seq]),
         };
