@@ -95,10 +95,12 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
           const next = laneNext(r.lane);
           return (
             <li key={i} data-testid={`worker-${String(i + 1)}`} data-explored={r.lane.explored}>
-              {/* One line per worker at any width: the seed list gives way first, the counts and the chip never wrap. */}
+              {/* One line per worker at any width: the seed list gives way first, the counts and the chip never wrap.
+                  On a phone a row with a violating seed leaves the list out, since the chip leaves it too little room
+                  to read and a cut list ran into the count; the other rows still show the pattern. */}
               <div className="mb-1 flex items-center gap-x-3 text-xs">
                 <span className="shrink-0 font-semibold whitespace-nowrap">Worker {i + 1}</span>
-                <span className="num min-w-0 truncate text-muted">seeds {laneSeeds(r.lane)}</span>
+                <span className={`num min-w-0 truncate text-muted ${r.lane.found === null ? "" : "max-sm:hidden"}`}>seeds {laneSeeds(r.lane)}</span>
                 <span className="num ml-auto shrink-0 whitespace-nowrap">
                   <span className="text-muted">ran </span>
                   {r.lane.explored.toLocaleString("en-US")}

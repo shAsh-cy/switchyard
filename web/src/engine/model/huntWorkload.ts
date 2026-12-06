@@ -19,6 +19,7 @@ export function huntWorkload(stories: readonly StoryInfo[], mutation: string, pr
  */
 export function describeWorkload(w: Workload): string {
   const n = (v: number, one: string, many: string) => `${String(v)} ${v === 1 ? one : many}`;
-  const fault = w.faultPhaseMs % 1000 === 0 ? `${String(w.faultPhaseMs / 1000)} s` : `${String(w.faultPhaseMs)} ms`;
+  // A no-break space keeps each number with its unit, so a line never ends between "2" and "s".
+  const fault = w.faultPhaseMs % 1000 === 0 ? `${String(w.faultPhaseMs / 1000)}\u00a0s` : `${String(w.faultPhaseMs)}\u00a0ms`;
   return `up to ${n(w.payments, "payment request", "payment requests")}, ${n(w.accounts, "account", "accounts")} per bank, ${n(w.banks, "bank", "banks")}, faults for ${fault}`;
 }

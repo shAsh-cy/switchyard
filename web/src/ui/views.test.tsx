@@ -286,8 +286,10 @@ describe("views", () => {
       if (!isMutationName(id)) continue;
       const hunt = render(<HuntView preset={id} />);
       expect(hunt.querySelector(`#hunt-mutation option[value='${id}']`)?.textContent).toMatch(/\(not detected\)$/);
-      expect(hunt.querySelector("[data-testid='hunt-mutation-info'] [data-not-detected='true']")).not.toBeNull();
+      // Once, under the picker, where it shows on a phone too; the card about the mutation does not repeat it.
+      expect(hunt.querySelectorAll("[data-not-detected='true']")).toHaveLength(1);
       expect(hunt.querySelector("[data-testid='hunt-undetected'] [data-not-detected='true']")).not.toBeNull();
+      expect(hunt.querySelector("[data-testid='hunt-measured']")).toBeNull();
       hunt.remove();
     }
     const gallery = render(<BugGallery />);

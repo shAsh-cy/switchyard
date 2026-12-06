@@ -295,7 +295,7 @@ describe("hunt workload", () => {
   });
 
   it("describes a workload in words", () => {
-    expect(describeWorkload({ payments: 5, accounts: 1, banks: 2, faultPhaseMs: 2000 })).toBe("up to 5 payment requests, 1 account per bank, 2 banks, faults for 2 s");
-    expect(describeWorkload({ payments: 1, accounts: 4, banks: 3, faultPhaseMs: 1500 })).toBe("up to 1 payment request, 4 accounts per bank, 3 banks, faults for 1500 ms");
+    expect(describeWorkload({ payments: 5, accounts: 1, banks: 2, faultPhaseMs: 2000 })).toBe("up to 5 payment requests, 1 account per bank, 2 banks, faults for 2\u00a0s");
+    expect(describeWorkload({ payments: 1, accounts: 4, banks: 3, faultPhaseMs: 1500 })).toBe("up to 1 payment request, 4 accounts per bank, 3 banks, faults for 1500\u00a0ms");
   });
 });
