@@ -153,9 +153,10 @@ describe("CanvasTimelineRenderer", () => {
     const { r } = renderer();
     const focus = r.render(view());
     const flights = model.flightsOf(1n).length;
-    expect(focus.flights).toBe(flights);
+    // Every one of the payment's messages is drawn, or folded into its burst of identical retries (finding 8).
+    expect(focus.flights + r.foldedRetries).toBe(flights);
     const all = r.render(view({ allTraffic: true }));
-    expect(all.flights).toBe(flights);
+    expect(all.flights + r.foldedRetries).toBe(flights);
     expect(all.events).toBeGreaterThan(focus.events);
   });
 

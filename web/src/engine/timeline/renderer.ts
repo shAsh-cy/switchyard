@@ -152,6 +152,8 @@ const TICK_NARROW_PX = 30;
 const SUMMARY_GAP_PX = 48;
 /** Arrows with the same label closer than this many pixels share one label with a count. */
 const REPEAT_GAP_PX = 220;
+/** Identical retries whose sends (or firings) follow each other within this many pixels are one burst. */
+const RETRY_BURST_PX = 40;
 /** Up to this many arrows in view, crowded arrow labels are given their places first in a few more layouts. */
 const FEW_ARROWS = 40;
 /** With few arrows, how many more times the labels are laid out to give crowded arrow labels room. */
@@ -409,6 +411,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private tickTexts: readonly string[] = [];
   private tickPlaces: readonly { readonly label: string; readonly box: Box; readonly ns: number }[] = [];
   private headBox: Box | null = null;
+  /** Members of each burst of retries drawn as one (retryBursts), by the seq of the one drawn. */
+  private repeats: ReadonlyMap<number, number> = new Map();
+  private folded = 0;
   /** The violation diamonds drawn in this frame, drawn again over the step badges. */
   private diamonds: { readonly x: number; readonly y: number }[] = [];
   private tickUnderHead = 0;
@@ -472,6 +477,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** Tick labels on the ruler in the last frame, with their boxes. */
   get tickLabels(): readonly { readonly label: string; readonly box: Box; readonly ns: number }[] {
     return this.tickPlaces;
+  }
+
+  /** Messages in the last frame folded into another of their burst of retries (retryBursts), so not drawn. */
+  get foldedRetries(): number {
+    return this.folded;
   }
 
   /** Ticks in the last frame whose labels only the playhead's time kept out. */
@@ -1248,7 +1258,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (end >= g.from && send <= g.to) flights.push(i);
     }
     const all = v.paymentEvents ?? [];
-    const events = all.filter((s) => s >= g.from && s <= g.to);
+    const inWindow = all.filter((s) => s >= g.from && s <= g.to);
+    // Retries are one arrow, and one timer marker, per burst; a freeze-frame or a causal chain shows every member.
+    const bursts = v.chain === null && v.steps === null ? this.retryBursts(g, m, flights, inWindow, v.position) : null;
+    this.repeats = bursts?.counts ?? new Map();
+    this.folded = bursts?.flights.size ?? 0;
+    const shown = bursts === null ? flights : flights.filter((i) => !bursts.flights.has(i));
+    const events = bursts === null ? inWindow : inWindow.filter((q) => !bursts.events.has(q));
     // The payment's events outside the window, by time, for the edge notes.
     const tLeft = this.timeAtX(g, g.gutter);
     const tRight = this.timeAtX(g, g.right);
@@ -1267,7 +1283,55 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     };
     const before = all.slice(0, countBefore(tLeft, false));
     const after = all.slice(countBefore(tRight, true));
-    return this.drawLayer(g, v, m, flights, events, { before, after });
+    return this.drawLayer(g, v, m, shown, events, { before, after });
+  }
+
+  /**
+   * Bursts of identical retries in the window: runs of the payment's
+   * messages with the same sender, receiver, kind, outcome, and fate, and
+   * runs of the same timer on one node, each next one within RETRY_BURST_PX
+   * of the last. Each run of two or more is drawn as one member, the last
+   * one at or before the playhead (else the first), counted "×N" in its
+   * label; the others (`flights`, `events`) are not drawn. Messages cut by
+   * the window's edges are never folded.
+   */
+  private retryBursts(g: Geometry, m: TimelineModel, flights: readonly number[], events: readonly number[], position: number): { flights: Set<number>; events: Set<number>; counts: Map<number, number> } {
+    const d = m.decoder;
+    const out = { flights: new Set<number>(), events: new Set<number>(), counts: new Map<number, number>() };
+    const fold = (items: readonly { id: number; seq: number; key: string; x: number }[], hide: Set<number>) => {
+      const runs = new Map<string, { id: number; seq: number; x: number }[][]>();
+      for (const it of [...items].sort((a, b) => a.seq - b.seq)) {
+        const list = runs.get(it.key) ?? [];
+        const run = list.at(-1);
+        const last = run?.at(-1);
+        if (run !== undefined && last !== undefined && it.x - last.x <= RETRY_BURST_PX) run.push(it);
+        else list.push([it]);
+        runs.set(it.key, list);
+      }
+      for (const list of runs.values()) {
+        for (const run of list) {
+          if (run.length < 2) continue;
+          const keep = [...run].reverse().find((it) => it.seq <= position) ?? run[0];
+          if (keep === undefined) continue;
+          for (const it of run) if (it !== keep) hide.add(it.id);
+          out.counts.set(keep.seq, run.length);
+        }
+      }
+    };
+    const messages: { id: number; seq: number; key: string; x: number }[] = [];
+    for (const i of flights) {
+      const send = m.flightSend[i] ?? 0;
+      const end = m.flightEnd[i] ?? 0;
+      const x0 = this.x(g, m.timeOf(send));
+      const x1 = this.x(g, end > m.length ? m.endNs : m.timeOf(end));
+      if (x0 < g.gutter || x1 > g.right) continue;
+      const outcome = isReply(d.msg(send)) ? (messageOutcome(d, send) ?? "") : "";
+      messages.push({ id: i, seq: send, key: `${String(d.node(send))}>${String(d.peer(send))}:${String(d.msg(send))}:${outcome}:${String(m.flightStatus[i] ?? 0)}`, x: x0 });
+    }
+    fold(messages, out.flights);
+    const timers = events.filter((q) => d.kind(q) === EventKind.EvTimer).map((q) => ({ id: q, seq: q, key: `${String(d.node(q))}:${String(d.result(q))}`, x: this.x(g, m.timeOf(q)) }));
+    fold(timers, out.events);
+    return out;
   }
 
   private alpha(v: TimelineViewState, seq: number): number {
@@ -1785,6 +1849,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     }
     ctx.globalAlpha = 1;
     const name = msgName(d.msg(send));
+    // A burst of identical retries drawn as this one arrow (retryBursts).
+    const repeated = this.repeats.get(send) ?? 1;
+    const times = repeated > 1 ? ` ×${String(repeated)}` : "";
     const outcome = reply ? messageOutcome(d, send) : null;
     // The switch's terminal push to the PSP reads apart from an answer to a poll.
     const notice = isNotification(d, send);
@@ -1806,9 +1873,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       destAt: leaveAt === null ? null : at(leaveAt),
       origin: arriveAt === null ? null : `from ${nodeName(d.node(send))}, ${formatAxisPoint(m.timeOf(send), g.runEnd)}`,
       originAt: arriveAt === null ? null : at(arriveAt),
-      full: notice ? `notify ${outcome ?? ""}${suffix}` : `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}`,
-      short: notice ? `notify${suffix}` : `${name}${suffix}`,
-      bare: notice ? "notify" : name,
+      full: notice ? `notify ${outcome ?? ""}${suffix}${times}` : `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}${times}`,
+      short: notice ? `notify${suffix}${times}` : `${name}${suffix}${times}`,
+      bare: notice ? `notify${times}` : `${name}${times}`,
       color: onChain ? p.text : status === FlightStatus.Delivered ? p.text : color,
       dim: alpha < 1,
       x0: la.x,
@@ -2105,7 +2172,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         border = p.violation;
         bold = true;
       } else {
-        text = timerName(d.result(s));
+        const times = this.repeats.get(s) ?? 1;
+        text = times > 1 ? `${timerName(d.result(s))} ×${String(times)}` : timerName(d.result(s));
         color = p.textDim;
       }
       const w = this.textWidth(text, font) + (border === null ? 4 : 10);
