@@ -512,7 +512,7 @@
   @media (max-width: 639.98px) {
     .ui-hscroll-sm {
       overflow-x: auto;
-      scroll-snap-type: x proximity;
+      scroll-snap-type: x mandatory;
       scrollbar-width: none;
       mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
     }
@@ -526,13 +526,17 @@
       }
     }
   }
+  /* Scrolled along, the left edge fades too, so a chip cut there reads as more that way (design review 9, 17). */
   @keyframes ui-hscroll-end {
-    0%,
-    96% {
+    0% {
       mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
     }
+    4%,
+    96% {
+      mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
+    }
     100% {
-      mask-image: none;
+      mask-image: linear-gradient(to right, transparent, #000 40px);
     }
   }
 
