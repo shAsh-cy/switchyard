@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventKind } from "../../gen/constants.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { describeEvent, withoutNode } from "../../engine/model/describe.ts";
 import { nodeName } from "../../engine/model/ids.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { Button, TextButton } from "../components/index.ts";
+import { RowHeights } from "./rowHeights.ts";
 
 const ROW = 28;
 const DEFAULT_HEIGHT = 260;
@@ -66,7 +67,8 @@ function GoTo({ run, session, s, cause = false }: { readonly run: LoadedRun; rea
 }
 
 /**
- * Text alternative to the timeline: every event as a table row. Only the rows
+ * Text alternative to the timeline: every event as a table row, its text
+ * wrapped, never cut. Only the rows
  * in view are in the DOM, so a 100,000-event trace stays cheap.
  */
 export function EventTable(props: EventTableProps) {
@@ -75,32 +77,91 @@ export function EventTable(props: EventTableProps) {
 
 function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEFAULT_HEIGHT }: EventTableProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
   const [top, setTop] = useState(0);
   const d = run.decoder;
   const total = d.length;
+  // The event text wraps instead of being cut (design review 10, J8), so rows differ in height: each is ROW high
+  // until it has been in the DOM, then its measured height. Only the rows in view are rendered, as before.
+  const heights = useMemo(() => new RowHeights(total, ROW), [total]);
+  const [, setMeasured] = useState(0);
 
   // The scroll offset as last reported by a scroll event. Reading scrollTop
   // after each playback step would force a layout; this copy does not.
   const scrolled = useRef(0);
 
+  // The event the table keeps in view: the playhead's, until the reader scrolls the table themselves. Rows measured
+  // after a jump can move it, so each measurement checks it again.
+  const following = useRef(0);
+  const keepInView = useCallback(
+    (s: number) => {
+      const el = scrollRef.current;
+      if (el === null || s < 1) return;
+      const y = heights.top(s);
+      const at = scrolled.current;
+      if (y < at || y + heights.height(s) > at + view) {
+        const next = Math.max(0, y - view / 2);
+        el.scrollTop = next;
+        scrolled.current = next;
+        setTop(next);
+      }
+    },
+    [heights, view],
+  );
+
   // Keep the current event in view as the playhead moves.
   useEffect(() => {
-    const el = scrollRef.current;
-    if (el === null || seq < 1) return;
-    const y = (seq - 1) * ROW;
-    const at = scrolled.current;
-    if (y < at || y + ROW > at + view) {
-      const next = Math.max(0, y - view / 2);
-      el.scrollTop = next;
-      scrolled.current = next;
-      setTop(next);
-    }
-  }, [seq, view]);
+    following.current = seq;
+    keepInView(seq);
+  }, [seq, keepInView]);
 
-  const first = Math.max(1, Math.floor(top / ROW) + 1 - OVERSCAN);
-  const last = Math.min(total, Math.ceil((top + view) / ROW) + OVERSCAN);
+  const first = Math.max(1, heights.rowAt(top) - OVERSCAN);
+  const last = Math.min(total, heights.rowAt(top + view) + OVERSCAN);
   const rows: number[] = [];
   for (let s = first; s <= last; s++) rows.push(s);
+
+  // Record the heights of the rows rendered, after each new range and when the table's width changes; when one
+  // differs from what was assumed, render again with it. Measured heights do not change, so this settles.
+  const measure = useCallback(() => {
+    const body = bodyRef.current;
+    if (body === null) return;
+    let changed = false;
+    for (const tr of body.querySelectorAll<HTMLTableRowElement>("tr[data-seq]")) {
+      // A row not laid out (the table hidden) reads 0: keep the estimate rather than a height it will not have.
+      if (tr.offsetHeight > 0) changed = heights.set(Number(tr.dataset.seq), tr.offsetHeight) || changed;
+    }
+    if (!changed) return;
+    setMeasured((n) => n + 1);
+    keepInView(following.current);
+  }, [heights, keepInView]);
+  // A reader scrolling the table themselves: stop pulling the playhead's row back into view.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el === null) return;
+    const release = () => {
+      following.current = 0;
+    };
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const e of events) el.addEventListener(e, release, { passive: true });
+    return () => {
+      for (const e of events) el.removeEventListener(e, release);
+    };
+  }, []);
+  useLayoutEffect(measure, [measure, first, last]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el === null || typeof ResizeObserver === "undefined") return;
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      measure();
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+    };
+  }, [measure]);
 
   return (
     <div
@@ -140,27 +201,29 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
             <th scope="col" className="px-2 font-semibold">Event</th>
           </tr>
         </thead>
-        <tbody>
-          <tr aria-hidden="true" style={{ height: (first - 1) * ROW }} />
+        <tbody ref={bodyRef}>
+          <tr aria-hidden="true" style={{ height: heights.top(first) }} />
           {rows.map((s) => {
             const look = rowLook(run, s, seq, selectedTxn);
-            const { node, text, full } = rowText(run, s);
+            const { node, text } = rowText(run, s);
+            // Cells align to the top, so a wrapped event's number, time, and node sit on its first line.
             return (
-              <tr key={s} aria-rowindex={s + 1} aria-current={look.current ? "true" : undefined} className={look.className} style={{ height: ROW, color: look.color }}>
-                <td className="px-2">
+              <tr key={s} data-seq={s} aria-rowindex={s + 1} aria-current={look.current ? "true" : undefined} className={`align-top ${look.className}`} style={{ height: ROW, color: look.color }}>
+                <td className="px-2 py-1.5">
                   <GoTo run={run} session={session} s={s} />
                 </td>
-                <td className="truncate px-2">{formatAxisPoint(d.timeNs(s), run.model.endNs)}</td>
-                <td className="truncate px-2">{node}</td>
-                <td className="hidden truncate px-2 xl:table-cell">{d.txn(s) === 0n ? "" : `txn ${d.txn(s).toString()}`}</td>
-                <td className="hidden px-2 xl:table-cell">
+                <td className="truncate px-2 py-1.5">{formatAxisPoint(d.timeNs(s), run.model.endNs)}</td>
+                <td className="truncate px-2 py-1.5">{node}</td>
+                <td className="hidden truncate px-2 py-1.5 xl:table-cell">{d.txn(s) === 0n ? "" : `txn ${d.txn(s).toString()}`}</td>
+                <td className="hidden px-2 py-1.5 xl:table-cell">
                   {d.causeSeq(s) > 0 && d.causeSeq(s) < s ? <GoTo run={run} session={session} s={d.causeSeq(s)} cause /> : null}
                 </td>
-                <td className="truncate px-2" title={full}>{text}</td>
+                {/* Wrapped, never cut: a state hash breaks anywhere rather than running out of the cell. */}
+                <td className="px-2 py-1.5 [overflow-wrap:anywhere]">{text}</td>
               </tr>
             );
           })}
-          <tr aria-hidden="true" style={{ height: (total - last) * ROW }} />
+          <tr aria-hidden="true" style={{ height: heights.total() - heights.top(last + 1) }} />
         </tbody>
       </table>
     </div>
