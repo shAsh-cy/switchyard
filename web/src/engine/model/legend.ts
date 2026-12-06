@@ -55,29 +55,53 @@ export interface LegendView {
   readonly crowded: boolean;
 }
 
+/**
+ * Every entry, in the one order both legends use: the glyphs a reader meets
+ * first on any story lead, so the one-line key, a prefix of the full one,
+ * names them.
+ */
 const ALL: readonly LegendKey[] = [
   "request",
   "reply",
   "lost",
   "duplicated",
   "delayed",
-  "in flight",
   "state chip",
+  "freeze-frame step",
+  "+N unlabelled",
+  "violation",
+  "causal chain",
+  "in flight",
   "posting",
   "timer",
-  "violation",
-  "freeze-frame step",
-  "causal chain",
   "node down, partition",
   "crash",
   "restart",
   "faint",
   "axis break",
-  "+N unlabelled",
   "story step: fault or retry",
   "story step: outcome",
   "overview",
 ];
+
+/** Entries the one-line key shows at most; the line itself may hold fewer, and then shows a shorter prefix. */
+export const COMPACT_ENTRIES = 8;
+
+/**
+ * The one legend rule (design review 10, J7): the entries for the glyphs the
+ * current view draws (`present`, from legendKeys; every entry when absent),
+ * in one order. The full legend lists them all; the one-line key lists a
+ * prefix of the same list, so it never names a glyph the view does not draw
+ * or orders them differently.
+ */
+export function legendEntries(present: ReadonlySet<LegendKey> | undefined): LegendKey[] {
+  return present === undefined ? [...ALL] : ALL.filter((k) => present.has(k));
+}
+
+/** The one-line key: the first COMPACT_ENTRIES of legendEntries. */
+export function compactEntries(present: ReadonlySet<LegendKey> | undefined): LegendKey[] {
+  return legendEntries(present).slice(0, COMPACT_ENTRIES);
+}
 
 /**
  * The legend entries whose glyphs the current view draws: the selected

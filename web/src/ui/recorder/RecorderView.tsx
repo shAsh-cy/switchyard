@@ -350,9 +350,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, [narrow]);
 
-  // The full legend lists only what the view draws; worked out only while it is open.
+  // Both legends list only what the view draws (design review 10, J7); a phone shows no key while the legend is closed.
   const legendView = useMemo(() => {
-    if (!legend) return null;
+    if (!legend && narrow) return null;
     const view = { frozen: steps !== null, allTraffic };
     const events = txn === null ? null : run.index.eventsOf(txn);
     const source = onLanes(run.model, lanes, txn);
@@ -491,7 +491,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
           </div>
           {/* While the full legend is closed, a one-line key names the glyphs met first. */}
           <div>
-            {legend ? <Legend id={LEGEND_ID} present={legendView?.keys} faint={legendView?.faint} /> : !narrow && <Legend compact />}
+            {legend ? <Legend id={LEGEND_ID} present={legendView?.keys} faint={legendView?.faint} /> : !narrow && <Legend compact present={legendView?.keys} />}
           </div>
         </Card>
         <aside className="min-w-0 xl:relative" aria-label={frozen !== null ? (wide ? "Violation and inspector" : "Violation") : wide ? "Inspector" : "Story of the payment"}>
