@@ -240,3 +240,36 @@ without a message name, and three counters that disagreed. Changes:
   label finds no room are counted per story and size (H1_MISSES, mostly on
   a phone), as are phone steps over three unlabelled (H6_MISSES); the
   counts may only fall.
+
+## Amended 2026-12-06 (fifth)
+
+The tenth review found step badges drawn over each other while the layout
+rule for badges passed, a chip on the narrated arrow's head, the phone's
+restart step without its outage, and all traffic hard to tell from focus.
+The tests drew 964x398 and 386 at 1440 px; the recorder drew 366 to 378,
+as the timeline's height followed the legend's. Changes:
+
+- The timeline's height follows the screen only. Its sizes are listed in
+  one module that the layout tests draw and the e2e captures check.
+- The layout tests record what the renderer draws (paths, arcs, pills,
+  text) and check the drawn shapes: step badges keep 4 px apart (was 2)
+  and off arrowheads; labels keep off event dots and arrowheads.
+- An arrowhead is an arrow's last 12 px. Labels, state chips and step
+  badges keep off it; a label may sit right of an end's dot instead.
+- At a node's restart, or the payment's step after it, a busy payment's
+  window reaches back over the outage to the payment's last event before
+  the crash, with as much room again after the playhead, unless that takes
+  more than two plots of labels; the window serves those two steps only. A
+  phone may cut the idle middle of the outage. A story step past the end of
+  a window's view fits the window again.
+- Other payments in all-traffic mode are 1 px at 40% opacity in one hue
+  (was 30%), with the note "+N messages of M other payments", or "+N of M
+  other payments" where the note row has no room.
+- In a freeze-frame the causal chain's arrows are labelled before every
+  chip and timer, in causal order.
+- On a phone the client's lane names its role, "app".
+- Not changed: the window is not moved to put the step at 35% to 75% of the
+  plot, and edge notes are not kept to the half of the note row at their
+  edge, as both left more cut arrows without notes (H1). The tests count
+  the views opened with the step outside that range (J1_MISSES); the
+  counts may only fall.
