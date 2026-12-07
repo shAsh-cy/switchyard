@@ -44,6 +44,13 @@ const LaggingNarration = memo(NarrationList);
 const LEGEND_ID = "timeline-legend";
 /** Height of the one-line legend key, and of the rest of the timeline card under the timeline without it. */
 const LEGEND_LINE = 20;
+/**
+ * Room kept under the timeline for the full legend where it opens by default: four lines, the most it takes at
+ * 1440 px. The timeline's height does not follow the legend's, so it is one of the sizes the layout tests draw
+ * whatever the story, the mode, or the legend's state (design review 10).
+ */
+const LEGEND_OPEN = 4 * LEGEND_LINE;
+const LEGEND_OPEN_QUERY = "(min-width: 1024px) and (min-height: 860px)";
 const BELOW_TIMELINE = 216;
 /** A phone's timeline is the screen less the page's and the card's padding. */
 const PHONE_INSET = 50;
@@ -225,7 +232,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
   const allTraffic = useStore(allTrafficStore);
-  const [legend, setLegend] = useState(() => window.matchMedia("(min-width: 1024px) and (min-height: 860px)").matches);
+  const [legendOpens] = useState(() => window.matchMedia(LEGEND_OPEN_QUERY).matches);
+  const [legend, setLegend] = useState(legendOpens);
   // All traffic adds a lane for every bank the payment does not touch, so other payments show in full.
   const lanes = useMemo(
     () => (allTraffic ? run.model.lanesWithOthers(cursor.selectedTxn) : run.model.lanesFor(cursor.selectedTxn)),
@@ -315,9 +323,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const topRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
-  // The legend under the timeline (one line, or the full key when open) and the timeline's width, for the legend's axis-break entry.
-  const legendRef = useRef<HTMLDivElement>(null);
-  const [legendHeight, setLegendHeight] = useState(LEGEND_LINE);
+  // The timeline's width, for the legend's axis-break entry.
   const [timelineWidth, setTimelineWidth] = useState(() => window.innerWidth);
   useLayoutEffect(() => {
     // A phone's timeline has a fixed height, so nothing needs measuring;
@@ -329,7 +335,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       setTop(Math.round(el.getBoundingClientRect().top + window.scrollY));
       setViewportHeight(window.innerHeight);
       setTimelineWidth(el.clientWidth);
-      setLegendHeight(legendRef.current?.offsetHeight ?? LEGEND_LINE);
     };
     measure();
     // Only what sits above the timeline moves it: the header, a status banner,
@@ -338,7 +343,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     // changed height during playback.
     const ro = new ResizeObserver(measure);
     for (const el of document.querySelectorAll("header, [data-testid='engine-status'], [data-testid='evidence'], #recorder-picker")) ro.observe(el);
-    if (legendRef.current !== null) ro.observe(legendRef.current);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
@@ -399,8 +403,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
-  // scrubber, transport, and caption (and the legend, when open) under it.
-  const below = BELOW_TIMELINE + (legend ? legendHeight : LEGEND_LINE);
+  // scrubber, transport, and caption, and the legend's room, under it.
+  const below = BELOW_TIMELINE + (legendOpens ? LEGEND_OPEN : LEGEND_LINE);
 
   const height = narrow ? 320 : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
 
@@ -486,7 +490,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             </Button>
           </div>
           {/* While the full legend is closed, a one-line key names the glyphs met first. */}
-          <div ref={legendRef}>
+          <div>
             {legend ? <Legend id={LEGEND_ID} present={legendView?.keys} faint={legendView?.faint} /> : !narrow && <Legend compact />}
           </div>
         </Card>
