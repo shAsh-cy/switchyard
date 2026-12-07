@@ -1243,13 +1243,17 @@ describe("a message that leaves the window", () => {
 
 describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
   const l = load(s);
-  it.each(SIZES)("draws the selected payment as in focus mode and the others 1 px, at most 35% opaque, in one hue, at $name px", (size) => {
+  it.each(SIZES)("draws the selected payment as in focus mode and the others 1 px, 40% opaque, in one hue, with a note that counts them, at $name px (J6)", (size) => {
     let checked = 0;
-    for (const { v, seq, all } of views(l, size)) {
+    for (const { v, seq, all, where } of views(l, size)) {
       if (!all) continue;
       const mine = draw(l, s, size, v, at(l, seq, true)).r;
       const strokes = new Map(mine.strokes);
       const background = mine.backgroundStroke;
+      // "+N messages of M other payments", in that form at every width (design review 10, J6), read before the focus
+      // frame: shortened to "+N of M other payments" where the row has no room for it, never to "of others".
+      const notes = mine.texts.filter((t) => /^\+\d+ /.test(t.text) && / other| of /.test(t.text) && !t.text.includes("unlabelled"));
+      for (const t of notes) expect(t.text, where).toMatch(/^\+\d+ (messages? )?of (\d+ other payments?|other traffic)$/);
       const focus = draw(l, s, size, v, at(l, seq, false)).r;
       for (const [send, st] of focus.strokes) {
         const other = strokes.get(send);
@@ -1257,9 +1261,11 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
         expect(other, `message ${String(send)} at event ${String(seq)}`).toEqual(st);
       }
       if (background !== null) {
-        expect(background.width).toBeLessThanOrEqual(1);
-        expect(background.alpha).toBeLessThanOrEqual(0.35);
+        expect(background.width).toBe(1);
+        expect(background.alpha).toBe(0.4);
         expect(background.color).toBe(palette.textDim);
+        // At the opening, at every width, the note is there.
+        if (seq === 0) expect(notes.length, `the other payments' note ${where}`).toBe(1);
         checked++;
       }
     }
