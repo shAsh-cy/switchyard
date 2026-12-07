@@ -125,10 +125,10 @@ const NOTE_H = LABEL_H + 6;
 const NOTE_GAP_PX = 8;
 const FUTURE_ALPHA = 0.3;
 /**
- * The other payments' messages and events behind the selected payment: one neutral hue, 1 px, at most 35% opaque,
- * so the selected payment, drawn as in focus mode, reads first (design review 9, H5).
+ * The other payments' messages and events behind the selected payment: one neutral hue, 1 px, 40% opaque, so the
+ * selected payment, drawn as in focus mode, reads first, and the others still read as traffic (design review 10, J6).
  */
-const BACKGROUND_ALPHA = 0.3;
+const BACKGROUND_ALPHA = 0.4;
 const BACKGROUND_WIDTH = 1;
 /** The most arrowheads drawn on the other payments' messages in one frame. */
 const BACKGROUND_HEADS = 2000;
@@ -1186,7 +1186,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     };
     // A thin row (a freeze-frame's lane without a chain event) has room for the name alone.
     const thin = (lane: number) => this.laneH(g, lane) < 30;
-    name(this.laneY(g, -1), p.textDim, "client", thin(-1) ? "" : "payer app", thin(-1) ? 14 : 20);
+    // The client's lane is NARROW_CLIENT_H tall, room for its role under its name: "app" (design review 10, J12).
+    const thinClient = this.laneH(g, -1) < NARROW_CLIENT_H;
+    name(this.laneY(g, -1), p.textDim, "client", thinClient ? "" : "payer app", thinClient ? 14 : 20);
     v.lanes.forEach((lane, i) => {
       name(this.laneY(g, i), laneColor(p, lane), lane.label, thin(i) ? "" : lane.role, thin(i) ? 14 : 24);
     });
@@ -1657,6 +1659,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     }
     ctx.stroke();
     this.others = messages > 0 ? { messages, payments: payments.size } : null;
+    if (messages === 0) this.bgStroke = null;
     ctx.fillStyle = p.textDim;
     let n = 0;
     for (let s = g.from; s <= g.to; s++) {
@@ -2003,6 +2006,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       // Then the notes of arrows cut by the window's edge with no room in their lanes, near their ends: every such
       // arrow says what it is, where it goes and when (design review 9, H1).
       const cutEnds = this.placeRowNotes(g, v, laid.rowNotes, notePlacer);
+      // With all traffic, the note that counts the other payments' messages (design review 10, J6).
       const others = this.placeOthersNote(g, v.palette, notePlacer, compact);
       const n = [...cutEnds, ...cut, ...edges, ...others];
       const s = this.placeSummaries(g, v.palette, missed, notePlacer, compact);
@@ -2057,7 +2061,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     let wanted = o.mode === "chain" ? shown.filter((a) => a.onChain) : shown;
     if (o.mode === "near" && !everyMode) wanted = wanted.sort((a, b) => dist(a) - dist(b) || a.send - b.send).slice(0, NEAR_ARROWS);
     wanted = collapseRepeats(wanted, (a) => this.visibleMid(a, g), dist).filter(only);
-    wanted.sort((a, b) => Number(b.onChain) - Number(a.onChain) || dist(a) - dist(b) || a.send - b.send);
+    // In a freeze-frame, the chain's arrows in causal order, not by distance from the violation: the bug's own message
+    // before the later replies (design review 10, J5).
+    const order = (a: ArrowLabel) => (v.steps === null ? dist(a) : a.send);
+    wanted.sort((a, b) => Number(b.onChain) - Number(a.onChain) || order(a) - order(b) || a.send - b.send);
     const texts: PlacedText[] = [];
     let labels = 0;
     let unlabelled = 0;
@@ -2094,7 +2101,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    */
   private priorityArrows(v: TimelineViewState, arrows: readonly ArrowLabel[]): Set<number> {
     const out = new Set<number>();
-    if (v.selectedTxn === null || v.steps !== null) return out;
+    // In a freeze-frame, the causal chain's arrows win the label budget, before every chip and timer: the message
+    // the bug turns on (the M05 story's CreditCancel) is always named (design review 10, J5).
+    if (v.steps !== null) return new Set(arrows.filter((a) => a.onChain).map((a) => a.send));
+    if (v.selectedTxn === null) return out;
     const step = v.narrated ?? null;
     for (const a of arrows) {
       const flying = a.send <= v.position && v.position < a.end;
@@ -2225,15 +2235,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   /**
    * With all traffic shown, how many of the other payments' messages are
-   * drawn behind the selected one: "+38 messages from 3 other payments",
-   * so the dimmed lines read as traffic and the toggle as working.
+   * drawn behind the selected one: "+38 messages of 3 other payments", at
+   * every width (design review 10, J6), so the dimmed lines read as traffic
+   * and the toggle as working; "+38 of 3 other payments" where that has no
+   * room.
    */
   private placeOthersNote(g: Geometry, p: TimelinePalette, placer: LabelPlacer, compact: boolean): PlacedText[] {
     const o = this.others;
     if (o === null) return [];
     const font = `600 ${CHIP_FONT}px ${p.font}`;
     const msgs = `+${String(o.messages)} ${o.messages === 1 ? "message" : "messages"}`;
-    const forms = [`${msgs} from ${String(o.payments)} other ${o.payments === 1 ? "payment" : "payments"}`, `${msgs} of others`];
+    // Messages of no payment (a node's own traffic) alone are other traffic.
+    const payments = o.payments === 0 ? "other traffic" : `${String(o.payments)} other ${o.payments === 1 ? "payment" : "payments"}`;
+    const forms = [`${msgs} of ${payments}`, `+${String(o.messages)} of ${payments}`];
     for (const text of compact ? forms.slice(1) : forms) {
       const w = this.textWidth(text, font) + 8;
       const candidates: Box[] = [];

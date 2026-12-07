@@ -108,8 +108,11 @@ interface DrawnShape {
  */
 class DrawLog {
   shapes: DrawnShape[] = [];
+  /** The text filled, where. */
+  texts: { text: string; x: number; y: number }[] = [];
   reset(): void {
     this.shapes = [];
+    this.texts = [];
   }
 }
 
@@ -193,6 +196,7 @@ function recordingContext(log: DrawLog): CanvasRenderingContext2D {
     get(target, key) {
       if (typeof key !== "string") return undefined;
       if (key === "canvas") return undefined;
+      if (key === "fillText") return (text: string, x: number, y: number) => log.texts.push({ text, x, y });
       if (key === "measureText") {
         return (text: string) => {
           const font = typeof target.font === "string" ? target.font : "";
@@ -1097,6 +1101,19 @@ describe("the timeline on a phone", () => {
     expect(plotWidthFor(size.width)).toBeGreaterThanOrEqual(270);
   });
 
+  it("names the client lane's role, app, under its name (J12)", () => {
+    const s = STORIES.find((x) => x.id === "clean");
+    if (s === undefined) throw new Error("no clean story");
+    const l = load(s);
+    const { r } = draw(l, s, size, opening(l, size), at(l, l.events[0] ?? 0, false));
+    const texts = drawnBy(r).texts;
+    const client = texts.find((t) => t.text === "client");
+    const role = texts.find((t) => t.text === "app");
+    expect(client).toBeDefined();
+    expect(role?.x).toBe(client?.x);
+    expect((role?.y ?? 0) - (client?.y ?? 0)).toBeGreaterThan(8);
+  });
+
   // H6. Round 6 (E4) checked the timeout story alone, and counted its arrows (labels and unlabelled, at most 3) from
   // the renderer's stats: the "+N unlabelled" note also counts the state chips owed and left out, which the stats
   // do not, so the clean payment's phone view read "+8 unlabelled" with the test green. This counts what the notes
@@ -1226,13 +1243,17 @@ describe("a message that leaves the window", () => {
 
 describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
   const l = load(s);
-  it.each(SIZES)("draws the selected payment as in focus mode and the others 1 px, at most 35% opaque, in one hue, at $name px", (size) => {
+  it.each(SIZES)("draws the selected payment as in focus mode and the others 1 px, 40% opaque, in one hue, with a note that counts them, at $name px (J6)", (size) => {
     let checked = 0;
-    for (const { v, seq, all } of views(l, size)) {
+    for (const { v, seq, all, where } of views(l, size)) {
       if (!all) continue;
       const mine = draw(l, s, size, v, at(l, seq, true)).r;
       const strokes = new Map(mine.strokes);
       const background = mine.backgroundStroke;
+      // "+N messages of M other payments", in that form at every width (design review 10, J6), read before the focus
+      // frame: shortened to "+N of M other payments" where the row has no room for it, never to "of others".
+      const notes = mine.texts.filter((t) => /^\+\d+ /.test(t.text) && / other| of /.test(t.text) && !t.text.includes("unlabelled"));
+      for (const t of notes) expect(t.text, where).toMatch(/^\+\d+ (messages? )?of (\d+ other payments?|other traffic)$/);
       const focus = draw(l, s, size, v, at(l, seq, false)).r;
       for (const [send, st] of focus.strokes) {
         const other = strokes.get(send);
@@ -1240,9 +1261,11 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
         expect(other, `message ${String(send)} at event ${String(seq)}`).toEqual(st);
       }
       if (background !== null) {
-        expect(background.width).toBeLessThanOrEqual(1);
-        expect(background.alpha).toBeLessThanOrEqual(0.35);
+        expect(background.width).toBe(1);
+        expect(background.alpha).toBe(0.4);
         expect(background.color).toBe(palette.textDim);
+        // At the opening, at every width, the note is there.
+        if (seq === 0) expect(notes.length, `the other payments' note ${where}`).toBe(1);
         checked++;
       }
     }
@@ -1326,8 +1349,9 @@ describe("the caught bug's freeze-frame", () => {
 
   it.each(SIZES)("labels every arrow of its chain, and only its chain, by the layout rules, at $name px", (size) => {
     const { fv, r, stats, v: st } = frozen(size);
-    // On a phone the chain's late Credit and CreditCancel find no room in the 50 px segments of their sends, which
-    // they keep to (design review 9, H3): they are named in the "+N unlabelled" note (docs/STATUS.md, known issues).
+    // On a phone one of the chain's replies may find no room in the 126 px segment of its send, which it keeps to
+    // (design review 9, H3): it is named in the "+N unlabelled" note (docs/STATUS.md, known issues). The chain's
+    // arrows go first, in causal order, so the bug's own CreditCancel is labelled at every size (design review 10, J5).
     const phone = size.width <= NARROW_CANVAS;
     const named = r.unlabelledNotes.flatMap((n) => n.names);
     const out = (send: number) => phone && named.some((n) => n === msgName(l.d.msg(send)) || n.startsWith(`${msgName(l.d.msg(send))} `) || n.startsWith(`${msgName(l.d.msg(send))},`));
@@ -1337,7 +1361,10 @@ describe("the caught bug's freeze-frame", () => {
     // Every message of the chain is labelled.
     const flights = [...l.model.flightsOf(s.focusTxn)].filter((i) => chain.has(l.model.flightSend[i] ?? 0) && chain.has(l.model.flightEnd[i] ?? 0));
     const left = flights.filter((i) => out(l.model.flightSend[i] ?? 0)).length;
-    expect(left, named.join(", ")).toBeLessThanOrEqual(phone ? 2 : 0);
+    expect(left, named.join(", ")).toBeLessThanOrEqual(phone ? 1 : 0);
+    const cancel = flights.map((i) => l.model.flightSend[i] ?? 0).find((q) => msgName(l.d.msg(q)) === "CreditCancel");
+    expect(cancel, "the chain's CreditCancel").toBeDefined();
+    expect(r.texts.some((t) => t.flight === cancel && t.text.startsWith("CreditCancel")), `CreditCancel labelled: ${named.join(", ")}`).toBe(true);
     expect(stats.labels, r.texts.map((t) => t.text).join(" | ")).toBe(flights.length - left);
     expect(stats.unlabelled).toBe(left);
   });

@@ -266,8 +266,9 @@ docs and web) reported 47 findings. Fixed:
   parts depend on each other, and split commits failed the web tests.
 - Timeline labelling (design review 7, F4). The layout tests open every
   story at each of its events, and play it, in both traffic modes, at the
-  canvas sizes the app measures (890x302, 890x270, 964x398, 964x386, and
-  338x318 on a phone), measuring text as Chromium draws it (7 px a
+  canvas sizes the app lays out (890x302, 890x270, 964x374, 964x342, and
+  338x318 on a phone; web/src/engine/timeline/canvasSizes.ts, which the
+  e2e captures check), measuring text as Chromium draws it (7 px a
   character at 11 px). The clean payment, the timeout story, and the bug
   story meet F4's limits there. Two do not: the already-credited payment
   leaves one arrow unlabelled at some events on desktop (ReserveReply at
@@ -299,8 +300,8 @@ docs and web) reported 47 findings. Fixed:
   and size, and hold the counts reached (H1_MISSES in
   stories.layout.test.ts): on a phone (338 px) the timeout story misses at
   650 steps, the bug story at 315, already-credited at 104 and the clean
-  payment at 4; at 1366 px the timeout story at 92 (88 on a first visit),
-  already-credited at 36 (16), the bug story at 20; at 1440 px the timeout
+  payment at 4; at 1366 px the timeout story at 88 (88 on a first visit),
+  already-credited at 16 (16), the bug story at 20; at 1440 px the timeout
   story at 32 and already-credited at 4. The note row of a phone holds
   about two whole notes.
 - Phone steps (design review 9, H6). The clean payment meets the limit of
@@ -312,11 +313,33 @@ docs and web) reported 47 findings. Fixed:
 - Since labels keep to their arrows' spans (H2), the clean payment leaves
   up to two arrows unlabelled at 1366 px at its last steps, and a phone
   shows two of four state chips in the renderer's edge test.
-- In a phone's freeze-frame the late Credit and the CreditCancel may find
-  no room in the 50 px segments of their sends, which they keep to (H3);
-  they are named in the "+N unlabelled" note.
-- The freeze card fits a 1366x768 screen on a first visit with about 8 px
-  to spare; a longer explanation brings back its fade. The e2e test of the
+- In a phone's freeze-frame the chain's arrows are labelled first, in
+  causal order, so CreditCancel is always named (design review 10, J5);
+  DebitVoid finds no room in the 126 px segment of its send, which it keeps
+  to (H3), and is named in the "+1 unlabelled" note.
+- Window placement (design review 10, J1). At a node's restart and the step
+  after it, a busy payment's window reaches back over the outage to the
+  commit before the crash, so the node-down band is in view at every
+  restart, and on a phone the crash mark too. Placing every window so the
+  step sits at 35% to 75% of the plot cut more of the payment's messages
+  and raised the H1 misses by up to 270 views (timeout story, phone), so it
+  is not done; the tests count the views opened with the step outside that
+  range (J1_MISSES in stories.layout.test.ts): on a phone the timeout story
+  72, the bug story 102, already-credited 88, recovery 40, clean 20; at
+  1366 px timeout 110, already-credited 104, bug 124; at 1440 px timeout
+  108, already-credited 108, bug 120. The bug story's bank is down for
+  1.7 s of its retries, more than two plots of labels, so its restart
+  shows the band without the crash mark (counted there too).
+- Edge notes and folds (design review 10, J3) are not changed: keeping a
+  cut arrow's note on the half of the note row at its edge left notes out
+  in the timeout and bug stories (H1 misses up at 1366 and 1440 px), and an
+  arrow with an edge note still has its inline label.
+- Arrowheads (design review 10, J2): labels, chips and badges keep off an
+  arrow's last 12 px. The recovery story at 1366 px keeps its limit of two
+  unlabelled arrows at its last steps because a label may sit right of an
+  end's dot.
+- The freeze card fits a 1366x768 screen on a first visit; a longer
+  explanation brings back its fade. The e2e test of the
   whole card fails if it does.
 - Lighthouse and API latency are measured on a shared machine whose load
   (5 to 40 from unrelated jobs) moves both by more than the margins; each
