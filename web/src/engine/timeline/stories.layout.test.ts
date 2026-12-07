@@ -108,8 +108,11 @@ interface DrawnShape {
  */
 class DrawLog {
   shapes: DrawnShape[] = [];
+  /** The text filled, where. */
+  texts: { text: string; x: number; y: number }[] = [];
   reset(): void {
     this.shapes = [];
+    this.texts = [];
   }
 }
 
@@ -193,6 +196,7 @@ function recordingContext(log: DrawLog): CanvasRenderingContext2D {
     get(target, key) {
       if (typeof key !== "string") return undefined;
       if (key === "canvas") return undefined;
+      if (key === "fillText") return (text: string, x: number, y: number) => log.texts.push({ text, x, y });
       if (key === "measureText") {
         return (text: string) => {
           const font = typeof target.font === "string" ? target.font : "";
@@ -1095,6 +1099,19 @@ describe("the timeline on a phone", () => {
   it("keeps 270 px of a 338 px canvas for the plot beside the lanes' names and roles (G1)", () => {
     expect(size.width).toBe(338);
     expect(plotWidthFor(size.width)).toBeGreaterThanOrEqual(270);
+  });
+
+  it("names the client lane's role, app, under its name (J12)", () => {
+    const s = STORIES.find((x) => x.id === "clean");
+    if (s === undefined) throw new Error("no clean story");
+    const l = load(s);
+    const { r } = draw(l, s, size, opening(l, size), at(l, l.events[0] ?? 0, false));
+    const texts = drawnBy(r).texts;
+    const client = texts.find((t) => t.text === "client");
+    const role = texts.find((t) => t.text === "app");
+    expect(client).toBeDefined();
+    expect(role?.x).toBe(client?.x);
+    expect((role?.y ?? 0) - (client?.y ?? 0)).toBeGreaterThan(8);
   });
 
   // H6. Round 6 (E4) checked the timeout story alone, and counted its arrows (labels and unlabelled, at most 3) from

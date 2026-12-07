@@ -1186,7 +1186,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     };
     // A thin row (a freeze-frame's lane without a chain event) has room for the name alone.
     const thin = (lane: number) => this.laneH(g, lane) < 30;
-    name(this.laneY(g, -1), p.textDim, "client", thin(-1) ? "" : "payer app", thin(-1) ? 14 : 20);
+    // The client's lane is NARROW_CLIENT_H tall, room for its role under its name: "app" (design review 10, J12).
+    const thinClient = this.laneH(g, -1) < NARROW_CLIENT_H;
+    name(this.laneY(g, -1), p.textDim, "client", thinClient ? "" : "payer app", thinClient ? 14 : 20);
     v.lanes.forEach((lane, i) => {
       name(this.laneY(g, i), laneColor(p, lane), lane.label, thin(i) ? "" : lane.role, thin(i) ? 14 : 24);
     });
