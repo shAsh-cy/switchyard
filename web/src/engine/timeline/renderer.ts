@@ -2061,7 +2061,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     let wanted = o.mode === "chain" ? shown.filter((a) => a.onChain) : shown;
     if (o.mode === "near" && !everyMode) wanted = wanted.sort((a, b) => dist(a) - dist(b) || a.send - b.send).slice(0, NEAR_ARROWS);
     wanted = collapseRepeats(wanted, (a) => this.visibleMid(a, g), dist).filter(only);
-    wanted.sort((a, b) => Number(b.onChain) - Number(a.onChain) || dist(a) - dist(b) || a.send - b.send);
+    // In a freeze-frame, the chain's arrows in causal order, not by distance from the violation: the bug's own message
+    // before the later replies (design review 10, J5).
+    const order = (a: ArrowLabel) => (v.steps === null ? dist(a) : a.send);
+    wanted.sort((a, b) => Number(b.onChain) - Number(a.onChain) || order(a) - order(b) || a.send - b.send);
     const texts: PlacedText[] = [];
     let labels = 0;
     let unlabelled = 0;
@@ -2098,7 +2101,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    */
   private priorityArrows(v: TimelineViewState, arrows: readonly ArrowLabel[]): Set<number> {
     const out = new Set<number>();
-    if (v.selectedTxn === null || v.steps !== null) return out;
+    // In a freeze-frame, the causal chain's arrows win the label budget, before every chip and timer: the message
+    // the bug turns on (the M05 story's CreditCancel) is always named (design review 10, J5).
+    if (v.steps !== null) return new Set(arrows.filter((a) => a.onChain).map((a) => a.send));
+    if (v.selectedTxn === null) return out;
     const step = v.narrated ?? null;
     for (const a of arrows) {
       const flying = a.send <= v.position && v.position < a.end;

@@ -1349,8 +1349,9 @@ describe("the caught bug's freeze-frame", () => {
 
   it.each(SIZES)("labels every arrow of its chain, and only its chain, by the layout rules, at $name px", (size) => {
     const { fv, r, stats, v: st } = frozen(size);
-    // On a phone the chain's late Credit and CreditCancel find no room in the 50 px segments of their sends, which
-    // they keep to (design review 9, H3): they are named in the "+N unlabelled" note (docs/STATUS.md, known issues).
+    // On a phone one of the chain's replies may find no room in the 126 px segment of its send, which it keeps to
+    // (design review 9, H3): it is named in the "+N unlabelled" note (docs/STATUS.md, known issues). The chain's
+    // arrows go first, in causal order, so the bug's own CreditCancel is labelled at every size (design review 10, J5).
     const phone = size.width <= NARROW_CANVAS;
     const named = r.unlabelledNotes.flatMap((n) => n.names);
     const out = (send: number) => phone && named.some((n) => n === msgName(l.d.msg(send)) || n.startsWith(`${msgName(l.d.msg(send))} `) || n.startsWith(`${msgName(l.d.msg(send))},`));
@@ -1360,7 +1361,10 @@ describe("the caught bug's freeze-frame", () => {
     // Every message of the chain is labelled.
     const flights = [...l.model.flightsOf(s.focusTxn)].filter((i) => chain.has(l.model.flightSend[i] ?? 0) && chain.has(l.model.flightEnd[i] ?? 0));
     const left = flights.filter((i) => out(l.model.flightSend[i] ?? 0)).length;
-    expect(left, named.join(", ")).toBeLessThanOrEqual(phone ? 2 : 0);
+    expect(left, named.join(", ")).toBeLessThanOrEqual(phone ? 1 : 0);
+    const cancel = flights.map((i) => l.model.flightSend[i] ?? 0).find((q) => msgName(l.d.msg(q)) === "CreditCancel");
+    expect(cancel, "the chain's CreditCancel").toBeDefined();
+    expect(r.texts.some((t) => t.flight === cancel && t.text.startsWith("CreditCancel")), `CreditCancel labelled: ${named.join(", ")}`).toBe(true);
     expect(stats.labels, r.texts.map((t) => t.text).join(" | ")).toBe(flights.length - left);
     expect(stats.unlabelled).toBe(left);
   });
