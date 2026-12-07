@@ -1,4 +1,5 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { CANVAS_SIZES } from "../src/engine/timeline/canvasSizes.ts";
 
 /** Screenshots go here, named view-state-width-theme.png. */
 export const SHOTS = "test-results/screenshots";
@@ -48,6 +49,20 @@ export async function captureAll(page: Page, view: string, state: string, settle
   }
   await setTheme(page, "dark");
   await page.setViewportSize(SIZES[0]);
+}
+
+/**
+ * The recorder's timeline canvas, where one is shown, is one of the sizes the layout tests draw (CANVAS_SIZES), so a
+ * state a reviewer captures is a state the tests check (design review 10).
+ */
+export async function expectKnownCanvas(page: Page, screen: number, where: string): Promise<void> {
+  const size = await page.evaluate(() => {
+    const c = document.querySelector("canvas[role=img]");
+    return c === null ? null : `${String(c.clientWidth)}x${String(c.clientHeight)}`;
+  });
+  if (size === null) return;
+  const known = CANVAS_SIZES.filter((s) => s.screen.width === screen).map((s) => `${String(s.width)}x${String(s.height)}`);
+  expect(known, `the timeline canvas at ${where}`).toContain(size);
 }
 
 /** Console errors and uncaught exceptions of a page, for asserting there are none. */

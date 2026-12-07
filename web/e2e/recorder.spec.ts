@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
-import { parkPointer } from "./screens.ts";
+import { expectKnownCanvas, parkPointer } from "./screens.ts";
 
 const SHOTS = "test-results/screenshots";
 const sizes = [
@@ -298,6 +298,7 @@ test("captures every view at desktop and mobile sizes", async ({ page }) => {
       await page.goto(v.url);
       await page.waitForLoadState("networkidle");
       await parkPointer(page);
+      if (v.name === "recorder" || v.name === "freeze-frame") await expectKnownCanvas(page, size.width, `${v.name}-${size.name}`);
       await page.screenshot({ path: `${SHOTS}/${v.name}-${size.name}.png`, fullPage: true });
     }
     await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`);
@@ -324,6 +325,7 @@ test("captures the recorder states at three widths in both themes", async ({ pag
   const shot = async (name: string, width: number, theme: string) => {
     await parkPointer(page);
     await page.waitForTimeout(400);
+    await expectKnownCanvas(page, width, `recorder-${name}-${String(width)}-${theme}`);
     await page.screenshot({ path: `${SHOTS}/recorder-${name}-${width}-${theme}.png` });
   };
   for (const theme of ["dark", "light"]) {
@@ -482,6 +484,7 @@ test("captures the recovery story's node-down band", async ({ page }) => {
     await expect(page.getByTestId("caption")).not.toBeEmpty();
     await parkPointer(page);
     await page.waitForTimeout(400);
+    await expectKnownCanvas(page, width, `recorder-recovery-${String(width)}-${theme}`);
     await page.screenshot({ path: `${SHOTS}/recorder-recovery-${String(width)}-${theme}.png` });
   }
 });
