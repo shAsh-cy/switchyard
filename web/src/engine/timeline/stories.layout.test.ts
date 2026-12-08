@@ -349,6 +349,11 @@ const palette: TimelinePalette = {
  * heights no test drew (964x378, 964x366, 964x346), and their defects passed the rules here.
  */
 const SIZES = CANVAS_SIZES;
+// A sweep test draws every view a reader reaches in one story at one size (hundreds of renders, each checked
+// against every layout rule), so it is large by design. Alone it takes 0.2 to 1.8 s with or without coverage
+// (load about 2); as the first sweep of its file in the full coverage run, beside the other test workers on
+// 6 cores, one took 11 s. The limit covers that; what the sweep checks is unchanged.
+const SWEEP_TIMEOUT_MS = 30_000;
 type Size = (typeof SIZES)[number];
 /**
  * The 1366 px canvas as earlier rounds measured it, 300 px high (the page now gives it 270 px). Tests written
@@ -918,7 +923,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(budget);
     // J1, at most the views measured without a placement (J1_MISSES); none in the recovery story on a phone.
     expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(J1_MISSES[`${s.id} ${size.name}`] ?? 0);
-  });
+  }, SWEEP_TIMEOUT_MS);
 });
 
 /**
@@ -1150,7 +1155,7 @@ describe("the timeline on a phone", () => {
     }
     // None in the clean payment; in the others, at most the steps measured without room (H6_MISSES).
     expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(s.id === "clean" ? 0 : (H6_MISSES[s.id] ?? 0));
-  });
+  }, SWEEP_TIMEOUT_MS);
 
   it.each(STORIES.filter((x) => x.id === "timeout" || x.recorded.violation !== null))("opens the $id story's busy payment on a window around the playhead (F5)", (s) => {
     const l = load(s);
