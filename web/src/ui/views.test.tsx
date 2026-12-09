@@ -300,9 +300,12 @@ describe("views", () => {
     }
     const warned = render(<HuntView preset={missed.id} />);
     expect(warned.querySelector("[data-testid='hunt-undetected']")?.textContent).toContain(`No invariant caught ${missed.id} in ${String(missed.searches)} measured searches`);
+    // The button says how far such a hunt runs (design review 11, finding 23).
+    expect(warned.querySelector("[data-testid='hunt']")?.textContent).toBe("Hunt (runs to 200,000 seeds)");
     warned.remove();
     const quiet = render(<HuntView preset={caught.id} />);
     expect(quiet.querySelector("[data-testid='hunt-undetected']")).toBeNull();
+    expect(quiet.querySelector("[data-testid='hunt']")?.textContent).toBe("Hunt");
   });
 
   it("marks every undetected mutation as not detected wherever a view lists it, from the table alone", () => {
