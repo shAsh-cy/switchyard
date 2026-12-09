@@ -79,6 +79,12 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   await expect(page.getByTestId("amount-error")).toHaveText("Amount must be 0.01 to 100,000,000.00 INR.");
   await expect(page.getByLabel("Amount (INR)")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Amount (INR)")).toHaveAttribute("aria-describedby", /\bamount-error\b/);
+  // The demo sends it anyway to show the server's 422, and the button says so (design review 11, K9).
+  await expect(page.getByTestId("send-payment")).toHaveText("Send anyway (the server will refuse it)");
+  await expect(page.getByTestId("send-payment")).toBeEnabled();
+  // Leaving the field groups the amount as the help and the error write it.
+  await page.getByLabel("Amount (INR)").blur();
+  await expect(page.getByLabel("Amount (INR)")).toHaveValue("999,999,999.00");
   await page.getByTestId("send-payment").click();
   const error = page.getByTestId("sandbox-error");
   await expect(error).toHaveAttribute("data-kind", "validation", { timeout: 15_000 });

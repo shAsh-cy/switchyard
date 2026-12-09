@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, amountError, curlLog, defaultPayee, formatOffset, formatOffsets, parseAmount, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { accountOption, amountError, curlLog, defaultPayee, formatAmountField, formatOffset, formatOffsets, parseAmount, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -223,5 +223,18 @@ describe("amountError", () => {
     expect(amountError(parseAmount("999999999.00"))).toBe(message);
     expect(amountError(parseAmount("0"))).toBe(message);
     expect(amountError(parseAmount("abc"))).toBe(message);
+  });
+
+  it("takes the amount grouped as the help writes it, and groups it when the reader leaves the field (design review 11, K9)", () => {
+    expect(parseAmount("100,000,000.00")).toBe(10_000_000_000);
+    expect(parseAmount("999,999,999.00")).toBe(99_999_999_900);
+    expect(parseAmount("1,000")).toBe(100_000);
+    expect(parseAmount("10,00,000.00")).toBeNull();
+    expect(parseAmount("1,0000")).toBeNull();
+    expect(formatAmountField("999999999.00")).toBe("999,999,999.00");
+    expect(formatAmountField("500")).toBe("500.00");
+    expect(formatAmountField(" 0.5 ")).toBe("0.50");
+    expect(formatAmountField("abc")).toBe("abc");
+    expect(amountError(parseAmount(formatAmountField("999999999.00")))).toBe("Amount must be 0.01 to 100,000,000.00 INR.");
   });
 });
