@@ -1,7 +1,7 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { SCENARIOS, curlDisplay, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
-import { accountLabel, accountOption, amountError, curlLog, defaultPayee, parseAmount, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
+import { accountLabel, accountOption, amountError, curlLog, defaultPayee, formatAmountField, parseAmount, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
 import { isSoftError, kindOf, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
@@ -338,6 +338,8 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
             inputMode="decimal"
             value={amount}
             onChange={(e) => { setAmount(e.target.value); }}
+            // Grouped as the help and the error write amounts, once the reader leaves the field (design review 11, K9).
+            onBlur={() => { setAmount(formatAmountField(amount)); }}
             aria-describedby={invalid === null ? "amount-help" : "amount-error amount-help"}
             aria-invalid={invalid !== null}
           />
@@ -351,7 +353,8 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
         <p id="scenario-help" className="text-sm text-muted sm:col-span-2">{scenarioHelp[scenario]}</p>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || busy !== null} data-testid="send-payment">
-            {busy === "paying" || busy === "polling" ? "Sending" : "Send"}
+            {/* The demo sends an amount the server refuses on purpose, to show its 422; the button says so (design review 11, K9). */}
+            {busy === "paying" || busy === "polling" ? "Sending" : invalid === null || paise === null || paise < 1 ? "Send" : "Send anyway (the server will refuse it)"}
           </Button>
         </div>
         <p id="amount-help" className="text-sm text-muted sm:col-span-2" data-testid="amount-help">
@@ -365,7 +368,7 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
             onClick={() => {
               if (payerAccount === undefined) return;
               // One rupee more than the payer has, so the payer bank declines the reserve.
-              setAmount(formatPaise(BigInt(payerAccount.available) + 100n).replaceAll(",", ""));
+              setAmount(formatPaise(BigInt(payerAccount.available) + 100n));
               setScenario("none");
             }}
             data-testid="overdraw"

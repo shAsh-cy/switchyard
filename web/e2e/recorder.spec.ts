@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
-import { expectKnownCanvas, parkPointer } from "./screens.ts";
+import { expectBadgesClear, expectKnownCanvas, parkPointer } from "./screens.ts";
 
 const SHOTS = "test-results/screenshots";
 const sizes = [
@@ -376,6 +376,8 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       // On a phone the violation is named above the timeline, before the card further down.
       if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
       await shot("freeze-frame", width, theme);
+      // The badges as the browser drew them, at this canvas, in this theme (design review 11, K4).
+      await expectBadgesClear(page, `freeze-frame ${String(width)} ${theme}`);
 
       const first = card.getByTestId("violation-step-1");
       const label = (await first.getAttribute("aria-label")) ?? "";
@@ -431,6 +433,59 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
         expect((meter?.y ?? 0) + (meter?.height ?? 0), `${where}: the meter whole inside the panel`).toBeLessThanOrEqual((shown?.y ?? 0) + (shown?.height ?? 0) + 0.5);
       }
       await context.close();
+    }
+  }
+});
+
+test("the inspector shows the payer, the payee, and the other accounts' button, or fades where it is cut", async ({ page }) => {
+  // Design review 11 (K6): capped beside the timeline, the ledger cut its payee row and the button under it, with
+  // nothing to say there was more.
+  const clean = story("clean");
+  const timeout = story("timeout");
+  const bug = story("bug");
+  const urls = [
+    `/?simulate=wasm-failure&seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`,
+    `/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`,
+    `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.78)}&txn=${timeout.focusTxn}`,
+    `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`,
+  ];
+  await page.addInitScript(() => {
+    localStorage.setItem("switchyard.firstRun", "done");
+  });
+  for (const size of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    for (const url of urls) {
+      await page.goto(url);
+      await expect(page.getByTestId("payment-ledger").first()).toBeVisible({ timeout: 20_000 });
+      const where = `${String(size.width)} px, ${url}`;
+      const found = await page.evaluate(() => {
+        const out: { what: string; bottom: number; top: number; limit: number; start: number; more: boolean }[] = [];
+        for (const scroll of document.querySelectorAll("[data-testid='inspector-scroll']")) {
+          const body = scroll.querySelector(".ui-scroll-fade-body");
+          const ledger = scroll.querySelector("[data-testid='payment-ledger']");
+          if (body === null || ledger === null) continue;
+          const b = body.getBoundingClientRect();
+          const cue = scroll.querySelector<HTMLElement>("[data-testid='more-below']");
+          const more = cue !== null && !cue.hidden;
+          const rows = [...ledger.querySelectorAll("tbody tr")];
+          const items: [string, Element | undefined][] = [
+            ["the payer's row", rows.find((r) => /\bpayer\b/.test(r.textContent))],
+            ["the payee's row", rows.find((r) => /\bpayee\b/.test(r.textContent))],
+            ["the other accounts' button", scroll.querySelector("[aria-controls='other-accounts']") ?? undefined],
+          ];
+          for (const [what, el] of items) {
+            const r = el?.getBoundingClientRect();
+            // Under the cue the fade covers its last 40 px.
+            out.push({ what, top: r?.top ?? Number.NaN, bottom: r?.bottom ?? Number.NaN, start: b.top, limit: b.bottom - (more ? 40 : 0), more });
+          }
+        }
+        return out;
+      });
+      expect(found.length, where).toBeGreaterThan(0);
+      for (const f of found) {
+        expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
+        expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);
+      }
     }
   }
 });

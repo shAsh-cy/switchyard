@@ -29,7 +29,7 @@ export function inFlightText(open: number): string {
 }
 
 /** The conservation lines that must be zero once every payment is terminal (I7), as the ledger names them. */
-export const DRIFT_LINE = "Customer money + holds − initial";
+export const DRIFT_LINE = "Customer + holds − initial";
 export const GAP_LINE = "Payables + receivables";
 
 /**

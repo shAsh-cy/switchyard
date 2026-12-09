@@ -23,7 +23,11 @@ function port(name: string): number {
 }
 
 const HOST = "127.0.0.1";
-/** The app, as deployed: a production build served by `vite preview`. */
+/**
+ * The app as deployed, a production build served by `vite preview`, with one difference: VITE_LAYOUT_PROBE=1 lets the
+ * tests read what the timeline drew (Timeline.tsx). It goes to its own directory, so web/dist, which the size budget
+ * checks for the probe, stays a production build.
+ */
 const PORT = port("E2E_PORT");
 /** A second build of the app, with VITE_API_URL pointing at the local sandbox server. */
 const SANDBOX_PORT = port("E2E_SANDBOX_PORT");
@@ -33,7 +37,7 @@ const API_PORT = port("E2E_API_PORT");
 /** The environment without inherited Switchyard settings, so the server always uses memory storage. */
 function env(extra: Record<string, string>): Record<string, string> {
   const base = Object.fromEntries(
-    Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !e[0].startsWith("SWITCHYARD_") && e[0] !== "VITE_API_URL"),
+    Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined && !e[0].startsWith("SWITCHYARD_") && e[0] !== "VITE_API_URL" && e[0] !== "VITE_LAYOUT_PROBE"),
   );
   return { ...base, ...extra };
 }
@@ -70,9 +74,9 @@ export default defineConfig({
     {
       ...server,
       name: "app",
-      command: `npm run build && npx vite preview --host ${HOST} --port ${String(PORT)} --strictPort`,
+      command: `npx tsc -b && npx vite build --outDir test-results/dist-app --emptyOutDir --bypass-lock && npx vite preview --outDir test-results/dist-app --host ${HOST} --port ${String(PORT)} --strictPort --bypass-lock`,
       url: `http://${HOST}:${String(PORT)}`,
-      env: env({}),
+      env: env({ VITE_LAYOUT_PROBE: "1" }),
       timeout: 120_000,
     },
     {

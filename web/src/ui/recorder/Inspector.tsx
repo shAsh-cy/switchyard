@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { stepAt } from "../../engine/narration/position.ts";
-import { Card, Tabs, type TabItem } from "../components/index.ts";
+import { Card, ScrollFade, Tabs, type TabItem } from "../components/index.ts";
 import { LedgerTab } from "./LedgerTab.tsx";
 import { TransactionTab } from "./TransactionTab.tsx";
 import { EventTab } from "./EventTab.tsx";
@@ -67,9 +67,9 @@ export function Inspector(props: InspectorProps) {
   useEffect(() => {
     const el = box.current;
     if (!foldable || below || el === null) return;
-    const panel = el.querySelector<HTMLElement>("[role='tabpanel']");
+    const body = el.querySelector<HTMLElement>("[role='tabpanel'] .ui-scroll-fade-body");
     // The card's height with its panel unscrolled: the ledger, whose meter must show whole, sets the measure.
-    if (panel !== null && tab === "ledger") setNeed(el.scrollHeight - panel.clientHeight + panel.scrollHeight);
+    if (body !== null && tab === "ledger") setNeed(el.scrollHeight - body.clientHeight + body.scrollHeight);
   }, [foldable, below, tab, room, props.seq]);
   const onBelow = props.onBelow;
   useEffect(() => {
@@ -79,14 +79,18 @@ export function Inspector(props: InspectorProps) {
 
   const card = (
     <Card pad="none" id={props.id} className={`flex flex-col ${size}`} aria-label="Inspector">
-      <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="min-h-0 flex-1 overflow-auto p-4">
+      {/* Capped beside the timeline, the panel scrolls with its bottom edge faded and a "More below" cue, so rows
+          past the edge never read as the end of the ledger (design review 11, K6). */}
+      <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="flex min-h-0 flex-1 flex-col">
         {(t) => (
-          <>
+          <ScrollFade className="min-h-0 flex-1" data-testid="inspector-scroll">
+            <div className="p-4">
             {t === "ledger" && <LedgerTab run={props.run} state={state} seq={props.seq} selectedTxn={props.selectedTxn} step={props.storySteps === undefined || props.storySteps.length === 0 ? null : stepAt(props.storySteps, props.seq)} />}
             {t === "transaction" && <TransactionTab run={props.run} state={state} txn={props.selectedTxn} />}
             {t === "event" && <EventTab session={props.session} run={props.run} seq={props.seq} chainOn={props.chainOn} />}
             {t === "invariants" && <InvariantsTab run={props.run} state={state} />}
-          </>
+            </div>
+          </ScrollFade>
         )}
       </Tabs>
     </Card>

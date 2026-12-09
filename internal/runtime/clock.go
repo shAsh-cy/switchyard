@@ -26,6 +26,32 @@ func (SystemTime) Now() time.Time { return time.Now() }
 // AfterFunc schedules f with time.AfterFunc.
 func (SystemTime) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
 
+// SteadyTime is a Timebase whose Now advances with the monotonic clock
+// from the wall-clock time it was started at, so a jump of the system's
+// wall clock (an NTP step, a virtual machine resynchronising after the
+// host slept) never moves the times the process reports. A payment whose
+// credit deadline fired 2 s after its reserve reads 2 s apart, not the
+// size of a clock step between them (design review 11, finding 1).
+type SteadyTime struct {
+	base  time.Time
+	since func(time.Time) time.Duration
+}
+
+// NewSteadyTime starts a SteadyTime at the current wall-clock time.
+func NewSteadyTime() *SteadyTime { return NewSteadyTimeFrom(time.Now(), time.Since) }
+
+// NewSteadyTimeFrom starts a SteadyTime at base, reading elapsed time with
+// since (time.Since in production, which uses base's monotonic reading).
+func NewSteadyTimeFrom(base time.Time, since func(time.Time) time.Duration) *SteadyTime {
+	return &SteadyTime{base: base, since: since}
+}
+
+// Now returns the start time plus the monotonic time elapsed since.
+func (s *SteadyTime) Now() time.Time { return s.base.Add(s.since(s.base)) }
+
+// AfterFunc schedules f with time.AfterFunc, which runs on the monotonic clock.
+func (*SteadyTime) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
+
 // CoreTime converts a wall-clock time to a core.Time in Unix nanoseconds.
 func CoreTime(t time.Time) core.Time { return core.Time(t.UnixNano()) }
 

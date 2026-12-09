@@ -52,7 +52,10 @@ import { CANVAS_SIZES } from "./canvasSizes.ts";
 //  7. The ruler keeps at least three labelled ticks, none repeated.
 //  8. Step badges keep 2 px clear of each other and of the violation's
 //     diamond (measured from its outline), which is drawn over them; a badge
-//     set apart from its event has a leader at most 16 px long.
+//     set apart from its event has a leader at most 16 px long. As drawn (design
+//     review 11, K4), a badge keeps 4 px from the focus ring around the
+//     violation, from the playhead's and the violation's lines, and from every
+//     clock but its own event's; the e2e tests check the same in the browser.
 //  9. The playhead's line, its time label, and the dots of the messages in
 //     flight read one time through one axis: the line is at the x of the time
 //     its label reads, the current event's own, and each dot lies on its
@@ -309,20 +312,57 @@ function toSegment(c: Pt, p: Pt, q: Pt): number {
  */
 const BADGE_CLEAR_PX = 4;
 
+/** The clocks on the canvas (a timer's, a delayed message's): stroked circles of 5 px, with their stroke's half-width. */
+function drawnClocks(log: DrawLog): { x: number; y: number; r: number }[] {
+  return log.shapes.filter((s) => s.op === "stroke" && s.alpha >= 0.5).flatMap((s) => s.arcs.filter((a) => a.r === 5).map((a) => ({ x: a.x, y: a.y, r: a.r + s.width / 2 })));
+}
+
+/** The violation's diamonds on the canvas, with the ring of the focused event around one where it is drawn. */
+function drawnViolations(log: DrawLog): { x: number; y: number; ring: number }[] {
+  const rings = log.shapes.filter((s) => s.op === "stroke" && s.style === palette.highlight).flatMap((s) => s.arcs.filter((a) => a.r === 9).map((a) => ({ ...a, outer: a.r + s.width / 2 })));
+  return log.shapes
+    .filter((s) => s.op === "fill" && s.style === palette.violation && s.arcs.length === 0 && s.runs.length === 1 && s.runs[0]?.length === 5)
+    .map((s) => boundsOf(s.runs.flat()))
+    .map((b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))
+    .map((c) => ({ ...c, ring: rings.find((r) => Math.hypot(r.x - c.x, r.y - c.y) < 0.5)?.outer ?? 0 }));
+}
+
+/** The vertical lines the full height of the lanes: the playhead's and the violation's, with their half-widths. */
+function drawnPlayheadLines(log: DrawLog): { x: number; half: number }[] {
+  return log.shapes
+    .filter((s) => s.op === "stroke" && (s.style === palette.playhead || s.style === palette.violation))
+    .flatMap((s) => s.runs.filter((r) => r.length === 2 && r[0]?.x === r[1]?.x && r[0]?.y === RULER).map((r) => ({ x: r[0]?.x ?? 0, half: s.width / 2 })));
+}
+
 /**
  * Rules read from the canvas (design review 10, J2 and J5): step badges as drawn keep BADGE_CLEAR_PX apart and off
- * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead.
+ * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead. And (design
+ * review 11, K4): a badge keeps BADGE_CLEAR_PX from the playhead's line and the violation's, from the violation's
+ * diamond and the focus ring around it, and from every clock but the one of its own event, which it sits on.
  */
 function expectDrawnClear(log: DrawLog, where: string): void {
   const badges = drawnBadges(log);
   const heads = drawnHeads(log);
+  const clocks = drawnClocks(log);
+  const violations = drawnViolations(log);
+  const lines = drawnPlayheadLines(log);
   badges.forEach((p, i) => {
+    const at = `badge drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)}`;
     for (const q of badges.slice(i + 1)) {
       const gap = Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r;
       if (gap < BADGE_CLEAR_PX - 0.01) expect.fail(`badges drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)} and ${q.x.toFixed(0)},${q.y.toFixed(0)} ${gap.toFixed(1)} px apart ${where}`);
     }
     for (const h of heads) {
-      if (toSegment(p, h.tip, h.back) < p.r + h.half) expect.fail(`badge drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)} on the arrowhead at ${h.tip.x.toFixed(0)},${h.tip.y.toFixed(0)} ${where}`);
+      if (toSegment(p, h.tip, h.back) < p.r + h.half) expect.fail(`${at} on the arrowhead at ${h.tip.x.toFixed(0)},${h.tip.y.toFixed(0)} ${where}`);
+    }
+    for (const l of lines) if (Math.abs(p.x - l.x) < p.r + l.half + BADGE_CLEAR_PX - 0.01) expect.fail(`${at} on the playhead's or the violation's line at ${l.x.toFixed(1)} ${where}`);
+    for (const d of violations) {
+      const gap = Math.min(diamondDistance({ x: d.x, y: d.y, r: 9 }, p.x, p.y), Math.hypot(p.x - d.x, p.y - d.y) - d.ring) - p.r;
+      if (gap < BADGE_CLEAR_PX - 0.01) expect.fail(`${at} ${gap.toFixed(1)} px from the violation at ${d.x.toFixed(0)},${d.y.toFixed(0)} ${where}`);
+    }
+    for (const c of clocks) {
+      const dist = Math.hypot(p.x - c.x, p.y - c.y);
+      if (dist > 0.5 && dist - p.r - c.r < BADGE_CLEAR_PX - 0.01) expect.fail(`${at} ${(dist - p.r - c.r).toFixed(1)} px from the clock at ${c.x.toFixed(0)},${c.y.toFixed(0)} ${where}`);
     }
   });
   const dots = drawnDots(log);
@@ -686,7 +726,8 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
 }
 
 /** Every event of the payment is in view or counted by a note at the edge. */
-function expectAccounted(l: Loaded, v: View, stats: RenderStats, texts: readonly string[], where = "at the opening"): void {
+function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly { readonly text: string; readonly breakNote?: boolean }[], where = "at the opening"): void {
+  const texts = drawn.map((t) => t.text);
   const all = `${where}: ${texts.join(" | ")}`;
   const w = v.fit.window;
   const inView = l.events.filter((q) => v.u(l.model.timeOf(q)) >= v.vp.t0 && v.u(l.model.timeOf(q)) <= v.vp.t1 && (w === undefined || (q >= w.first && q <= w.last))).length;
@@ -697,10 +738,16 @@ function expectAccounted(l: Loaded, v: View, stats: RenderStats, texts: readonly
   // Every axis break in view says how much time it cuts, and how many of the payment's timers fire in it.
   const breaks = v.fit.warp.breaks.filter((b) => v.u(b.from) >= v.vp.t0 && v.u(b.from) <= v.vp.t1);
   // (Where the row has no room for the whole note, the span alone: the playhead's line beside the break.)
-  const notes = texts.filter((t) => / idle$|, \d+ timers?$|^[\d.]+ \S*s$/.test(t));
+  const notes = drawn.filter((t) => t.breakNote === true).map((t) => t.text);
   expect(notes.length, `break notes ${all}`).toBe(breaks.length);
   for (const b of breaks) {
     const n = l.events.filter((q) => l.d.kind(q) === EventKind.EvTimer && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
+    // A break that cuts a node's outage names it, never "idle" (design review 11, K3).
+    const down = l.model.crashes.find((c) => l.lanes.some((ln) => ln.nodes.includes(c.node)) && l.model.timeOf(c.start) < b.to && (c.end > l.model.length || l.model.timeOf(c.end) > b.from));
+    if (down !== undefined) {
+      expect(notes.some((t) => /^(\S+ )?down(, [\d.]+ \S*s)?(, \d+ timers?)?$/.test(t)), `the outage's break ${all}`).toBe(true);
+      continue;
+    }
     expect(notes.some((t) => /^[\d.]+ \S*s$/.test(t) || (n === 0 ? t.endsWith(" idle") : t.endsWith(`, ${String(n)} ${n === 1 ? "timer" : "timers"}`))), `${String(n)} timers ${all}`).toBe(true);
   }
 }
@@ -789,11 +836,20 @@ function expectEdgeNotes(l: Loaded, size: Size, v: View, r: CanvasTimelineRender
   const left = gutterFor(size.width);
   const right = size.width - RIGHT_PAD;
   const x = (t: number) => left + v.vp.x(v.u(t));
+  const middle = (left + right) / 2;
   for (const p of r.arrowPieces) {
     const send = p.send;
     const tEnd = p.end > l.model.length ? l.model.endNs : l.model.timeOf(p.end);
     const name = msgName(l.d.msg(send));
-    const notes = r.texts.filter((t) => t.flight === send && t.edge === true).map((t) => t.text);
+    const edgeNotes = r.texts.filter((t) => t.flight === send && t.edge === true);
+    // A note in the row under the lanes sits in the half of the row at the edge its arrow crosses; in its short form
+    // ("Credit →", "← Credit") its tooltip reads it whole (design review 11, K5).
+    for (const t of edgeNotes) {
+      if (t.row !== true) continue;
+      const leaving = t.text.endsWith("→") || t.text.includes(" to ");
+      if (leaving ? t.box.x < middle - 0.01 : t.box.x + t.box.w > middle + 0.01) expect.fail(`the note "${t.text}" away from the edge its arrow crosses ${where}`);
+    }
+    const notes = edgeNotes.map((t) => r.noteTitleAt(t.box.x + t.box.w / 2, t.box.y + t.box.h / 2) ?? t.text);
     if (x(tEnd) > right + 1 && x(l.model.timeOf(send)) < right) {
       const when = p.end > l.model.length ? "never delivered" : formatAxisPoint(tEnd, l.model.endNs);
       const want = `${name} to ${nodeName(l.d.peer(send))}, ${when}`;
@@ -869,7 +925,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     // would not fit beside their arrows (design review 9, H6).
     if (short && size.width > NARROW_CANVAS) expect(stats.before + stats.after).toBe(0);
     else expect(v.fit.window).toBeDefined();
-    expectAccounted(l, v, stats, r.texts.map((t) => t.text));
+    expectAccounted(l, v, stats, r.texts);
   });
 
   it.each(SIZES)("keeps the layout rules in every view a reader reaches at $name px", (size) => {
@@ -880,7 +936,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       expectRules(l, size, v, r, state, where, () => seq === 0 && !all && size.width > NARROW_CANVAS);
       expectEdgeNotes(l, size, v, r, where, misses);
       expectPriorityLabels(l, r, state, where, misses);
-      if (!all) expectAccounted(l, v, stats, r.texts.map((t) => t.text), where);
+      if (!all) expectAccounted(l, v, stats, r.texts, where);
       if (seq > 0) {
         // The playhead's event is in view.
         const t = v.u(l.model.timeOf(seq));
@@ -1179,18 +1235,20 @@ describe("the crash story's outage", () => {
   const l = load(s);
   const crash = l.model.crashes[0];
 
+  // Design review 11 (K3): every band in view is named, on the band ("switch down, 0.036 s", "switch down", "down") or
+  // in the note of a break that cuts it ("switch down, 0.027 s"), however narrow it is. Until then this held only
+  // for a band at least 84 px wide, the width of its short name, so a phone's band went unnamed.
   it.each(SIZES)("names the band of the outage wherever it is in view at $name px", (size) => {
     expect(crash).toBeDefined();
     if (crash === undefined) return;
     let checked = 0;
     for (const { v, seq, all, where } of views(l, size)) {
-      if (all) continue;
       const x0 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.start)));
       const x1 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.end)));
-      // In view by at least the width of its short name ("switch down", 11 characters at 7 px, and the pill).
-      if (Math.min(x1, size.width - RIGHT_PAD) - Math.max(x0, gutterFor(size.width)) < 84) continue;
+      if (Math.min(x1, size.width - RIGHT_PAD) <= Math.max(x0, gutterFor(size.width))) continue;
       const { r } = draw(l, s, size, v, at(l, seq, all));
-      expect(r.texts.some((t) => t.text.startsWith("switch down")), where).toBe(true);
+      const named = r.texts.filter((t) => /^(switch )?down\b/.test(t.text));
+      expect(named.length, `${where}: ${r.texts.map((t) => t.text).join(" | ")}`).toBeGreaterThan(0);
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
@@ -1255,10 +1313,10 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
       const mine = draw(l, s, size, v, at(l, seq, true)).r;
       const strokes = new Map(mine.strokes);
       const background = mine.backgroundStroke;
-      // "+N messages of M other payments", in that form at every width (design review 10, J6), read before the focus
-      // frame: shortened to "+N of M other payments" where the row has no room for it, never to "of others".
-      const notes = mine.texts.filter((t) => /^\+\d+ /.test(t.text) && / other| of /.test(t.text) && !t.text.includes("unlabelled"));
-      for (const t of notes) expect(t.text, where).toMatch(/^\+\d+ (messages? )?of (\d+ other payments?|other traffic)$/);
+      // "N messages of M other payments", in that one form at every width (design review 10, J6; 11, K5: no longer
+      // shortened to "+N of M other payments").
+      const notes = mine.texts.filter((t) => / of (\d+ other payments?|other traffic)$/.test(t.text));
+      for (const t of notes) expect(t.text, where).toMatch(/^\d+ messages? of (\d+ other payments?|other traffic)$/);
       const focus = draw(l, s, size, v, at(l, seq, false)).r;
       for (const [send, st] of focus.strokes) {
         const other = strokes.get(send);
@@ -1269,6 +1327,17 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
         expect(background.width).toBe(1);
         expect(background.alpha).toBe(0.4);
         expect(background.color).toBe(palette.textDim);
+        // K7 (design review 11): on a phone the other payments' messages are short ticks at their ends, never lines
+        // across the lanes through the selected payment's arrows.
+        if (size.width <= NARROW_CANVAS) {
+          for (const sh of drawnBy(mine).shapes) {
+            if (sh.op !== "stroke" || sh.alpha !== 0.4 || sh.style !== palette.textDim) continue;
+            for (const run of sh.runs) {
+              const [a, b] = run;
+              if (a !== undefined && b !== undefined && run.length === 2 && Math.hypot(b.x - a.x, b.y - a.y) > 6.01) expect.fail(`another payment's message drawn ${Math.hypot(b.x - a.x, b.y - a.y).toFixed(0)} px long ${where}`);
+            }
+          }
+        }
         // At the opening, at every width, the note is there.
         if (seq === 0) expect(notes.length, `the other payments' note ${where}`).toBe(1);
         checked++;
@@ -1341,7 +1410,9 @@ describe("the caught bug's freeze-frame", () => {
   const chainSeqs = [...chain].filter((q) => q >= first && q <= last).sort((a, b) => a - b);
   const frozen = (size: Size) => {
     const fv = view(l, size.width, chainFit(onLanes(l.model, l.lanes, l.txn), chainSeqs, plotWidthFor(size.width), l.events));
-    return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain }) };
+    // As the recorder draws it: the violation focused (its ring drawn), the narrated step at the playhead. Until design
+    // review 11 this drew no focus, so the ring the browser drew around the diamond was never checked (K4).
+    return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain, focus: vseq, narrated: narratedAt(l.steps, vseq) }) };
   };
 
   it("joins every step to the next by highlighted links", () => {

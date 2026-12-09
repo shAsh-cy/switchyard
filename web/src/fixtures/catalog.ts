@@ -64,7 +64,7 @@ function isStoryId(v: string): v is StoryId {
 
 /** Short names of caught bugs for the story chip, which must fit a 390 px phone's strip whole. */
 const SHORT_BUG: Partial<Record<MutationName, string>> = {
-  M05: "no cancel tombstone",
+  M05: "a late Credit creates money",
 };
 
 function texts(id: StoryId, e: ManifestEntry, mutations: readonly MutationName[]): { title: string; summary: string } {

@@ -167,7 +167,7 @@ describe("CanvasTimelineRenderer", () => {
     r.render(view({ allTraffic: true }));
     const others = [...model.flightsOf(2n), ...model.flightsOf(3n)].length;
     expect(others).toBeGreaterThan(0);
-    expect(r.texts.map((t) => t.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^\+\d+ messages? of (\d+ other payments?|other traffic)$/)]));
+    expect(r.texts.map((t) => t.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^\d+ messages? of (\d+ other payments?|other traffic)$/)]));
   });
 
   // The synthetic payment runs its first hops within 4 ms and its deadline 2 s later.

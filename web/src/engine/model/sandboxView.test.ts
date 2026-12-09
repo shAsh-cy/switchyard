@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, amountError, curlLog, defaultPayee, formatOffset, formatOffsets, parseAmount, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { accountOption, amountError, curlLog, defaultPayee, formatAmountField, formatOffset, formatOffsets, parseAmount, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -45,6 +45,30 @@ describe("paymentSequence", () => {
     expect(s.rows.map((r) => r.state)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING"]);
     expect(s.rows.map((r) => r.ms)).toEqual([0, 1, 2000, 2004]);
     expect(s.sameTime).toBe(false);
+  });
+
+  it("reads a credit_result_lost payment as the server answers it: the credit deadline 2 s after the reserve (K1)", () => {
+    // The response of POST /v1/payments?wait=5s for this scenario from the dev server, as served. The server writes
+    // RFC 3339 times to the microsecond with trailing zeros cut ("…25.82816Z"), and its PSP may stamp INITIATED a few
+    // microseconds before created_at. Design review 11 saw "+14211.9491 s" here: the host's wall clock stepped forward
+    // during the 2 s wait, and the server stamped each transition with it; it now stamps them with a steady clock
+    // (internal/runtime SteadyTime).
+    const lost = {
+      id: "txn_0000000100000001", status: "COMPLETED", payer: "a1", payee: "b1", amount: 50000, scenario: "credit_result_lost",
+      created_at: "2026-12-09T07:54:23.826695Z",
+      transitions: [
+        { state: "INITIATED", at: "2026-12-09T07:54:23.826633Z", cause: "Pay from psp" },
+        { state: "DEBIT_RESERVED", at: "2026-12-09T07:54:23.826956Z", cause: "ReserveReply RESERVED from bank1" },
+        { state: "CREDIT_UNCERTAIN", at: "2026-12-09T07:54:25.828106Z", cause: "timer CreditDeadline" },
+        { state: "CREDIT_POSTED", at: "2026-12-09T07:54:25.82816Z", cause: "CancelReply ALREADY_CREDITED from bank2" },
+        { state: "COMPLETED", at: "2026-12-09T07:54:25.82819Z", cause: "CommitReply COMMITTED from bank1" },
+      ],
+    } as Payment;
+    const s = paymentSequence(lost, accounts);
+    expect(s.rows.map((r) => r.state)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "CREDIT_POSTED", "COMPLETED"]);
+    expect(s.rows.map((r) => r.ms)).toEqual([0, 0.261, 2001.411, 2001.465, 2001.495]);
+    expect(s.rows[2]?.inferred).toEqual({ label: "Credit, every reply lost", to: "bank2" });
+    expect(formatOffsets(s.rows.map((r) => r.ms))).toEqual(["+0.00000 s", "+0.00026 s", "+2.00141 s", "+2.00147 s", "+2.00149 s"]);
   });
 
   it("measures to the microsecond and notes when every row has one time", () => {
@@ -199,5 +223,18 @@ describe("amountError", () => {
     expect(amountError(parseAmount("999999999.00"))).toBe(message);
     expect(amountError(parseAmount("0"))).toBe(message);
     expect(amountError(parseAmount("abc"))).toBe(message);
+  });
+
+  it("takes the amount grouped as the help writes it, and groups it when the reader leaves the field (design review 11, K9)", () => {
+    expect(parseAmount("100,000,000.00")).toBe(10_000_000_000);
+    expect(parseAmount("999,999,999.00")).toBe(99_999_999_900);
+    expect(parseAmount("1,000")).toBe(100_000);
+    expect(parseAmount("10,00,000.00")).toBeNull();
+    expect(parseAmount("1,0000")).toBeNull();
+    expect(formatAmountField("999999999.00")).toBe("999,999,999.00");
+    expect(formatAmountField("500")).toBe("500.00");
+    expect(formatAmountField(" 0.5 ")).toBe("0.50");
+    expect(formatAmountField("abc")).toBe("abc");
+    expect(amountError(parseAmount(formatAmountField("999999999.00")))).toBe("Amount must be 0.01 to 100,000,000.00 INR.");
   });
 });

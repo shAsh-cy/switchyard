@@ -273,3 +273,45 @@ as the timeline's height followed the legend's. Changes:
   edge, as both left more cut arrows without notes (H1). The tests count
   the views opened with the step outside that range (J1_MISSES); the
   counts may only fall.
+
+## Amended 2026-12-09
+
+The eleventh review found step badges that read as piled at the violation
+while the layout tests over drawn shapes passed. The badges were drawn
+where the tests put them; the tests drew the freeze-frame without the
+focus ring the recorder draws around the violation, and no rule kept a
+badge off a delayed message's clock or off the playhead's line. Changes:
+
+- Step badges keep 4 px from the violation's diamond and the focus ring
+  around it, from the playhead's line and the violation's, and from every
+  clock and cross except their own event's, which a badge sits on.
+- Two badges at one point fan out on a ring as far out as their leaders
+  reach, either side of a line through the point; a badge on an arrow keeps
+  out of that ring.
+- The end-to-end tests build the app with `VITE_LAYOUT_PROBE=1`, which lets
+  them read the badges, arrowheads, lines, clocks and labels the timeline
+  drew, and check these rules on the freeze-frame at 1366, 1440 and 390 px
+  in both themes. Production builds never set the flag, so the hook is
+  removed from them; the size budget check fails a build that carries it.
+- Every node-down band in view is named, however narrow: on the band
+  ("switch down, 0.036 s", "switch down", "down"), else in the row under
+  it. A break that cuts an outage reads "switch down, 0.027 s" ("down,
+  0.027 s" where the row is full), never "idle". This replaces the rule
+  that named a band only where 84 px of it was in view.
+- The note of an arrow cut by the window's edge, in the row under the
+  lanes, sits in the half of the row at the edge its arrow crosses, after
+  the event counts at that edge; without room there whole, it reads "Credit
+  →" or "← Credit" and its tooltip reads it whole. An arrow with an end note
+  in its lanes, or with both end notes placed, has no label between them;
+  the narrated step's arrow and those in flight keep theirs while their
+  notes are in the row, and so does a label that counts a burst ("×2").
+- One wording per kind of note: "+N unlabelled", "0.079 s idle" ("switch
+  down, 0.027 s" for an outage), "38 messages of 3 other payments". The row
+  first gives up the event counts' longer forms ("← 8 earlier", then "←
+  8"); only where it still has no room does a break's note read its span
+  alone and a count "+N" (docs/STATUS.md, known issues). Break notes are
+  placed left to right, or right to left where that places more of them
+  whole.
+- On a phone, with all traffic, the other payments' messages are 6 px ticks
+  at each end, leaving the sender's lane and reaching the receiver's, not
+  lines across the lanes.

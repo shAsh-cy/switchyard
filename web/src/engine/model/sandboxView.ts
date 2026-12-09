@@ -234,7 +234,16 @@ export function defaultPayee(accounts: readonly AccountSummary[], payer: string)
 
 /** An amount typed in INR, with up to two decimals, in paise; null when it is not a number of that form. */
 export function parseAmount(text: string): number | null {
-  return /^\d{1,12}(\.\d{1,2})?$/.test(text) ? Math.round(Number(text) * 100) : null;
+  const t = text.trim();
+  // Plain digits, or grouped in thousands as formatPaise writes them ("100,000,000.00", design review 11, K9).
+  if (!/^(\d{1,12}|\d{1,3}(,\d{3}){1,3})(\.\d{1,2})?$/.test(t)) return null;
+  return Math.round(Number(t.replaceAll(",", "")) * 100);
+}
+
+/** The Amount field's text once the reader leaves it: grouped as the help and the error write amounts; as typed when it does not parse. */
+export function formatAmountField(text: string): string {
+  const paise = parseAmount(text);
+  return paise === null ? text : formatPaise(BigInt(paise));
 }
 
 /**
