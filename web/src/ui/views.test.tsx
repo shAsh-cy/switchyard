@@ -14,6 +14,7 @@ import { mutationTable } from "../engine/model/mutationTable.ts";
 import { actorOf, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
 import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
+import { LABEL_CHAR_PX, niceMax } from "./hunt/Sparkline.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
 import { App } from "./App.tsx";
@@ -269,6 +270,26 @@ describe("views", () => {
     });
     expect(el.querySelector("[data-testid='sparkline-empty']")).toBeNull();
     expect(el.querySelectorAll("[data-testid='sparkline-point']")).toHaveLength(4);
+  });
+
+  it("hunt's rate chart tops its scale at a round value and keeps its label whole in the gutter (design review 11, K2)", () => {
+    expect([0, 0.3, 1, 1.2, 4, 7.5, 10, 102.5, 499, 501, 18000].map(niceMax)).toEqual([1, 0.5, 1, 2, 5, 10, 10, 200, 500, 1000, 20000]);
+    const svc = services();
+    const el = render(<HuntView preset="M01" />, svc);
+    const request = { mutation: "M01", profile: "swarm" } as const;
+    for (const rates of [[10, 50, 102.5], [9000, 120000, 180000], [0.1, 0.2, 0.3]]) {
+      act(() => {
+        svc.hunt.status.set({ kind: "running", request, progress: { seedsExplored: 7, seedsPerSecond: 21.7, workers: 4, elapsedMs: 320 } });
+        svc.hunt.rates.set(rates);
+      });
+      const label = el.querySelector("[data-testid='sparkline-max']");
+      const text = label?.textContent ?? "";
+      expect(text).toBe(`${String(niceMax(Math.max(...rates)))}/s`);
+      // The label ends LABEL_GAP left of the plot and starts at or right of the chart's left edge, as Chromium draws
+      // the code face (7 px a character, rounded up).
+      const x = Number(label?.getAttribute("x"));
+      expect(x - text.length * LABEL_CHAR_PX, text).toBeGreaterThanOrEqual(0);
+    }
   });
 
   it("hunt warns before hunting a mutation no measured search detected", () => {
