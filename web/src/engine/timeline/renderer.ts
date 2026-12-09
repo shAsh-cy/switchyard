@@ -2,7 +2,7 @@ import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState } from "../../
 import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
-import { BADGE_GAP, LabelPlacer, diamondDistance, type Diamond, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
+import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
 import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
@@ -29,6 +29,24 @@ export interface TimelinePalette {
   readonly partition: string;
   readonly crash: string;
   readonly font: string;
+}
+
+/**
+ * The shapes of one drawn frame that the layout rules are about, in CSS pixels of the canvas (layoutProbe). The
+ * end-to-end tests read it from a build made with VITE_LAYOUT_PROBE=1 (Timeline), to check in the browser what the
+ * unit tests check over a recording context (design review 11, K4).
+ */
+export interface LayoutProbe {
+  readonly size: { readonly width: number; readonly height: number; readonly dpr: number };
+  readonly badges: readonly { readonly n: number; readonly x: number; readonly y: number; readonly r: number }[];
+  /** Each arrow's last HEAD_ZONE_PX, from the tip (x0, y0) back, with the head's half-width. */
+  readonly heads: readonly { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number; readonly half: number }[];
+  /** The violation's diamonds (half-diagonal r), with the outer radius of the focus ring around one, or 0. */
+  readonly violations: readonly { readonly x: number; readonly y: number; readonly r: number; readonly ring: number }[];
+  /** The playhead's line and the violation's, at x, with their half-widths. */
+  readonly lines: readonly { readonly x: number; readonly half: number }[];
+  readonly clocks: readonly { readonly x: number; readonly y: number; readonly r: number }[];
+  readonly labels: readonly { readonly text: string; readonly box: Box }[];
 }
 
 export interface TimelineViewState {
@@ -145,6 +163,15 @@ const HEAD_HALF_PX = 3;
 const DOT_OUTER_PX = 6;
 /** Half-diagonal of the violation's diamond. */
 const VIOLATION_R = 9;
+/** The ring around the focused event: its radius and stroke. Around the violation it reaches 10 px from the centre. */
+const FOCUS_RING_R = 9;
+const FOCUS_RING_W = 2;
+/** A clock's radius with half its 1.5 px stroke. */
+const CLOCK_OUTER_PX = 5.75;
+/** A clock's or a cross's outer radius as drawn, which step badges keep BADGE_GAP from (design review 11, K4). */
+const FAULT_MARK_R = 6;
+/** Half the width of the playhead's line (1 px, drawn on the pixel grid) and the violation's (2 px), either side of its x. */
+const VLINE_HALF_PX = 1.5;
 /** Height of one tooth of an axis break's zigzag edge, and how far a tooth reaches either side of its edge's line. */
 const ZIGZAG = 6;
 const ZIGZAG_HALF = 3;
@@ -682,6 +709,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private folded = 0;
   /** The violation diamonds drawn in this frame, drawn again over the step badges. */
   private diamonds: { readonly x: number; readonly y: number }[] = [];
+  /** The centres of the rings drawn around the focused event in this frame. */
+  private rings: { readonly x: number; readonly y: number }[] = [];
+  /** The clocks drawn in this frame: timers' and delayed messages'. */
+  private clocks: { readonly x: number; readonly y: number }[] = [];
+  /** The x of the playhead's line drawn in this frame, or null when it is off the plot. */
+  private headLineX: number | null = null;
   private tickUnderHead = 0;
   /** Lost and delayed messages' glyphs drawn in the last frame, at their centres. */
   private faultMarks: { readonly send: number; readonly x: number; readonly y: number }[] = [];
@@ -753,6 +786,23 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** Freeze-frame step badges drawn in the last frame, at their centres. */
   get stepBadges(): readonly Badge[] {
     return this.badges;
+  }
+
+  /**
+   * What the last frame drew where, in CSS pixels of the canvas, for the end-to-end layout checks (LayoutProbe): read
+   * on request only, never while drawing.
+   */
+  layoutProbe(): LayoutProbe {
+    const focusRing = FOCUS_RING_R + FOCUS_RING_W / 2;
+    return {
+      size: { width: this.width, height: this.height, dpr: this.dpr },
+      badges: this.badges.map((b) => ({ n: b.n, x: b.x, y: b.y, r: BADGE_R + 1 })),
+      heads: this.heads.map((h) => ({ ...h, half: HEAD_HALF_PX })),
+      violations: this.diamonds.map((d) => ({ x: d.x, y: d.y, r: VIOLATION_R, ring: this.rings.some((r) => r.x === d.x && r.y === d.y) ? focusRing : 0 })),
+      lines: [...(this.headLineX === null ? [] : [{ x: this.headLineX, half: 0.5 }]), ...this.diamonds.map((d) => ({ x: d.x, half: 1 }))],
+      clocks: this.clocks.map((c) => ({ x: c.x, y: c.y, r: CLOCK_OUTER_PX })),
+      labels: this.chips.map((c) => ({ text: c.text, box: c.box })),
+    };
   }
 
   /** Tick labels on the ruler in the last frame. */
@@ -1080,7 +1130,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private drawPlayheadLine(g: Geometry, v: TimelineViewState): void {
     const x = this.x(g, v.playheadNs);
     this.head = null;
+    this.headLineX = null;
     if (x < g.gutter || x > g.right) return;
+    this.headLineX = Math.round(x) + 0.5;
     const ctx = this.ctx;
     ctx.globalAlpha = 1;
     ctx.strokeStyle = v.palette.playhead;
@@ -1884,6 +1936,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // arrowhead, or an event's glyph. Above the budgets labels are not attempted, so markers are not needed.
     const marks: Box[] | null = labelled && geos.length <= SEGMENT_BUDGET ? [] : null;
     this.faultMarks = [];
+    this.clocks = [];
     // Axis breaks cover what lies behind them (other payments' traffic); the selected payment has nothing in
     // them but the arrows that cross them, drawn over them, dashed. Labels keep off them.
     const breaks = this.breaksInView(g);
@@ -2619,6 +2672,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     if (f === null) return;
     const c = at(f);
     clock(this.ctx, c.x, c.y, 5, p.bg);
+    this.clocks.push(c);
     mark(c.x, c.y, 6);
     this.faultMarks.push({ send, x: c.x, y: c.y });
   }
@@ -3102,6 +3156,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    */
   private drawEventGlyphs(g: Geometry, v: TimelineViewState, m: TimelineModel, events: readonly number[], marks: Box[] | null): number {
     this.diamonds = [];
+    this.rings = [];
     const ctx = this.ctx;
     const p = v.palette;
     const d = m.decoder;
@@ -3119,14 +3174,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const accent = laneColor(p, v.lanes[lane]);
       count++;
       this.glyph(g, v, kind, x, y, accent);
+      if (kind === EventKind.EvTimer) this.clocks.push({ x, y });
       mark(x, y, kind === EventKind.EvViolation ? 20 : kind === EventKind.EvCrash || kind === EventKind.EvRestart ? 3 : 12, kind === EventKind.EvCrash || kind === EventKind.EvRestart ? this.laneH(g, lane) - 6 : kind === EventKind.EvViolation ? 20 : 12);
       if (v.focus === s) {
         ctx.globalAlpha = 1;
         ctx.strokeStyle = p.highlight;
-        ctx.lineWidth = 2;
+        ctx.lineWidth = FOCUS_RING_W;
         ctx.beginPath();
-        ctx.arc(x, y, 9, 0, Math.PI * 2);
+        ctx.arc(x, y, FOCUS_RING_R, 0, Math.PI * 2);
         ctx.stroke();
+        this.rings.push({ x, y });
       }
     }
     ctx.globalAlpha = 1;
@@ -3262,6 +3319,15 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const y = this.laneY(g, lane);
       diamonds.push({ x, y, r: VIOLATION_R });
     }
+    // Round marks no badge touches: the violation's ring (drawn when it is focused, as it is in a freeze-frame) and the
+    // clocks and crosses of delayed and lost messages; and the playhead's line, drawn under the badges (design review
+    // 11, K4: a badge beside a delay clock read as two badges touching over it, and badges hid the playhead).
+    const discs: Disc[] = [...diamonds.map((dm) => ({ x: dm.x, y: dm.y, r: FOCUS_RING_R + FOCUS_RING_W / 2 })), ...this.faultMarks.map((f) => ({ x: f.x, y: f.y, r: FAULT_MARK_R }))];
+    // The playhead's line and the violation's: both run the height of the lanes.
+    const vlines = [this.x(g, v.playheadNs), ...diamonds.map((dm) => dm.x)]
+      .filter((x) => x >= g.gutter && x <= g.right)
+      .map((x) => ({ x: x - VLINE_HALF_PX, y: RULER, w: 2 * VLINE_HALF_PX, h: g.bottom - RULER }));
+    const onLine = (x: number, y: number) => vlines.some((l) => overlaps({ x: x - outer, y: y - outer, w: 2 * outer, h: 2 * outer }, l, BADGE_GAP));
     const ownArrow = (seq: number, kind: number) => {
       const own = kind === EventKind.EvSend ? bySend.get(seq) : kind === EventKind.EvDeliver || kind === EventKind.EvDrop ? byEnd.get(seq) : undefined;
       return own === undefined ? undefined : kind === EventKind.EvSend ? own.pieces[0] : own.pieces.at(-1);
@@ -3274,6 +3340,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const lane = this.laneOrClient(d.node(seq));
       if (lane !== null) atEvents.push({ x: this.x(g, m.timeOf(seq)), y: this.laneY(g, lane) });
     }
+    // Two or more such steps at one point fan out around it (layoutBadges), as far as their leaders reach: a badge on an
+    // arrow keeps out of that ring, so the fan has room on both sides of the playhead's line (design review 11, K4).
+    const fans: Disc[] = atEvents
+      .filter((a, i) => atEvents.some((b, j) => j !== i && b.y === a.y && Math.abs(b.x - a.x) <= FAN_SPAN))
+      .map((a) => ({ x: a.x, y: a.y, r: BADGE_LEADER_MAX + BADGE_R + outer }));
     // No badge on an arrowhead: the arrow's last HEAD_ZONE_PX, with the head's half-width (J2).
     const onHead = (x: number, y: number) => this.heads.some((h) => {
       const p = nearestOnSegment(h, x, y);
@@ -3299,7 +3370,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const piece = ownArrow(seq, kind);
       if (piece !== undefined) {
         const apart = (b: { x: number; y: number }, x: number, y: number) => Math.hypot(b.x - x, b.y - y) < 2 * outer + BADGE_GAP;
-        const clear = (x: number, y: number) => !onArrows.some((b) => apart(b, x, y)) && !atEvents.some((b) => apart(b, x, y)) && !onHead(x, y) && !diamonds.some((dm) => diamondDistance(dm, x, y) < outer + BADGE_GAP);
+        const clear = (x: number, y: number) =>
+          !onArrows.some((b) => apart(b, x, y)) && !atEvents.some((b) => apart(b, x, y)) && !onHead(x, y) && !onLine(x, y) && ![...discs, ...fans].some((dc) => nearDisc(dc, x, y, outer)) && !diamonds.some((dm) => diamondDistance(dm, x, y) < outer + BADGE_GAP);
         const along = this.badgeOnPiece(piece, kind === EventKind.EvSend, clear, g);
         if (along !== null) {
           onArrows.push({ ...along, n });
@@ -3314,13 +3386,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       points.push({ x, y, n });
       seqOf.set(n, seq);
     }
-    const laid = layoutBadges(points, outer, headBoxes, g.gutter, g.right, diamonds, { minY: RULER, maxY: g.bottom, badges: onArrows });
+    const laid = layoutBadges(points, outer, [...headBoxes, ...vlines], g.gutter, g.right, diamonds, { minY: RULER, maxY: g.bottom, badges: onArrows, discs });
     const lines = this.pieces.length <= SEGMENT_BUDGET ? this.pieces : [];
     // A line that starts or ends at the badge's point meets it there; only a line passing through it misleads.
     const meets = (x: number, y: number, b: Box) => x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2;
     const crossed = (b: Box, n: number) => {
       const seq = seqOf.get(n);
-      return onHead(b.x + b.w / 2, b.y + b.h / 2) || lines.some((l) => l.send !== seq && l.end !== seq && !meets(l.x0, l.y0, b) && !meets(l.x1, l.y1, b) && segmentHitsBox(l, b));
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      if (onHead(cx, cy) || onLine(cx, cy) || discs.some((dc) => nearDisc(dc, cx, cy, outer))) return true;
+      return lines.some((l) => l.send !== seq && l.end !== seq && !meets(l.x0, l.y0, b) && !meets(l.x1, l.y1, b) && segmentHitsBox(l, b));
     };
     // The badges on arrows stay where they are (an anchor of their own keeps moveOffLines off them); the others keep clear of them.
     const moved = moveOffLines([...laid, ...onArrows.map((b) => ({ ...b, ax: b.x, ay: b.y }))], outer, crossed, { x: g.gutter, y: RULER, w: g.right - g.gutter, h: g.bottom - RULER }, diamonds).slice(0, laid.length);

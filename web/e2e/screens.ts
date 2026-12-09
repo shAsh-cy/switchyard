@@ -1,5 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { CANVAS_SIZES } from "../src/engine/timeline/canvasSizes.ts";
+import { BADGE_GAP, diamondDistance, nearestOnSegment } from "../src/engine/timeline/labels.ts";
+import type { LayoutProbe } from "../src/engine/timeline/renderer.ts";
 
 /** Screenshots go here, named view-state-width-theme.png. */
 export const SHOTS = "test-results/screenshots";
@@ -73,4 +75,59 @@ export function collectErrors(page: Page): string[] {
   });
   page.on("pageerror", (e) => errors.push(e.message));
   return errors;
+}
+
+/** What the timeline drew in its last frame, from the tests' build (VITE_LAYOUT_PROBE, playwright.config.ts). */
+export async function layoutProbe(page: Page): Promise<LayoutProbe> {
+  // Two frames, so a resize or a fit scheduled by the last step has been drawn.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const probe = await page.evaluate(() => (window as Window & { __switchyardLayoutProbe?: () => unknown }).__switchyardLayoutProbe?.() ?? null);
+  expect(probe, "the timeline's layout probe: the e2e app is built with VITE_LAYOUT_PROBE=1").not.toBeNull();
+  return probe as LayoutProbe;
+}
+
+/**
+ * The freeze-frame's step badges as the browser drew them (design review 11, K4): no two closer than BADGE_GAP; none
+ * within BADGE_GAP of the violation's diamond or the focus ring around it, of the playhead's line or the violation's,
+ * or of a clock other than the one of its own event, which it sits on; none on an arrowhead or a label. The unit tests
+ * check the same rules over a recording context; this checks the page a reviewer sees, at its canvas size, fonts and
+ * device pixel ratio.
+ */
+export async function expectBadgesClear(page: Page, where: string): Promise<void> {
+  const p = await layoutProbe(page);
+  const size = await page.evaluate(() => {
+    const c = document.querySelector("canvas[role=img]");
+    return c === null ? null : { width: c.clientWidth, height: c.clientHeight };
+  });
+  expect(size, `${where}: the probe's canvas is the one shown`).toEqual({ width: p.size.width, height: p.size.height });
+  expect(p.badges.length, `${where}: the freeze-frame's step badges`).toBeGreaterThan(0);
+  const failures: string[] = [];
+  const at = (b: { n: number }) => `badge ${String(b.n)}`;
+  p.badges.forEach((b, i) => {
+    for (const q of p.badges.slice(i + 1)) {
+      const gap = Math.hypot(b.x - q.x, b.y - q.y) - b.r - q.r;
+      if (gap < BADGE_GAP - 0.01) failures.push(`${at(b)} and ${at(q)} ${gap.toFixed(1)} px apart`);
+    }
+    for (const v of p.violations) {
+      const gap = Math.min(diamondDistance(v, b.x, b.y), Math.hypot(b.x - v.x, b.y - v.y) - v.ring) - b.r;
+      if (gap < BADGE_GAP - 0.01) failures.push(`${at(b)} ${gap.toFixed(1)} px from the violation`);
+    }
+    for (const l of p.lines) {
+      const gap = Math.abs(b.x - l.x) - l.half - b.r;
+      if (gap < BADGE_GAP - 0.01) failures.push(`${at(b)} ${gap.toFixed(1)} px from the line at ${l.x.toFixed(1)}`);
+    }
+    for (const c of p.clocks) {
+      const dist = Math.hypot(b.x - c.x, b.y - c.y);
+      if (dist > 0.5 && dist - b.r - c.r < BADGE_GAP - 0.01) failures.push(`${at(b)} ${(dist - b.r - c.r).toFixed(1)} px from the clock at ${c.x.toFixed(0)},${c.y.toFixed(0)}`);
+    }
+    for (const h of p.heads) {
+      const n = nearestOnSegment(h, b.x, b.y);
+      if (Math.hypot(n.x - b.x, n.y - b.y) < b.r + h.half) failures.push(`${at(b)} on the arrowhead at ${h.x0.toFixed(0)},${h.y0.toFixed(0)}`);
+    }
+    for (const t of p.labels) {
+      const near = { x: Math.max(t.box.x, Math.min(t.box.x + t.box.w, b.x)), y: Math.max(t.box.y, Math.min(t.box.y + t.box.h, b.y)) };
+      if (Math.hypot(near.x - b.x, near.y - b.y) < b.r) failures.push(`${at(b)} on the label "${t.text}"`);
+    }
+  });
+  expect(failures, where).toEqual([]);
 }

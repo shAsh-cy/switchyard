@@ -262,15 +262,50 @@ export const BADGE_GAP = 4;
 /** The longest leader line from a badge's rim to its event. */
 export const BADGE_LEADER_MAX = 16;
 /** Points closer than this along a lane are one point: their badges fan out around it. */
-const FAN_SPAN = 4;
+export const FAN_SPAN = 4;
 /** Degrees between badges fanned on their ring: on a ring of 22 px, 60 degrees leave 2 px between halos, 64 leave BADGE_GAP. */
 const FAN_STEP_DEG = 64;
+/**
+ * A wider spread of a fan of two, tried after FAN_STEP_DEG: two badges fanned over a line through their point (the playhead's,
+ * at the violation) keep clear of it either side (design review 11, K4).
+ */
+const FAN_WIDE_DEG = 80;
+
+/**
+ * Every other way to fan two badges on their ring, FAN_PAIR_STEP_DEG apart from -180 (left of the point, at its
+ * height) to 0 (right of it), at least FAN_STEP_DEG between them, nearest to above the point first: where a line runs
+ * through the point and arrows reach it from one side, the two may sit far apart (design review 11, K4).
+ */
+const FAN_PAIR_STEP_DEG = 5;
+/** The pairs of angles FAN_PAIR_STEP_DEG apart, worked out when the usual fans have no room. */
+function* pairs(): Generator<readonly number[]> {
+  const out: number[][] = [];
+  for (let a = -180; a <= 0; a += FAN_PAIR_STEP_DEG) {
+    for (let b = a + FAN_STEP_DEG; b <= 0; b += FAN_PAIR_STEP_DEG) out.push([a, b]);
+  }
+  const off = (p: readonly number[]) => p.reduce((s, x) => s + Math.abs(x + 90), 0);
+  yield* out.sort((p, q) => off(p) - off(q));
+}
 
 /** Where badges may go (layoutBadges): between minY and maxY, clear of the round `badges` already placed (of radius r). */
 export interface BadgeBounds {
   readonly minY?: number;
   readonly maxY?: number;
   readonly badges?: readonly { readonly x: number; readonly y: number }[];
+  /** Round marks badges keep BADGE_GAP from: a delayed message's clock, the violation's focus ring (design review 11, K4). */
+  readonly discs?: readonly Disc[];
+}
+
+/** A round mark: its centre and its outer radius as drawn. */
+export interface Disc {
+  readonly x: number;
+  readonly y: number;
+  readonly r: number;
+}
+
+/** Whether a badge of outer radius r at (x, y) comes within BADGE_GAP of a disc. */
+export function nearDisc(d: Disc, x: number, y: number, r: number): boolean {
+  return Math.hypot(d.x - x, d.y - y) < d.r + r + BADGE_GAP;
 }
 
 /** A violation's diamond: its centre and its half-diagonal. */
@@ -321,6 +356,7 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
     inside(y) &&
     !obstacles.some((b) => overlaps(box(x, y), b, BADGE_GAP)) &&
     !(o.badges ?? []).some((b) => Math.hypot(b.x - x, b.y - y) < 2 * r + BADGE_GAP) &&
+    !(o.discs ?? []).some((d) => nearDisc(d, x, y, r)) &&
     !diamonds.some((d) => diamondDistance(d, x, y) < r + BADGE_GAP);
   const sorted = [...points].sort((a, b) => a.n - b.n);
   // Group by lane, then merge neighbours closer than one badge.
@@ -347,12 +383,19 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
       const xs = g.members.map((m) => m.x);
       if (Math.max(...xs) - Math.min(...xs) > FAN_SPAN || g.members.length > 6) return null;
       const members = [...g.members].sort((a, b) => a.n - b.n);
-      const ring = BADGE_LEADER_MAX + r - 1 - FAN_SPAN / 2;
+      // As far out as the leader allows from the farthest member's point (its rim is r - 1 from its centre).
+      const ring = BADGE_LEADER_MAX + r - 1 - Math.max(...xs.map((x) => Math.abs(x - g.centre)));
       const k = members.length;
       // Slots FAN_STEP_DEG apart (so neighbours keep their gap), centred above the point, else turned to either side,
-      // never below the lane, where they would hang into the note row (design review 8, G4).
-      const arcs = [0, 30, -30, 60, -60].map((turn) => Array.from({ length: k }, (_, i) => -90 + turn + (i - (k - 1) / 2) * FAN_STEP_DEG)).filter((a) => a.every((x) => x >= -180 && x <= 0));
-      for (const angles of arcs) {
+      // never below the lane, where they would hang into the note row (design review 8, G4); a pair then FAN_WIDE_DEG apart.
+      const arcs = (k === 2 ? [FAN_STEP_DEG, FAN_WIDE_DEG] : [FAN_STEP_DEG])
+        .flatMap((spread) => [0, 30, -30, 60, -60].map((turn) => Array.from({ length: k }, (_, i) => -90 + turn + (i - (k - 1) / 2) * spread)))
+        .filter((a) => a.every((x) => x >= -180 && x <= 0));
+      const tries = function* (): Generator<readonly number[]> {
+        yield* arcs;
+        if (k === 2) yield* pairs();
+      };
+      for (const angles of tries()) {
         const spots = angles.map((a) => ({ x: g.centre + ring * Math.cos((a * Math.PI) / 180), y: y + ring * Math.sin((a * Math.PI) / 180) }));
         const clear = spots.every((p) => p.x >= minX + r && p.x <= maxX - r && free(p.x, p.y) && !out.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 2 * r + BADGE_GAP));
         if (!clear) continue;

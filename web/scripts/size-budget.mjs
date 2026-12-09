@@ -1,7 +1,8 @@
 // Checks bundle budgets after `npm run build`:
 //   initial JavaScript (entry chunk plus its static imports) <= 180 KB gzip
 //   WebAssembly (dist/**/*.wasm, as emitted by the build)      <= 1.5 MB brotli
-// Exits non-zero when a budget is exceeded or the build output is missing.
+//   no JavaScript in dist carries the end-to-end tests' layout probe (VITE_LAYOUT_PROBE)
+// Exits non-zero when a budget is exceeded, the probe is present, or the build output is missing.
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
@@ -64,6 +65,26 @@ for (const file of wasmFiles) {
   if (br > WASM_BUDGET) failed = true;
 }
 if (wasmFiles.length === 0) console.log("WebAssembly: none in dist (run make wasm before the build), budget not checked");
+
+// The timeline's layout probe is for the end-to-end tests' build only (src/ui/recorder/Timeline.tsx): a production
+// build, which never sets VITE_LAYOUT_PROBE, must not carry it.
+const PROBE = "__switchyardLayoutProbe";
+const scripts = [];
+const walkJs = (dir) => {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walkJs(p);
+    else if (name.endsWith(".js")) scripts.push(p);
+  }
+};
+walkJs(dist);
+const probed = scripts.filter((f) => readFileSync(f, "utf8").includes(PROBE));
+if (probed.length > 0) {
+  console.error(`size: ${probed.map((f) => f.slice(root.length)).join(", ")} carries the layout probe ${PROBE}; build without VITE_LAYOUT_PROBE`);
+  failed = true;
+} else {
+  console.log(`layout probe: not in the build (${String(scripts.length)} scripts checked)`);
+}
 
 if (failed) {
   console.error("size: budget exceeded");

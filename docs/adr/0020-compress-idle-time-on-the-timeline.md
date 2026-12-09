@@ -273,3 +273,23 @@ as the timeline's height followed the legend's. Changes:
   edge, as both left more cut arrows without notes (H1). The tests count
   the views opened with the step outside that range (J1_MISSES); the
   counts may only fall.
+
+## Amended 2026-12-09
+
+The eleventh review found step badges that read as piled at the violation
+while the layout tests over drawn shapes passed. The badges were drawn
+where the tests put them; the tests drew the freeze-frame without the
+focus ring the recorder draws around the violation, and no rule kept a
+badge off a delayed message's clock or off the playhead's line. Changes:
+
+- Step badges keep 4 px from the violation's diamond and the focus ring
+  around it, from the playhead's line and the violation's, and from every
+  clock and cross except their own event's, which a badge sits on.
+- Two badges at one point fan out on a ring as far out as their leaders
+  reach, either side of a line through the point; a badge on an arrow keeps
+  out of that ring.
+- The end-to-end tests build the app with `VITE_LAYOUT_PROBE=1`, which lets
+  them read the badges, arrowheads, lines, clocks and labels the timeline
+  drew, and check these rules on the freeze-frame at 1366, 1440 and 390 px
+  in both themes. Production builds never set the flag, so the hook is
+  removed from them; the size budget check fails a build that carries it.

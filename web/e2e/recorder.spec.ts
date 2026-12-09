@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
-import { expectKnownCanvas, parkPointer } from "./screens.ts";
+import { expectBadgesClear, expectKnownCanvas, parkPointer } from "./screens.ts";
 
 const SHOTS = "test-results/screenshots";
 const sizes = [
@@ -376,6 +376,8 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       // On a phone the violation is named above the timeline, before the card further down.
       if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
       await shot("freeze-frame", width, theme);
+      // The badges as the browser drew them, at this canvas, in this theme (design review 11, K4).
+      await expectBadgesClear(page, `freeze-frame ${String(width)} ${theme}`);
 
       const first = card.getByTestId("violation-step-1");
       const label = (await first.getAttribute("aria-label")) ?? "";

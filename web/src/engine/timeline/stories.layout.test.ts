@@ -52,7 +52,10 @@ import { CANVAS_SIZES } from "./canvasSizes.ts";
 //  7. The ruler keeps at least three labelled ticks, none repeated.
 //  8. Step badges keep 2 px clear of each other and of the violation's
 //     diamond (measured from its outline), which is drawn over them; a badge
-//     set apart from its event has a leader at most 16 px long.
+//     set apart from its event has a leader at most 16 px long. As drawn (design
+//     review 11, K4), a badge keeps 4 px from the focus ring around the
+//     violation, from the playhead's and the violation's lines, and from every
+//     clock but its own event's; the e2e tests check the same in the browser.
 //  9. The playhead's line, its time label, and the dots of the messages in
 //     flight read one time through one axis: the line is at the x of the time
 //     its label reads, the current event's own, and each dot lies on its
@@ -309,20 +312,57 @@ function toSegment(c: Pt, p: Pt, q: Pt): number {
  */
 const BADGE_CLEAR_PX = 4;
 
+/** The clocks on the canvas (a timer's, a delayed message's): stroked circles of 5 px, with their stroke's half-width. */
+function drawnClocks(log: DrawLog): { x: number; y: number; r: number }[] {
+  return log.shapes.filter((s) => s.op === "stroke" && s.alpha >= 0.5).flatMap((s) => s.arcs.filter((a) => a.r === 5).map((a) => ({ x: a.x, y: a.y, r: a.r + s.width / 2 })));
+}
+
+/** The violation's diamonds on the canvas, with the ring of the focused event around one where it is drawn. */
+function drawnViolations(log: DrawLog): { x: number; y: number; ring: number }[] {
+  const rings = log.shapes.filter((s) => s.op === "stroke" && s.style === palette.highlight).flatMap((s) => s.arcs.filter((a) => a.r === 9).map((a) => ({ ...a, outer: a.r + s.width / 2 })));
+  return log.shapes
+    .filter((s) => s.op === "fill" && s.style === palette.violation && s.arcs.length === 0 && s.runs.length === 1 && s.runs[0]?.length === 5)
+    .map((s) => boundsOf(s.runs.flat()))
+    .map((b) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 }))
+    .map((c) => ({ ...c, ring: rings.find((r) => Math.hypot(r.x - c.x, r.y - c.y) < 0.5)?.outer ?? 0 }));
+}
+
+/** The vertical lines the full height of the lanes: the playhead's and the violation's, with their half-widths. */
+function drawnPlayheadLines(log: DrawLog): { x: number; half: number }[] {
+  return log.shapes
+    .filter((s) => s.op === "stroke" && (s.style === palette.playhead || s.style === palette.violation))
+    .flatMap((s) => s.runs.filter((r) => r.length === 2 && r[0]?.x === r[1]?.x && r[0]?.y === RULER).map((r) => ({ x: r[0]?.x ?? 0, half: s.width / 2 })));
+}
+
 /**
  * Rules read from the canvas (design review 10, J2 and J5): step badges as drawn keep BADGE_CLEAR_PX apart and off
- * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead.
+ * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead. And (design
+ * review 11, K4): a badge keeps BADGE_CLEAR_PX from the playhead's line and the violation's, from the violation's
+ * diamond and the focus ring around it, and from every clock but the one of its own event, which it sits on.
  */
 function expectDrawnClear(log: DrawLog, where: string): void {
   const badges = drawnBadges(log);
   const heads = drawnHeads(log);
+  const clocks = drawnClocks(log);
+  const violations = drawnViolations(log);
+  const lines = drawnPlayheadLines(log);
   badges.forEach((p, i) => {
+    const at = `badge drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)}`;
     for (const q of badges.slice(i + 1)) {
       const gap = Math.hypot(p.x - q.x, p.y - q.y) - p.r - q.r;
       if (gap < BADGE_CLEAR_PX - 0.01) expect.fail(`badges drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)} and ${q.x.toFixed(0)},${q.y.toFixed(0)} ${gap.toFixed(1)} px apart ${where}`);
     }
     for (const h of heads) {
-      if (toSegment(p, h.tip, h.back) < p.r + h.half) expect.fail(`badge drawn at ${p.x.toFixed(0)},${p.y.toFixed(0)} on the arrowhead at ${h.tip.x.toFixed(0)},${h.tip.y.toFixed(0)} ${where}`);
+      if (toSegment(p, h.tip, h.back) < p.r + h.half) expect.fail(`${at} on the arrowhead at ${h.tip.x.toFixed(0)},${h.tip.y.toFixed(0)} ${where}`);
+    }
+    for (const l of lines) if (Math.abs(p.x - l.x) < p.r + l.half + BADGE_CLEAR_PX - 0.01) expect.fail(`${at} on the playhead's or the violation's line at ${l.x.toFixed(1)} ${where}`);
+    for (const d of violations) {
+      const gap = Math.min(diamondDistance({ x: d.x, y: d.y, r: 9 }, p.x, p.y), Math.hypot(p.x - d.x, p.y - d.y) - d.ring) - p.r;
+      if (gap < BADGE_CLEAR_PX - 0.01) expect.fail(`${at} ${gap.toFixed(1)} px from the violation at ${d.x.toFixed(0)},${d.y.toFixed(0)} ${where}`);
+    }
+    for (const c of clocks) {
+      const dist = Math.hypot(p.x - c.x, p.y - c.y);
+      if (dist > 0.5 && dist - p.r - c.r < BADGE_CLEAR_PX - 0.01) expect.fail(`${at} ${(dist - p.r - c.r).toFixed(1)} px from the clock at ${c.x.toFixed(0)},${c.y.toFixed(0)} ${where}`);
     }
   });
   const dots = drawnDots(log);
@@ -1341,7 +1381,9 @@ describe("the caught bug's freeze-frame", () => {
   const chainSeqs = [...chain].filter((q) => q >= first && q <= last).sort((a, b) => a - b);
   const frozen = (size: Size) => {
     const fv = view(l, size.width, chainFit(onLanes(l.model, l.lanes, l.txn), chainSeqs, plotWidthFor(size.width), l.events));
-    return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain }) };
+    // As the recorder draws it: the violation focused (its ring drawn), the narrated step at the playhead. Until design
+    // review 11 this drew no focus, so the ring the browser drew around the diamond was never checked (K4).
+    return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain, focus: vseq, narrated: narratedAt(l.steps, vseq) }) };
   };
 
   it("joins every step to the next by highlighted links", () => {

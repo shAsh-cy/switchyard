@@ -3,7 +3,7 @@ import type { PlaybackController } from "../../engine/playback/controller.ts";
 import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
-import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type TimelineViewState } from "../../engine/timeline/renderer.ts";
+import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type LayoutProbe, type TimelineViewState } from "../../engine/timeline/renderer.ts";
 import { chainFit, onLanes, paymentFit, wholeFit, type PaymentWindow, type ViewFit } from "../../engine/timeline/fit.ts";
 import { narratedAt } from "../../engine/narration/position.ts";
 import { FIT_ZOOM, FOLLOW_MARGIN, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
@@ -69,6 +69,9 @@ interface Pointer {
  */
 const NO_STEPS: readonly number[] = [];
 
+/** The window of the end-to-end tests' build, where the timeline exposes what it drew (VITE_LAYOUT_PROBE). */
+type ProbeWindow = Window & { __switchyardLayoutProbe?: () => LayoutProbe };
+
 export function Timeline(props: TimelineProps) {
   const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, fitTo = null, visible, animate = true, storySteps = NO_STEPS } = props;
   const rendererRef = useRef<CanvasTimelineRenderer | null>(null);
@@ -114,6 +117,9 @@ export function Timeline(props: TimelineProps) {
     }
     const renderer = new CanvasTimelineRenderer(ctx);
     rendererRef.current = renderer;
+    // The end-to-end tests read what the timeline drew (design review 11, K4). The flag is a build-time constant that
+    // only their build sets, so a production bundle has neither this hook nor the global.
+    if (import.meta.env.VITE_LAYOUT_PROBE === "1") (window as ProbeWindow).__switchyardLayoutProbe = () => renderer.layoutProbe();
     renderer.setModel(model);
     const vp = new TimelineViewport(model.startNs, model.endNs);
     // Read on the first draw, not here: reading the theme's tokens forces a style pass, which on mount would add to
@@ -430,6 +436,7 @@ export function Timeline(props: TimelineProps) {
       if (pending !== 0) cancelAnimationFrame(pending);
       for (const off of offs) off();
       rendererRef.current = null;
+      if (import.meta.env.VITE_LAYOUT_PROBE === "1") delete (window as ProbeWindow).__switchyardLayoutProbe;
       redrawRef.current = null;
       fitRef.current = null;
       refitRef.current = null;
