@@ -21,8 +21,8 @@ function Clock({ color }: { readonly color: string }) {
   );
 }
 
-/** The width of the time column. */
-const TIME_COL = "4.5rem";
+/** The time column: as wide as its widest value, so a time never wraps (design review 11, finding 1). */
+const TIME_COL = "minmax(4.5rem, max-content)";
 
 /**
  * Grid columns of the lanes: lane i is column i + first, where first is 2
@@ -120,7 +120,7 @@ export function PaymentSequence({ payment, accounts, pending }: { readonly payme
           return (
             <li key={i} className="relative col-span-full grid grid-cols-subgrid gap-y-1 pt-2 pb-2" data-state={r.state}>
               {lifelines(top + 1)}
-              {showTime && <span className="num self-end text-xs text-muted" style={{ gridColumn: 1, gridRow: top }}>{times[i]}</span>}
+              {showTime && <span className="num self-end pr-2 text-xs whitespace-nowrap text-muted" style={{ gridColumn: 1, gridRow: top }} data-testid="row-time">{times[i]}</span>}
               {r.inferred !== null && top === 2 && (
                 <Arrow from={sw} to={target} label={r.inferred.label} sender="switch" style={cols.span(sw, target, 1)} inferred />
               )}

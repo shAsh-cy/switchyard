@@ -47,6 +47,30 @@ describe("paymentSequence", () => {
     expect(s.sameTime).toBe(false);
   });
 
+  it("reads a credit_result_lost payment as the server answers it: the credit deadline 2 s after the reserve (K1)", () => {
+    // The response of POST /v1/payments?wait=5s for this scenario from the dev server, as served. The server writes
+    // RFC 3339 times to the microsecond with trailing zeros cut ("…25.82816Z"), and its PSP may stamp INITIATED a few
+    // microseconds before created_at. Design review 11 saw "+14211.9491 s" here: the host's wall clock stepped forward
+    // during the 2 s wait, and the server stamped each transition with it; it now stamps them with a steady clock
+    // (internal/runtime SteadyTime).
+    const lost = {
+      id: "txn_0000000100000001", status: "COMPLETED", payer: "a1", payee: "b1", amount: 50000, scenario: "credit_result_lost",
+      created_at: "2026-12-09T07:54:23.826695Z",
+      transitions: [
+        { state: "INITIATED", at: "2026-12-09T07:54:23.826633Z", cause: "Pay from psp" },
+        { state: "DEBIT_RESERVED", at: "2026-12-09T07:54:23.826956Z", cause: "ReserveReply RESERVED from bank1" },
+        { state: "CREDIT_UNCERTAIN", at: "2026-12-09T07:54:25.828106Z", cause: "timer CreditDeadline" },
+        { state: "CREDIT_POSTED", at: "2026-12-09T07:54:25.82816Z", cause: "CancelReply ALREADY_CREDITED from bank2" },
+        { state: "COMPLETED", at: "2026-12-09T07:54:25.82819Z", cause: "CommitReply COMMITTED from bank1" },
+      ],
+    } as Payment;
+    const s = paymentSequence(lost, accounts);
+    expect(s.rows.map((r) => r.state)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "CREDIT_POSTED", "COMPLETED"]);
+    expect(s.rows.map((r) => r.ms)).toEqual([0, 0.261, 2001.411, 2001.465, 2001.495]);
+    expect(s.rows[2]?.inferred).toEqual({ label: "Credit, every reply lost", to: "bank2" });
+    expect(formatOffsets(s.rows.map((r) => r.ms))).toEqual(["+0.00000 s", "+0.00026 s", "+2.00141 s", "+2.00147 s", "+2.00149 s"]);
+  });
+
   it("measures to the microsecond and notes when every row has one time", () => {
     const at = (us: string) => `2026-12-04T10:00:00.000${us}Z`;
     const fast = { ...p, created_at: at("000"), transitions: [

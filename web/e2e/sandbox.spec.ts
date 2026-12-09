@@ -51,6 +51,17 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
     const states = page.getByTestId("status-timeline").locator("li[data-state]");
     await expect(states.last()).toHaveAttribute("data-state", s.status);
     await expect(page.getByTestId("sandbox-error")).toBeHidden();
+    // Each time reads on one line, the column as wide as its widest value; and within the wait the request allowed
+    // (design review 11, finding 1: "+14211.9491 s", its "s" wrapped).
+    for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      const cells = await page.getByTestId("row-time").evaluateAll((els) => els.map((el) => ({ text: el.textContent ?? "", lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) })));
+      for (const c of cells) {
+        expect(c.lines, `${s.scenario} at ${String(size.width)} px: ${c.text}`).toBe(1);
+        expect(Number(/[\d.]+/.exec(c.text)?.[0] ?? "0") * (c.text.endsWith(" ms") ? 0.001 : 1), c.text).toBeLessThan(60);
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
     await captureAll(page, "sandbox", `payment-${s.scenario}`);
   }
 

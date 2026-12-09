@@ -76,7 +76,10 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 		return err
 	}
 	a.projector = api.NewProjector(repo, a.log, statementTimeout)
-	deps := runtime.Deps{Time: runtime.SystemTime{}, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth,
+	// One steady clock for the actors and the API, so a payment's created_at and its transitions share a base that a
+	// step of the system's wall clock does not move (design review 11, finding 1).
+	clock := runtime.NewSteadyTime()
+	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth,
 		Sink: a.projector, Log: a.log}
 	var stages api.StageSource
 	if cfg.StageTiming {
@@ -97,7 +100,7 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	a.api, err = api.New(api.Config{WebOrigin: cfg.WebOrigin, TrustedProxyHops: cfg.ProxyHops}, api.Deps{
 		Protocol: a.sandbox, Correlator: a.sandbox.Client, Trails: a.sandbox.Tracker, Scenarios: a.sandbox.Scenarios,
 		Sandboxes: repo, Keys: repo, Accounts: repo, Payments: repo, Health: repo, Projection: a.projector,
-		Stages: stages, Pepper: cfg.Pepper, Random: rand.Reader, Now: time.Now, Log: a.log,
+		Stages: stages, Pepper: cfg.Pepper, Random: rand.Reader, Now: clock.Now, Log: a.log,
 	})
 	if err != nil {
 		return err
