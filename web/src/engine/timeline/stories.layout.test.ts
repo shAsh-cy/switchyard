@@ -726,7 +726,8 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
 }
 
 /** Every event of the payment is in view or counted by a note at the edge. */
-function expectAccounted(l: Loaded, v: View, stats: RenderStats, texts: readonly string[], where = "at the opening"): void {
+function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly { readonly text: string; readonly breakNote?: boolean }[], where = "at the opening"): void {
+  const texts = drawn.map((t) => t.text);
   const all = `${where}: ${texts.join(" | ")}`;
   const w = v.fit.window;
   const inView = l.events.filter((q) => v.u(l.model.timeOf(q)) >= v.vp.t0 && v.u(l.model.timeOf(q)) <= v.vp.t1 && (w === undefined || (q >= w.first && q <= w.last))).length;
@@ -737,10 +738,16 @@ function expectAccounted(l: Loaded, v: View, stats: RenderStats, texts: readonly
   // Every axis break in view says how much time it cuts, and how many of the payment's timers fire in it.
   const breaks = v.fit.warp.breaks.filter((b) => v.u(b.from) >= v.vp.t0 && v.u(b.from) <= v.vp.t1);
   // (Where the row has no room for the whole note, the span alone: the playhead's line beside the break.)
-  const notes = texts.filter((t) => / idle$|, \d+ timers?$|^[\d.]+ \S*s$/.test(t));
+  const notes = drawn.filter((t) => t.breakNote === true).map((t) => t.text);
   expect(notes.length, `break notes ${all}`).toBe(breaks.length);
   for (const b of breaks) {
     const n = l.events.filter((q) => l.d.kind(q) === EventKind.EvTimer && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
+    // A break that cuts a node's outage names it, never "idle" (design review 11, K3).
+    const down = l.model.crashes.find((c) => l.lanes.some((ln) => ln.nodes.includes(c.node)) && l.model.timeOf(c.start) < b.to && (c.end > l.model.length || l.model.timeOf(c.end) > b.from));
+    if (down !== undefined) {
+      expect(notes.some((t) => /^(\S+ )?down(, [\d.]+ \S*s)?(, \d+ timers?)?$/.test(t)), `the outage's break ${all}`).toBe(true);
+      continue;
+    }
     expect(notes.some((t) => /^[\d.]+ \S*s$/.test(t) || (n === 0 ? t.endsWith(" idle") : t.endsWith(`, ${String(n)} ${n === 1 ? "timer" : "timers"}`))), `${String(n)} timers ${all}`).toBe(true);
   }
 }
@@ -909,7 +916,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     // would not fit beside their arrows (design review 9, H6).
     if (short && size.width > NARROW_CANVAS) expect(stats.before + stats.after).toBe(0);
     else expect(v.fit.window).toBeDefined();
-    expectAccounted(l, v, stats, r.texts.map((t) => t.text));
+    expectAccounted(l, v, stats, r.texts);
   });
 
   it.each(SIZES)("keeps the layout rules in every view a reader reaches at $name px", (size) => {
@@ -920,7 +927,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       expectRules(l, size, v, r, state, where, () => seq === 0 && !all && size.width > NARROW_CANVAS);
       expectEdgeNotes(l, size, v, r, where, misses);
       expectPriorityLabels(l, r, state, where, misses);
-      if (!all) expectAccounted(l, v, stats, r.texts.map((t) => t.text), where);
+      if (!all) expectAccounted(l, v, stats, r.texts, where);
       if (seq > 0) {
         // The playhead's event is in view.
         const t = v.u(l.model.timeOf(seq));
@@ -1219,18 +1226,20 @@ describe("the crash story's outage", () => {
   const l = load(s);
   const crash = l.model.crashes[0];
 
+  // Design review 11 (K3): every band in view is named, on the band ("switch down, 0.036 s", "switch down", "down") or
+  // in the note of a break that cuts it ("switch down, 0.027 s"), however narrow it is. Until then this held only
+  // for a band at least 84 px wide, the width of its short name, so a phone's band went unnamed.
   it.each(SIZES)("names the band of the outage wherever it is in view at $name px", (size) => {
     expect(crash).toBeDefined();
     if (crash === undefined) return;
     let checked = 0;
     for (const { v, seq, all, where } of views(l, size)) {
-      if (all) continue;
       const x0 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.start)));
       const x1 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.end)));
-      // In view by at least the width of its short name ("switch down", 11 characters at 7 px, and the pill).
-      if (Math.min(x1, size.width - RIGHT_PAD) - Math.max(x0, gutterFor(size.width)) < 84) continue;
+      if (Math.min(x1, size.width - RIGHT_PAD) <= Math.max(x0, gutterFor(size.width))) continue;
       const { r } = draw(l, s, size, v, at(l, seq, all));
-      expect(r.texts.some((t) => t.text.startsWith("switch down")), where).toBe(true);
+      const named = r.texts.filter((t) => /^(switch )?down\b/.test(t.text));
+      expect(named.length, `${where}: ${r.texts.map((t) => t.text).join(" | ")}`).toBeGreaterThan(0);
       checked++;
     }
     expect(checked).toBeGreaterThan(0);

@@ -293,3 +293,8 @@ badge off a delayed message's clock or off the playhead's line. Changes:
   drew, and check these rules on the freeze-frame at 1366, 1440 and 390 px
   in both themes. Production builds never set the flag, so the hook is
   removed from them; the size budget check fails a build that carries it.
+- Every node-down band in view is named, however narrow: on the band
+  ("switch down, 0.036 s", "switch down", "down"), else in the row under
+  it. A break that cuts an outage reads "switch down, 0.027 s" ("down,
+  0.027 s" where the row is full), never "idle". This replaces the rule
+  that named a band only where 84 px of it was in view.
