@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conservationNote, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
+import { conservationNote, customersFirst, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { bracketX } from "./Scrubber.tsx";
 
 describe("conservation meter", () => {
@@ -79,5 +79,13 @@ describe("conservationNote", () => {
     expect(conservationNote(5n, 0n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Customer + holds − initial is not.");
     expect(conservationNote(0n, 5n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Payables + receivables is not.");
     expect(conservationNote(5n, -5n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Neither line is.");
+  });
+});
+
+describe("customersFirst", () => {
+  it("puts the payer and the payee first, keeping the money's order otherwise (design review 11, K6)", () => {
+    const rows = [["payer"], ["holds"], ["payable"], ["receivable"], ["payee"]].map((roles, i) => ({ i, roles }));
+    expect(customersFirst(rows).map((r) => r.roles.join())).toEqual(["payer", "payee", "holds", "payable", "receivable"]);
+    expect(customersFirst([{ roles: ["holds"] }, { roles: ["payer", "payee"] }]).map((r) => r.roles.join())).toEqual(["payer,payee", "holds"]);
   });
 });

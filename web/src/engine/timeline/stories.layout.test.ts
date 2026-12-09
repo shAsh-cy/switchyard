@@ -792,19 +792,19 @@ const J1_MISSES: Readonly<Record<string, number>> = {
  */
 const H1_MISSES: Readonly<Record<string, number>> = {
   "clean 390": 4,
-  "timeout 1366": 88,
-  "timeout 1366 first visit": 88,
-  "timeout 390": 650,
-  "timeout 1440": 32,
-  "timeout 1440 first visit": 32,
+  "timeout 1366": 24,
+  "timeout 1366 first visit": 24,
+  "timeout 390": 360,
+  "timeout 1440": 12,
+  "timeout 1440 first visit": 12,
   "already-credited 1366": 16,
   "already-credited 1366 first visit": 16,
-  "already-credited 390": 104,
+  "already-credited 390": 28,
   "already-credited 1440": 4,
   "already-credited 1440 first visit": 4,
-  "bug 1366": 20,
-  "bug 1366 first visit": 20,
-  "bug 390": 315,
+  "bug 1366": 12,
+  "bug 1366 first visit": 12,
+  "bug 390": 154,
 };
 
 /**
@@ -812,7 +812,7 @@ const H1_MISSES: Readonly<Record<string, number>> = {
  * (which has none): steps of a 338 px view with more than three left unlabelled, or without the narrated or next
  * step's arrow, or the chip at the playhead. Known issues (docs/STATUS.md); the counts may only fall.
  */
-const H6_MISSES: Readonly<Record<string, number>> = { timeout: 13, "already-credited": 9, bug: 12 };
+const H6_MISSES: Readonly<Record<string, number>> = { timeout: 12, "already-credited": 9, bug: 12 };
 
 /** The view state at event `seq` (0: before the first), in either mode, with the story steps the caption bar is on. */
 function at(l: Loaded, seq: number, all: boolean): Partial<TimelineViewState> {

@@ -7,7 +7,7 @@ import { invariantName } from "../../engine/model/describe.ts";
 import { afterText, type StoryStep } from "../../engine/narration/position.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { conservationNote, DRIFT_LINE, GAP_LINE, inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
+import { conservationNote, customersFirst, DRIFT_LINE, GAP_LINE, inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { ConservationMeter } from "./ConservationMeter.tsx";
 
 export interface LedgerTabProps {
@@ -75,7 +75,7 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
               </tr>
             </thead>
             <tbody>
-              {mergeByAccount(payment).map((r) => (
+              {customersFirst(mergeByAccount(payment)).map((r) => (
                 <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
                   <th scope="row" className="py-0.5 pr-2 text-left font-normal">
                     {r.label}

@@ -184,6 +184,20 @@ describe("views", () => {
     expect(rows()).toBe(mutationTable.mutations.filter((m) => m.expected.includes("I10") || (m.fired.I10 ?? 0) > 0).length);
   });
 
+  it("bug gallery folds its chip key on a phone behind a button, with example counts (design review 11, findings 21, 24)", () => {
+    const el = render(<BugGallery />);
+    const toggle = el.querySelector<HTMLButtonElement>("[data-testid='chip-key-toggle']");
+    const key = el.querySelector("#chip-key");
+    expect(key?.className).toContain("max-sm:hidden");
+    expect(key?.textContent).toContain(`I8 ×${String(mutationTable.searches)}`);
+    expect(key?.textContent).toContain(`fired first in ${String(mutationTable.searches)} of ${String(mutationTable.searches)} searches`);
+    act(() => {
+      toggle?.click();
+    });
+    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
+    expect(el.querySelector("#chip-key")?.className).not.toContain("max-sm:hidden");
+  });
+
   it("bug gallery shows a coloured diff on request", () => {
     const el = render(<BugGallery />);
     const row = mutationTable.mutations.find((m) => m.diff !== "");
@@ -300,9 +314,12 @@ describe("views", () => {
     }
     const warned = render(<HuntView preset={missed.id} />);
     expect(warned.querySelector("[data-testid='hunt-undetected']")?.textContent).toContain(`No invariant caught ${missed.id} in ${String(missed.searches)} measured searches`);
+    // The button says how far such a hunt runs (design review 11, finding 23).
+    expect(warned.querySelector("[data-testid='hunt']")?.textContent).toBe("Hunt (runs to 200,000 seeds)");
     warned.remove();
     const quiet = render(<HuntView preset={caught.id} />);
     expect(quiet.querySelector("[data-testid='hunt-undetected']")).toBeNull();
+    expect(quiet.querySelector("[data-testid='hunt']")?.textContent).toBe("Hunt");
   });
 
   it("marks every undetected mutation as not detected wherever a view lists it, from the table alone", () => {

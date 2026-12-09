@@ -79,3 +79,12 @@ export function rolesText<R extends string>(roles: readonly R[], words: Readonly
 export function withMinus(amount: string): string {
   return amount.startsWith("-") ? `−${amount.slice(1)}` : amount;
 }
+
+/**
+ * A payment's ledger rows with the payer's and the payee's accounts first, then the banks' own accounts in the order
+ * the money flows, so a capped inspector shows the customers before it cuts (design review 11, K6).
+ */
+export function customersFirst<T extends { readonly roles: readonly string[] }>(rows: readonly T[]): T[] {
+  const rank = (r: T) => (r.roles.includes("payer") || r.roles.includes("payee") ? 0 : 1);
+  return [...rows].sort((a, b) => rank(a) - rank(b));
+}

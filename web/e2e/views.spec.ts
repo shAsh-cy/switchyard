@@ -129,6 +129,18 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   const diff = page.getByTestId(`detail-${open[0] ?? ""}`).getByTestId("diff");
   await expect(diff.locator("[data-kind='del'], [data-kind='add']").first()).toBeVisible();
   await expect(diff.locator("[data-token]").first()).toBeVisible();
+  // On a phone every diff line wraps inside the box: none runs past its right edge (design review 11, K8).
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const id of open) {
+    const box = page.getByTestId(`detail-${id}`).getByTestId("diff");
+    const cut = await box.evaluate((pre) => {
+      const right = pre.getBoundingClientRect().right;
+      return [...pre.querySelectorAll("[data-kind]")].filter((l) => l.getBoundingClientRect().right > right + 0.5 || l.scrollWidth > l.clientWidth + 0.5).map((l) => l.textContent);
+    });
+    expect(cut, id).toEqual([]);
+    expect(await box.evaluate((pre) => pre.scrollWidth <= pre.clientWidth), id).toBe(true);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByTestId(`bug-${open[0] ?? ""}`).scrollIntoViewIfNeeded();
   await captureAll(page, "bugs", "diff");
   expect(errors).toEqual([]);

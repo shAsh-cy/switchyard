@@ -141,7 +141,10 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             {running ? (
               <Button icon="close" onClick={() => { svc.hunt.cancel(); }}>Cancel</Button>
             ) : (
-              <Button type="submit" variant="primary" icon="hunt" data-testid="hunt">Hunt</Button>
+              <Button type="submit" variant="primary" icon="hunt" data-testid="hunt">
+                {/* A bug no measured search detected runs to the seed cap: the button says so (design review 11, finding 23). */}
+                {row !== undefined && undetected(mutationTable, row) ? `Hunt (runs to ${HUNT_MAX_SEEDS.toLocaleString("en-US")} seeds)` : "Hunt"}
+              </Button>
             )}
           </form>
           {row !== undefined && undetected(mutationTable, row) && (

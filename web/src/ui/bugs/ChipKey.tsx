@@ -39,25 +39,26 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
   const how = variant === "how";
   const layout = how ? "flex flex-col gap-2" : "flex flex-wrap items-center gap-x-6 gap-y-2";
   const item = "flex items-center gap-2";
-  // One notation in both views, "I8 ×n" (design review 10, finding 27).
-  const chip = (code: string) => <span className="num">{firedText(code, "n")}</span>;
+  // One notation in both views, "I8 ×20" (design review 10, finding 27), with an example count rather than "n", which
+  // read as a template (design review 11, finding 21).
+  const chip = (code: string, n: number) => <span className="num">{firedText(code, n)}</span>;
   return (
     <ul className={`${layout} text-xs text-muted`} aria-label="Chip key" data-testid="chip-key">
       <li className={item}>
-        <span className="shrink-0"><Chip tone="accent">{chip("I8")}</Chip></span>
-        <span><span className="font-semibold text-text">Expected</span> to break: fired first in n of {searches} searches.</span>
+        <span className="shrink-0"><Chip tone="accent">{chip("I8", searches)}</Chip></span>
+        <span><span className="font-semibold text-text">Expected</span> to break: fired first in {searches} of {searches} searches.</span>
       </li>
       {how ? (
         <li className={item}>
-          <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
-          <span><span className="font-semibold text-text">Not expected</span>: fired first in n of {searches} searches.</span>
+          <span className="shrink-0"><Chip tone="muted">{chip("I1", 1)}</Chip></span>
+          <span><span className="font-semibold text-text">Not expected</span>: fired first in 1 of {searches} searches.</span>
         </li>
       ) : (
         // In the gallery these chips follow "also": the key reads the same way (design review 7, finding 28).
         <li className={item}>
           <span className="shrink-0"><span className="font-semibold text-text">Also fired</span> (not expected):</span>
-          <span className="shrink-0"><Chip tone="muted">{chip("I1")}</Chip></span>
-          <span>first in n of {searches} searches.</span>
+          <span className="shrink-0"><Chip tone="muted">{chip("I1", 1)}</Chip></span>
+          <span>first in 1 of {searches} searches.</span>
         </li>
       )}
       <li className={item}>

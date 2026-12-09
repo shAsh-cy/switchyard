@@ -70,6 +70,7 @@ const codeName = (code: string) => invariantName(Number(code.slice(1)));
 export function BugGalleryPage({ table = mutationTable }: { readonly table?: MutationTable }) {
   const [filter, setFilter] = useState<GalleryFilter>({ actor: null, invariant: null });
   const [method, setMethod] = useState(false);
+  const [key, setKey] = useState(false);
   const t = table;
   const shown = t.mutations.filter((m) => matches(m, filter));
   const missed = t.mutations.filter((m) => undetected(t, m));
@@ -160,7 +161,18 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
             Showing {shown.length} of {t.mutations.length}
           </p>
         </div>
-        {t.measured && <ChipKey variant="gallery" searches={t.searches} />}
+        {/* On a phone the chip key folds behind a button, so the header takes about one screen (design review 11,
+            finding 24); wider screens show it. */}
+        {t.measured && (
+          <div>
+            <Button size="sm" variant="ghost" className="sm:hidden" icon={key ? "chevron-up" : "chevron-down"} aria-expanded={key} aria-controls="chip-key" onClick={() => { setKey(!key); }} data-testid="chip-key-toggle">
+              {key ? "Hide the chip key" : "What the chips mean"}
+            </Button>
+            <div id="chip-key" className={key ? "mt-2" : "max-sm:hidden"}>
+              <ChipKey variant="gallery" searches={t.searches} />
+            </div>
+          </div>
+        )}
       </Card>
 
       {missedShown.length > 0 && (
