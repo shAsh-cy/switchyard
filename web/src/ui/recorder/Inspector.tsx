@@ -68,7 +68,8 @@ export function Inspector(props: InspectorProps) {
     const el = box.current;
     if (!foldable || below || el === null) return;
     const body = el.querySelector<HTMLElement>("[role='tabpanel'] .ui-scroll-fade-body");
-    // The card's height with its panel unscrolled: the ledger, whose meter must show whole, sets the measure.
+    // The card's height with its panel unscrolled: the ledger, whose meter, payer, payee and other accounts' button
+    // must show whole (design review 9, H8; review 11, K6), sets the measure.
     if (body !== null && tab === "ledger") setNeed(el.scrollHeight - body.clientHeight + body.scrollHeight);
   }, [foldable, below, tab, room, props.seq]);
   const onBelow = props.onBelow;
