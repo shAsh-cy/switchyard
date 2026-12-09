@@ -298,3 +298,17 @@ badge off a delayed message's clock or off the playhead's line. Changes:
   it. A break that cuts an outage reads "switch down, 0.027 s" ("down,
   0.027 s" where the row is full), never "idle". This replaces the rule
   that named a band only where 84 px of it was in view.
+- The note of an arrow cut by the window's edge, in the row under the
+  lanes, sits in the half of the row at the edge its arrow crosses, after
+  the event counts at that edge; without room there whole, it reads "Credit
+  →" or "← Credit" and its tooltip reads it whole. An arrow with an end note
+  in its lanes, or with both end notes placed, has no label between them;
+  the narrated step's arrow and those in flight keep theirs while their
+  notes are in the row, and so does a label that counts a burst ("×2").
+- One wording per kind of note: "+N unlabelled", "0.079 s idle" ("switch
+  down, 0.027 s" for an outage), "38 messages of 3 other payments". The row
+  first gives up the event counts' longer forms ("← 8 earlier", then "←
+  8"); only where it still has no room does a break's note read its span
+  alone and a count "+N" (docs/STATUS.md, known issues). Break notes are
+  placed left to right, or right to left where that places more of them
+  whole.

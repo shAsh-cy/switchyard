@@ -836,11 +836,20 @@ function expectEdgeNotes(l: Loaded, size: Size, v: View, r: CanvasTimelineRender
   const left = gutterFor(size.width);
   const right = size.width - RIGHT_PAD;
   const x = (t: number) => left + v.vp.x(v.u(t));
+  const middle = (left + right) / 2;
   for (const p of r.arrowPieces) {
     const send = p.send;
     const tEnd = p.end > l.model.length ? l.model.endNs : l.model.timeOf(p.end);
     const name = msgName(l.d.msg(send));
-    const notes = r.texts.filter((t) => t.flight === send && t.edge === true).map((t) => t.text);
+    const edgeNotes = r.texts.filter((t) => t.flight === send && t.edge === true);
+    // A note in the row under the lanes sits in the half of the row at the edge its arrow crosses; in its short form
+    // ("Credit →", "← Credit") its tooltip reads it whole (design review 11, K5).
+    for (const t of edgeNotes) {
+      if (t.row !== true) continue;
+      const leaving = t.text.endsWith("→") || t.text.includes(" to ");
+      if (leaving ? t.box.x < middle - 0.01 : t.box.x + t.box.w > middle + 0.01) expect.fail(`the note "${t.text}" away from the edge its arrow crosses ${where}`);
+    }
+    const notes = edgeNotes.map((t) => r.noteTitleAt(t.box.x + t.box.w / 2, t.box.y + t.box.h / 2) ?? t.text);
     if (x(tEnd) > right + 1 && x(l.model.timeOf(send)) < right) {
       const when = p.end > l.model.length ? "never delivered" : formatAxisPoint(tEnd, l.model.endNs);
       const want = `${name} to ${nodeName(l.d.peer(send))}, ${when}`;
@@ -1304,10 +1313,10 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
       const mine = draw(l, s, size, v, at(l, seq, true)).r;
       const strokes = new Map(mine.strokes);
       const background = mine.backgroundStroke;
-      // "+N messages of M other payments", in that form at every width (design review 10, J6), read before the focus
-      // frame: shortened to "+N of M other payments" where the row has no room for it, never to "of others".
-      const notes = mine.texts.filter((t) => /^\+\d+ /.test(t.text) && / other| of /.test(t.text) && !t.text.includes("unlabelled"));
-      for (const t of notes) expect(t.text, where).toMatch(/^\+\d+ (messages? )?of (\d+ other payments?|other traffic)$/);
+      // "N messages of M other payments", in that one form at every width (design review 10, J6; 11, K5: no longer
+      // shortened to "+N of M other payments").
+      const notes = mine.texts.filter((t) => / of (\d+ other payments?|other traffic)$/.test(t.text));
+      for (const t of notes) expect(t.text, where).toMatch(/^\d+ messages? of (\d+ other payments?|other traffic)$/);
       const focus = draw(l, s, size, v, at(l, seq, false)).r;
       for (const [send, st] of focus.strokes) {
         const other = strokes.get(send);
