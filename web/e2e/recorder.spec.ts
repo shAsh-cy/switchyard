@@ -437,6 +437,59 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
   }
 });
 
+test("the inspector shows the payer, the payee, and the other accounts' button, or fades where it is cut", async ({ page }) => {
+  // Design review 11 (K6): capped beside the timeline, the ledger cut its payee row and the button under it, with
+  // nothing to say there was more.
+  const clean = story("clean");
+  const timeout = story("timeout");
+  const bug = story("bug");
+  const urls = [
+    `/?simulate=wasm-failure&seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`,
+    `/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`,
+    `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.78)}&txn=${timeout.focusTxn}`,
+    `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`,
+  ];
+  await page.addInitScript(() => {
+    localStorage.setItem("switchyard.firstRun", "done");
+  });
+  for (const size of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(size);
+    for (const url of urls) {
+      await page.goto(url);
+      await expect(page.getByTestId("payment-ledger").first()).toBeVisible({ timeout: 20_000 });
+      const where = `${String(size.width)} px, ${url}`;
+      const found = await page.evaluate(() => {
+        const out: { what: string; bottom: number; top: number; limit: number; start: number; more: boolean }[] = [];
+        for (const scroll of document.querySelectorAll("[data-testid='inspector-scroll']")) {
+          const body = scroll.querySelector(".ui-scroll-fade-body");
+          const ledger = scroll.querySelector("[data-testid='payment-ledger']");
+          if (body === null || ledger === null) continue;
+          const b = body.getBoundingClientRect();
+          const cue = scroll.querySelector<HTMLElement>("[data-testid='more-below']");
+          const more = cue !== null && !cue.hidden;
+          const rows = [...ledger.querySelectorAll("tbody tr")];
+          const items: [string, Element | undefined][] = [
+            ["the payer's row", rows.find((r) => /\bpayer\b/.test(r.textContent))],
+            ["the payee's row", rows.find((r) => /\bpayee\b/.test(r.textContent))],
+            ["the other accounts' button", scroll.querySelector("[aria-controls='other-accounts']") ?? undefined],
+          ];
+          for (const [what, el] of items) {
+            const r = el?.getBoundingClientRect();
+            // Under the cue the fade covers its last 40 px.
+            out.push({ what, top: r?.top ?? Number.NaN, bottom: r?.bottom ?? Number.NaN, start: b.top, limit: b.bottom - (more ? 40 : 0), more });
+          }
+        }
+        return out;
+      });
+      expect(found.length, where).toBeGreaterThan(0);
+      for (const f of found) {
+        expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
+        expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);
+      }
+    }
+  }
+});
+
 test("a phone's story strip shows the story that is playing", async ({ page }) => {
   // Finding 12: the strip scrolls sideways; the current story's button is scrolled into it, the page is not.
   await page.setViewportSize({ width: 390, height: 844 });

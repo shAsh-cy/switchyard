@@ -41,6 +41,11 @@ const roleText: Record<AccountRole, string> = {
   receivable: "settlement",
 };
 
+/** The roles a narrow panel names beside an account: payer and payee, which the account's label does not say. */
+function customerRoles(roles: readonly AccountRole[]): string {
+  return rolesText(roles.filter((r) => r === "payer" || r === "payee"), roleText);
+}
+
 export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerTabProps) {
   const [showAll, setShowAll] = useState(false);
   const payment = selectedTxn === null ? null : paymentLedger(state, run.decoder, run.index.eventsOf(selectedTxn), seq, selectedTxn);
@@ -53,7 +58,9 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
       <Conservation state={state} selectedTxn={selectedTxn} />
       {payment !== null && selectedTxn !== null && (
         // The Role column needs about 390 px with the 16 px padding kept on the right; in a narrower panel (beside
-        // the timeline, on a phone) each role goes under its account instead (design review 10, J8).
+        // the timeline, on a phone) the payer's and the payee's roles follow their accounts on one line, and the
+        // other rows' labels say their role, so each row is one line and a capped panel shows the payer, the payee,
+        // and the other accounts' button (design review 10, J8; review 11, K6).
         <div className="@container">
           <table className="num w-full text-sm" data-testid="payment-ledger">
             <caption className="mb-1 text-left font-sans text-sm font-semibold">
@@ -70,7 +77,10 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
             <tbody>
               {mergeByAccount(payment).map((r) => (
                 <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
-                  <th scope="row" className="py-0.5 pr-2 text-left font-normal">{r.label}<span className="block font-sans text-xs text-muted @md:hidden">{rolesText(r.roles, roleText)}</span></th>
+                  <th scope="row" className="py-0.5 pr-2 text-left font-normal">
+                    {r.label}
+                    {customerRoles(r.roles) !== "" && <span className="ml-2 font-sans text-xs text-muted @md:hidden">{customerRoles(r.roles)}</span>}
+                  </th>
                   <td className="hidden py-0.5 pr-2 font-sans whitespace-nowrap text-muted @md:table-cell">{rolesText(r.roles, roleText)}</td>
                   <td className="py-0.5 text-right">{withMinus(formatPaise(r.balance))}</td>
                   <td className="py-0.5 pr-2 pl-3 text-right">{withMinus(formatDelta(r.change))}</td>
