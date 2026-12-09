@@ -1327,6 +1327,17 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
         expect(background.width).toBe(1);
         expect(background.alpha).toBe(0.4);
         expect(background.color).toBe(palette.textDim);
+        // K7 (design review 11): on a phone the other payments' messages are short ticks at their ends, never lines
+        // across the lanes through the selected payment's arrows.
+        if (size.width <= NARROW_CANVAS) {
+          for (const sh of drawnBy(mine).shapes) {
+            if (sh.op !== "stroke" || sh.alpha !== 0.4 || sh.style !== palette.textDim) continue;
+            for (const run of sh.runs) {
+              const [a, b] = run;
+              if (a !== undefined && b !== undefined && run.length === 2 && Math.hypot(b.x - a.x, b.y - a.y) > 6.01) expect.fail(`another payment's message drawn ${Math.hypot(b.x - a.x, b.y - a.y).toFixed(0)} px long ${where}`);
+            }
+          }
+        }
         // At the opening, at every width, the note is there.
         if (seq === 0) expect(notes.length, `the other payments' note ${where}`).toBe(1);
         checked++;

@@ -148,6 +148,8 @@ const FUTURE_ALPHA = 0.3;
  */
 const BACKGROUND_ALPHA = 0.4;
 const BACKGROUND_WIDTH = 1;
+/** On a phone the other payments' messages are ticks this long at each end, not whole lines (design review 11, K7). */
+const OTHERS_TICK_PX = 6;
 /** The most arrowheads drawn on the other payments' messages in one frame. */
 const BACKGROUND_HEADS = 2000;
 /** Labels avoid crossing arrows only while at most this many arrows are in view. */
@@ -1725,6 +1727,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     this.bgStroke = { color: p.textDim, width: BACKGROUND_WIDTH, alpha: BACKGROUND_ALPHA };
     ctx.beginPath();
     const heads: { x: number; y: number; angle: number }[] = [];
+    const ticks = this.width < NARROW;
     const payments = new Set<bigint>();
     let messages = 0;
     m.forEachFlight(g.from, g.to, (i) => {
@@ -1733,10 +1736,23 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (t === txn) return;
       const geo = this.flightGeometry(g, m, i);
       if (geo === null) return;
-      ctx.moveTo(geo.x0, geo.y0);
-      ctx.lineTo(geo.x1, geo.y1);
+      if (ticks) {
+        // On a phone, a short tick on each end's lane, leaving the sender and reaching the receiver: whole diagonals
+        // tangle through the selected payment's arrows on a 270 px plot (design review 11, K7).
+        const len = Math.hypot(geo.x1 - geo.x0, geo.y1 - geo.y0);
+        const k = len === 0 ? 0 : Math.min(1, OTHERS_TICK_PX / len);
+        const dx = (geo.x1 - geo.x0) * k;
+        const dy = (geo.y1 - geo.y0) * k;
+        ctx.moveTo(geo.x0, geo.y0);
+        ctx.lineTo(geo.x0 + dx, geo.y0 + dy);
+        ctx.moveTo(geo.x1 - dx, geo.y1 - dy);
+        ctx.lineTo(geo.x1, geo.y1);
+      } else {
+        ctx.moveTo(geo.x0, geo.y0);
+        ctx.lineTo(geo.x1, geo.y1);
+      }
       // Each with a small head, so the other payments' traffic reads as messages, with a direction.
-      if (heads.length < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) heads.push({ x: geo.x1, y: geo.y1, angle: Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0) });
+      if (!ticks && heads.length < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) heads.push({ x: geo.x1, y: geo.y1, angle: Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0) });
       messages++;
       if (t !== 0n) payments.add(t);
     });

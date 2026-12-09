@@ -312,3 +312,6 @@ badge off a delayed message's clock or off the playhead's line. Changes:
   alone and a count "+N" (docs/STATUS.md, known issues). Break notes are
   placed left to right, or right to left where that places more of them
   whole.
+- On a phone, with all traffic, the other payments' messages are 6 px ticks
+  at each end, leaving the sender's lane and reaching the receiver's, not
+  lines across the lanes.
