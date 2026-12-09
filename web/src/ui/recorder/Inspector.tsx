@@ -76,7 +76,10 @@ export function Inspector(props: InspectorProps) {
   useEffect(() => {
     onBelow?.(below);
   }, [below, onBelow]);
-  const size = props.fill !== true ? "min-h-[360px] lg:h-[32.75rem]" : "min-h-0 flex-1";
+  // Below the timeline the card is at least as tall as the event table beside it and grows with its panel, so the
+  // payer, the payee and the other accounts' button never fall under its foot (design review 11, K6); beside the
+  // timeline it fills the column and scrolls under a fade.
+  const size = props.fill !== true ? "min-h-[360px] lg:min-h-[32.75rem]" : "min-h-0 flex-1";
 
   const card = (
     <Card pad="none" id={props.id} className={`flex flex-col ${size}`} aria-label="Inspector">

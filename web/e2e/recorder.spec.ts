@@ -458,34 +458,40 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
       await page.goto(url);
       await expect(page.getByTestId("payment-ledger").first()).toBeVisible({ timeout: 20_000 });
       const where = `${String(size.width)} px, ${url}`;
-      const found = await page.evaluate(() => {
-        const out: { what: string; bottom: number; top: number; limit: number; start: number; more: boolean }[] = [];
-        for (const scroll of document.querySelectorAll("[data-testid='inspector-scroll']")) {
-          const body = scroll.querySelector(".ui-scroll-fade-body");
-          const ledger = scroll.querySelector("[data-testid='payment-ledger']");
-          if (body === null || ledger === null) continue;
-          const b = body.getBoundingClientRect();
-          const cue = scroll.querySelector<HTMLElement>("[data-testid='more-below']");
-          const more = cue !== null && !cue.hidden;
-          const rows = [...ledger.querySelectorAll("tbody tr")];
-          const items: [string, Element | undefined][] = [
-            ["the payer's row", rows.find((r) => /\bpayer\b/.test(r.textContent))],
-            ["the payee's row", rows.find((r) => /\bpayee\b/.test(r.textContent))],
-            ["the other accounts' button", scroll.querySelector("[aria-controls='other-accounts']") ?? undefined],
-          ];
-          for (const [what, el] of items) {
-            const r = el?.getBoundingClientRect();
-            // Under the cue the fade covers its last 40 px.
-            out.push({ what, top: r?.top ?? Number.NaN, bottom: r?.bottom ?? Number.NaN, start: b.top, limit: b.bottom - (more ? 40 : 0), more });
+      // A folded inspector gives way to the one below the timeline after its first measure: measure once that settles.
+      await expect(async () => {
+        const found = await page.evaluate(() => {
+          const out: { what: string; bottom: number; top: number; limit: number; start: number; more: boolean }[] = [];
+          for (const scroll of document.querySelectorAll("[data-testid='inspector-scroll']")) {
+            const body = scroll.querySelector(".ui-scroll-fade-body");
+            const ledger = scroll.querySelector("[data-testid='payment-ledger']");
+            if (body === null || ledger === null) continue;
+            const b = body.getBoundingClientRect();
+            const cue = scroll.querySelector<HTMLElement>("[data-testid='more-below']");
+            const more = cue !== null && !cue.hidden;
+            const rows = [...ledger.querySelectorAll("tbody tr")];
+            const items: [string, Element | undefined][] = [
+              ["the payer's row", rows.find((r) => r.textContent.includes("payer"))],
+              ["the payee's row", rows.find((r) => r.textContent.includes("payee"))],
+              ["the other accounts' button", scroll.querySelector("[aria-controls='other-accounts']") ?? undefined],
+            ];
+            // A run whose other accounts hold nothing has no button; the bug story, with five payments, has one (checked below).
+            if (items[2]?.[1] === undefined) items.pop();
+            for (const [what, el] of items) {
+              const r = el?.getBoundingClientRect();
+              // Under the cue the fade covers its last 40 px.
+              out.push({ what, top: r?.top ?? Number.NaN, bottom: r?.bottom ?? Number.NaN, start: b.top, limit: b.bottom - (more ? 40 : 0), more });
+            }
           }
+          return out;
+        });
+        expect(found.length, where).toBeGreaterThan(0);
+        if (url.includes("mut=")) expect(found.map((f) => f.what), where).toContain("the other accounts' button");
+        for (const f of found) {
+          expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
+          expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);
         }
-        return out;
-      });
-      expect(found.length, where).toBeGreaterThan(0);
-      for (const f of found) {
-        expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
-        expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);
-      }
+      }).toPass({ timeout: 10_000 });
     }
   }
 });
