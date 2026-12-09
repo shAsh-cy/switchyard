@@ -85,44 +85,51 @@ The budget is set in `scripts/lighthouse.sh` and, explicitly, in the
 
 ## Figures
 
-Measured at commit `0c9688e` on the machine in docs/STATUS.md.
+Measured at commit `5797f58` on the machine in docs/STATUS.md, in a fresh
+clone by `make full` (load about 2.5), and Lighthouse at `11a8ebf` (same
+code as `5797f58`, load about 1.5 to 2.4).
 
-### make coverage: passes (62 s)
+### make coverage: passes
 
 | Gate | Value |
 |---|---|
-| Go statements, `internal/` | 92.1% (5,053 of 5,489) |
-| Web lines, `web/src/engine` | 90.22% (1,680 of 1,862) |
-| Duplicated lines, Go | 0.64% (230 of 36,028 lines in 240 files, 27 clones) |
-| Duplicated lines, TypeScript | 0.19% (18 of 9,566 lines in 87 files, 3 clones) |
+| Go statements, `internal/` | 92.6% (5,418 of 5,852) |
+| Web lines, `web/src/engine` | 94.8% (4,999 of 5,273) |
+| Duplicated lines, Go | 0.61% (247 of 40,485 lines in 267 files, 30 clones) |
+| Duplicated lines, TypeScript | 0.37% (107 of 28,612 lines in 164 files, 13 clones) |
 
-Packages below 80%, which the total gate does not fail on:
-`internal/api/apitest` 78.6% (11 of 14 statements).
+No Go package is below 80%. `internal/api/apitest` went from 78.6% to 100%
+in iteration 1, by tests of its own.
 
-Web engine files below 80% of lines: `model/stateDiagram.ts` 0%,
-`wasm/browser.ts` 0%, `wasm/simWorker.ts` 0%, `model/eventFields.ts`
-29.7%, `url/navigator.ts` 37.5%, `model/describe.ts` 40%,
-`model/explain.ts` 51.6%. The two `wasm` files run only in a browser
-worker and are exercised by the Playwright suite, which does not count.
+Web engine files below 80% of lines: `wasm/browser.ts` 0%,
+`wasm/simWorker.ts` 0%, `model/eventFields.ts` 29.7%,
+`model/explain.ts` 55.9%, `model/describe.ts` 61.8%, `url/navigator.ts`
+75%. The two `wasm` files run only in a browser worker and are exercised
+by the Playwright suite, which does not count.
 
 Largest clones: Go, 19 lines between `internal/api/memrepo/memrepo.go` and
-`internal/api/pgrepo/ledger.go`; TypeScript, 6 lines within
-`web/src/engine/state/traceIndex.ts` and two pairs of 6 lines in tests.
+`internal/api/pgrepo/ledger.go`; TypeScript, 23 lines between two test
+files (`EvidenceStrip.test.tsx` and `Narration.test.tsx`).
 
-### make lighthouse: fails the performance budget
+The two layout sweeps in `stories.layout.test.ts` have a 30 s timeout:
+each draws every view of one story at one size and checks every layout
+rule. Alone a sweep takes 0.2 to 1.8 s with or without coverage; in the
+full coverage run one took 11 s against the default 5 s.
 
-Lighthouse 13.7.0, mobile. Five runs, performance 88, 93, 93, 99, 97;
+### make lighthouse: passes
+
+Lighthouse 13.7.0, mobile. Five runs, performance 73, 98, 100, 100, 100;
 the median run (committed) scores:
 
 | Category | Score |
 |---|---|
-| Performance | 93 (budget 95) |
-| Accessibility | 97 (budget 95) |
+| Performance | 100 (budget 95) |
+| Accessibility | 100 (budget 95) |
 | Best practices | 100 |
 | SEO | 91 |
 
-In the median run, total blocking time (310 ms, metric score 0.78) is the
-only performance metric below full score; first and largest contentful
-paint are 0.8 s. The accessibility audit that fails is touch target size;
-the SEO audit that fails is `robots.txt` (the preview serves the app page
-for it).
+In the median run total blocking time is 60 ms, first and largest
+contentful paint 0.8 s, layout shift 0.001. The SEO audit that fails is
+`robots.txt` (the preview serves the app page for it). On this shared
+machine the same build has scored from 73 to 100 with load; the first of
+five runs is usually the lowest.

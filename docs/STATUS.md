@@ -32,10 +32,10 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 |---|---|---|
 | Terminal status push (section 2) | P0 | done: ADR 0016 supersedes 0006; mutation M16 (pushed before the durable commit) caught by I5 in 20 of 20 searches; golden runs, corpora, fixtures, constants, and mutation table regenerated |
 | Focused story runs (4.1) | P0 | done: workload option in CLI, WASM, and URL parameters; `switchyard-sim stories` finds the shortest run per path from the trace, and every story's payment crosses two banks; five stories of 49, 101, 97, 47, and 273 events (testdata/seeds/stories.txt), recorded from profiles that do not group so they stay unchanged by 4.5 |
-| UI overhaul (section 5) | P0 | 5.2 foundation, 5.3 recorder, and 5.4 other views merged. Five review rounds so far, each by a fresh reviewer on about 155 screenshots from `make e2e`, each followed by a fix round: high / medium / low found 11/20/9, 8/17/10, 5/15/17, 4/14/16, 7/13/14; every high and medium of rounds 1 to 5 fixed and merged, except round 5 finding 15 (all-traffic right edge, partly). Round 5's highs came from round 4's compressed time axis (ADR 0020), amended the same day: segment widths by content, one arrow per message across a break, no break over a crash or an event of the payment, and eight layout rules checked by unit tests on every story at both canvas sizes. 530 web unit tests, 20 e2e specs. Round 6 in progress |
-| Server latency and benchmark method (section 3) | P1 | two passes merged: stage breakdown, five runs per level, the PSP no longer waits for a poll, the API writes its response and read model during the PSP commit. `make bench` at load 15.6: round trips 14.4 (met), p50 at concurrency 1 74.8 ms against a 76.7 ms limit (met), terminal commit to response 10.0 ms (missed; 4.8 ms in a short run at load 5), p99 at concurrency 16 307.3 ms (missed; switch queue and commits). Final re-run at the end |
-| Evidence gaps (4.2 to 4.4) | P1 | done. M01: new invariant I11 (reply stability) does not detect it; ADR 0017 keeps the inbox and records M01 as an equivalent mutation. Runs without a verdict: tight timeouts scaled retry and poll caps, so stuck payments re-sent every 2.5 ms; caps kept now (M08 seed 2: 5,000,001 events with no verdict, now 137,616 events and an I8 verdict). Stale rapid .fail file deleted. `make e2e` writes web/e2e/report.json (median of 3 cold loads). Soak of the final simulator committed in web/src/gen/soak.json: 1,000,000 seeds, no violation, 29,283,764,055 events. Mutation table regenerated at clean `648ad16`: 16 of 17 detected in 20 of 20 searches, M01 0 of 20 |
-| Coverage and duplication gates (section 6) | P1 | done: gates in `make coverage`, part of `make full`; `internal/api/apitest` raised from 78.6% to 100% by its own tests; figures in docs/QUALITY.md. Lighthouse budget met: median performance 98, accessibility 100 (runs 89, 98, 98, 99, 99 at load about 5; report committed; CI job in .github/workflows/quality.yml). Performance on this machine ranges from 73 to 99 with load; two fixes made it pass: the footer no longer starts on the first screen and gets pushed out (CLS 0.11 to 0), and the timeline draws once on mount instead of twice |
+| UI overhaul (section 5) | P0 | 5.2 foundation, 5.3 recorder, and 5.4 other views merged. Twelve review rounds, each by a fresh reviewer on about 158 screenshots from `make e2e`; rounds 1 to 11 each followed by a fix round. High / medium / low per round: 11/20/9, 8/17/10, 5/15/17, 4/14/16, 7/13/14, 6/15/11, 5/9/18, 3/12/14, 2/8/14, 2/15/15, 3/7/17, 0/11/13. The brief's bar, a last round with no high or medium finding, is not met: round 12 found no high and 11 mediums, left open (Known issues) so the reviewed screenshots match the final code. Each fix round resolved most of its round's findings, and each fresh review found new mediums. Four times a layout test passed over a defect the screenshots showed (planned rather than drawn shapes, canvas sizes the app never used, a missing focus ring); the tests now record the shapes the renderer draws at the sizes listed in web/src/engine/timeline/canvasSizes.ts, which every e2e capture checks, and an e2e check reads the drawn badge boxes in the browser through a test-only probe that the size check keeps out of the production build. 713 web unit tests, 23 e2e specs |
+| Server latency and benchmark method (section 3) | P1 | done: stage breakdown, five runs per level, the PSP no longer waits for a poll, the API writes its response and read model during the PSP commit, transitions stamped by a steady clock. Final `make bench` (fresh clone of `5797f58`, load about 2.5): all four targets met, terminal commit to response 4.3 ms, p50 30.3 ms at concurrency 1, p99 74.3 ms at concurrency 16, 12.2 round trips. A run of `84c67db` hours earlier at similar load missed two (7.7 ms and 155.0 ms) with a median actor commit of 4.8 ms against 2.9 ms; see Server targets |
+| Evidence gaps (4.2 to 4.4) | P1 | done. M01: new invariant I11 (reply stability) does not detect it; ADR 0017 keeps the inbox and records M01 as an equivalent mutation. Runs without a verdict: tight timeouts scaled retry and poll caps, so stuck payments re-sent every 2.5 ms; caps kept now (M08 seed 2: 5,000,001 events with no verdict, now 137,616 events and an I8 verdict). Stale rapid .fail file deleted. `make e2e` writes web/e2e/report.json (median of 3 cold loads). Soak of the final simulator committed in web/src/gen/soak.json: 1,000,000 seeds, no violation, 29,283,764,055 events. Mutation table regenerated on the final code, clean `a9cd57e`: 16 of 17 detected in 20 of 20 searches, M01 0 of 20 (only wall times changed from `648ad16`) |
+| Coverage and duplication gates (section 6) | P1 | done: gates in `make coverage`, part of `make full`; Go 92.6%, web engine 94.8%, duplication 0.61% Go and 0.37% TypeScript (docs/QUALITY.md); `internal/api/apitest` raised from 78.6% to 100%. Lighthouse budget met: median performance 100, accessibility 100 at `11a8ebf` (runs 73, 98, 100, 100, 100, load about 2; report committed; CI job in .github/workflows/quality.yml). A regression to 93 after design rounds 7 to 9 was traced to noise on this machine (73 to 100 for one build); the label layout was made faster with identical output, the timeline draws in the next frame after mount, and sim.wasm compiles in the first simulator worker |
 | Group commit and idempotency in simulation (4.5) | P2 | phase A merged: internal/groupcommit (deterministic, detlint), the simulator runs actors in groups and a crash drops the group (ADR 0018, swarm groups on about half its seeds), M17 caught 20 of 20; ADR 0019 makes the PSP record the only idempotency layer. Phase A started before the Server track merged, because it touched only Core-owned code. Phase B merged: each runtime drain is one `groupcommit` group (the runtime's own batching is deleted); the API lease, its table (migration 002), and the 409 are removed, and every request goes to the PSP record; tests cover concurrent same-body and different-body requests and a PSP crash before commit on memrepo and pgrepo with `-race` |
 
 ## Environment
@@ -56,7 +56,7 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 | 0 Contracts | done |
 | 1 Parallel build (A to G) | done; gate `make check` passed |
 | 2 Integration (H, I, J) | done; gate `make full` passed |
-| 3 Hardening | done: performance pass, four independent reviews and their fixes, mutation table on current main, soak, docs. Final gate: `make full` in a fresh clone of `9ab2733` passed (exit 0, 11 min 39 s; smoke 13,630 seeds, no violation; 124 web tests, 9 e2e tests; no vulnerabilities or leaks) |
+| 3 Hardening | done: performance pass, four independent reviews and their fixes, mutation table on current main, soak, docs. Final gate: `make full` in a fresh clone of `9ab2733` passed (exit 0, 11 min 39 s; smoke 13,630 seeds, no violation; 124 web tests, 9 e2e tests; no vulnerabilities or leaks). Iteration 1 final gate: `make full REQUIRE_PG=1` in a fresh clone of `5797f58` passed (exit 0, 21 min, load about 2.5; 713 web tests, 23 e2e tests; nothing skipped) |
 
 ## Completion by priority
 
@@ -70,7 +70,7 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 | P1 | native and WASM parity | done |
 | P1 | CI, deploy configuration, end-to-end tests | done; CI and deploy files are not exercised here (no remote, no Docker) |
 | P2 | browser worker pool | done |
-| P2 | Lighthouse | done in iteration 1: budget 95 met (median 98), CI job |
+| P2 | Lighthouse | done in iteration 1: budget 95 met (median 100 at `11a8ebf`), CI job |
 | P2 | scheduled long simulation | `.github/workflows/nightly.yml` runs scripts/soak.sh; not run here (no remote) |
 
 ## Evidence
@@ -79,7 +79,7 @@ and duplication gates; P2 simulating group commit and the idempotency layer.
 |---|---|---|
 | Soak, unmutated production build | 1,000,000 seeds, no violation; 29,283,764,055 events, 26,737,198 virtual seconds; 5 h 38 min wall time on 6 workers at nice 19, including about 1 h stopped for browser measurements, beside unrelated jobs (web/src/gen/soak.json). The phase 3 soak at `ad8d5f2` (before status push and group commit) gave 37,923,021,424 events in 1 h 21 min | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` (built without tags, commit `74c48af`; no simulator change since) |
 | Smoke search, production build | 12,388 seeds in 60 s, no violation | `make smoke` |
-| Mutation table | 16 of 17 detected in 20 of 20 searches; M01 0 of 20 (at `648ad16`) | `make mutation-table`, docs/MUTATIONS.md |
+| Mutation table | 16 of 17 detected in 20 of 20 searches; M01 0 of 20 (at `a9cd57e`, the final code) | `make mutation-table`, docs/MUTATIONS.md |
 | Simulator-found bug | late writes after recovery; fixed (ADR 0015) | docs/FOUND_BUGS.md |
 | Native and WASM parity | identical state hash, trace SHA-256, violating seed | `make wasm-parity` |
 | Storage parity | WAL, memstore, pgstore identical under crash-before-commit faults | `make pg-parity` |
@@ -91,21 +91,20 @@ From `make bench` at commit `ad8d5f2` (docs/BENCHMARKS.md) unless stated.
 
 | What | Value | Command |
 |---|---|---|
-| Simulator, real actors, swarm | 209.3 seeds/s, 7.84M events/s on 6 workers | `make bench` |
-| Simulator event loop, fake actors | 3,191,698 events/s, 0 allocs/op | `make bench` (`BenchmarkEventLoop`) |
-| API load, concurrency 1 / 16 / 64 | 12.1 / 152.3 / 336.0 payments/s; p99 159.3 / 205.2 / 438.1 ms | `make bench` |
-| Database round trips per payment | 28.1 | `make bench` (TCP proxy count) |
-| Retry storm, 400 payments | 1,991 duplicate debits with a new key per request, 0 with one key per payment | `make bench` |
+| Simulator, real actors, swarm | 220.6 seeds/s, 6.44M events/s on 6 workers | `make bench` |
+| Simulator event loop, fake actors | 3,569,423 events/s, 0 allocs/op | `make bench` (`BenchmarkEventLoop`) |
+| API load, concurrency 1 / 16 / 64 | 31.9 / 279.6 / 805.3 payments/s; p50 30.3 / 57.3 / 78.6 ms; p99 48.5 / 74.3 / 116.9 ms (median of 5 runs) | `make bench` |
+| Database round trips per payment | 12.2 | `make bench` (TCP proxy count) |
+| Retry storm, 400 payments | 1,680 duplicate debits with a new key per request, 0 with one key per payment | `make bench` |
 | pgstore Update latency, fsync on | about 4.4 ms/op | `./scripts/with-postgres.sh go test -tags pg -run '^$' -bench Update -benchtime 3000x ./internal/pgstore/` |
-| Web initial JavaScript | 106.9 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
-| WASM module | 718.2 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
-| Time to first playing frame | 762 ms (WASM ready at 890 ms) | `make e2e` |
-| Browser hunt throughput, M09, calm | 93.9 seeds/s on 4 workers | `make e2e` |
-| Timeline frame cost, 106,459 events | about 3 ms mean, 5 ms p95 | `make e2e` (`?bench=timeline`) |
+| Web initial JavaScript | 151.1 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
+| WASM module | 746.4 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
+| Time to first playing frame | 424 ms, median of 3 cold loads (WASM ready at 1,295 ms; it compiles in a worker after the first frame) | `make e2e` (web/e2e/report.json) |
+| Browser hunt throughput, M09, calm | 83.1 seeds/s on 4 workers | `make e2e` |
+| Timeline frame cost, 106,459 events | 1.87 ms mean, 2.4 ms p95 | `make e2e` (`?bench=timeline`) |
 
-The last three rows are printed by `make e2e` (run at commit `fc27f24`; the
-timeline cost at the WASM integration merge); they are not written to a
-committed file. An earlier run gave 541 ms to the first playing frame.
+Bench rows: `make full` in a fresh clone of `5797f58` (docs/BENCHMARKS.md).
+The last four rows: `make e2e` at `11a8ebf`, written to web/e2e/report.json.
 
 ### API load varies between runs on this machine
 
@@ -195,6 +194,23 @@ minutes of waiting, and the run started at load 15.6, so commits took
 | p99 at concurrency 16 | 100 ms | 307.3 ms | not met | the switch's queue (32.3 ms p50) and commits (75.9 ms p50 over 4 commits) dominate; 93.7 ms in a short run at load about 3 before this pass |
 | Database round trips per payment | 16 | 14.4 | met | |
 
+Final run, `make full` in a fresh clone of `5797f58` (docs/BENCHMARKS.md),
+load about 2.5: all four targets met.
+
+| Target | Limit | Measured | Verdict |
+|---|---|---|---|
+| Switch terminal commit to response, p50, concurrency 1 | 5 ms | 4.3 ms | met |
+| p50 at concurrency 1 | floor + 10 ms = 38.8 ms | 30.3 ms | met |
+| p99 at concurrency 16 | 100 ms | 74.3 ms | met |
+| Database round trips per payment | 16 | 12.2 | met |
+
+The same gate on `84c67db` (no server change since, except the steady clock
+for transition stamps) a few hours earlier at load 2 to 3 measured 7.7 ms,
+51.4 ms, 155.0 ms and 12.2: two targets missed. The median durable actor
+commit was 4.8 ms there and 2.9 ms here, so the margin depends on this
+machine's disk at the time of the run; the targets are met with that
+caveat, not by a wide margin.
+
 What would help next, as protocol changes: the switch could report
 COMPLETED to the PSP right after the CREDIT_POSTED commit, since that state
 can only end COMPLETED, and send DebitCommit as cleanup. That removes the
@@ -231,8 +247,31 @@ docs and web) reported 47 findings. Fixed:
 
 ## Known issues
 
-- Server targets missed: terminal commit to response (5 ms at p50) and p99
-  at concurrency 16 (100 ms); see Server targets above and docs/BENCHMARKS.md.
+- Server targets: all four met in the final run, two missed in a run hours
+  earlier on the same code at similar load (durable commits 4.8 ms against
+  2.9 ms); see Server targets above and docs/BENCHMARKS.md.
+- Design review 12 (the last round) left 11 medium findings open, none
+  high: the in-flight Credit leaves the right edge at 1366 px with only an
+  event count, unnamed; an outage's band and its break notes give different
+  durations in the same wording; the freeze-frame draws no outage although
+  its card cites one; arrows crossing a lane they do not touch break for
+  15 to 30 px at its centre line; on a phone the clean payment's first
+  screen has an unlabelled reply not counted in a note; freeze-frame chain
+  arrows fall into "+N unlabelled" while thin rows are empty; the
+  inspector's "More below" hint covers "Show the other 5 accounts" at
+  1366 px; folded lost retries read "Credit ×3" without "(lost)" on a
+  phone; the ordered step list is in the Transaction tab on desktop, not
+  under the caption; M01's row and detail disagree in wording; the
+  gallery's chip key reads like a result. Its 13 lows: the phone story
+  strip cuts the active chip at the left; phone tick labels 7 px apart;
+  the freeze-frame's last break note differs across widths; a crowded
+  freeze-frame note row at 1440 px; two state machine labels away from
+  their edges; holes in the invariant grid and awkward key copy; the
+  desktop evidence strip's styling and missing provenance; icon-only zoom
+  buttons; all-traffic mode changes little at 1366 px; form label styles
+  differ across views; sandbox time precision; "Send anyway" in the
+  primary style; a widowed "conserved" on the phone's freeze card. The
+  screenshots reviewed are those of `make e2e` at `11a8ebf`.
 - M01 (bank skips inbox dedup alone) is not detected: the per-transaction
   state table refuses a second apply, so inbox dedup is redundant for safety
   as modelled. It stays in the table as measured and is the declared
@@ -369,8 +408,9 @@ Ranked by what they would change.
 
 1. Report COMPLETED to the PSP at the switch's CREDIT_POSTED commit and
    send DebitCommit as cleanup (I5 would accept COMPLETED at
-   CREDIT_POSTED). Removes two of nine actor commits from the payment path;
-   the remaining route to the missed p99 and terminal-to-response targets.
+   CREDIT_POSTED). Removes two of nine actor commits from the payment path,
+   which would give the p99 and terminal-to-response targets a margin that
+   does not depend on this machine's disk.
 2. Measure `make bench` and Lighthouse on a dedicated, quiet machine. On this
    shared WSL2 host the p99 at concurrency 16 has ranged from 93.7 to 834.7
    ms and Lighthouse performance from 73 to 99 for the same code.
@@ -387,9 +427,8 @@ Ranked by what they would change.
 9. Take the first story decode off the main thread's load path, to give
    the Lighthouse budget margin on slow phones. The WASM compile already
    runs in the first simulator worker.
-10. The UI review findings left open (listed in the last review round
-    under UI overhaul), and a review by a person who has not seen the
-    product.
+10. The 11 medium and 13 low findings of design review 12 (Known issues),
+    and a review by a person who has not seen the product.
 
 ## Make targets
 
