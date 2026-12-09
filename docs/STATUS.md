@@ -299,15 +299,15 @@ docs and web) reported 47 findings. Fixed:
   the note row have room, the tests count the view as a miss, per story
   and size, and hold the counts reached (H1_MISSES in
   stories.layout.test.ts): on a phone (338 px) the timeout story misses at
-  650 steps, the bug story at 315, already-credited at 104 and the clean
-  payment at 4; at 1366 px the timeout story at 88 (88 on a first visit),
-  already-credited at 16 (16), the bug story at 20; at 1440 px the timeout
-  story at 32 and already-credited at 4. The note row of a phone holds
-  about two whole notes.
+  360 steps, the bug story at 154, already-credited at 28 and the clean
+  payment at 4; at 1366 px the timeout story at 24 (24 on a first visit),
+  already-credited at 16 (16), the bug story at 12; at 1440 px the timeout
+  story at 12 and already-credited at 4 (design review 11 lowered these).
+  The note row of a phone holds about two whole notes.
 - Phone steps (design review 9, H6). The clean payment meets the limit of
   three unlabelled, with the narrated and next arrows and the playhead's
   chip drawn, at every step. The others do not at every step: the timeout
-  story misses at 13 steps, the bug story at 12, already-credited at 9
+  story misses at 12 steps, the bug story at 12, already-credited at 9
   (H6_MISSES), for example the playhead's chip at already-credited event
   14 and bug event 108.
 - Since labels keep to their arrows' spans (H2), the clean payment leaves
@@ -330,10 +330,28 @@ docs and web) reported 47 findings. Fixed:
   108, already-credited 108, bug 120. The bug story's bank is down for
   1.7 s of its retries, more than two plots of labels, so its restart
   shows the band without the crash mark (counted there too).
-- Edge notes and folds (design review 10, J3) are not changed: keeping a
-  cut arrow's note on the half of the note row at its edge left notes out
-  in the timeout and bug stories (H1 misses up at 1366 and 1440 px), and an
-  arrow with an edge note still has its inline label.
+- Note row wording (design review 11, K5). Each kind of note has one
+  wording, and a cut arrow's row note sits in the half of the row at its
+  edge, else as "Credit →" with the whole note in its tooltip. Where a
+  phone's row still has no room after the event counts shorten to "← 8",
+  a break's note reads its span alone ("0.061 s", or "down" for an
+  outage) and an unlabelled count "+2"; the tests allow those forms only
+  there (for example the timeout story at event 62 and the bug story at
+  event 152, 338 px).
+- The others note reads "38 messages of 3 other payments", without
+  "hidden": the other payments are drawn, faintly, behind the selected one.
+- A colliding time-axis label is still slid beside its tick (design review
+  11, finding 13): hiding it instead left phone views of the
+  already-credited and bug stories with no tick label at all, and a
+  freeze-frame stretch without a round time, both of which the layout
+  tests require.
+- The sandbox and API stamp transitions with a steady clock (wall time at
+  start plus monotonic elapsed), so a wall-clock jump during a run no
+  longer shows as a "+14211 s" step; times shown after a restart start
+  from the new process's wall clock.
+- The inspector grows past 32.75rem when a payment touches many accounts;
+  the payer and payee rows stay first. A link from the freeze card to the
+  inspector (design review 11, finding 17) is not added.
 - Arrowheads (design review 10, J2): labels, chips and badges keep off an
   arrow's last 12 px. The recovery story at 1366 px keeps its limit of two
   unlabelled arrows at its last steps because a label may sit right of an
