@@ -59,7 +59,7 @@ file records the load it was measured at.
 | Time to first playing frame | 363 ms, median of 3 cold loads | `make e2e` (web/e2e/report.json) |
 | Browser bug hunt | 78.8 seeds/s on 4 workers (M09, calm profile) | `make e2e` |
 | Timeline frame cost, 106,459 events | 2.19 ms mean, 3.3 ms p95 | `make e2e` (`?bench=timeline`) |
-| Lighthouse, desktop | performance 100, accessibility 100 (median of 5 runs) | `make lighthouse` (web/lighthouse/report.json) |
+| Lighthouse, mobile profile with simulated throttling | performance 100, accessibility 100 (median of 5 runs) | `make lighthouse` (web/lighthouse/report.json) |
 | Go statement coverage of `internal/` | 92.6% (gate 80%) | `make coverage` |
 | Duplicated code | 0.61% Go, 0.37% TypeScript | `make coverage` ([QUALITY.md](QUALITY.md)) |
 
