@@ -2412,12 +2412,6 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     return out;
   }
 
-  /** What the hidden-labels note under (x, y) leaves out, one name per label; null when no note is there. */
-  unlabelledAt(x: number, y: number): readonly string[] | null {
-    const n = this.summaryNotes.find((c) => x >= c.box.x && x <= c.box.x + c.box.w && y >= c.box.y && y <= c.box.y + c.box.h);
-    return n?.names ?? null;
-  }
-
   /** The hidden-labels notes of the last frame: where each is, and the names it leaves out. */
   get unlabelledNotes(): readonly { readonly box: Box; readonly names: readonly string[] }[] {
     return this.summaryNotes;
