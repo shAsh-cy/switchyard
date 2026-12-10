@@ -355,20 +355,34 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
         <div id={panel} className="grid gap-4 px-4 pb-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid={`detail-${row.id}`}>
           <div className="space-y-2 text-sm">
             <p className="text-muted">{row.description}</p>
+            {/* The same words as the row above, from one function, so the row and its panel never disagree. */}
+            {equivalent !== null && (
+              <p data-testid={`detail-equivalent-${row.id}`}><Reason text={equivalentText(equivalent)} /></p>
+            )}
             {missed && (
               <p data-testid={`detail-reason-${row.id}`}>
-                <span className="font-semibold">Why it was missed:</span>{" "}
-                <span className="text-muted">
-                  see <a href="#missed-title">the note on undetected mutations</a> above the table.
-                </span>
+                {equivalent === null ? (
+                  <>
+                    <span className="font-semibold">Why it was missed:</span>{" "}
+                    <span className="text-muted">
+                      see <a href="#missed-title">the note on undetected mutations</a> above the table.
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted">
+                    Details in <a href="#missed-title">the note on undetected mutations</a> above the table.
+                  </span>
+                )}
               </p>
             )}
             {!missed && mutationNotes(row) !== null && (
               <p data-testid={`detail-notes-${row.id}`}><span className="font-semibold">How it shows</span> <span className="text-muted"><Reason text={mutationNotes(row) ?? ""} /></span></p>
             )}
-            <p className="text-muted">
-              Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
-            </p>
+            {equivalent === null && (
+              <p className="text-muted">
+                Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
+              </p>
+            )}
             {exampleRoute !== null && example !== null && (
               <p>
                 <a

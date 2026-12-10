@@ -137,6 +137,11 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   // The diff of the undetected mutation, and of one detected by another invariant than expected.
   const open = [missed[0]?.id ?? "M01", "M06"];
   for (const id of open) await page.getByTestId(`toggle-${id}`).click();
+  // The equivalent mutation's row and its panel say the same thing.
+  const m01 = page.getByTestId("expected-M01");
+  if ((await m01.count()) > 0 && open.includes("M01")) {
+    await expect(page.getByTestId("detail-equivalent-M01")).toHaveText((await m01.textContent()) ?? "");
+  }
   const diff = page.getByTestId(`detail-${open[0] ?? ""}`).getByTestId("diff");
   await expect(diff.locator("[data-kind='del'], [data-kind='add']").first()).toBeVisible();
   await expect(diff.locator("[data-token]").first()).toBeVisible();

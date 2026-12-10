@@ -97,9 +97,13 @@ export function equivalentAdr(row: MutationRow): string | null {
   return /equivalent mutation\b[^.]*?\bADR (\d{4})/i.exec(notes)?.[1] ?? null;
 }
 
-/** How the views name an equivalent mutation in place of the invariants it should break (design review 10, J10). */
+/**
+ * How the views name an equivalent mutation in place of the invariants it
+ * should break (design review 10, J10): the one wording of its row, its
+ * detail panel, and the hunt page.
+ */
 export function equivalentText(adr: string): string {
-  return `Equivalent mutation (ADR ${adr}): no invariant can catch it`;
+  return `Equivalent mutation (ADR ${adr}): it changes no message or posting, so no invariant can detect it`;
 }
 
 /** A measured mutation that no search detected. */

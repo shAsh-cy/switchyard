@@ -11,7 +11,7 @@ import type { SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
-import { actorOf, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
+import { actorOf, equivalentAdr, equivalentText, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
 import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { LABEL_CHAR_PX, niceMax } from "./hunt/Sparkline.tsx";
@@ -202,6 +202,23 @@ describe("views", () => {
     expect(el.querySelectorAll("[data-testid='chip-key']")).toHaveLength(1);
   });
 
+  it("bug gallery words an equivalent mutation the same in its row and its detail panel", () => {
+    const el = render(<BugGallery />);
+    const m01 = mutationTable.mutations.find((m) => m.id === "M01");
+    const adr = m01 === undefined ? null : equivalentAdr(m01);
+    if (adr === null) throw new Error("M01 is not recorded as an equivalent mutation");
+    act(() => {
+      el.querySelector<HTMLButtonElement>("[data-testid='toggle-M01']")?.click();
+    });
+    const wording = equivalentText(adr);
+    expect(el.querySelector("[data-testid='expected-M01']")?.textContent).toBe(wording);
+    expect(el.querySelector("[data-testid='detail-equivalent-M01']")?.textContent).toBe(wording);
+    // The panel neither calls it a miss nor names an invariant it was expected to break.
+    const panel = el.querySelector("[data-testid='detail-M01']")?.textContent ?? "";
+    expect(panel).not.toContain("Why it was missed");
+    expect(panel).not.toContain("Expected:");
+  });
+
   it("bug gallery shows a coloured diff on request", () => {
     const el = render(<BugGallery />);
     const row = mutationTable.mutations.find((m) => m.diff !== "");
@@ -353,7 +370,7 @@ describe("views", () => {
     const gallery = render(<BugGallery />);
     for (const id of missed) expect(gallery.querySelector(`[data-testid='bug-${id}'] [data-not-detected='true']`)).not.toBeNull();
     // The equivalent mutation names its decision record, not an invariant it "should break" (design review 10, J10).
-    expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe("Equivalent mutation (ADR 0017): no invariant can catch it");
+    expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe(equivalentText("0017"));
     expect(gallery.querySelector("[data-testid='expected-M02']")?.textContent).toMatch(/^Should break I\d+/);
   });
 
