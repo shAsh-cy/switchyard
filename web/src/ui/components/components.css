@@ -603,18 +603,18 @@
   .ui-scroll-fade-top[hidden] {
     display: none;
   }
+  /* The cue is a strip under the scrolling box, never over it, so it covers no row or control of the content (a
+     button at the box's foot stays whole and clickable); a rule along its top edge marks where the box is cut. */
   .ui-scroll-fade-cue {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
+    position: relative;
+    flex: none;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: center;
     gap: var(--space-1);
-    height: 40px;
-    padding-bottom: 2px;
-    background: linear-gradient(to bottom, transparent, var(--fade-bg, var(--surface)) 65%);
+    height: 20px;
+    border-top: 1px solid var(--border);
+    background: var(--fade-bg, var(--surface));
     color: var(--text-muted);
     font-size: 0.75rem;
     line-height: 1rem;

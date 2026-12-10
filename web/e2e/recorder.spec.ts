@@ -461,7 +461,7 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
       // A folded inspector gives way to the one below the timeline after its first measure: measure once that settles.
       await expect(async () => {
         const found = await page.evaluate(() => {
-          const out: { what: string; bottom: number; top: number; limit: number; start: number; more: boolean }[] = [];
+          const out: { what: string; bottom: number; top: number; limit: number; start: number; more: boolean; covered: boolean }[] = [];
           for (const scroll of document.querySelectorAll("[data-testid='inspector-scroll']")) {
             const body = scroll.querySelector(".ui-scroll-fade-body");
             const ledger = scroll.querySelector("[data-testid='payment-ledger']");
@@ -479,8 +479,12 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
             if (items[2]?.[1] === undefined) items.pop();
             for (const [what, el] of items) {
               const r = el?.getBoundingClientRect();
-              // Under the cue the fade covers its last 40 px.
-              out.push({ what, top: r?.top ?? Number.NaN, bottom: r?.bottom ?? Number.NaN, start: b.top, limit: b.bottom - (more ? 40 : 0), more });
+              // The "More below" cue never covers a row or the button: it is a strip under the scrolling box, and
+              // what is drawn at the item's middle is the item itself.
+              const c = cue?.getBoundingClientRect();
+              const hit = r === undefined ? null : document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              const covered = (more && c !== undefined && r !== undefined && c.top < r.bottom - 0.5 && c.bottom > r.top + 0.5) || (hit !== null && el !== undefined && !el.contains(hit));
+              out.push({ what, top: r?.top ?? Number.NaN, bottom: r?.bottom ?? Number.NaN, start: b.top, limit: b.bottom, more, covered });
             }
           }
           return out;
@@ -490,7 +494,9 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
         for (const f of found) {
           expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
           expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);
+          expect(f.covered, `${f.what} covered at ${where}`).toBe(false);
         }
+
       }).toPass({ timeout: 10_000 });
     }
   }

@@ -108,7 +108,7 @@ sheets.
 | `Chip` | Tone ok, warning, violation, muted, or accent; `shape` adds the status shape. |
 | `Status` | Inline shape and coloured text for a status inside a sentence. |
 | `Tooltip` | Hover (400 ms) or keyboard focus; Escape dismisses; describes its trigger. Never put essential information only in a tooltip. |
-| `ScrollFade` | A scrolling box that fades its bottom edge and shows "More below" while content continues, so a cut-off line never reads as the end. Set `--fade-bg` when it sits on a surface other than `--surface`. |
+| `ScrollFade` | A scrolling box with a "More below" strip under it (never over it) while content continues, so a cut-off line never reads as the end and no control is covered. Set `--fade-bg` when it sits on a surface other than `--surface`. |
 
 | `BottomSheet` | Modal `<dialog>`: from the bottom edge below 640 px, centred above. Escape, the close button, or the scrim close it. |
 | `ViolationMarker` | Diamond button on a track (the scrubber). |
