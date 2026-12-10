@@ -93,6 +93,18 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   await expect(rows).toHaveCount(table.mutations.length);
   await captureAll(page, "bugs", "list");
 
+  // How to read the table is collapsed: no key chip shows until it is opened, by keyboard too.
+  const guide = page.getByTestId("table-guide");
+  await expect(guide.getByTestId("chip-key")).toBeHidden();
+  await guide.getByTestId("table-guide-toggle").focus();
+  await page.keyboard.press("Enter");
+  await expect(guide.getByTestId("chip-key")).toBeVisible();
+  await expect(guide.locator("[data-example='true']")).toHaveCount(4);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await captureAll(page, "bugs", "guide");
+  await guide.getByTestId("table-guide-toggle").click();
+  await expect(guide.getByTestId("chip-key")).toBeHidden();
+
   // Never "0 ms".
   await expect(page.locator("main")).not.toContainText(/(^|[^\d.])0 ms/);
   const instant = table.mutations.find((m) => m.median_ms === 0);
@@ -126,6 +138,11 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   // The diff of the undetected mutation, and of one detected by another invariant than expected.
   const open = [missed[0]?.id ?? "M01", "M06"];
   for (const id of open) await page.getByTestId(`toggle-${id}`).click();
+  // The equivalent mutation's row and its panel say the same thing.
+  const m01 = page.getByTestId("expected-M01");
+  if ((await m01.count()) > 0 && open.includes("M01")) {
+    await expect(page.getByTestId("detail-equivalent-M01")).toHaveText((await m01.textContent()) ?? "");
+  }
   const diff = page.getByTestId(`detail-${open[0] ?? ""}`).getByTestId("diff");
   await expect(diff.locator("[data-kind='del'], [data-kind='add']").first()).toBeVisible();
   await expect(diff.locator("[data-token]").first()).toBeVisible();
@@ -215,6 +232,21 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
 
 test("the unconfigured sandbox explains how to run the server", async ({ page }) => {
   await page.goto("/?view=sandbox");
-  await expect(page.getByTestId("sandbox-unconfigured")).toContainText("make dev");
+  await expect(page.getByTestId("sandbox-not-hosted")).toContainText("The sandbox API is not hosted on this demo");
+  await expect(page.getByTestId("sandbox-step-1")).toContainText("go run ./cmd/switchyard-server serve -dev");
+  await expect(page.getByTestId("sandbox-step-2")).toContainText("VITE_API_URL=http://localhost:8080");
+  await expect(page.getByTestId("example-response")).toContainText('"status": "COMPLETED"');
+  // Each code block is reached by Tab and, on a phone, scrolls sideways inside its box, never the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const blocks = page.getByTestId("sandbox-unconfigured").locator("pre");
+  await expect(blocks).toHaveCount(4);
+  await blocks.first().focus();
+  for (let i = 1; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    await expect(blocks.nth(i)).toBeFocused();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "sandbox", "unconfigured");
 });

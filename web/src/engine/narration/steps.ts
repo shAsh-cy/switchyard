@@ -1,6 +1,8 @@
+import { EventKind } from "../../gen/constants.ts";
 import { describeEvent } from "../model/describe.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
-import type { Caption, CaptionTone } from "./narrate.ts";
+import { AFTER_OUTAGE, type Caption, type CaptionTone } from "./narrate.ts";
+
 
 /** One numbered step of a violation freeze-frame. */
 export interface FreezeStep {
@@ -33,12 +35,24 @@ export function freezeSteps(
     if (chosen.size >= max) break;
     if (bySeq.has(s)) chosen.add(s);
   }
-  return [...chosen]
-    .sort((a, b) => a - b)
-    .map((seq, i) => {
-      const c = bySeq.get(seq);
-      return { n: i + 1, seq, text: c?.text ?? sentence(describeEvent(d, seq)), tone: c?.tone ?? "info" };
-    });
+  const sorted = [...chosen].sort((a, b) => a - b);
+  const first = sorted[0] ?? 0;
+  return sorted.map((seq, i) => {
+    const c = bySeq.get(seq);
+    const text = c?.text ?? sentence(describeEvent(d, seq));
+    return { n: i + 1, seq, text: restartShown(d, first, seq) ? text : text.replace(AFTER_OUTAGE, ""), tone: c?.tone ?? "info" };
+  });
+}
+
+/**
+ * Whether the freeze-frame draws the restart of the node of the step at `seq`: it fits its steps, from the first
+ * (`first`) to the last, so a node that came back before the first step has no outage on it. A step's caption names
+ * the outage ("bank2, back after its outage, answers") only where the diagram draws it.
+ */
+function restartShown(d: TraceDecoder, first: number, seq: number): boolean {
+  const node = d.node(seq);
+  for (let s = first; s < seq; s++) if (d.kind(s) === EventKind.EvRestart && d.node(s) === node) return true;
+  return false;
 }
 
 function sentence(s: string): string {

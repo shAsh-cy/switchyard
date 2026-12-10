@@ -1,19 +1,39 @@
 # Switchyard
 
+**Live demo:** _not deployed yet_. The demo runs entirely in your browser;
+the sandbox API is not hosted.
+
 Switchyard is a real-time payment switch in the style of UPI (India's Unified
 Payments Interface), with fake money, whose correctness is shown by
 deterministic simulation testing. A payment service provider (PSP), a switch,
-and several banks exchange messages to move money between accounts. The same
-Go code runs in three places:
+and several banks exchange messages to move money between accounts.
 
-- a deterministic simulator that injects network, storage, crash, and clock
-  faults, checks eleven invariants on every run, and replays any run exactly
-  from its seed;
-- a sandbox server with a public API, backed by PostgreSQL;
-- the browser, compiled to WebAssembly, where you can replay seeds, hunt for
-  injected bugs, and step through the moment an invariant breaks.
+Why that is hard: every message can be lost, duplicated, delayed or
+reordered, and every node can crash in the middle of a write, or have a
+write it thought had failed land after it restarted. A payment must still
+end with money debited exactly once, or not at all, and with every party
+agreeing on the outcome. Switchyard runs the same Go code in a simulator
+that injects those faults into millions of seeded runs, replays any run
+exactly from its seed, and checks eleven invariants on every event.
+
+The same code runs in three places: the simulator, a sandbox server backed
+by PostgreSQL, and your browser, compiled to WebAssembly.
 
 ![Recorder view](docs/images/recorder-desktop.png)
+
+## What to click first
+
+1. **The caught bug.** Open the demo and pick the bug story in the story
+   strip. It plays a payment on a build with an injected bug (a bank
+   cancels a credit without leaving a tombstone) until a late Credit
+   arrives after the payer's debit was voided and creates money; the
+   recorder freezes on the step where the atomicity invariant breaks and
+   explains it.
+2. **Hunt a bug yourself.** Open **Hunt**, pick an injected bug from the
+   list, and start a search. The browser runs seeds on several workers until
+   one breaks an invariant; open that seed in the recorder to watch it.
+3. **The bug gallery** lists every injected bug, which invariant catches
+   it, and how quickly.
 
 ## What the evidence is
 
@@ -117,6 +137,18 @@ production, and [docs/adr/](docs/adr/) for the decisions.
 | `web/` | React web app |
 | `api/openapi.yaml` | sandbox API contract |
 | `docs/` | specifications, evidence, decisions |
+
+## Limits
+
+- The live demo is the browser app only. The sandbox API runs locally
+  (`make dev`).
+- One injected bug (M01, the bank skipping its inbox deduplication) is not
+  detected, because other state already refuses a second apply
+  ([ADR 0017](docs/adr/0017-keep-the-bank-inbox.md)).
+- Settled state is never pruned, and performance figures come from one
+  shared developer machine.
+
+[docs/STATUS.md](docs/STATUS.md) lists every known limitation.
 
 ## Contributing
 

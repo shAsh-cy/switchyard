@@ -16,10 +16,11 @@ export function hasMoreBelow(el: { readonly scrollTop: number; readonly clientHe
 }
 
 /**
- * A scrolling box that fades out its bottom edge, with a "More below" cue,
+ * A scrolling box with a "More below" cue in a strip under it, never over it,
  * while there is content further down, so a cut-off line never looks like
- * the end, and fades its top edge while content is scrolled away above.
- * The fades match --fade-bg (the card surface by default).
+ * the end and no row or control of the content is covered; it fades its top
+ * edge while content is scrolled away above.
+ * The fade and the strip match --fade-bg (the card surface by default).
  */
 export function ScrollFade({ children, className, scrollRef, "data-testid": testId }: ScrollFadeProps) {
   const own = useRef<HTMLDivElement | null>(null);

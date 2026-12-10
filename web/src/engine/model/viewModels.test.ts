@@ -223,7 +223,7 @@ describe("invariantCards", () => {
     const m01 = mutationTable.mutations.find((m) => m.id === "M01");
     if (m01 === undefined) throw new Error("no M01");
     expect(equivalentAdr(m01)).toBe("0017");
-    expect(equivalentText("0017")).toBe("Equivalent mutation (ADR 0017): no invariant can catch it");
+    expect(equivalentText("0017")).toBe("Equivalent mutation (ADR 0017): it changes no message or posting, so no invariant can detect it");
     for (const m of mutationTable.mutations.filter((r) => r.id !== "M01")) expect(equivalentAdr(m), m.id).toBeNull();
   });
 

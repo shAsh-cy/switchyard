@@ -1,7 +1,22 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
 import { SCENARIOS, curlDisplay, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
-import { accountLabel, accountOption, amountError, curlLog, defaultPayee, formatAmountField, parseAmount, scenarioNames, sentence, type CurlEntry } from "../../engine/model/sandboxView.ts";
+import {
+  EXAMPLE_PAYMENT,
+  EXAMPLE_REQUEST,
+  LOCAL_STEPS,
+  accountLabel,
+  accountOption,
+  amountError,
+  curlLog,
+  defaultPayee,
+  formatAmountField,
+  parseAmount,
+  paymentJson,
+  scenarioNames,
+  sentence,
+  type CurlEntry,
+} from "../../engine/model/sandboxView.ts";
 import { isSoftError, kindOf, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
@@ -555,38 +570,67 @@ function CallTags({ entry: e }: { readonly entry: CurlEntry }) {
   );
 }
 
+/**
+ * A block of code a visitor can copy: focusable, so it scrolls sideways by
+ * keyboard on a narrow screen, and in body text colour on the page
+ * background, the pair the contrast tests check.
+ */
+function CodeBlock({ label, children, testId }: { readonly label: string; readonly children: string; readonly testId: string }) {
+  return (
+    // A region the keyboard can reach and scroll, as the sequence diagram does when it scrolls.
+    <pre
+      role="region"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      aria-label={label}
+      className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs leading-5 text-text"
+      data-testid={testId}
+    >
+      {children}
+    </pre>
+  );
+}
+
+/** The page on a build with no API URL: what the sandbox does, how to run it locally, and one request it answers. */
 function Unconfigured() {
   return (
-    // Two columns on a wide screen: what the page would do, and how to run the server for it.
+    // Two columns on a wide screen: what the page would do and how to run it, then an example of the API.
     <Card className="grid gap-x-8 gap-y-4 lg:grid-cols-2" data-testid="sandbox-unconfigured">
       <div className="min-w-0 space-y-3">
         <h1 className="text-lg font-semibold">Sandbox API</h1>
-        <p className="max-w-prose">
-          This copy of the app has no sandbox server, so payments cannot be sent from here. Everything else runs in your
+        <p className="max-w-prose" data-testid="sandbox-not-hosted">
+          The sandbox API is not hosted on this demo, so this page cannot send payments. Everything else runs in your
           browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
         </p>
-        <SandboxPreview title="With a server, this page" />
+        <SandboxPreview title="With the API running, this page" />
+        <div id="sandbox-setup" className="space-y-2">
+          <h2 className="text-md font-semibold">Run it on your machine</h2>
+          <p className="max-w-prose text-sm text-muted">From the repository root, with Go and Node.js installed:</p>
+          <ol className="space-y-2 text-sm" data-testid="sandbox-steps">
+            {LOCAL_STEPS.map((step, i) => (
+              <li key={step.command} className="min-w-0 space-y-1">
+                <p className="text-muted"><span className="num">{i + 1}.</span> {step.what}</p>
+                <CodeBlock label={`Command ${String(i + 1)}`} testId={`sandbox-step-${String(i + 1)}`}>{step.command}</CodeBlock>
+              </li>
+            ))}
+          </ol>
+          <p className="max-w-prose text-sm text-muted" data-testid="sandbox-make-dev">
+            To keep the state in PostgreSQL instead, <code className="num">make dev</code> runs both against a throwaway
+            database.
+          </p>
+        </div>
       </div>
-      <div id="sandbox-setup" className="min-w-0 space-y-2">
-        <h2 className="text-md font-semibold">Run the sandbox yourself</h2>
+      <div className="min-w-0 space-y-2" data-testid="sandbox-example">
+        <h2 className="text-md font-semibold">What it does: one request</h2>
         <p className="max-w-prose text-sm text-muted">
-          Start it locally with <code className="num">make dev</code> from the repository root, or by hand:
+          A payment of 500.00 INR between accounts at two banks. Amounts are in paise. The API key and the account IDs come from{" "}
+          <code className="num">POST /v1/sandboxes</code>, which the page calls when you create a sandbox.
         </p>
-        <pre className="overflow-x-auto rounded-sm border border-border bg-bg p-3 text-xs">{`# from the repository root
-make dev
-
-# or, by hand: copy .env.example to .env, fill in the keys, then
-set -a; . ./.env; set +a
-go run ./cmd/switchyard-server
-VITE_API_URL=http://localhost:8080 npm --prefix web run dev`}</pre>
-        <p className="max-w-prose text-sm text-muted">
-          Build the web app with <code className="num">VITE_API_URL</code> set to the server&apos;s base URL. The server needs{" "}
-          <code className="num">SWITCHYARD_KEY_PEPPER</code> and <code className="num">SWITCHYARD_LINK_KEY</code>, or the{" "}
-          <code className="num">-dev</code> flag to generate them for one process. <code className="num">SWITCHYARD_WEB_ORIGIN</code>{" "}
-          must name this app&apos;s origin for the browser to call it. Without <code className="num">SWITCHYARD_DATABASE_URL</code>{" "}
-          it keeps state in memory, lost when it exits; <code className="num">SWITCHYARD_ADDR</code> defaults to :8080 (see
-          .env.example).
+        <CodeBlock label="Example request" testId="example-request">{curlDisplay(EXAMPLE_REQUEST)}</CodeBlock>
+        <p className="text-sm text-muted">
+          The response, <span className="num">200 OK</span>: the payment and every switch state it passed through.
         </p>
+        <CodeBlock label="Example response" testId="example-response">{paymentJson(EXAMPLE_PAYMENT)}</CodeBlock>
       </div>
     </Card>
   );

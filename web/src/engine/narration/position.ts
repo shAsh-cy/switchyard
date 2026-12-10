@@ -38,8 +38,15 @@ export function eventName(seq: number): string {
  */
 export function positionText(seq: number, length: number, step: StoryStep | null): string {
   const n = numbering(seq, step);
-  if (n.step === null) return `${n.event} of ${String(length)}`;
-  const of = ` of ${String(n.steps)}, ${n.event}`;
+  if (n.step === null || step === null) return `${n.event} of ${String(length)}`;
+  return `${stepCounter(step)}, ${n.event}`;
+}
+
+/** The caption's step counter, in the readout's numbering: "step 60 of 74", or "before step 1 of 74". */
+export function stepCounter(step: StoryStep): string {
+  const n = numbering(0, step);
+  const of = ` of ${String(n.steps)}`;
+  if (n.step === null) return "";
   return n.step === 0 ? `before step 1${of}` : `step ${String(n.step)}${of}`;
 }
 

@@ -1,4 +1,4 @@
-import { curlDisplay, curlFor, failed, type AccountSummary, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
+import { curlDisplay, curlFor, failed, type AccountSummary, type ApiCall, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
 import { Paise, msgKindNames } from "../../gen/constants.ts";
 import { formatPaise } from "./units.ts";
 
@@ -262,4 +262,81 @@ export function sentence(text: string): string {
   if (t === "") return t;
   const s = t.charAt(0).toUpperCase() + t.slice(1);
   return /[.!?]$/.test(s) ? s : `${s}.`;
+}
+
+/**
+ * The sandbox server's base URL when run on this machine: it listens on
+ * :8080 by default (SWITCHYARD_ADDR).
+ */
+export const LOCAL_API_URL = "http://localhost:8080";
+
+/** One step of running the sandbox locally: what it does, and its command, from the repository root. */
+export interface LocalStep {
+  readonly what: string;
+  readonly command: string;
+}
+
+/**
+ * The two commands that run the sandbox on this machine, for a build with
+ * no API URL. Without SWITCHYARD_DATABASE_URL the server keeps its state in
+ * memory, and -dev generates its secrets for the one process;
+ * SWITCHYARD_WEB_ORIGIN lets the Vite dev server (port 5173) call it, and
+ * VITE_API_URL points the web app at it (main.tsx).
+ */
+export const LOCAL_STEPS: readonly LocalStep[] = [
+  {
+    what: "Start the sandbox API, with in-memory storage:",
+    command: "SWITCHYARD_WEB_ORIGIN=http://localhost:5173 go run ./cmd/switchyard-server serve -dev",
+  },
+  {
+    what: "In a second terminal, start this app pointed at it, then open localhost:5173/?view=sandbox:",
+    command: `cd web && npm ci && VITE_API_URL=${LOCAL_API_URL} npm run dev`,
+  },
+];
+
+/** Two accounts of a sandbox a local server created (POST /v1/sandboxes): bank1 savings and bank2 savings. */
+const EXAMPLE_PAYER = "acc_0390cdf47bd62069";
+const EXAMPLE_PAYEE = "acc_04c61830e937acf3";
+
+/** An example payment request: 500.00 INR from a bank1 account to a bank2 account. */
+export const EXAMPLE_REQUEST: ApiCall = {
+  method: "POST",
+  url: `${LOCAL_API_URL}/v1/payments`,
+  headers: { Authorization: "Bearer $SWITCHYARD_API_KEY", "Content-Type": "application/json", "Idempotency-Key": "order-1" },
+  body: JSON.stringify({ payer: EXAMPLE_PAYER, payee: EXAMPLE_PAYEE, amount: 50_000 }),
+};
+
+/** What a local cmd/switchyard-server answered to EXAMPLE_REQUEST, with 200 OK. */
+export const EXAMPLE_PAYMENT: Payment = {
+  id: "txn_0000000100000001",
+  status: "COMPLETED",
+  payer: EXAMPLE_PAYER,
+  payee: EXAMPLE_PAYEE,
+  amount: 50_000,
+  scenario: "none",
+  created_at: "2026-12-10T18:17:26.208751Z",
+  transitions: [
+    { state: "INITIATED", at: "2026-12-10T18:17:26.208756Z", cause: "Pay from psp" },
+    { state: "DEBIT_RESERVED", at: "2026-12-10T18:17:26.209141Z", cause: "ReserveReply RESERVED from bank1" },
+    { state: "CREDIT_POSTED", at: "2026-12-10T18:17:26.209229Z", cause: "CreditReply CREDITED from bank2" },
+    { state: "COMPLETED", at: "2026-12-10T18:17:26.209251Z", cause: "CommitReply COMMITTED from bank1" },
+  ],
+};
+
+/** A JSON object's fields as "key": value pairs. */
+const pairs = (o: object) => Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+
+/**
+ * A payment as indented JSON with each transition on two lines, its state
+ * and time, then its cause, so the example fits a half-width column; it
+ * parses back to the same payment.
+ */
+export function paymentJson(p: Payment): string {
+  const { transitions, ...rest } = p;
+  const rows = transitions.map((t) => {
+    const { cause, ...when } = t;
+    const tail = cause === undefined ? "" : `,\n      ${pairs({ cause }).join("")}`;
+    return `    { ${pairs(when).join(", ")}${tail} }`;
+  });
+  return ["{", ...pairs(rest).map((f) => `  ${f},`), '  "transitions": [', rows.join(",\n"), "  ]", "}"].join("\n");
 }

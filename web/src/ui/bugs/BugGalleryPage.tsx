@@ -26,7 +26,8 @@ import { useServices } from "../services.ts";
 import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
 import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
-import { ChipKey, NeverFiredChip, NotDetectedChip, firedText } from "./ChipKey.tsx";
+import { NeverFiredChip, NotDetectedChip, firedText } from "./ChipKey.tsx";
+import { TableGuide } from "./TableGuide.tsx";
 import { DiffView } from "./DiffView.tsx";
 import { REPO } from "../how/links.ts";
 
@@ -70,7 +71,6 @@ const codeName = (code: string) => invariantName(Number(code.slice(1)));
 export function BugGalleryPage({ table = mutationTable }: { readonly table?: MutationTable }) {
   const [filter, setFilter] = useState<GalleryFilter>({ actor: null, invariant: null });
   const [method, setMethod] = useState(false);
-  const [key, setKey] = useState(false);
   const t = table;
   const shown = t.mutations.filter((m) => matches(m, filter));
   const missed = t.mutations.filter((m) => undetected(t, m));
@@ -161,18 +161,8 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
             Showing {shown.length} of {t.mutations.length}
           </p>
         </div>
-        {/* On a phone the chip key folds behind a button, so the header takes about one screen (design review 11,
-            finding 24); wider screens show it. */}
-        {t.measured && (
-          <div>
-            <Button size="sm" variant="ghost" className="sm:hidden" icon={key ? "chevron-up" : "chevron-down"} aria-expanded={key} aria-controls="chip-key" onClick={() => { setKey(!key); }} data-testid="chip-key-toggle">
-              {key ? "Hide the chip key" : "What the chips mean"}
-            </Button>
-            <div id="chip-key" className={key ? "mt-2" : "max-sm:hidden"}>
-              <ChipKey variant="gallery" searches={t.searches} />
-            </div>
-          </div>
-        )}
+        {/* Collapsed at every width, so the key above the table never reads as a result. */}
+        {t.measured && <TableGuide searches={t.searches} />}
       </Card>
 
       {missedShown.length > 0 && (
@@ -365,20 +355,34 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
         <div id={panel} className="grid gap-4 px-4 pb-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]" data-testid={`detail-${row.id}`}>
           <div className="space-y-2 text-sm">
             <p className="text-muted">{row.description}</p>
+            {/* The same words as the row above, from one function, so the row and its panel never disagree. */}
+            {equivalent !== null && (
+              <p data-testid={`detail-equivalent-${row.id}`}><Reason text={equivalentText(equivalent)} /></p>
+            )}
             {missed && (
               <p data-testid={`detail-reason-${row.id}`}>
-                <span className="font-semibold">Why it was missed:</span>{" "}
-                <span className="text-muted">
-                  see <a href="#missed-title">the note on undetected mutations</a> above the table.
-                </span>
+                {equivalent === null ? (
+                  <>
+                    <span className="font-semibold">Why it was missed:</span>{" "}
+                    <span className="text-muted">
+                      see <a href="#missed-title">the note on undetected mutations</a> above the table.
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-muted">
+                    Details in <a href="#missed-title">the note on undetected mutations</a> above the table.
+                  </span>
+                )}
               </p>
             )}
             {!missed && mutationNotes(row) !== null && (
               <p data-testid={`detail-notes-${row.id}`}><span className="font-semibold">How it shows</span> <span className="text-muted"><Reason text={mutationNotes(row) ?? ""} /></span></p>
             )}
-            <p className="text-muted">
-              Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
-            </p>
+            {equivalent === null && (
+              <p className="text-muted">
+                Expected: {[...row.expected].sort(byInvariant).map(codeName).join(", ")}.
+              </p>
+            )}
             {exampleRoute !== null && example !== null && (
               <p>
                 <a

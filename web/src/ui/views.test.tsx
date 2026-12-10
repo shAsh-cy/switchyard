@@ -11,7 +11,7 @@ import type { SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
-import { actorOf, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
+import { actorOf, equivalentAdr, equivalentText, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
 import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { LABEL_CHAR_PX, niceMax } from "./hunt/Sparkline.tsx";
@@ -184,18 +184,39 @@ describe("views", () => {
     expect(rows()).toBe(mutationTable.mutations.filter((m) => m.expected.includes("I10") || (m.fired.I10 ?? 0) > 0).length);
   });
 
-  it("bug gallery folds its chip key on a phone behind a button, with example counts (design review 11, findings 21, 24)", () => {
+  it("bug gallery keeps how to read the table behind a collapsed disclosure, with chips framed as examples", () => {
     const el = render(<BugGallery />);
-    const toggle = el.querySelector<HTMLButtonElement>("[data-testid='chip-key-toggle']");
-    const key = el.querySelector("#chip-key");
-    expect(key?.className).toContain("max-sm:hidden");
+    const guide = el.querySelector<HTMLDetailsElement>("details[data-testid='table-guide']");
+    if (guide === null) throw new Error("no table guide");
+    expect(guide.open).toBe(false);
+    expect(guide.querySelector("summary")?.textContent).toBe("How to read this table");
+    const terms = [...guide.querySelectorAll("dt")].map((d) => d.textContent);
+    expect(terms).toEqual(["Bug", "Detected", "Invariants fired", "Median seeds", "Median time"]);
+    const key = guide.querySelector("[data-testid='chip-key']");
     expect(key?.textContent).toContain(`I8 ×${String(mutationTable.searches)}`);
     expect(key?.textContent).toContain(`fired first in ${String(mutationTable.searches)} of ${String(mutationTable.searches)} searches`);
+    // Every chip in the key sits in an example frame, never bare like a row's result.
+    const chips = [...(key?.querySelectorAll(".ui-chip") ?? [])];
+    expect(chips.length).toBe(4);
+    for (const c of chips) expect(c.closest("[data-example='true']"), c.textContent).not.toBeNull();
+    expect(el.querySelectorAll("[data-testid='chip-key']")).toHaveLength(1);
+  });
+
+  it("bug gallery words an equivalent mutation the same in its row and its detail panel", () => {
+    const el = render(<BugGallery />);
+    const m01 = mutationTable.mutations.find((m) => m.id === "M01");
+    const adr = m01 === undefined ? null : equivalentAdr(m01);
+    if (adr === null) throw new Error("M01 is not recorded as an equivalent mutation");
     act(() => {
-      toggle?.click();
+      el.querySelector<HTMLButtonElement>("[data-testid='toggle-M01']")?.click();
     });
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
-    expect(el.querySelector("#chip-key")?.className).not.toContain("max-sm:hidden");
+    const wording = equivalentText(adr);
+    expect(el.querySelector("[data-testid='expected-M01']")?.textContent).toBe(wording);
+    expect(el.querySelector("[data-testid='detail-equivalent-M01']")?.textContent).toBe(wording);
+    // The panel neither calls it a miss nor names an invariant it was expected to break.
+    const panel = el.querySelector("[data-testid='detail-M01']")?.textContent ?? "";
+    expect(panel).not.toContain("Why it was missed");
+    expect(panel).not.toContain("Expected:");
   });
 
   it("bug gallery shows a coloured diff on request", () => {
@@ -349,7 +370,7 @@ describe("views", () => {
     const gallery = render(<BugGallery />);
     for (const id of missed) expect(gallery.querySelector(`[data-testid='bug-${id}'] [data-not-detected='true']`)).not.toBeNull();
     // The equivalent mutation names its decision record, not an invariant it "should break" (design review 10, J10).
-    expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe("Equivalent mutation (ADR 0017): no invariant can catch it");
+    expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe(equivalentText("0017"));
     expect(gallery.querySelector("[data-testid='expected-M02']")?.textContent).toMatch(/^Should break I\d+/);
   });
 
@@ -474,7 +495,22 @@ describe("views", () => {
 
   it("sandbox explains how to run the server when no API URL is set", () => {
     const el = render(<SandboxView />);
-    expect(el.querySelector("[data-testid='sandbox-unconfigured']")?.textContent).toContain("make dev");
+    expect(el.querySelector("[data-testid='sandbox-not-hosted']")?.textContent).toMatch(/^The sandbox API is not hosted on this demo/);
+    // Two commands, then one request and its response, each in a block a keyboard can reach and scroll.
+    const step = (n: number) => el.querySelector(`[data-testid='sandbox-step-${String(n)}']`)?.textContent;
+    expect(step(1)).toBe("SWITCHYARD_WEB_ORIGIN=http://localhost:5173 go run ./cmd/switchyard-server serve -dev");
+    expect(step(2)).toBe("cd web && npm ci && VITE_API_URL=http://localhost:8080 npm run dev");
+    expect(step(3)).toBeUndefined();
+    expect(el.querySelector("[data-testid='sandbox-make-dev']")?.textContent).toContain("make dev");
+    expect(el.querySelector("[data-testid='example-request']")?.textContent).toMatch(/^curl -sS -X POST/);
+    expect(el.querySelector("[data-testid='example-request']")?.textContent).toContain("'http://localhost:8080/v1/payments'");
+    expect(el.querySelector("[data-testid='example-response']")?.textContent).toContain('"status": "COMPLETED"');
+    for (const pre of el.querySelectorAll("[data-testid='sandbox-unconfigured'] pre")) {
+      expect(pre.getAttribute("tabindex")).toBe("0");
+      expect(pre.getAttribute("aria-label")).not.toBe("");
+      expect(pre.className).toContain("text-text");
+      expect(pre.className).toContain("bg-bg");
+    }
     // The page says what a connected sandbox offers instead of standing empty.
     const preview = el.querySelector("[data-testid='sandbox-preview']")?.textContent ?? "";
     expect(preview).toContain("Credit times out");

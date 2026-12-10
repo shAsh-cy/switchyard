@@ -23,7 +23,7 @@ export type LegendKey =
   | "restart"
   | "faint"
   | "axis break"
-  | "+N unlabelled"
+  | "N labels hidden"
   | "story step: fault or retry"
   | "story step: outcome"
   | "overview";
@@ -68,7 +68,7 @@ const ALL: readonly LegendKey[] = [
   "delayed",
   "state chip",
   "freeze-frame step",
-  "+N unlabelled",
+  "N labels hidden",
   "violation",
   "causal chain",
   "in flight",
@@ -144,7 +144,7 @@ export function legendKeys(m: LegendSource, v: LegendView): Set<LegendKey> {
     keys.add("restart");
   }
   if (v.breaks) keys.add("axis break");
-  if (v.crowded) keys.add("+N unlabelled");
+  if (v.crowded) keys.add("N labels hidden");
   if (v.tones.has("fault")) keys.add("story step: fault or retry");
   if (v.tones.has("outcome")) keys.add("story step: outcome");
   return keys;

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Caption, CaptionTone } from "../../engine/narration/narrate.ts";
-import { flowWindow, FLOW_STEPS } from "../../engine/narration/position.ts";
-import { IconButton, ScrollFade, Shape, TextButton, type Tone } from "../components/index.ts";
+import { flowWindow, FLOW_STEPS, stepAt, stepCounter } from "../../engine/narration/position.ts";
+import { Button, IconButton, ScrollFade, Shape, TextButton, type Tone } from "../components/index.ts";
+
 
 const tones: Record<CaptionTone, Tone | null> = {
   info: null,
@@ -40,29 +41,30 @@ export interface CaptionBarProps {
   readonly seq?: number;
   /** A phone's caption, between the timeline and the transport: smaller text, so most captions take two lines. */
   readonly small?: boolean;
+  /**
+   * Opens or closes the payment's ordered step list, shown as a button beside the caption ("All steps"), so the list
+   * is reachable from the caption on every screen; absent where the list is on screen already (a phone's).
+   */
+  readonly onAllSteps?: () => void;
+  /** Whether that list is open, and its element id. */
+  readonly allStepsOpen?: boolean;
+  readonly allStepsId?: string;
 }
 
 /**
- * The caption at the playhead, with buttons that step the playhead through
- * the payment's story. The story step is in the one position readout under
- * the timeline ("step 2 of 30, event 8"); the caption has no counter and names no
- * event. Between two story steps it shows the last step in the muted text
- * colour, so it reads as the story so far rather than as the event at the
- * playhead (design review 9, H7).
+ * The caption at the playhead in body type, with the story step's counter
+ * ("step 2 of 30", in the numbering of the position readout under the
+ * timeline) and the buttons that step the playhead through the payment's
+ * story beside it. The caption names no event. Between two story steps it
+ * shows the last step in the muted text colour, so it reads as the story so
+ * far rather than as the event at the playhead (design review 9, H7).
  */
-export function CaptionBar({ captions, current, onStep, txn, seq, small = false }: CaptionBarProps) {
+export function CaptionBar({ captions, current, onStep, txn, seq, small = false, onAllSteps, allStepsOpen = false, allStepsId }: CaptionBarProps) {
   const c = captions[current];
   const n = captions.length;
   return (
-    <div className="flex items-center gap-2 rounded-sm bg-surface-2 px-2 py-1.5" data-testid="caption-bar">
-      <IconButton
-        icon="chevron-left"
-        label="Previous story step"
-        disabled={current <= 0}
-        onClick={() => { onStep(current - 1); }}
-        data-testid="caption-prev"
-      />
-      <p className={`flex min-h-10 min-w-0 flex-1 items-center gap-2 ${small ? "text-sm" : "text-md"}`} aria-live="polite" data-testid="caption">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm bg-surface-2 px-2 py-1.5" data-testid="caption-bar">
+      <p className={`flex min-h-10 min-w-0 flex-1 basis-64 items-center gap-2 ${small ? "text-sm" : "text-base"}`} aria-live="polite" data-testid="caption">
         {txn === null ? (
           <span className="text-muted">Pick a payment to follow its story step by step.</span>
         ) : c === undefined ? (
@@ -76,13 +78,32 @@ export function CaptionBar({ captions, current, onStep, txn, seq, small = false 
           </>
         )}
       </p>
-      <IconButton
-        icon="chevron-right"
-        label="Next story step"
-        disabled={current >= n - 1}
-        onClick={() => { onStep(current + 1); }}
-        data-testid="caption-next"
-      />
+      <div className="flex shrink-0 items-center gap-1">
+        {txn !== null && n > 0 && (
+          <span className="num mr-1 text-xs whitespace-nowrap text-muted" data-testid="caption-counter">
+            {stepCounter(stepAt(captions.map((x) => x.seq), seq ?? c?.seq ?? 0))}
+          </span>
+        )}
+        <IconButton
+          icon="chevron-left"
+          label="Previous story step"
+          disabled={current <= 0}
+          onClick={() => { onStep(current - 1); }}
+          data-testid="caption-prev"
+        />
+        <IconButton
+          icon="chevron-right"
+          label="Next story step"
+          disabled={current >= n - 1}
+          onClick={() => { onStep(current + 1); }}
+          data-testid="caption-next"
+        />
+        {onAllSteps !== undefined && n > 0 && (
+          <Button size="sm" variant="ghost" icon={allStepsOpen ? "chevron-up" : "chevron-down"} aria-expanded={allStepsOpen} aria-controls={allStepsId} onClick={onAllSteps} data-testid="all-steps">
+            All steps
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
@@ -125,16 +146,13 @@ function Steps({ captions, current, onStep, from = 0, to = captions.length }: Na
       {captions.slice(from, to).map((c, k) => {
         const i = from + k;
         return (
-          <li
-            key={c.seq}
-            aria-current={i === current ? "step" : undefined}
-            className={`flex gap-2 rounded-sm px-2 py-1 ${i === current ? "bg-accent-bg" : ""} ${i > current ? "text-muted" : ""}`}
-          >
-            <span className="num w-6 shrink-0 text-right text-xs leading-5 text-muted">{i + 1}</span>
-            <span className="mt-1"><Mark tone={c.tone} /></span>
-            <span className="min-w-0 flex-1">{c.text}</span>
-            <TextButton aria-label={`Go to story step ${i + 1}, event ${c.seq}`} onClick={() => { onStep(i); }}>
-              <span className="num whitespace-nowrap text-xs">event {c.seq}</span>
+          <li key={c.seq} aria-current={i === current ? "step" : undefined} className={`rounded-sm ${i === current ? "bg-accent-bg" : ""} ${i > current ? "text-muted" : ""}`}>
+            {/* The whole step is the target: a tap anywhere on it moves the playhead to its event. */}
+            <TextButton variant="row" onClick={() => { onStep(i); }} data-testid={`narration-step-${String(i + 1)}`}>
+              <span className="num w-6 shrink-0 text-right text-xs leading-5 text-muted">{i + 1}</span>
+              <span className="mt-1"><Mark tone={c.tone} /></span>
+              <span className="min-w-0 flex-1">{c.text}</span>
+              <span className="num text-xs leading-5 whitespace-nowrap text-accent">event {c.seq}</span>
             </TextButton>
           </li>
         );
