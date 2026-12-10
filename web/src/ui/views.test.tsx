@@ -495,7 +495,22 @@ describe("views", () => {
 
   it("sandbox explains how to run the server when no API URL is set", () => {
     const el = render(<SandboxView />);
-    expect(el.querySelector("[data-testid='sandbox-unconfigured']")?.textContent).toContain("make dev");
+    expect(el.querySelector("[data-testid='sandbox-not-hosted']")?.textContent).toMatch(/^The sandbox API is not hosted on this demo/);
+    // Two commands, then one request and its response, each in a block a keyboard can reach and scroll.
+    const step = (n: number) => el.querySelector(`[data-testid='sandbox-step-${String(n)}']`)?.textContent;
+    expect(step(1)).toBe("SWITCHYARD_WEB_ORIGIN=http://localhost:5173 go run ./cmd/switchyard-server serve -dev");
+    expect(step(2)).toBe("cd web && npm ci && VITE_API_URL=http://localhost:8080 npm run dev");
+    expect(step(3)).toBeUndefined();
+    expect(el.querySelector("[data-testid='sandbox-make-dev']")?.textContent).toContain("make dev");
+    expect(el.querySelector("[data-testid='example-request']")?.textContent).toMatch(/^curl -sS -X POST/);
+    expect(el.querySelector("[data-testid='example-request']")?.textContent).toContain("'http://localhost:8080/v1/payments'");
+    expect(el.querySelector("[data-testid='example-response']")?.textContent).toContain('"status": "COMPLETED"');
+    for (const pre of el.querySelectorAll("[data-testid='sandbox-unconfigured'] pre")) {
+      expect(pre.getAttribute("tabindex")).toBe("0");
+      expect(pre.getAttribute("aria-label")).not.toBe("");
+      expect(pre.className).toContain("text-text");
+      expect(pre.className).toContain("bg-bg");
+    }
     // The page says what a connected sandbox offers instead of standing empty.
     const preview = el.querySelector("[data-testid='sandbox-preview']")?.textContent ?? "";
     expect(preview).toContain("Credit times out");

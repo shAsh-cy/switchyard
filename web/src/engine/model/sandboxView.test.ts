@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { accountOption, amountError, curlLog, defaultPayee, formatAmountField, formatOffset, formatOffsets, parseAmount, parseCause, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { EXAMPLE_PAYMENT, EXAMPLE_REQUEST, LOCAL_API_URL, LOCAL_STEPS, accountOption, amountError, curlLog, defaultPayee, formatAmountField, formatOffset, formatOffsets, parseAmount, parseCause, paymentJson, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -236,5 +236,29 @@ describe("amountError", () => {
     expect(formatAmountField(" 0.5 ")).toBe("0.50");
     expect(formatAmountField("abc")).toBe("abc");
     expect(amountError(parseAmount(formatAmountField("999999999.00")))).toBe("Amount must be 0.01 to 100,000,000.00 INR.");
+  });
+});
+
+describe("the unconfigured page's example", () => {
+  it("runs the server and the app with the settings they read", () => {
+    expect(LOCAL_STEPS).toHaveLength(2);
+    const [server, app] = LOCAL_STEPS.map((s) => s.command);
+    expect(server).toContain("go run ./cmd/switchyard-server serve -dev");
+    // The server allows the Vite dev server's origin, and the app is pointed at the server (main.tsx).
+    expect(server).toContain("SWITCHYARD_WEB_ORIGIN=http://localhost:5173");
+    expect(app).toContain(`VITE_API_URL=${LOCAL_API_URL}`);
+  });
+
+  it("sends the payment the response answers, printed as JSON that parses back", () => {
+    expect(EXAMPLE_REQUEST.url).toBe(`${LOCAL_API_URL}/v1/payments`);
+    const body: unknown = JSON.parse(EXAMPLE_REQUEST.body ?? "");
+    expect(body).toEqual({ payer: EXAMPLE_PAYMENT.payer, payee: EXAMPLE_PAYMENT.payee, amount: EXAMPLE_PAYMENT.amount });
+    expect(EXAMPLE_PAYMENT.transitions.map((t) => t.state)).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_POSTED", "COMPLETED"]);
+    const text = paymentJson(EXAMPLE_PAYMENT);
+    expect(JSON.parse(text)).toEqual(EXAMPLE_PAYMENT);
+    expect(text.split("\n")).toHaveLength(9 + 2 * EXAMPLE_PAYMENT.transitions.length + 2);
+    expect(text).toContain('    { "state": "INITIATED", "at": "2026-12-10T18:17:26.208756Z",\n      "cause": "Pay from psp" },');
+    // Each line fits a half-width column.
+    expect(Math.max(...text.split("\n").map((l) => l.length))).toBeLessThanOrEqual(72);
   });
 });

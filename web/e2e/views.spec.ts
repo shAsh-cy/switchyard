@@ -231,6 +231,20 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
 
 test("the unconfigured sandbox explains how to run the server", async ({ page }) => {
   await page.goto("/?view=sandbox");
-  await expect(page.getByTestId("sandbox-unconfigured")).toContainText("make dev");
+  await expect(page.getByTestId("sandbox-not-hosted")).toContainText("The sandbox API is not hosted on this demo");
+  await expect(page.getByTestId("sandbox-step-1")).toContainText("go run ./cmd/switchyard-server serve -dev");
+  await expect(page.getByTestId("sandbox-step-2")).toContainText("VITE_API_URL=http://localhost:8080");
+  await expect(page.getByTestId("example-response")).toContainText('"status": "COMPLETED"');
+  // Each code block is reached by Tab and, on a phone, scrolls sideways inside its box, never the page.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const blocks = page.getByTestId("sandbox-unconfigured").locator("pre");
+  await expect(blocks).toHaveCount(4);
+  await blocks.first().focus();
+  for (let i = 1; i < 4; i++) {
+    await page.keyboard.press("Tab");
+    await expect(blocks.nth(i)).toBeFocused();
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await captureAll(page, "sandbox", "unconfigured");
 });
