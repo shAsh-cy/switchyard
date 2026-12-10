@@ -1,7 +1,19 @@
 name: full
 
-# The main-branch gate: make full on every push to main, with PostgreSQL in
-# a service container.
+# The main-branch gate: make full on every push to main.
+#
+# PostgreSQL: no service container. The hosted runner has Docker, so
+# scripts/with-postgres.sh starts a fresh throwaway container (the same
+# digest-pinned postgres:16.15-alpine image) for each make target that needs
+# one, exactly as make full does on a developer machine. A single service
+# container would instead be shared by pg-test, pg-parity, the benchmarks,
+# and coverage, each finding the others' rows. REQUIRE_PG=1 turns a missing
+# PostgreSQL into a failure instead of a skip.
+#
+# Benchmarks: make full runs make bench, which rewrites docs/BENCHMARKS.md
+# with numbers of this runner. They are published as an artifact and
+# compared with the committed file by scripts/bench-gross.sh, which fails
+# only on a gross regression (BENCH_GROSS_FACTOR below).
 on:
   push:
     branches: [main]
@@ -17,27 +29,15 @@ concurrency:
 jobs:
   full:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    services:
-      postgres:
-        # postgres:16.15-alpine, pinned by index digest (scripts/with-postgres.sh
-        # uses the same image).
-        image: postgres:16.15-alpine@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
-        env:
-          POSTGRES_USER: switchyard
-          POSTGRES_PASSWORD: switchyard
-          POSTGRES_DB: switchyard_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U switchyard -d switchyard_test"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
+    timeout-minutes: 120
+    permissions:
+      contents: read
     env:
-      # Throwaway credentials of the service container above; not a secret.
-      SWITCHYARD_TEST_DATABASE_URL: postgres://switchyard:switchyard@127.0.0.1:5432/switchyard_test?sslmode=disable
       REQUIRE_PG: "1"
+      # A benchmark more than 4x worse than the committed docs/BENCHMARKS.md
+      # fails the job; anything less is put down to the machine. The reason
+      # for 4 is in scripts/bench-gross.sh.
+      BENCH_GROSS_FACTOR: "4"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,16 +45,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Docker available for PostgreSQL
+        run: docker info --format 'docker {{.ServerVersion}}'
       - name: Playwright browser
         working-directory: web
+        # --with-deps installs Chromium's system libraries with sudo, which
+        # hosted runners allow without a password.
         run: npx --no-install playwright install --with-deps chromium
+      - name: keep the committed benchmarks as the baseline
+        run: cp docs/BENCHMARKS.md "${RUNNER_TEMP}/BENCHMARKS.baseline.md"
       - name: make full
         run: make full
-      - name: upload benchmarks
+      - name: gross benchmark regression
+        run: ./scripts/bench-gross.sh "${RUNNER_TEMP}/BENCHMARKS.baseline.md" docs/BENCHMARKS.md
+      - name: upload benchmarks and the reduced mutation table
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: benchmarks
-          path: docs/BENCHMARKS.md
+          name: full-${{ github.run_id }}
+          path: |
+            docs/BENCHMARKS.md
+            ${{ runner.temp }}/BENCHMARKS.baseline.md
+            /tmp/switchyard-mutations.md
+            /tmp/switchyard-mutations.json
+            coverage/summary.json
+            web/test-results/
+            web/playwright-report/
           if-no-files-found: ignore
           retention-days: 30
