@@ -85,10 +85,19 @@ needed ten sequential durable commits.
 
 ### Numbers measured in CI
 
-GitHub's hosted runners are shared machines of varying speed. There the
-benchmark and Lighthouse jobs publish their numbers as workflow artifacts
-and fail only on a gross regression; the table above is not compared
-against them.
+GitHub's hosted runners are shared machines of varying speed, so the
+table above is not compared against them. There the benchmark and
+Lighthouse jobs publish their numbers as workflow artifacts and fail only
+on a gross regression: Lighthouse performance below 80 (95 locally), or
+simulator throughput per core or the event loop's cost more than 4 times
+worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
+`181e73e`:
+
+| What | Value | Where |
+|---|---|---|
+| Lighthouse, production build served locally on the runner | performance 100, accessibility 100 in each of 5 runs | `quality` workflow, `lighthouse` artifact |
+| Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow, `determinism` jobs |
+| Docker image with PostgreSQL | one payment per scenario reached its expected outcome; audit passed | `docker` workflow |
 
 ## Known limitations
 

@@ -164,6 +164,17 @@ size budgets, writes `web/dist/_headers` with
 is `'self'` only), and uploads `web/dist` with
 `npx wrangler@4.173.0 pages deploy --branch main`.
 
+After the upload it checks the site as visitors get it, at
+`https://<name>.pages.dev`: it waits until the site serves the new build,
+then runs `web/e2e/live.spec.ts` (`npx playwright test -c
+playwright.live.config.ts` with `LIVE_URL`), which checks the headers and
+Content-Security-Policy of `deploy/cloudflare/_headers`, that the `.wasm`
+module is served compressed as `application/wasm` with immutable caching
+and that the simulator loads it, the first playing frame, and that a deep
+link to the caught-bug story opens its freeze-frame. Last, it runs
+Lighthouse against the live URL (`LH_URL`, performance floor 80 as in
+`quality`) and uploads the report as the `lighthouse-live` artifact.
+
 Set these under **Settings > Secrets and variables > Actions**:
 
 | Kind | Name | Value |
@@ -284,6 +295,30 @@ artifacts and fail the job only on a gross regression.
 Line endings: `.gitattributes` marks `testdata/**` as `-text`, so Git for
 Windows does not convert the golden files to CRLF on checkout; the
 determinism job also fails if it finds a CR in `testdata`.
+
+### What has run
+
+All of the following ran on GitHub-hosted runners on 2026-12-10, at
+commit `181e73e` unless stated:
+
+- `check`, including `determinism (<os>)` on ubuntu-latest, macos-latest
+  (arm64) and windows-latest: passed; the three platforms agree on every
+  golden hash.
+- `full` (`make full` with PostgreSQL in Docker), `quality` (coverage and
+  Lighthouse: performance 100, accessibility 100 in all five runs) and
+  `docker` (image build, compose, one payment per scenario: none
+  COMPLETED, beneficiary_declines REVERSED, credit_timeout REVERSED,
+  credit_result_lost COMPLETED, plus an insufficient-funds payment FAILED;
+  `switchyard-server audit` passed): passed.
+- `nightly` by hand: 60 s on the production build, no violation; 60 s with
+  `mutations=M09`, which found I1 at seed 20261210000000, failed the job as
+  intended, and uploaded the seed, the replay log and the trace.
+- `deploy-demo`: ran and ended with its notice, because the Cloudflare
+  secrets and variable were not set. The live checks above have not run
+  against a deployment yet.
+
+The sandbox API (sections 1 and 2) has not been deployed; the Docker image
+it uses is exercised by the `docker` workflow.
 
 Nightly soak: the job fails whenever the search finds a failing seed,
 including with an injected bug, and always uploads the search log and, if
