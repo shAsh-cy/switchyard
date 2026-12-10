@@ -1,6 +1,6 @@
 # 0020 The timeline compresses idle time into axis breaks
 
-Status: accepted; implemented in the web recorder (`web/src/engine/timeline/warp.ts`, `fit.ts`, `renderer.ts`). Amends the brief's "linear time axis" for the recorder's timeline.
+Status: accepted; implemented in the web recorder (`web/src/engine/timeline/warp.ts`, `fit.ts`, `renderer.ts`). Replaces a linear time axis for the recorder's timeline.
 
 Context: the recorder's timeline drew virtual time on one linear axis. A
 payment's events come in bursts a few milliseconds long separated by
@@ -9,7 +9,7 @@ waits about 2 s for its deadline timers; the caught bug spends 2.6 s
 between its first send and the violation, most of it idle. On a linear
 axis that fits the whole payment, each burst is a few pixels wide and its
 labels cannot be read; on one that keeps the bursts readable, most of the
-payment is off screen. The fourth design review found that the default
+payment is off screen. A design review found that the default
 view showed neither the whole payment nor a readable part of it, and that
 the freeze-frame put several steps on one pixel.
 
@@ -53,7 +53,7 @@ Costs:
 
 ## Amended 2026-12-05
 
-The fifth design review found that equal-width segments starved the
+A design review found that equal-width segments starved the
 bursts that carry the story, that a message crossing a break read as two
 unrelated stubs, that a crash and restart could fall inside an "idle"
 break, and that labels drifted far from their arrows. The axis and the
@@ -108,7 +108,7 @@ opaque pill, when the segments leave no room beside it.
 
 ## Amended 2026-12-06
 
-The sixth review found the playhead line about 75 ms from its own badge in
+A design review found the playhead line about 75 ms from its own badge in
 focus mode (the line was interpolated between the payment's events, the
 badge used the event's time), arrows cut at the window edge ending on a
 lane they never reach, step badges over the violation's diamond, and
@@ -138,7 +138,7 @@ note at some steps, a gap recorded in docs/STATUS.md.
 
 ## Amended 2026-12-06 (second)
 
-The seventh review found story 2 and the bug story with most of their time
+A design review found story 2 and the bug story with most of their time
 uncut, labels stacked over arrows, chips that abut, and tests that only
 played each story from its opening. Changes:
 
@@ -169,7 +169,7 @@ docs/STATUS.md lists them.
 
 ## Amended 2026-12-06 (third)
 
-The eighth review found freeze-frame breaks with nothing between them,
+A design review found freeze-frame breaks with nothing between them,
 stretches without a time, unexplained grey marks, badges in the note row,
 text under 11 px, and phone lanes without roles. Changes:
 
@@ -203,7 +203,7 @@ text under 11 px, and phone lanes without roles. Changes:
 
 ## Amended 2026-12-06 (fourth)
 
-The ninth review found the narrated step's arrow unlabelled at the window's
+A design review found the narrated step's arrow unlabelled at the window's
 edge, labels left of their arrows and across breaks and outages, edge notes
 without a message name, and three counters that disagreed. Changes:
 
@@ -243,7 +243,7 @@ without a message name, and three counters that disagreed. Changes:
 
 ## Amended 2026-12-06 (fifth)
 
-The tenth review found step badges drawn over each other while the layout
+A design review found step badges drawn over each other while the layout
 rule for badges passed, a chip on the narrated arrow's head, the phone's
 restart step without its outage, and all traffic hard to tell from focus.
 The tests drew 964x398 and 386 at 1440 px; the recorder drew 366 to 378,
@@ -276,7 +276,7 @@ as the timeline's height followed the legend's. Changes:
 
 ## Amended 2026-12-09
 
-The eleventh review found step badges that read as piled at the violation
+A design review found step badges that read as piled at the violation
 while the layout tests over drawn shapes passed. The badges were drawn
 where the tests put them; the tests drew the freeze-frame without the
 focus ring the recorder draws around the violation, and no rule kept a
