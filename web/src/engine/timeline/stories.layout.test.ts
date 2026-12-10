@@ -399,7 +399,7 @@ type Size = (typeof SIZES)[number];
  * The 1366 px canvas as earlier rounds measured it, 300 px high (the page now gives it 270 px). Tests written
  * against it keep it, so none of them is loosened by the change of size; the measured size is in SIZES.
  */
-const EARLIER_1366: Size = { name: "1366", width: 890, height: 300 } as unknown as Size;
+const TALL_1366: Size = { name: "1366", width: 890, height: 300 } as unknown as Size;
 /** The note for labels left out for want of room, whole or short. */
 const HIDDEN = /^\d+ (labels? hidden, zoom in|hidden)$/;
 /** Canvases narrower than this are a phone's. */
@@ -770,11 +770,11 @@ function lanesOf(l: Loaded, all: boolean): readonly Lane[] {
 /**
  * J1's misses measured at the fifth amendment of ADR 0020, by story and size: views opened at a step (a link or a
  * caption) whose window the payment extends past on both sides, with the step outside 35% to 75% of the plot. Placing
- * every one would cut more of the payment's messages than H1_MISSES allows (docs/STATUS.md, known issues); the counts
+ * every one would cut more of the payment's messages than UNNAMED_ARROW_MISSES allows (docs/STATUS.md, known issues); the counts
  * may only fall. Also views at a node's restart, or the step after it, without its crash mark: only in the bug story,
  * whose bank is down through most of the payment. The node-down band is in view at every restart, with no misses.
  */
-const J1_MISSES: Readonly<Record<string, number>> = {
+const STEP_PLACEMENT_MISSES: Readonly<Record<string, number>> = {
   "timeout 1366": 110,
   "timeout 1366 first visit": 110,
   "timeout 1440": 108,
@@ -795,7 +795,7 @@ const J1_MISSES: Readonly<Record<string, number>> = {
  * has no label, for want of room under rules 1 to 12 and H2, H3. Each is a known issue (docs/STATUS.md); the counts
  * may only fall.
  */
-const H1_MISSES: Readonly<Record<string, number>> = {
+const UNNAMED_ARROW_MISSES: Readonly<Record<string, number>> = {
   "timeout 1366": 24,
   "timeout 1366 first visit": 24,
   "timeout 1440": 12,
@@ -993,12 +993,12 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       }
       expectWindowPlace(l, size, v, r, stats, seq, where, placed);
     }
-    // H1, at most the views measured without room for them (H1_MISSES): the count may only fall. On a phone, none.
-    const budget = H1_MISSES[`${s.id} ${size.name}`] ?? 0;
+    // H1, at most the views measured without room for them (UNNAMED_ARROW_MISSES): the count may only fall. On a phone, none.
+    const budget = UNNAMED_ARROW_MISSES[`${s.id} ${size.name}`] ?? 0;
     expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(budget);
-    // J1, at most the views measured without a placement (J1_MISSES). A phone's window is not held to J1: its step
+    // J1, at most the views measured without a placement (STEP_PLACEMENT_MISSES). A phone's window is not held to J1: its step
     // list, not the canvas, is the primary view of a payment there.
-    if (!phone) expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(J1_MISSES[`${s.id} ${size.name}`] ?? 0);
+    if (!phone) expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(STEP_PLACEMENT_MISSES[`${s.id} ${size.name}`] ?? 0);
 
   }, SWEEP_TIMEOUT_MS);
 });
@@ -1026,7 +1026,7 @@ function expectWindowPlace(l: Loaded, size: Size, v: View, r: CanvasTimelineRend
     if (t < up) continue;
     expect(r.downBands.length, `the node-down band at the restart ${where}`).toBeGreaterThan(0);
     // The crash mark too, unless the payment did more while the node was down than two plots can label (the bug
-    // story's bank is down for 1.7 s of its retries): counted in J1_MISSES.
+    // story's bank is down for 1.7 s of its retries): counted in STEP_PLACEMENT_MISSES.
     if (!r.bandMarks.some((m) => m.kind === "crash")) placed.push(`no crash mark at the restart ${where}`);
   }
 }
@@ -1330,7 +1330,7 @@ describe("a message that leaves the window", () => {
   const late = [...l.model.flightsOf(l.txn)].find((i) => l.model.timeOf(l.model.flightEnd[i] ?? 0) - l.model.timeOf(l.model.flightSend[i] ?? 0) > 1e9);
   const send = l.model.flightSend[late ?? 0] ?? 0;
 
-  // On a phone the note may have no room (H1_MISSES counts those views).
+  // On a phone the note may have no room (UNNAMED_ARROW_MISSES counts those views).
   it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("ends at the edge with a note of the message, its receiver and arrival at $name px", (size) => {
     expect(late).toBeDefined();
     let checked = 0;
@@ -1342,7 +1342,7 @@ describe("a message that leaves the window", () => {
       if (own.length === 0 || v.u(l.model.timeOf(l.model.flightEnd[late ?? 0] ?? 0)) <= v.vp.t1) continue;
       const note = r.texts.find((t) => t.flight === send && t.edge === true && t.text.includes(" to "));
       // Always whole: the message, its receiver, and when it arrives (H4). (A view with no room for it is counted
-      // in H1_MISSES.)
+      // in UNNAMED_ARROW_MISSES.)
       if (note === undefined) continue;
       expect(note.text, where).toMatch(/^ReserveReply to switch, 1\.4\d+ s$/);
       checked++;
@@ -1400,7 +1400,7 @@ describe("repeated messages", () => {
     if (s === undefined) throw new Error("no timeout story");
     const l = load(s);
     {
-      const size = EARLIER_1366;
+      const size = TALL_1366;
       // The whole payment, as the "Fit the payment" button shows it (a link opens on a window of it, F5).
       const v = view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width)));
       const { r } = draw(l, s, size, v, { position: 50, playheadNs: l.model.timeOf(50) });
