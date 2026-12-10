@@ -13,10 +13,10 @@ import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { SHORT_PAYMENT, chainFit, isQuiet, onLanes, paymentFit, wholeFit, type ViewFit } from "./fit.ts";
-import { formatAxisPoint } from "./axis.ts";
+import { formatAxisPoint, formatAxisSpan } from "./axis.ts";
 import { boxToSegment, diamondDistance, entersBand, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
 import { FlightStatus, TimelineModel, type Lane } from "./model.ts";
-import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, narratedChip, noteHeightFor, THIN_ROW_PX, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
+import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, hiddenNote, narratedChip, noteHeightFor, THIN_ROW_PX, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { FOLLOW_MARGIN, TimelineViewport } from "./viewport.ts";
 import { CANVAS_SIZES } from "./canvasSizes.ts";
 
@@ -69,7 +69,7 @@ import { CANVAS_SIZES } from "./canvasSizes.ts";
 //     arrow, from its sender or where it comes into view (F3).
 // 13. With only the payment drawn, on a desktop, every arrow in view is
 //     labelled for the short payments and the recovered Credit; at most three
-//     go to "+N unlabelled" notes for the lost Credit and the caught bug, and
+//     go to hidden-labels notes for the lost Credit and the caught bug, and
 //     each note names what it leaves out (F4). On a phone a busy payment
 //     opens on a window around the playhead, and the plot keeps 270 px beside lane names
 //     with their roles (F5, G1).
@@ -400,9 +400,12 @@ type Size = (typeof SIZES)[number];
  * against it keep it, so none of them is loosened by the change of size; the measured size is in SIZES.
  */
 const EARLIER_1366: Size = { name: "1366", width: 890, height: 300 } as unknown as Size;
+/** The note for labels left out for want of room, whole or short. */
+const HIDDEN = /^\d+ (labels? hidden, zoom in|hidden)$/;
 /** Canvases narrower than this are a phone's. */
+
 const NARROW_CANVAS = 400;
-/** How many arrows in a view may go to "+N unlabelled" notes on a desktop, with only the payment drawn (F4). */
+/** How many arrows in a view may go to hidden-labels notes on a desktop, with only the payment drawn (F4). */
 const UNLABELLED_LIMIT: Readonly<Record<string, number>> = { clean: 0, timeout: 3, "already-credited": 0, recovery: 0, bug: 3 };
 const RULER = 32;
 const RIGHT_PAD = 12;
@@ -741,7 +744,7 @@ function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly
   if (drawn === null) return;
   if (stats.after > 0) expect(texts.some((t) => t.startsWith(`${String(stats.after)} more`)), `${String(stats.after)} more ${all}`).toBe(true);
   // Arrows without room for a label are summarised.
-  if (stats.unlabelled > 0) expect(texts.some((t) => /^\+\d+( unlabelled)?$/.test(t)), all).toBe(true);
+  if (stats.unlabelled > 0) expect(texts.some((t) => HIDDEN.test(t)), all).toBe(true);
   // Every axis break in view says how much time it cuts, and how many of the payment's timers fire in it.
   const breaks = v.fit.warp.breaks.filter((b) => v.u(b.from) >= v.vp.t0 && v.u(b.from) <= v.vp.t1);
   // (Where the row has no room for the whole note, the span alone: the playhead's line beside the break.)
@@ -752,10 +755,10 @@ function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly
     // A break that cuts a node's outage names it, never "idle" (design review 11, K3).
     const down = l.model.crashes.find((c) => l.lanes.some((ln) => ln.nodes.includes(c.node)) && l.model.timeOf(c.start) < b.to && (c.end > l.model.length || l.model.timeOf(c.end) > b.from));
     if (down !== undefined) {
-      expect(notes.some((t) => /^(\S+ )?down(, [\d.]+ \S*s)?(, \d+ timers?)?$/.test(t)), `the outage's break ${all}`).toBe(true);
+      expect(notes.some((t) => /^\S+ down(, [\d.]+ \S*s cut)?(, \d+ timers? fired)?$/.test(t)), `the outage's break ${all}`).toBe(true);
       continue;
     }
-    expect(notes.some((t) => /^[\d.]+ \S*s$/.test(t) || (n === 0 ? t.endsWith(" idle") : t.endsWith(`, ${String(n)} ${n === 1 ? "timer" : "timers"}`))), `${String(n)} timers ${all}`).toBe(true);
+    expect(notes.some((t) => /^[\d.]+ \S*s$/.test(t) || (n === 0 ? t.endsWith(" idle") : t.endsWith(`, ${String(n)} ${n === 1 ? "timer" : "timers"} fired`))), `${String(n)} timers ${all}`).toBe(true);
   }
 }
 
@@ -909,7 +912,7 @@ function* views(l: Loaded, size: Size): Generator<{ v: View; seq: number; all: b
 }
 
 /**
- * How many arrows of the payment a desktop view may leave to "+N unlabelled" notes, with only the payment drawn (F4):
+ * How many arrows of the payment a desktop view may leave to hidden-labels notes, with only the payment drawn (F4):
  * none for the clean payment, the reply lost and the crash; three for the lost Credit and the caught bug. The reply
  * lost leaves one and the crash two at 1366 px, in its first burst (Pay, DebitReserve, ReserveReply within 6 ms).
  * Since a label starts no further left than its arrow (design review 9, H2), the clean payment leaves up to two at
@@ -972,17 +975,17 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
           if (x < v.vp.t0 || x > v.vp.t1) expect.fail(`${t.text} outside the window ${where}`);
         }
       }
-      // F4: each "+N unlabelled" note names what it leaves out, and no two notes are side by side.
+      // F4: each hidden-labels note names what it leaves out, and no two notes are side by side.
       const notes = r.unlabelledNotes;
       for (const n of notes) {
         const shown = r.texts.find((t) => t.box.x === n.box.x && t.box.y === n.box.y);
-        expect([`+${String(n.names.length)} unlabelled`, `+${String(n.names.length)}`], where).toContain(shown?.text);
+        expect([hiddenNote(n.names.length), `${String(n.names.length)} hidden`], where).toContain(shown?.text);
       }
       const xs = notes.map((n) => n.box).sort((p, q) => p.x - q.x);
       for (let i = 1; i < xs.length; i++) {
         const p = xs[i - 1];
         const q = xs[i];
-        if (p !== undefined && q !== undefined && q.x - (p.x + p.w) < 24) expect.fail(`two "+N unlabelled" notes side by side ${where}: ${JSON.stringify(xs)}`);
+        if (p !== undefined && q !== undefined && q.x - (p.x + p.w) < 24) expect.fail(`two hidden-labels notes side by side ${where}: ${JSON.stringify(xs)}`);
       }
       // F4: on a desktop, with only the payment drawn, every arrow is labelled but for the story's limit.
       if (!all && size.width > NARROW_CANVAS && stats.unlabelled > unlabelledLimit(s.id, size)) {
@@ -1156,7 +1159,7 @@ describe("the crash story at the switch's restart", () => {
   // G2: a link to event 27 of story 4 at 1366 px labels the chips of the steps the story tells, as at 1440 px, and
   // names the payment's first request out of the switch. INITIATED and DebitReserve's label share one free place,
   // in a 50 px lane: since a label starts no further left than its arrow (design review 9, H2), the one without it
-  // is named in the "+N unlabelled" note (docs/STATUS.md, known issues).
+  // is named in the hidden-labels note (docs/STATUS.md, known issues).
   const s = STORIES.find((x) => x.id === "recovery");
   if (s === undefined) throw new Error("no recovery story");
   const l = load(s);
@@ -1224,6 +1227,26 @@ describe("the timeline on a phone", () => {
   });
 });
 
+// Every kind of note (the hidden-labels count, a break's, an edge's, a cut arrow's, the other payments', a band's name)
+// says in its tooltip what it stands for, in full; an arrow's label or a state chip needs none.
+describe.each(STORIES)("the $id story's notes", (s) => {
+  const l = load(s);
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS).slice(0, 1))("each have a tooltip at $name px", (size) => {
+    const kinds = new Set<string>();
+    for (const { v, seq, all, where } of views(l, size)) {
+      const { r } = draw(l, s, size, v, at(l, seq, all));
+      for (const t of r.texts) {
+        const note = t.edge === true || t.breakNote === true || (t.flight === undefined && t.seq === 0) || /^(\d+ more\b|← \d+ earlier\b)/.test(t.text);
+        if (!note) continue;
+        const tip = r.noteTipAt(t.box.x + t.box.w / 2, t.box.y + t.box.h / 2);
+        expect(tip, `"${t.text}" ${where}`).toBeTruthy();
+        kinds.add(t.edge === true ? "edge" : t.breakNote === true ? "break" : t.text);
+      }
+    }
+    expect(kinds.size).toBeGreaterThan(0);
+  }, SWEEP_TIMEOUT_MS);
+});
+
 describe("the crash story's outage", () => {
   // Finding 10: the band of the switch's outage keeps its name on every screen, a phone's too.
   const s = STORIES.find((x) => x.id === "recovery");
@@ -1243,11 +1266,39 @@ describe("the crash story's outage", () => {
       const x1 = gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(crash.end)));
       if (Math.min(x1, size.width - RIGHT_PAD) <= Math.max(x0, gutterFor(size.width))) continue;
       const { r } = draw(l, s, size, v, at(l, seq, all));
-      const named = r.texts.filter((t) => /^(switch )?down\b/.test(t.text));
+      const named = r.texts.filter((t) => /\bswitch down\b/.test(t.text));
       expect(named.length, `${where}: ${r.texts.map((t) => t.text).join(" | ")}`).toBeGreaterThan(0);
       checked++;
     }
     expect(checked).toBeGreaterThan(0);
+  });
+
+  // The band says how long the whole outage lasts ("switch down for 0.036 s"); a break that cuts part of it says how
+  // much it cuts ("switch down, 0.027 s cut"), never more than the outage. Until then the band gave the outage's length
+  // and the break note its own, both as "switch down, N s", so one outage read as two lengths.
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("gives the outage one length, and a break no more of it, at $name px", (size) => {
+    expect(crash).toBeDefined();
+    if (crash === undefined) return;
+    const outage = l.model.timeOf(crash.end) - l.model.timeOf(crash.start);
+    const secs = (n: string, unit: string) => Number(n) * (unit === "s" ? 1 : unit === "ms" ? 1e-3 : 1e-6);
+    const seen = { band: 0, cut: 0 };
+    for (const { v, seq, all, where } of views(l, size)) {
+      const { r } = draw(l, s, size, v, at(l, seq, all));
+      for (const t of r.texts) {
+        const band = /^switch down for (.+)$/.exec(t.text);
+        if (band !== null) {
+          expect(band[1], where).toBe(formatAxisSpan(outage, l.model.endNs));
+          seen.band++;
+        }
+        const cut = /^switch down, ([\d.]+) (\S*s) cut/.exec(t.text);
+        if (cut !== null) {
+          expect(secs(cut[1] ?? "", cut[2] ?? ""), `${t.text} ${where}`).toBeLessThanOrEqual(outage / 1e9 + 5e-4);
+          seen.cut++;
+        }
+        expect(t.text, where).not.toMatch(/^switch down, [\d.]+ \S*s$/);
+      }
+    }
+    expect(seen.band).toBeGreaterThan(0);
   });
 
   it.each(SIZES)("marks the crash and the restart at the band's edges wherever they are in view at $name px (H2)", (size) => {
@@ -1312,7 +1363,7 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
       // "N messages of M other payments", in that one form at every width (design review 10, J6; 11, K5: no longer
       // shortened to "+N of M other payments").
       const notes = mine.texts.filter((t) => / of (\d+ other payments?|other traffic)$/.test(t.text));
-      for (const t of notes) expect(t.text, where).toMatch(/^\d+ messages? of (\d+ other payments?|other traffic)$/);
+      for (const t of notes) expect(t.text, where).toMatch(/^\d+ faint messages? of (\d+ other payments?|other traffic)$/);
       const focus = draw(l, s, size, v, at(l, seq, false)).r;
       for (const [send, st] of focus.strokes) {
         const other = strokes.get(send);
@@ -1465,7 +1516,8 @@ describe("the caught bug's freeze-frame", () => {
     for (const b of size.width > NARROW_CANVAS ? breaks : []) {
 
       const n = l.events.filter((q) => !chain.has(q) && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
-      const note = n === 0 ? / idle$/ : new RegExp(`, ${String(n)} ${n === 1 ? "event" : "events"}$`);
+      const note = n === 0 ? / idle$/ : new RegExp(`, ${String(n)} other ${n === 1 ? "event" : "events"}$`);
+
       expect(texts.some((t) => note.test(t)), `a break holding ${String(n)} events: ${texts.join(" | ")}`).toBe(true);
     }
     // Adjacent breaks with no step between them are one break.
@@ -1496,7 +1548,7 @@ describe("the caught bug's freeze-frame", () => {
     };
     const cancel = r.texts.find((t) => t.flight !== undefined && t.text.startsWith("CancelReply") && faulted(t));
     expect(cancel?.text, "the delayed CancelReply").toMatch(/delayed/);
-    // Every timer of the chain in view has its label, or is named in a "+N unlabelled" note.
+    // Every timer of the chain in view has its label, or is named in a hidden-labels note.
     const named = r.unlabelledNotes.flatMap((n) => n.names);
     for (const q of chainSeqs) {
       if (l.d.kind(q) !== EventKind.EvTimer) continue;

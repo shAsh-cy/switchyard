@@ -30,7 +30,7 @@ describe("legendKeys", () => {
 
   it("adds what the view state draws: a freeze-frame, all traffic, breaks, bands", () => {
     const keys = legendKeys(source, { ...base, frozen: true, allTraffic: true, breaks: true, bands: true, crowded: true, tones: new Set(["fault", "outcome"]) });
-    for (const k of ["freeze-frame step", "causal chain", "violation", "duplicated", "delayed", "axis break", "node down, partition", "crash", "restart", "+N unlabelled", "story step: fault or retry", "story step: outcome"]) {
+    for (const k of ["freeze-frame step", "causal chain", "violation", "duplicated", "delayed", "axis break", "node down, partition", "crash", "restart", "N labels hidden", "story step: fault or retry", "story step: outcome"]) {
       expect(keys.has(k as never), k).toBe(true);
     }
   });

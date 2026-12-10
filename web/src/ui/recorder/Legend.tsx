@@ -21,10 +21,10 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
   // What the full key adds after an entry's name.
   const more: Partial<Record<LegendKey, string>> = {
     faint: faint,
-    "axis break": "idle time cut out",
+    "axis break": "time cut out; the note under it says how much",
     crash: "the node went down",
     restart: "the node came back",
-    "+N unlabelled": "no room for a label; zoom in or see the event table",
+    "N labels hidden": "no room for them here; zoom in, or see the event table",
     overview: "payment's events, faults",
   };
   const glyphs: Record<LegendKey, React.ReactNode> = {
@@ -45,7 +45,7 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
     "restart": <><rect x="13" y="1" width="2" height="13" fill="var(--text)" /><path d="M14 1 18.5 8H9.5Z" fill="var(--text)" /></>,
     "faint": <><line x1="1" y1="7" x2="21" y2="7" stroke="var(--tl-delivered)" strokeOpacity="0.35" strokeWidth="1" /><path d="M27 7 20 3.5V10.5Z" fill="var(--tl-delivered)" fillOpacity="0.35" /></>,
     "axis break": <path d="M9 0 12 3.5 9 7 12 10.5 9 14M17 0 20 3.5 17 7 20 10.5 17 14" fill="none" stroke="var(--text-muted)" strokeWidth="1.5" />,
-    "+N unlabelled": <rect x="1.5" y="2" width="25" height="10" rx="2" fill="none" stroke="var(--text-muted)" />,
+    "N labels hidden": <rect x="1.5" y="2" width="25" height="10" rx="2" fill="none" stroke="var(--text-muted)" />,
     "story step: fault or retry": <path d="M14 2.5 19 11.5H9Z" fill="var(--warning)" />,
     "story step: outcome": <circle cx="14" cy="7" r="4.5" fill="var(--ok)" />,
     "overview": <><rect x="6" y="4" width="3" height="10" fill="var(--lane-switch)" /><rect x="12" y="7" width="3" height="7" fill="var(--lane-switch)" /><rect x="18" y="0" width="3" height="3" fill="var(--tl-dropped)" /></>,

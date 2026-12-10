@@ -93,11 +93,11 @@ describe("Legend", () => {
 
   it("explains the unlabelled count, and keeps a one-line key of the glyphs met first", () => {
     const full = render(<Legend />);
-    expect(full.textContent).toContain("+N unlabelled: no room for a label");
+    expect(full.textContent).toContain("N labels hidden: no room for them here");
     act(() => {
       root?.render(<Legend compact />);
     });
-    expect(names(full, "legend-compact")).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "+N unlabelled"]);
+    expect(names(full, "legend-compact")).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "N labels hidden"]);
   });
 
   it("keeps the one-line key a prefix of the full one, for the glyphs present only (design review 10, J7)", () => {
@@ -119,6 +119,6 @@ describe("Legend", () => {
   it("lists only the entries present in the view, with the view's meaning of faint", () => {
     const el = render(<Legend present={new Set(["request", "faint", "axis break"])} faint="not reached yet" />);
     const items = [...el.querySelectorAll("[data-testid='legend'] li")].map((li) => li.lastChild?.textContent);
-    expect(items).toEqual(["request", "faint: not reached yet", "axis break: idle time cut out"]);
+    expect(items).toEqual(["request", "faint: not reached yet", "axis break: time cut out; the note under it says how much"]);
   });
 });

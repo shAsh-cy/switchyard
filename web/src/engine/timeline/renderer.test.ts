@@ -167,7 +167,7 @@ describe("CanvasTimelineRenderer", () => {
     r.render(view({ allTraffic: true }));
     const others = [...model.flightsOf(2n), ...model.flightsOf(3n)].length;
     expect(others).toBeGreaterThan(0);
-    expect(r.texts.map((t) => t.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^\d+ messages? of (\d+ other payments?|other traffic)$/)]));
+    expect(r.texts.map((t) => t.text)).toEqual(expect.arrayContaining([expect.stringMatching(/^\d+ faint messages? of (\d+ other payments?|other traffic)$/)]));
   });
 
   // The synthetic payment runs its first hops within 4 ms and its deadline 2 s later.
@@ -206,7 +206,7 @@ describe("CanvasTimelineRenderer", () => {
       const wanted = ["CREDIT_UNCERTAIN", "REVERSAL_PENDING", "DEBIT_VOIDED", "REVERSED"];
       // The Credit that arrives from before this window starts at its sender's lane at the left edge (E2) and passes
       // the switch's lane, so of two chips close together there one may have no room clear of it: it is counted in a
-      // "+N unlabelled" note that names it, never dropped unseen. On this 300 px high canvas the client's lane is as
+      // hidden-labels note that names it, never dropped unseen. On this 300 px high canvas the client's lane is as
       // high as the others (design review 7, finding 11), which leaves each node's lane too low for a chip above or
       // below its dot.
       const shown = wanted.filter((w) => chips.some((c) => c.text === w));
@@ -214,10 +214,10 @@ describe("CanvasTimelineRenderer", () => {
       const named = r.unlabelledNotes.flatMap((n) => n.names);
       for (const w of wanted) if (!shown.includes(w)) expect(named, `${w} at ${String(width)}`).toContain(w);
 
-      // A timer's label with no room beside its clock clear of every arrow is counted in a "+N unlabelled" note instead (D4).
+      // A timer's label with no room beside its clock clear of every arrow is counted in a hidden-labels note instead (D4).
       // The delayed Credit that leaves this window runs to its target lane at the edge (E2), across the clock's lane, so
       // at either width the deadline's label may have no such room.
-      if (!chips.some((c) => c.text === "credit deadline")) expect(r.texts.some((t) => /^\+\d+ unlabelled$/.test(t.text)), String(width)).toBe(true);
+      if (!chips.some((c) => c.text === "credit deadline")) expect(r.texts.some((t) => /^\d+ labels? hidden, zoom in$/.test(t.text)), String(width)).toBe(true);
       for (const c of chips) {
         expect(c.box.x).toBeGreaterThanOrEqual(0);
         expect(c.box.x + c.box.w).toBeLessThanOrEqual(width);
@@ -333,7 +333,7 @@ describe("CanvasTimelineRenderer", () => {
     const vp = viewport(model.timeOf(crash.start), model.timeOf(crash.end));
     const { r, text } = renderer();
     r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx }));
-    expect(text.some((t) => /^bank1 down, \d+(\.\d+)? (s|ms)$/.test(t))).toBe(true);
+    expect(text.some((t) => /^bank1 down for \d+(\.\d+)? (s|ms)$/.test(t))).toBe(true);
   });
 
   it("labels a partition between two lanes of the payment", () => {

@@ -333,11 +333,10 @@ export function Timeline(props: TimelineProps) {
       moved = 0;
       pinch = spread();
     };
-    // A "+N unlabelled" note under the pointer names what it leaves out, in the canvas's tooltip (design review 7, F4).
+    // A note under the pointer says what it stands for, in full, in the canvas's tooltip: a hidden-labels note names
+    // what it leaves out (design review 7, F4), a note in its short form ("Credit →") reads whole (design review 11, K5).
     const hint = (p: Pointer) => {
-      // A note in its short form ("Credit →") reads whole there too (design review 11, K5).
-      const names = renderer.unlabelledAt(p.x, p.y);
-      const title = names === null ? (renderer.noteTitleAt(p.x, p.y) ?? "") : `No room for: ${names.join("; ")}`;
+      const title = renderer.noteTipAt(p.x, p.y) ?? "";
       if (canvas.title !== title) canvas.title = title;
     };
     const onMove = (e: PointerEvent) => {
