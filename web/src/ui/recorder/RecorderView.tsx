@@ -433,6 +433,24 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     <>
       {/* On a phone the ordered step list is the primary view of the payment, directly under the story strip; the
           timeline under it is a compact overview that labels the narrated step alone. */}
+      {/* A caught violation is named first, above the steps, with a link to the card that explains it further down. */}
+      {narrow && frozen !== null && (
+        <Card pad="sm">
+          <p className="flex items-start gap-2 text-sm font-semibold text-violation" data-testid="violation-banner">
+            <span className="mt-1"><Shape tone="violation" size={10} /></span>
+            <span className="min-w-0 flex-1">
+              {frozen.text.headline}{" "}
+              <TextButton
+                onClick={() => {
+                  document.getElementById("violation-title")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+                }}
+              >
+                How it happened
+              </TextButton>
+            </span>
+          </p>
+        </Card>
+      )}
       {narrow && (
         <section id={STEPS_ID} aria-label="Steps of the payment" className="flex flex-col" data-testid="story-steps">
           {storyCard}
@@ -440,21 +458,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
         <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
-          {narrow && frozen !== null && (
-            <p className="flex items-start gap-2 text-sm font-semibold text-violation" data-testid="violation-banner">
-              <span className="mt-1"><Shape tone="violation" size={10} /></span>
-              <span className="min-w-0 flex-1">
-                {frozen.text.headline}{" "}
-                <TextButton
-                  onClick={() => {
-                    document.getElementById("violation-title")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
-                  }}
-                >
-                  How it happened
-                </TextButton>
-              </span>
-            </p>
-          )}
           <div ref={topRef}>
           <Timeline
             model={run.model}
