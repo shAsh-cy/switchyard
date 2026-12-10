@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
 import { expectBadgesClear, expectKnownCanvas, parkPointer } from "./screens.ts";
+import { fixtures, freezeFrameUrl, story, violation, violationSeq, type Story } from "./stories.ts";
 
 const SHOTS = "test-results/screenshots";
 const sizes = [
@@ -12,43 +13,6 @@ const sizes = [
 ] as const;
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const fixtures = new URL("../src/fixtures/", import.meta.url);
-
-interface Story {
-  readonly id: string;
-  readonly file: string;
-  readonly seed: string;
-  readonly profile: string;
-  readonly mutations: readonly string[];
-  readonly focusTxn: string;
-  readonly workload: { readonly payments: number; readonly accounts: number; readonly banks: number; readonly faultPhaseMs: number };
-  readonly events: number;
-  readonly violation: { readonly invariantId: number } | null;
-}
-
-const manifest = JSON.parse(readFileSync(new URL("stories.json", fixtures), "utf8")) as { stories: Story[] };
-
-function story(id: string): Story {
-  const s = manifest.stories.find((x) => x.id === id);
-  if (s === undefined) throw new Error(`story ${id} missing`);
-  return s;
-}
-
-/** The first Violation record of a bundled trace: its sequence number and its cause. */
-function violation(s: Story): { seq: number; cause: number } {
-  const b = readFileSync(new URL(s.file, fixtures));
-  for (let off = TraceHeaderSize; off < b.length; off += TraceRecordSize) {
-    if (b[off + TraceRecordOffset.kind] === EventKind.EvViolation) {
-      return { seq: (off - TraceHeaderSize) / TraceRecordSize + 1, cause: Number(b.readBigUInt64LE(off + TraceRecordOffset.cause)) };
-    }
-  }
-  throw new Error(`${s.file} has no violation`);
-}
-
-function violationSeq(s: Story): number {
-  return violation(s).seq;
-}
-
 /** The first record of a kind in a bundled trace, by sequence number. */
 function firstSeq(s: Story, kind: number): number {
   const b = readFileSync(new URL(s.file, fixtures));
@@ -282,7 +246,7 @@ test("captures every view at desktop and mobile sizes", async ({ page }) => {
   const timeout = story("timeout");
   const bug = story("bug");
   const clean = story("clean");
-  const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  const bugUrl = freezeFrameUrl(bug);
   const views = [
     { name: "recorder", url: `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.78)}&txn=${timeout.focusTxn}` },
     { name: "freeze-frame", url: bugUrl },
@@ -313,7 +277,7 @@ test("captures the recorder states at three widths in both themes", async ({ pag
   const timeout = story("timeout");
   const bug = story("bug");
   const focusUrl = `/?seed=${timeout.seed}&profile=${timeout.profile}&at=${Math.floor(timeout.events * 0.47)}&txn=${timeout.focusTxn}`;
-  const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  const bugUrl = freezeFrameUrl(bug);
   // The bug story runs five payments, so drawing all traffic adds the other four behind the focused one.
 
   const trafficUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${Math.floor(violationSeq(bug) * 0.8)}&txn=${bug.focusTxn}`;
@@ -392,7 +356,7 @@ test("captures the recorder states at three widths in both themes", async ({ pag
 
 test("the freeze-frame shows its whole card and the conservation meter on a laptop screen", async ({ browser }) => {
   const bug = story("bug");
-  const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  const bugUrl = freezeFrameUrl(bug);
   // On a first visit the stories' introduction takes a line above the timeline, so the column beside it is shorter.
   for (const firstVisit of [true, false]) {
     for (const viewport of [
@@ -594,7 +558,7 @@ test("every view's page ends at its footer, at 1366 and 390 px", async ({ page }
 test("no horizontal overflow at 360 px", async ({ page }) => {
   const bug = story("bug");
   await page.setViewportSize({ width: 360, height: 780 });
-  const bugUrl = `/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${violationSeq(bug)}&txn=${bug.focusTxn}`;
+  const bugUrl = freezeFrameUrl(bug);
   for (const url of [bugUrl, "/?view=hunt", "/?view=bugs", "/?view=sandbox", "/?view=how"]) {
     await page.goto(url);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
