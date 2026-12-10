@@ -48,7 +48,7 @@
   /* A disabled primary button (the sandbox's "Waiting for the server") keeps
      a readable label: muted text on surface-2 inside the control border, all
      tested pairs, instead of the accent at half opacity, which fell below
-     WCAG AA (design review 10, finding 28). */
+     WCAG AA. */
   .ui-btn-primary:disabled {
     opacity: 1;
     background: var(--surface-2);
@@ -536,7 +536,7 @@
      the last included, snap to the left edge, so no item stops cut there.
      The right edge fades out fully over its last 56 px until the row is
      scrolled to the end, so an item cut there reads as "more this way" in
-     the dark theme too (design review 10, finding 17). */
+     the dark theme too. */
   @media (max-width: 639.98px) {
     .ui-hscroll-sm {
       overflow-x: auto;
@@ -559,8 +559,7 @@
       }
     }
   }
-  /* Scrolled along, the left edge fades a little too, a hint of more that way over a whole item (design review 9, 17;
-     review 10, 17). */
+  /* Scrolled along, the left edge fades a little too, a hint of more that way over a whole item. */
   @keyframes ui-hscroll-end {
     0% {
       mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent calc(100% - 8px));

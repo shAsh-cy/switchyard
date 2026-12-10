@@ -35,7 +35,7 @@ export const GAP_LINE = "Payables + receivables";
 /**
  * The note under the conservation totals. It says that both lines must be
  * zero once every payment is terminal (I7), and, when every payment is
- * terminal and one is not zero, which one (design review 10, finding 22).
+ * terminal and one is not zero, which one.
  */
 export function conservationNote(drift: bigint, gap: bigint, open: number): string {
   if (open > 0) return "Both lines above must be zero once every payment is terminal (I7).";
@@ -75,14 +75,14 @@ export function rolesText<R extends string>(roles: readonly R[], words: Readonly
   return w.length <= 1 ? (w[0] ?? "") : `${w.slice(0, -1).join(", ")} and ${w.at(-1) ?? ""}`;
 }
 
-/** An amount as the ledger shows it: a negative with the minus sign (U+2212), as wide as the plus (finding 19). */
+/** An amount as the ledger shows it: a negative with the minus sign (U+2212), as wide as the plus. */
 export function withMinus(amount: string): string {
   return amount.startsWith("-") ? `−${amount.slice(1)}` : amount;
 }
 
 /**
  * A payment's ledger rows with the payer's and the payee's accounts first, then the banks' own accounts in the order
- * the money flows, so a capped inspector shows the customers before it cuts (design review 11, K6).
+ * the money flows, so a capped inspector shows the customers before it cuts.
  */
 export function customersFirst<T extends { readonly roles: readonly string[] }>(rows: readonly T[]): T[] {
   const rank = (r: T) => (r.roles.includes("payer") || r.roles.includes("payee") ? 0 : 1);

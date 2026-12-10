@@ -244,7 +244,7 @@ test("measures hunt throughput in the browser", async ({ page }) => {
 test("keyboard: space plays, arrows step, slash focuses the seed, ? opens the sheet", async ({ page }) => {
   const clean = story("clean");
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=10&txn=${clean.focusTxn}`);
-  // The readout names the step and the event ("step 2 of 30, event 10"; design review 10, J4); its data carries the event.
+  // The readout names the step and the event ("step 2 of 30, event 10"); its data carries the event.
   await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "10");
   await expect(page.getByTestId("position")).toHaveAttribute("title", /^event 10 of /);
   await page.locator("body").press("ArrowRight");
@@ -371,12 +371,12 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await page.goto(bugUrl);
       const card = page.getByTestId("violation-card");
       await expect(card).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
-      // The card says money is not conserved, so the meter below the fold is not needed to read it (finding 7).
+      // The card says money is not conserved, so the meter below the fold is not needed to read it.
       await expect(card.getByTestId("violation-balance")).toContainText("INR created, money not conserved");
       // On a phone the violation is named first, above the steps and the timeline, before the card further down.
       if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
       await shot("freeze-frame", width, theme);
-      // The badges as the browser drew them, at this canvas, in this theme (design review 11, K4).
+      // The badges as the browser drew them, at this canvas, in this theme.
       await expectBadgesClear(page, `freeze-frame ${String(width)} ${theme}`);
 
       const first = card.getByTestId("violation-step-1");
@@ -408,16 +408,16 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
       await page.goto(bugUrl);
       const card = page.getByTestId("violation-card");
       await expect(card, where).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
-      // G4: every step, the explanation, and the rule, with nothing cut behind a "More below" fade.
+      // Every step, the explanation, and the rule, with nothing cut behind a "More below" fade.
       await expect(card.getByTestId("more-below"), where).toBeHidden();
       await expect(card.getByText("Rule:"), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("violation-steps").locator("li").last(), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("step-to-cause"), where).toBeInViewport({ ratio: 1 });
-      // G5: the Conservation heading and the meter are on screen in the frozen state, in the card's header.
+      // The Conservation heading and the meter are on screen in the frozen state, in the card's header.
       await expect(card.getByRole("heading", { name: "Conservation" }), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toHaveAttribute("data-fill", "imbalance");
-      // H8: under the card the inspector shows its ledger whole, meter and all, or gives way to a link to the
+      // Under the card the inspector shows its ledger whole, meter and all, or gives way to a link to the
       // inspector below the timeline; never tabs with nothing under them, nor a meter cut at the box's foot.
       const link = page.getByTestId("inspector-below-link");
       if (await link.isVisible()) {
@@ -438,8 +438,8 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
 });
 
 test("the inspector shows the payer, the payee, and the other accounts' button, or fades where it is cut", async ({ page }) => {
-  // Design review 11 (K6): capped beside the timeline, the ledger cut its payee row and the button under it, with
-  // nothing to say there was more.
+  // Capped beside the timeline, a ledger that cut its payee row and the button under it would give no sign that
+  // there was more.
   const clean = story("clean");
   const timeout = story("timeout");
   const bug = story("bug");
@@ -503,7 +503,7 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
 });
 
 test("a phone's story strip shows the story that is playing", async ({ page }) => {
-  // Finding 12: the strip scrolls sideways; the current story's button is scrolled into it, the page is not.
+  // The strip scrolls sideways; the current story's button is scrolled into it, the page is not.
   await page.setViewportSize({ width: 390, height: 844 });
   for (const id of ["bug", "recovery", "clean"]) {
     const s = story(id);

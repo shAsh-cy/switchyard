@@ -20,7 +20,7 @@ describe("explainViolation", () => {
     const e = explainViolation(v, state, index);
     expect(e.headline).toBe("Credit applied after the debit was voided: 500.00 INR created (I3)");
     expect(e.detail).toMatch(/without recording a CREDIT_CANCELLED tombstone/);
-    // The steps cite and word each event; the detail adds only what they do not say (design review 10, J8).
+    // The steps cite and word each event; the detail adds only what they do not say.
     expect(e.detail).not.toMatch(/event \d|voided the reserved debit/);
     expect(e.detail).toMatch(/money the payer still holds/);
     expect(e.rule).toMatch(/ever both credited and voided/);

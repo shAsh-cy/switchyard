@@ -21,14 +21,14 @@ const PHONE_ROW = "(max-width: 639.98px)";
 export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: StoryPickerProps) {
   const listRef = useRef<HTMLOListElement>(null);
   // On a phone the row scrolls sideways: bring the current story's button into view on load and when it changes, by
-  // scrolling the row alone, so the page neither scrolls nor shifts (design review 8, finding 12). After paint, and
+  // scrolling the row alone, so the page neither scrolls nor shifts. After paint, and
   // only on a phone, so a desktop's first frame does no extra layout.
   useEffect(() => {
     const list = listRef.current;
     if (list === null || typeof window.matchMedia !== "function") return;
     const phone = window.matchMedia(PHONE_ROW);
     // Room after the last story (--strip-end, read only below 640 px), so every story, the last included, can snap to
-    // the left edge: the strip never stops with a story cut there ("mmit and send", design review 10, finding 17).
+    // the left edge: the strip never stops with a story cut there ("mmit and send").
     // Measured again when the strip or the last story changes size, as when the web fonts arrive.
     const room = () => {
       const last = list.lastElementChild;
@@ -60,7 +60,7 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
     <nav aria-label="Recorded stories" className="min-w-0 max-w-full space-y-1" data-testid="stories">
       {/* On phones the stories scroll sideways in one row, so the timeline stays near the top. */}
       <div className="flex min-w-0 items-center gap-2 sm:flex-wrap">
-        {/* On a phone the strip takes the row whole, so the longest title fits a 390 px screen (design review 11, K10);
+        {/* On a phone the strip takes the row whole, so the longest title fits a 390 px screen;
             the nav names the strip for assistive technology. */}
         <span className="ui-label mb-0 shrink-0 max-sm:hidden">Stories</span>
         <ol ref={listRef} className="ui-hscroll-sm flex min-w-0 flex-1 gap-2 pb-1 sm:flex-wrap sm:pb-0" data-testid="story-list">

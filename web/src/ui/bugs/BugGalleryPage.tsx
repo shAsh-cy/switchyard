@@ -171,7 +171,7 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
             <Status tone="violation">{missedTitle(missedShown.length)}</Status>
           </h2>
           {/* The row in the table below keeps its name, chip, and bar; the callout names it by a link and says why
-              it was missed, so the mutation is not shown twice (design review 8, finding 25). */}
+              it was missed, so the mutation is not shown twice. */}
           <ul className="mt-2 space-y-2">
             {missedShown.map((m) => (
               <li key={m.id} className="max-w-[110ch] text-sm text-muted">
@@ -303,7 +303,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
             <Chip>{actor}</Chip>
             {/* An equivalent mutation changes nothing observable: saying which invariant it should break would read as a
-                miss (design review 10, J10). */}
+                miss. */}
             <span data-testid={`expected-${row.id}`}>
               {equivalent === null ? <>Should break <Codes codes={row.expected} /></> : <Reason text={equivalentText(equivalent)} />}
             </span>

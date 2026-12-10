@@ -85,7 +85,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
 
   const progress = progressOf(status);
   const elapsed = ((progress?.elapsedMs ?? 0) / 1000).toFixed(2);
-  // A finished hunt too short to chart names its duration in the chart's place (design review 10, J9).
+  // A finished hunt too short to chart names its duration in the chart's place.
   const finishedIn = status.kind === "found" || status.kind === "not-found" || status.kind === "cancelled" ? elapsed : null;
   const lanes = useMemo(() => progress?.lanes ?? idleLanes(caps.maxWorkers), [progress, caps.maxWorkers]);
   const previous = usePrevious(lanes);
@@ -95,7 +95,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   return (
     <div className="space-y-4">
       {/* The text column keeps a reading width; the card about the mutation takes the rest, so no empty band
-          opens between them on a wide screen (design review 10, finding 25). */}
+          opens between them on a wide screen. */}
       <Card className="grid gap-6 lg:grid-cols-[minmax(0,40rem)_minmax(20rem,1fr)]">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold">Hunt a bug</h1>
@@ -142,7 +142,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
               <Button icon="close" onClick={() => { svc.hunt.cancel(); }}>Cancel</Button>
             ) : (
               <Button type="submit" variant="primary" icon="hunt" data-testid="hunt">
-                {/* A bug no measured search detected runs to the seed cap: the button says so (design review 11, finding 23). */}
+                {/* A bug no measured search detected runs to the seed cap: the button says so. */}
                 {row !== undefined && undetected(mutationTable, row) ? `Hunt (runs to ${HUNT_MAX_SEEDS.toLocaleString("en-US")} seeds)` : "Hunt"}
               </Button>
             )}
@@ -193,7 +193,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
                   {row.expected.map((code) => <Chip key={code}><span className="num">{code}</span></Chip>)}
                 </p>
               ) : (
-                // As the bug gallery words it (design review 10, J10).
+                // As the bug gallery words it.
                 <p className="mt-3 text-sm text-muted">{equivalentText(equivalent)}.</p>
               )}
               {/* An undetected mutation is marked once, under the picker, so this card does not repeat it. */}
@@ -227,7 +227,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
           <Stat label="Elapsed" value={elapsed} unit="s" />
           {/* The latest sample while the hunt runs; once it stops, seeds explored over the time elapsed, so the
-              three numbers agree (design review 7, finding 24). */}
+              three numbers agree. */}
           <Stat
             label={status.kind === "running" || status.kind === "idle" ? "Seeds/s" : "Seeds/s, average"}
             value={(status.kind === "running" ? (rates.at(-1) ?? progress?.seedsPerSecond ?? 0) : (progress?.seedsPerSecond ?? 0)).toFixed(1)}
@@ -345,7 +345,7 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
               <span className="text-muted">{status.request.mutation} with the {status.request.profile} profile</span>
             </h2>
             {/* Seeds explored is in the Search card below, so it is not repeated here. */}
-            {/* Stats sized to their values, side by side, not spread across the card (finding 25). */}
+            {/* Stats sized to their values, side by side, not spread across the card. */}
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-[repeat(3,max-content)] sm:gap-x-12">
               <Stat label="Seed" value={v.seed.toString()} />
               {/* The code is the stat; the name is a caption under it, so a long name never sets the card's width. */}

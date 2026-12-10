@@ -17,8 +17,7 @@ export interface Numbering {
 /**
  * The recorder's one numbering of a place in the run. The position readout,
  * the inspector's heading, and the freeze card's step links all word their
- * numbers from it, so the step and the event they name never disagree
- * (design review 10, J4; review 9, H7).
+ * numbers from it, so the step and the event they name never disagree.
  */
 export function numbering(seq: number, step: StoryStep | null): Numbering {
   const event = `event ${String(seq)}`;

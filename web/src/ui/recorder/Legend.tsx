@@ -15,7 +15,7 @@ export interface LegendProps {
  * colour. Both forms list only the glyphs the current view draws, in one
  * order (legendEntries); the one-line key is a prefix of the full one, and
  * an entry that does not fit its line wraps out of sight whole rather than
- * showing cut (design review 10, J7).
+ * showing cut.
  */
 export function Legend({ id, compact = false, present, faint = "not reached yet or another payment" }: LegendProps) {
   // What the full key adds after an entry's name.

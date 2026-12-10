@@ -335,7 +335,7 @@ describe("views", () => {
     }
     const warned = render(<HuntView preset={missed.id} />);
     expect(warned.querySelector("[data-testid='hunt-undetected']")?.textContent).toContain(`No invariant caught ${missed.id} in ${String(missed.searches)} measured searches`);
-    // The button says how far such a hunt runs (design review 11, finding 23).
+    // The button says how far such a hunt runs.
     expect(warned.querySelector("[data-testid='hunt']")?.textContent).toBe("Hunt (runs to 200,000 seeds)");
     warned.remove();
     const quiet = render(<HuntView preset={caught.id} />);
@@ -369,7 +369,7 @@ describe("views", () => {
     }
     const gallery = render(<BugGallery />);
     for (const id of missed) expect(gallery.querySelector(`[data-testid='bug-${id}'] [data-not-detected='true']`)).not.toBeNull();
-    // The equivalent mutation names its decision record, not an invariant it "should break" (design review 10, J10).
+    // The equivalent mutation names its decision record, not an invariant it "should break".
     expect(gallery.querySelector("[data-testid='expected-M01']")?.textContent).toBe(equivalentText("0017"));
     expect(gallery.querySelector("[data-testid='expected-M02']")?.textContent).toMatch(/^Should break I\d+/);
   });
@@ -572,7 +572,7 @@ describe("views", () => {
     expect(card?.textContent).toContain("HTTP 429");
     expect(card?.textContent).toContain("rate_limited");
     expect(el.querySelector("[data-testid='retry-after']")?.textContent).toContain("42 seconds");
-    // Finding 28: the button that would be refused again waits, and counts down the seconds.
+    // The button that would be refused again waits, and counts down the seconds.
     const create = el.querySelector<HTMLButtonElement>("[data-testid='create-sandbox']");
     expect(create?.disabled).toBe(true);
     expect(create?.textContent).toMatch(/^Create a sandbox in 4[12] s$/);
@@ -608,7 +608,7 @@ describe("views", () => {
     expect(states[3]?.querySelector("[data-inferred='true']")?.textContent).toBe("CreditCancel (inferred)");
     expect(states[0]?.querySelector("[data-inferred]")).toBeNull();
     expect(states.map((li) => li.getAttribute("data-state"))).toEqual(["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]);
-    // One unit and precision for the column (design review 9, finding 22).
+    // One unit and precision for the column.
     expect(states[1]?.textContent).toContain("+0.004 s");
     expect(states[2]?.textContent).toContain("+2.004 s");
     // Timers read as in the recorder, with its clock glyph; state chips are the recorder's lane-coloured chips.
@@ -657,7 +657,7 @@ describe("views", () => {
     const amount = el.querySelector<HTMLInputElement>("#pay-amount")?.value ?? "";
     const paise = String(Math.round(Number(amount) * 100));
     expect(el.querySelector("[data-testid='amount-help']")?.textContent).toContain(`"amount":${paise}`);
-    // The payee list leaves out the payer (design review 9, finding 23): payer and payee cannot match.
+    // The payee list leaves out the payer: payer and payee cannot match.
     const payee = el.querySelector<HTMLSelectElement>("#pay-payee");
     const payer = el.querySelector<HTMLSelectElement>("#pay-payer");
     if (payee === null || payer === null) throw new Error("no payer or payee field");

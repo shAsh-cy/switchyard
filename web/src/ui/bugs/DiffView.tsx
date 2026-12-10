@@ -50,8 +50,7 @@ export function DiffView({ diff, label }: { readonly diff: string; readonly labe
         {lines.map((l, i) => (
           // File and hunk headers wrap, so their function name is never cut, with a hanging indent so a
           // wrapped line starts after the gutter. Code lines scroll on a wider screen; on a phone they wrap too, each
-          // continuation indented 16 px past the gutter, so a line is never cut at the screen's edge (design review 11,
-          // K8).
+          // continuation indented 16 px past the gutter, so a line is never cut at the screen's edge.
           <span
             key={i}
             className={l.kind === "file" || l.kind === "hunk" ? "block pr-3 pl-6 -indent-6 whitespace-pre-wrap [overflow-wrap:anywhere]" : "block pr-3 max-sm:pl-10 max-sm:-indent-10 max-sm:whitespace-pre-wrap max-sm:[overflow-wrap:anywhere] sm:min-w-max"}

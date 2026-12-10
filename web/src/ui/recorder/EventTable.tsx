@@ -81,7 +81,7 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
   const [top, setTop] = useState(0);
   const d = run.decoder;
   const total = d.length;
-  // The event text wraps instead of being cut (design review 10, J8), so rows differ in height: each is ROW high
+  // The event text wraps instead of being cut, so rows differ in height: each is ROW high
   // until it has been in the DOM, then its measured height. Only the rows in view are rendered, as before.
   const heights = useMemo(() => new RowHeights(total, ROW), [total]);
   const [, setMeasured] = useState(0);
@@ -180,8 +180,8 @@ function ScrolledEvents({ id, session, run, seq, selectedTxn, height: view = DEF
         <caption className="sr-only">Every event of the run, {total} rows. The current event is marked.</caption>
         {/* Narrow number, time, node, payment, and cause columns: the event text is what needs the width, and takes
             the rest of it. The payment and the event that caused this one fill a wide screen's row with what the
-            text does not say (design review 7, finding 12), before the text so the cause sits beside the row's own
-            number, not across the width of the table (design review 8, finding 21); on a narrower table they are
+            text does not say, before the text so the cause sits beside the row's own
+            number, not across the width of the table; on a narrower table they are
             hidden. */}
         <colgroup>
           <col style={{ width: "4rem" }} />

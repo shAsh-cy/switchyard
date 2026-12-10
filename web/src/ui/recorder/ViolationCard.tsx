@@ -17,11 +17,10 @@ export interface ViolationCardProps {
   /**
    * The conservation status at the violation in one line, when money is not
    * conserved there ("+105,312.23 INR created, money not conserved"), so it
-   * reads with the card even where the ledger's meter is below the fold
-   * (design review 7, finding 7).
+   * reads with the card even where the ledger's meter is below the fold.
    */
   readonly balance?: string | null;
-  /** The conservation meter in small, under the balance, so the imbalance shows beside the steps (design review 8, G4). */
+  /** The conservation meter in small, under the balance, so the imbalance shows beside the steps. */
   readonly meter?: ReactNode;
   /**
    * Beside the timeline, above the folded inspector: the "How it happened"
@@ -54,7 +53,7 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
           <span className="ui-label">How it happened</span>
           <span className="text-xs text-muted">stopped at <span className="num text-text">{eventName(seq)}</span></span>
         </h3>
-        {/* 4 px between steps, so each reads as its own line where one wraps (design review 10, J8). */}
+        {/* 4 px between steps, so each reads as its own line where one wraps. */}
         <ol className={tight ? "mt-1 space-y-1 text-xs leading-4" : "mt-1.5 space-y-1 text-xs leading-snug"} data-testid="violation-steps">
           {steps.map((s) => (
             <li key={s.seq} className="flex items-start gap-2">

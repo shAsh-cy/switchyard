@@ -52,7 +52,7 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
     await expect(states.last()).toHaveAttribute("data-state", s.status);
     await expect(page.getByTestId("sandbox-error")).toBeHidden();
     // Each time reads on one line, the column as wide as its widest value; and within the wait the request allowed
-    // (design review 11, finding 1: "+14211.9491 s", its "s" wrapped).
+    // (not "+14211.9491 s", its "s" wrapped).
     for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
       await page.setViewportSize(size);
       const cells = await page.getByTestId("row-time").evaluateAll((els) => els.map((el) => ({ text: el.textContent, lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) })));
@@ -70,16 +70,16 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   expect(await pay(page)).toBe("FAILED");
   await captureAll(page, "sandbox", "payment-insufficient_funds");
 
-  // The form offers no payment to the payer's own account (design review 9, finding 23).
+  // The form offers no payment to the payer's own account.
   const payer = await page.getByLabel("Payer").inputValue();
   expect(await page.getByLabel("Payee").locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).not.toContain(payer);
   // Validation: the server refuses an amount over its limit (100,000,000.00 INR).
   await page.getByLabel("Amount (INR)").fill("999999999.00");
-  // The field says what to change in INR, under it and tied to it (design review 10, J11).
+  // The field says what to change in INR, under it and tied to it.
   await expect(page.getByTestId("amount-error")).toHaveText("Amount must be 0.01 to 100,000,000.00 INR.");
   await expect(page.getByLabel("Amount (INR)")).toHaveAttribute("aria-invalid", "true");
   await expect(page.getByLabel("Amount (INR)")).toHaveAttribute("aria-describedby", /\bamount-error\b/);
-  // The demo sends it anyway to show the server's 422, and the button says so (design review 11, K9).
+  // The demo sends it anyway to show the server's 422, and the button says so.
   await expect(page.getByTestId("send-payment")).toHaveText("Send anyway (the server will refuse it)");
   await expect(page.getByTestId("send-payment")).toBeEnabled();
   // Leaving the field groups the amount as the help and the error write it.
@@ -106,7 +106,7 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   // Rate limit: sandbox creation allows a burst of a few per address, then 429 with Retry-After.
   for (let i = 0; i < 10; i++) {
     await page.getByTestId("new-sandbox").click();
-    // Done when the button is back, or the server refused: then it waits out the Retry-After (finding 28).
+    // Done when the button is back, or the server refused: then it waits out the Retry-After.
     await expect(page.getByTestId("new-sandbox")).toHaveText(/^New sandbox( in \d+ s)?$/, { timeout: 15_000 });
     await expect(async () => {
       const limited = (await error.count()) > 0 && (await error.getAttribute("data-kind")) === "rate-limited";

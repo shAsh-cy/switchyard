@@ -4,7 +4,7 @@
  * offsets, so finding a row's top or the row at a scroll offset takes
  * O(log n) even after any number of rows have been measured. The event
  * table uses it to wrap its text instead of cutting it, with only the
- * rows in view in the DOM (design review 10, J8).
+ * rows in view in the DOM.
  */
 export class RowHeights {
   readonly count: number;

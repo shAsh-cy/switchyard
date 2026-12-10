@@ -50,8 +50,8 @@ describe("paymentSequence", () => {
   it("reads a credit_result_lost payment as the server answers it: the credit deadline 2 s after the reserve (K1)", () => {
     // The response of POST /v1/payments?wait=5s for this scenario from the dev server, as served. The server writes
     // RFC 3339 times to the microsecond with trailing zeros cut ("…25.82816Z"), and its PSP may stamp INITIATED a few
-    // microseconds before created_at. Design review 11 saw "+14211.9491 s" here: the host's wall clock stepped forward
-    // during the 2 s wait, and the server stamped each transition with it; it now stamps them with a steady clock
+    // microseconds before created_at. A server that stamped transitions with the wall clock could show "+14211.9491 s"
+    // here if the host's clock stepped forward during the 2 s wait, so it stamps them with a steady clock
     // (internal/runtime SteadyTime).
     const lost = {
       id: "txn_0000000100000001", status: "COMPLETED", payer: "a1", payee: "b1", amount: 50000, scenario: "credit_result_lost",
@@ -83,7 +83,7 @@ describe("paymentSequence", () => {
   });
 
   it("infers the request behind each reply, and the unanswered Credit when the credit deadline fires", () => {
-    // Finding 13: the Credit the deadline gave up on is the scenario's message, drawn as inferred to the payee's bank.
+    // The Credit the deadline gave up on is the scenario's message, drawn as inferred to the payee's bank.
     expect(paymentSequence(p, accounts).rows.map((r) => r.inferred?.label ?? null)).toEqual([null, "DebitReserve", "Credit, no reply", "CreditCancel"]);
     expect(paymentSequence(p, accounts).rows[2]?.inferred?.to).toBe("bank2");
     expect(paymentSequence({ ...p, scenario: "credit_timeout" }, accounts).rows[2]?.inferred?.label).toBe("Credit, held in transit");
@@ -115,7 +115,7 @@ describe("formatOffsets", () => {
     expect(formatOffsets([0, 2000, 2004])).toEqual(["+0.000 s", "+2.000 s", "+2.004 s"]);
     expect(formatOffsets([0, 2000.123, 2000.124, 2000.124])).toEqual(["+0.000000 s", "+2.000123 s", "+2.000124 s", "+2.000124 s"]);
     expect(formatOffsets([0, 12, 412])).toEqual(["+0 ms", "+12 ms", "+412 ms"]);
-    // One unit and one precision for the column (design review 9, finding 22).
+    // One unit and one precision for the column.
     expect(formatOffsets([0, 0.126, 2000.7, 2000.31])).toEqual(["+0.0000 s", "+0.0001 s", "+2.0007 s", "+2.0003 s"]);
     expect(formatOffsets([0, 0.412, 1.46])).toEqual(["+0.0 ms", "+0.4 ms", "+1.5 ms"]);
   });

@@ -25,9 +25,9 @@ import { CANVAS_SIZES } from "./canvasSizes.ts";
 // opening, with only the payment drawn and with all traffic, at every canvas
 // size the recorder measures (1366 and 1440 px screens, on a first visit,
 // when the stories' introduction pushes the timeline down, and after it;
-// a 390 px phone), and in the freeze-frame. Earlier rounds checked the
-// opening and playback from it only, at sizes the page no longer had, while
-// the reviewer reached other states (design review 7). The layout rules
+// a 390 px phone), and in the freeze-frame. Checking only the
+// opening and playback from it, or sizes the page does not lay out, would
+// miss the states a reader reaches. The layout rules
 // (docs/adr/0020) hold in every frame:
 //
 //  1. No label overlaps another label, a state chip, a step badge, or a glyph
@@ -52,8 +52,8 @@ import { CANVAS_SIZES } from "./canvasSizes.ts";
 //  7. The ruler keeps at least three labelled ticks, none repeated.
 //  8. Step badges keep 2 px clear of each other and of the violation's
 //     diamond (measured from its outline), which is drawn over them; a badge
-//     set apart from its event has a leader at most 16 px long. As drawn (design
-//     review 11, K4), a badge keeps 4 px from the focus ring around the
+//     set apart from its event has a leader at most 16 px long. As drawn, a
+//     badge keeps 4 px from the focus ring around the
 //     violation, from the playhead's and the violation's lines, and from every
 //     clock but its own event's; the e2e tests check the same in the browser.
 //  9. The playhead's line, its time label, and the dots of the messages in
@@ -64,20 +64,20 @@ import { CANVAS_SIZES } from "./canvasSizes.ts";
 //     the window ends at the edge on the lane of its other end, never on a
 //     lane it passes.
 // 11. Labels are drawn last, on a pill as wide as their text: no glyph, no
-//     message in flight, and no other arrow lies under a label (F2).
+//     message in flight, and no other arrow lies under a label.
 // 12. An arrow's label lies within 24 px of the first NEAR_REACH_PX of its
-//     arrow, from its sender or where it comes into view (F3).
+//     arrow, from its sender or where it comes into view.
 // 13. With only the payment drawn, on a desktop, every arrow in view is
 //     labelled for the short payments and the recovered Credit; at most three
 //     go to hidden-labels notes for the lost Credit and the caught bug, and
-//     each note names what it leaves out (F4). On a phone a busy payment
+//     each note names what it leaves out. On a phone a busy payment
 //     opens on a window around the playhead, and the plot keeps 270 px beside lane names
-//     with their roles (F5, G1).
+//     with their roles.
 
 /**
  * The advance of one character of the timeline's monospace face at a font size, as Chromium draws it in the
- * screenshots: 0.6 em, rounded to whole pixels (6 px at 10 px, 7 px at 11 px). Earlier rounds measured 6.6 px for
- * every size, so labels at 11 px were measured narrower than they are drawn (design review 8).
+ * screenshots: 0.6 em, rounded to whole pixels (6 px at 10 px, 7 px at 11 px). One advance of 6.6 px for
+ * every size would measure labels at 11 px narrower than they are drawn.
  */
 function advance(size: number): number {
   return Math.round(size * 0.6);
@@ -107,7 +107,7 @@ interface DrawnShape {
 /**
  * What one frame put on the canvas: every path filled or stroked and every rectangle, in canvas pixels (the tests
  * draw at a device pixel ratio of 1). The rules read these, not only the renderer's record of what it meant to
- * draw: three rounds of design review found defects on the canvas while tests over that record passed.
+ * draw: a defect on the canvas can pass every test over that record.
  */
 class DrawLog {
   shapes: DrawnShape[] = [];
@@ -240,7 +240,7 @@ function drawnBadges(log: DrawLog): { x: number; y: number; r: number }[] {
 
 /** An arrowhead's size, as the renderer draws it: two strokes of 8 px meeting at the tip. */
 const HEAD_PX = 8;
-/** The end of an arrow other labels, chips and badges keep off (J2): its last 12 px. */
+/** The end of an arrow other labels, chips and badges keep off: its last 12 px. */
 const HEAD_ZONE_PX = 12;
 
 /**
@@ -307,7 +307,7 @@ function toSegment(c: Pt, p: Pt, q: Pt): number {
 }
 
 /**
- * Between two step badges as drawn, halo to halo (rule 8, design review 10, J5): at 2 px, two badges with a chain
+ * Between two step badges as drawn, halo to halo (rule 8): at 2 px, two badges with a chain
  * arrow between them read as one shape.
  */
 const BADGE_CLEAR_PX = 4;
@@ -335,9 +335,9 @@ function drawnPlayheadLines(log: DrawLog): { x: number; half: number }[] {
 }
 
 /**
- * Rules read from the canvas (design review 10, J2 and J5): step badges as drawn keep BADGE_CLEAR_PX apart and off
- * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead. And (design
- * review 11, K4): a badge keeps BADGE_CLEAR_PX from the playhead's line and the violation's, from the violation's
+ * Rules read from the canvas: step badges as drawn keep BADGE_CLEAR_PX apart and off
+ * every arrowhead (the last HEAD_ZONE_PX of an arrow); no label's or chip's pill lies on an arrowhead. And a
+ * badge keeps BADGE_CLEAR_PX from the playhead's line and the violation's, from the violation's
  * diamond and the focus ring around it, and from every clock but the one of its own event, which it sits on.
  */
 function expectDrawnClear(log: DrawLog, where: string): void {
@@ -384,9 +384,9 @@ const palette: TimelinePalette = {
 /**
  * Canvas sizes of the timeline, as the recorder lays it out (canvasSizes.ts; the e2e captures check every canvas
  * they show is one of these): at 1366x768 and 1440x900 after the first visit, and on a first visit, when the
- * stories' introduction pushes the timeline down; and at 390x844. Until design review 10 the 1440 px heights
- * followed the open legend's, which differs by story and mode, so the freeze-frame and story 2 were drawn at
- * heights no test drew (964x378, 964x366, 964x346), and their defects passed the rules here.
+ * stories' introduction pushes the timeline down; and at 390x844. The 1440 px heights do not
+ * follow the open legend's, which differs by story and mode: if they did, the freeze-frame and story 2 would be
+ * drawn at heights no test draws (964x378, 964x366, 964x346), and their defects would pass the rules here.
  */
 const SIZES = CANVAS_SIZES;
 // A sweep test draws every view a reader reaches in one story at one size (hundreds of renders, each checked
@@ -396,8 +396,8 @@ const SIZES = CANVAS_SIZES;
 const SWEEP_TIMEOUT_MS = 30_000;
 type Size = (typeof SIZES)[number];
 /**
- * The 1366 px canvas as earlier rounds measured it, 300 px high (the page now gives it 270 px). Tests written
- * against it keep it, so none of them is loosened by the change of size; the measured size is in SIZES.
+ * A 1366 px canvas 300 px high, taller than the 270 px the page gives it. Tests written against it keep it, so
+ * none of them is loosened by the smaller size; the measured size is in SIZES.
  */
 const TALL_1366: Size = { name: "1366", width: 890, height: 300 } as unknown as Size;
 /** The note for labels left out for want of room, whole or short. */
@@ -405,7 +405,7 @@ const HIDDEN = /^\d+ (labels? hidden, zoom in|hidden)$/;
 /** Canvases narrower than this are a phone's. */
 
 const NARROW_CANVAS = 400;
-/** How many arrows in a view may go to hidden-labels notes on a desktop, with only the payment drawn (F4). */
+/** How many arrows in a view may go to hidden-labels notes on a desktop, with only the payment drawn. */
 const UNLABELLED_LIMIT: Readonly<Record<string, number>> = { clean: 0, timeout: 3, "already-credited": 0, recovery: 0, bug: 3 };
 const RULER = 32;
 const RIGHT_PAD = 12;
@@ -523,7 +523,7 @@ function touched(l: Loaded, send: number): number[] {
 /** The canvas x and y of an event's dot. */
 function dot(l: Loaded, v: View, size: Size, seq: number, r: CanvasTimelineRenderer): { x: number; y: number } {
   const lane = l.lanes.findIndex((ln) => ln.nodes.includes(l.d.node(seq)));
-  // The lanes as the frame drew them: in a freeze-frame a lane without a chain event is a thin row (H8).
+  // The lanes as the frame drew them: in a freeze-frame a lane without a chain event is a thin row.
   return { x: gutterFor(size.width) + v.vp.x(v.u(l.model.timeOf(seq))), y: r.laneCentre(lane) };
 }
 
@@ -562,7 +562,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       const line = { x0: from.x, y0: from.y, x1: a.leader.x, y1: a.leader.y };
       for (const p of size.width <= NARROW_CANVAS ? [] : pieces) if (p.send !== a.flight && segmentsCross(p, line)) expect.fail(`leader of ${name} across message ${String(p.send)}`);
     }
-    // A note of an arrow cut by the edge with no room in its lanes lies in the row under the lanes (H1).
+    // A note of an arrow cut by the edge with no room in its lanes lies in the row under the lanes.
     if (a.row === true) {
       expect(a.box.y, name).toBeGreaterThanOrEqual(bottom);
       continue;
@@ -585,22 +585,22 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
           }),
         );
         if (near > LEADER_MAX + 0.5) expect.fail(`${name} ${near.toFixed(0)} px from the part of its arrow near its sender`);
-        // H2: along its own arrow's span: it starts no more than 12 px left of the arrow's start, and before its end.
-        // (Round 8 asked only that the label's right edge reach within 12 px of the start, so a label wholly left of
-        // its arrow passed: "DebitCommit to bank2" in the switch's outage, design review 9, finding 2.)
+        // Along its own arrow's span: it starts no more than 12 px left of the arrow's start, and before its end.
+        // (Asking only that the label's right edge reach within 12 px of the start would pass a label wholly left of
+        // its arrow, such as "DebitCommit to bank2" in the switch's outage.)
         // On a phone, whose canvas labels the narrated arrow alone, it may end at the arrow's start instead.
         const xs = own.flatMap((p) => [p.x0, p.x1]);
         const reach = size.width <= NARROW_CANVAS ? a.box.x + a.box.w : a.box.x;
         if (reach < Math.min(...xs) - 12 - 0.5) expect.fail(`${name} starts left of its arrow's start`);
         if (a.box.x > Math.max(...xs) + 12 + 0.5) expect.fail(`${name} beyond the end of its arrow`);
-        // H3: in the axis segment of its arrow's start (where it comes into view), never across a break.
+        // In the axis segment of its arrow's start (where it comes into view), never across a break.
         const start = Math.max(left, Math.min(...own.map((p) => p.x0)));
         const from = Math.max(left, ...r.breaksDrawn.filter((b) => b.x1 <= start + 0.5).map((b) => b.x1));
         const to = Math.min(size.width - RIGHT_PAD, ...r.breaksDrawn.filter((b) => b.x0 >= start - 0.5).map((b) => b.x0));
         if (size.width > NARROW_CANVAS && (a.box.x < from - 0.5 || a.box.x + a.box.w > to + 0.5)) expect.fail(`${name} outside the axis segment its arrow starts in (${from.toFixed(0)} to ${to.toFixed(0)})`);
       }
-      // H2: never in a drawn node-down band its own arrow does not enter: an arrow that starts or ends on the band's
-      // edge (sent at the restart) does not enter it (round 8 counted touching the edge as entering).
+      // Never in a drawn node-down band its own arrow does not enter: an arrow that starts or ends on the band's
+      // edge (sent at the restart) does not enter it (touching the edge is not entering).
       for (const d of r.downBands) {
         if (overlaps(a.box, d) && !own.some((p) => entersBand(p, d))) expect.fail(`${name} in a node-down band its arrow does not enter`);
       }
@@ -636,8 +636,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       expect(a.box.x + a.box.w / 2, `${a.text} before ${b.text} ${where}`).toBeLessThanOrEqual(b.box.x + b.box.w / 2 + 0.01);
     }
   }
-  // 4. A break holds idle time only; in a freeze-frame, the payment's events off the chain too, which it does not draw
-  // (G3).
+  // 4. A break holds idle time only; in a freeze-frame, the payment's events off the chain too, which it does not draw.
   const warp = v.fit.warp;
   const frozen = view.steps !== null ? view.chain : null;
   for (const q of l.events) {
@@ -653,7 +652,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     for (const k of warp.breaks) {
       if (k.from < a && k.to > a) expect.fail(`a break over the start of a down period ${where}`);
       if (k.from < b && k.to > b) expect.fail(`a break over the end of a down period ${where}`);
-      // On a phone a payment's view may cut the idle middle of one, its edges beside the break (design review 10, J1).
+      // On a phone a payment's view may cut the idle middle of one, its edges beside the break.
       if (!inside && size.width > NARROW_CANVAS && k.from >= a && k.to <= b) expect.fail(`a break inside a down period with nothing else in it ${where}`);
     }
   }
@@ -676,12 +675,12 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     if (labelCrosser(send)) expect(texts.some((t) => t.flight === send), `label of message ${String(send)} across a break ${where}`).toBe(true);
   }
   // 7. At least three ticks (two on a phone), none repeated; a tick's label is left out only where the playhead's
-  // time stands, which reads that time itself (E5). Ticks are round (E5 below), so a phone's plot, where a payment's
+  // time stands, which reads that time itself. Ticks are round (expectRoundTicks), so a phone's plot, where a payment's
   // burst may be 150 px for 50 ms, can have room for two only: a third would need a step like 0.005 s, 15 px apart.
   expect(r.ticksDrawn.length + r.ticksUnderPlayhead, `ticks ${where}: ${r.ticksDrawn.join(" ")}`).toBeGreaterThanOrEqual(size.width < NARROW_CANVAS ? 2 : 3);
   expect(r.ticksDrawn.length, `tick labels ${where}`).toBeGreaterThanOrEqual(1);
   expect(new Set(r.ticksDrawn).size).toBe(r.ticksDrawn.length);
-  // E5: tick labels clear of the playhead's time by 8 px (finding 17) and of every break's zigzag by 4 px, and round: each a whole
+  // Tick labels clear of the playhead's time by 8 px and of every break's zigzag by 4 px, and round: each a whole
   // multiple of a 1, 2 or 5 step, so it has at most as many significant digits as that step allows.
   const headBox = r.playheadLabelBox;
   for (const t of r.tickLabels) {
@@ -692,7 +691,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
   }
   expectRoundTicks(l, r, v, size, where);
   // 8. Badges (with their 1 px halo) 2 px clear of each other and of the violation's diamond, inside the plot, and
-  // a badge set apart from its event has a leader at most 16 px long (E3).
+  // a badge set apart from its event has a leader at most 16 px long.
   const outer = BADGE_R + 1;
   const violations = l.events.filter((q) => l.d.kind(q) === EventKind.EvViolation).map((q) => dot(l, v, size, q, r));
   expectDrawnClear(drawnBy(r), where);
@@ -710,17 +709,17 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     if (p.ax !== undefined && p.ay !== undefined) {
       const leader = Math.hypot(p.ax - p.x, p.ay - p.y) - BADGE_R;
       expect(leader, `leader of badge ${String(p.n)} ${where}`).toBeLessThanOrEqual(16 + 0.01);
-      // G4: set apart from its event, a badge goes above it, never below into the note row.
+      // Set apart from its event, a badge goes above it, never below into the note row.
       if (p.y > p.ay + 0.01) expect.fail(`badge ${String(p.n)} below its event ${where}`);
     }
-    // G4: inside the lanes, and clear of every label and note.
+    // Inside the lanes, and clear of every label and note.
     if (p.y + outer > bottom + 0.01) expect.fail(`badge ${String(p.n)} in the note row ${where}`);
     for (const t of texts) {
       const near = nearestOnBox(t.box, p.x, p.y);
       if (Math.hypot(near.x - p.x, near.y - p.y) < outer + 1) expect.fail(`badge ${String(p.n)} touches "${t.text}" ${where}`);
     }
   });
-  // G3: the notes under the lanes keep 8 px apart.
+  // The notes under the lanes keep 8 px apart.
   const notes = texts.filter((t) => t.box.y >= bottom).sort((a, b) => a.box.x - b.box.x);
   notes.forEach((a, i) => {
     for (const b of notes.slice(i + 1)) {
@@ -752,7 +751,7 @@ function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly
   expect(notes.length, `break notes ${all}`).toBe(breaks.length);
   for (const b of breaks) {
     const n = l.events.filter((q) => l.d.kind(q) === EventKind.EvTimer && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
-    // A break that cuts a node's outage names it, never "idle" (design review 11, K3).
+    // A break that cuts a node's outage names it, never "idle".
     const down = l.model.crashes.find((c) => l.lanes.some((ln) => ln.nodes.includes(c.node)) && l.model.timeOf(c.start) < b.to && (c.end > l.model.length || l.model.timeOf(c.end) > b.from));
     if (down !== undefined) {
       expect(notes.some((t) => /^\S+ down(, [\d.]+ \S*s cut)?(, \d+ timers? fired)?$/.test(t)), `the outage's break ${all}`).toBe(true);
@@ -768,9 +767,9 @@ function lanesOf(l: Loaded, all: boolean): readonly Lane[] {
 }
 
 /**
- * J1's misses measured at the fifth amendment of ADR 0020, by story and size: views opened at a step (a link or a
+ * Step placement misses as measured under ADR 0020, by story and size: views opened at a step (a link or a
  * caption) whose window the payment extends past on both sides, with the step outside 35% to 75% of the plot. Placing
- * every one would cut more of the payment's messages than UNNAMED_ARROW_MISSES allows (docs/STATUS.md, known issues); the counts
+ * every one would cut more of the payment's messages than UNNAMED_ARROW_MISSES allows (docs/STATUS.md, known limitations); the counts
  * may only fall. Also views at a node's restart, or the step after it, without its crash mark: only in the bug story,
  * whose bank is down through most of the payment. The node-down band is in view at every restart, with no misses.
  */
@@ -790,9 +789,9 @@ const STEP_PLACEMENT_MISSES: Readonly<Record<string, number>> = {
 };
 
 /**
- * H1's misses measured at the fourth amendment of ADR 0020, by story and size: views, of every view a reader reaches
+ * Unnamed-arrow misses as measured under ADR 0020, by story and size: views, of every view a reader reaches
  * (views()), where an arrow cut by the edge has no note in full, or the narrated step's arrow or a message in flight
- * has no label, for want of room under rules 1 to 12 and H2, H3. Each is a known issue (docs/STATUS.md); the counts
+ * has no label, for want of room under rules 1 to 12 and expectRules' span and segment checks. Each is a known limitation (docs/STATUS.md); the counts
  * may only fall.
  */
 const UNNAMED_ARROW_MISSES: Readonly<Record<string, number>> = {
@@ -842,10 +841,10 @@ function storyAt(l: Loaded, position: number): { narrated: number | null; nextSt
 }
 
 /**
- * H1: every arrow cut by the window's edge says, beside its cut end, which message it is, where its other end is,
- * and when ("ReserveReply to switch, 1.423 s", "DebitReserve from bank2, 0.090 s"). Round 7 checked one arrow of
- * one story, and only in frames where the arrow had a label besides; the bug story's late Credit at event 217 had
- * none at 1366 px, so it ran into the edge with no note (design review 9, finding 1).
+ * Every arrow cut by the window's edge says, beside its cut end, which message it is, where its other end is,
+ * and when ("ReserveReply to switch, 1.423 s", "DebitReserve from bank2, 0.090 s"). Checked for every such
+ * arrow in every frame, labelled or not: the bug story's late Credit at event 217, unlabelled at 1366 px, would
+ * otherwise run into the edge with no note.
  */
 function expectEdgeNotes(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, where: string, misses: string[]): void {
   const left = gutterFor(size.width);
@@ -858,7 +857,7 @@ function expectEdgeNotes(l: Loaded, size: Size, v: View, r: CanvasTimelineRender
     const name = msgName(l.d.msg(send));
     const edgeNotes = r.texts.filter((t) => t.flight === send && t.edge === true);
     // A note in the row under the lanes sits in the half of the row at the edge its arrow crosses; in its short form
-    // ("Credit →", "← Credit") its tooltip reads it whole (design review 11, K5).
+    // ("Credit →", "← Credit") its tooltip reads it whole.
     for (const t of edgeNotes) {
       if (t.row !== true) continue;
       const leaving = t.text.endsWith("→") || t.text.includes(" to ");
@@ -878,7 +877,7 @@ function expectEdgeNotes(l: Loaded, size: Size, v: View, r: CanvasTimelineRender
 }
 
 /**
- * H1: the arrow of the narrated story step and the payment's messages in flight are labelled wherever a part of
+ * The arrow of the narrated story step and the payment's messages in flight are labelled wherever a part of
  * them is in view: their labels are placed before every other.
  */
 function expectPriorityLabels(l: Loaded, r: CanvasTimelineRenderer, state: TimelineViewState, where: string, misses: string[]): void {
@@ -897,7 +896,7 @@ function expectPriorityLabels(l: Loaded, r: CanvasTimelineRenderer, state: Timel
 /** The views of a story a reader reaches at a canvas size: opened at each event of the payment by a link or a narrated step, and every step of playback from the opening; with only the payment drawn and with all traffic. */
 function* views(l: Loaded, size: Size): Generator<{ v: View; seq: number; all: boolean; where: string }> {
   // The payment's events, and the story's narrated steps that are not the payment's (a node's crash and restart),
-  // which a caption step or a link opens: until design review 10 the restart was never drawn here.
+  // which a caption step or a link opens, so the restart is drawn here too.
   const reached = [...new Set([...l.events, ...l.steps])].sort((a, b) => a - b);
   for (const all of [false, true]) {
     const mode = all ? "with all traffic" : "with only the payment";
@@ -912,12 +911,12 @@ function* views(l: Loaded, size: Size): Generator<{ v: View; seq: number; all: b
 }
 
 /**
- * How many arrows of the payment a desktop view may leave to hidden-labels notes, with only the payment drawn (F4):
+ * How many arrows of the payment a desktop view may leave to hidden-labels notes, with only the payment drawn:
  * none for the clean payment, the reply lost and the crash; three for the lost Credit and the caught bug. The reply
  * lost leaves one and the crash two at 1366 px, in its first burst (Pay, DebitReserve, ReserveReply within 6 ms).
- * Since a label starts no further left than its arrow (design review 9, H2), the clean payment leaves up to two at
+ * Since a label starts no further left than its arrow, the clean payment leaves up to two at
  * 1366 px (DebitReserve and ReserveReply, beside StatusReply's label, with the playhead on a timer after the
- * payment) and the reply lost two: docs/STATUS.md, timeline known issues.
+ * payment) and the reply lost two: docs/STATUS.md, known limitations.
  */
 function unlabelledLimit(id: string, size: Size): number {
   const target = UNLABELLED_LIMIT[id] ?? 0;
@@ -935,9 +934,9 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     expect(first).toBeGreaterThanOrEqual(v.vp.t0);
     expect(first).toBeLessThanOrEqual(v.vp.t1);
     const { r, stats } = draw(l, s, size, v);
-    // A short payment opens whole (E4): its timers alone fold into breaks, so its messages get the room. A busy one
-    // opens on its first burst, the rest counted at the edge (F5); on a phone, a short one too, as whole its labels
-    // would not fit beside their arrows (design review 9, H6).
+    // A short payment opens whole: its timers alone fold into breaks, so its messages get the room. A busy one
+    // opens on its first burst, the rest counted at the edge; on a phone, a short one too, as whole its labels
+    // would not fit beside their arrows.
     if (short && size.width > NARROW_CANVAS) expect(stats.before + stats.after).toBe(0);
     else expect(v.fit.window).toBeDefined();
     expectAccounted(l, v, stats, size.width > NARROW_CANVAS ? r.texts : null);
@@ -965,7 +964,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       const head = gutterFor(size.width) + v.vp.x(v.u(state.playheadNs));
       for (const t of r.texts) {
         // No chip or note sits on the playhead line. An arrow's label may, where it has no room clear of the line
-        // beside its arrow, from the arrow's start and in its segment (H1 to H3): over the line, rather than unlabelled.
+        // beside its arrow, from the arrow's start and in its segment: over the line, rather than unlabelled.
         const arrowLabel = t.flight !== undefined && t.edge !== true;
         if (seq > 0 && !arrowLabel && !(head <= t.box.x - 1 || head >= t.box.x + t.box.w + 1)) expect.fail(`${t.text} on the playhead ${where}`);
         // A chip names an event inside the window: nothing is pinned to an edge. (An edge note in the row under the
@@ -975,7 +974,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
           if (x < v.vp.t0 || x > v.vp.t1) expect.fail(`${t.text} outside the window ${where}`);
         }
       }
-      // F4: each hidden-labels note names what it leaves out, and no two notes are side by side.
+      // Each hidden-labels note names what it leaves out, and no two notes are side by side.
       const notes = r.unlabelledNotes;
       for (const n of notes) {
         const shown = r.texts.find((t) => t.box.x === n.box.x && t.box.y === n.box.y);
@@ -987,16 +986,16 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
         const q = xs[i];
         if (p !== undefined && q !== undefined && q.x - (p.x + p.w) < 24) expect.fail(`two hidden-labels notes side by side ${where}: ${JSON.stringify(xs)}`);
       }
-      // F4: on a desktop, with only the payment drawn, every arrow is labelled but for the story's limit.
+      // On a desktop, with only the payment drawn, every arrow is labelled but for the story's limit.
       if (!all && size.width > NARROW_CANVAS && stats.unlabelled > unlabelledLimit(s.id, size)) {
         expect.fail(`${String(stats.unlabelled)} arrows unlabelled ${where}: ${notes.map((n) => n.names.join(", ")).join("; ")}`);
       }
       expectWindowPlace(l, size, v, r, stats, seq, where, placed);
     }
-    // H1, at most the views measured without room for them (UNNAMED_ARROW_MISSES): the count may only fall. On a phone, none.
+    // Unnamed arrows: at most the views measured without room for them (UNNAMED_ARROW_MISSES): the count may only fall. On a phone, none.
     const budget = UNNAMED_ARROW_MISSES[`${s.id} ${size.name}`] ?? 0;
     expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(budget);
-    // J1, at most the views measured without a placement (STEP_PLACEMENT_MISSES). A phone's window is not held to J1: its step
+    // Step placement: at most the views measured without one (STEP_PLACEMENT_MISSES). A phone's window is not held to it: its step
     // list, not the canvas, is the primary view of a payment there.
     if (!phone) expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(STEP_PLACEMENT_MISSES[`${s.id} ${size.name}`] ?? 0);
 
@@ -1004,7 +1003,7 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
 });
 
 /**
- * J1 (design review 10): a window of a busy payment that the payment extends past on both sides holds the playhead's
+ * A window of a busy payment that the payment extends past on both sides holds the playhead's
  * step between 35% and 75% of the plot, not at its edge; at a node's restart, and the step after it, the node-down band
  * and its crash mark are in view.
  */
@@ -1032,7 +1031,7 @@ function expectWindowPlace(l: Loaded, size: Size, v: View, r: CanvasTimelineRend
 }
 
 /**
- * E5: every tick is round in its segment of the axis. The ticks between two
+ * Every tick is round in its segment of the axis. The ticks between two
  * breaks are whole multiples of one 1, 2 or 5 step (their closest gap, or a
  * half or third of it where the playhead's time hides a tick); a segment's
  * lone tick is a multiple of such a step at least a fifth of the time the
@@ -1052,14 +1051,14 @@ function expectRoundTicks(l: Loaded, r: CanvasTimelineRenderer, v: View, size: S
   };
   const multiple = (ns: number, s: number) => Math.abs(ns / s - Math.round(ns / s)) < 1e-6;
   const nsAt = (x: number) => v.fit.warp.t(v.vp.t0 + (x - left) * v.vp.nsPerPx);
-  // Finding 20: a clear gap of 8 px between two tick numbers, even either side of a break.
+  // A clear gap of 8 px between two tick numbers, even either side of a break.
   const boxes = r.tickLabels.map((t) => t.box).sort((a, b) => a.x - b.x);
   for (let i = 1; i < boxes.length; i++) {
     const [a, b] = [boxes[i - 1], boxes[i]];
     if (a !== undefined && b !== undefined) expect(b.x - (a.x + a.w), `${where}: tick numbers apart`).toBeGreaterThanOrEqual(8);
   }
   const groups = new Map<number, number[]>();
-  // G3: a stretch with no round value in it reads the time of its first event: the time of an event of the payment,
+  // A stretch with no round value in it reads the time of its first event: the time of an event of the payment,
   // to the ruler's precision (three decimals of its unit or more).
   const times = new Set(l.events.map((q) => l.model.timeOf(q)));
   for (const t of r.tickLabels) {
@@ -1099,7 +1098,7 @@ function follow(l: Loaded, size: Size, v: View, seq: number, all: boolean): View
   const ns = l.model.timeAt(seq);
   let out = v;
   const w = v.fit.window;
-  // A story step past the end of the view of a window is fitted again too (design review 10).
+  // A story step past the end of the view of a window is fitted again too.
   const past = l.steps.includes(seq) && v.u(ns) > v.vp.t1;
   if (v.fit.warp.breakAt(ns) !== null || (w !== undefined && (past || ns < w.since || ns >= w.until))) {
     out = view(l, size.width, paymentFit(onLanes(l.model, lanesOf(l, all), l.txn), l.events, plotWidthFor(size.width), ns));
@@ -1156,10 +1155,10 @@ describe.each(STORIES)("the $id story's playhead", (s) => {
 });
 
 describe("the crash story at the switch's restart", () => {
-  // G2: a link to event 27 of story 4 at 1366 px labels the chips of the steps the story tells, as at 1440 px, and
+  // A link to event 27 of story 4 at 1366 px labels the chips of the steps the story tells, as at 1440 px, and
   // names the payment's first request out of the switch. INITIATED and DebitReserve's label share one free place,
-  // in a 50 px lane: since a label starts no further left than its arrow (design review 9, H2), the one without it
-  // is named in the hidden-labels note (docs/STATUS.md, known issues).
+  // in a 50 px lane: since a label starts no further left than its arrow, the one without it
+  // is named in the hidden-labels note (docs/STATUS.md, known limitations).
   const s = STORIES.find((x) => x.id === "recovery");
   if (s === undefined) throw new Error("no recovery story");
   const l = load(s);
@@ -1196,7 +1195,7 @@ describe("the timeline on a phone", () => {
     expect((role?.y ?? 0) - (client?.y ?? 0)).toBeGreaterThan(8);
   });
 
-  // The narrated step's message is drawn, with a part in view, at every step of playback (H6); the sweep above checks
+  // The narrated step's message is drawn, with a part in view, at every step of playback; the sweep above checks
   // its label and its chip.
   it.each(STORIES)("draws the narrated step's arrow at every step of the $id story (H6)", (s) => {
     const l = load(s);
@@ -1248,15 +1247,15 @@ describe.each(STORIES)("the $id story's notes", (s) => {
 });
 
 describe("the crash story's outage", () => {
-  // Finding 10: the band of the switch's outage keeps its name on every screen, a phone's too.
+  // The band of the switch's outage keeps its name on every screen, a phone's too.
   const s = STORIES.find((x) => x.id === "recovery");
   if (s === undefined) throw new Error("no recovery story");
   const l = load(s);
   const crash = l.model.crashes[0];
 
-  // Design review 11 (K3): every band in view is named, on the band ("switch down, 0.036 s", "switch down", "down") or
-  // in the note of a break that cuts it ("switch down, 0.027 s"), however narrow it is. Until then this held only
-  // for a band at least 84 px wide, the width of its short name, so a phone's band went unnamed.
+  // Every band in view is named, on the band ("switch down, 0.036 s", "switch down", "down") or in the note
+  // of a break that cuts it ("switch down, 0.027 s"), however narrow it is: a band narrower than the 84 px its short
+  // name needs, as on a phone, is named too.
   it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("names the band of the outage wherever it is in view at $name px", (size) => {
     expect(crash).toBeDefined();
     if (crash === undefined) return;
@@ -1322,8 +1321,8 @@ describe("the crash story's outage", () => {
 });
 
 describe("a message that leaves the window", () => {
-  // Finding 9: story 2's ReserveReply, delayed 1.33 s, runs to the window's right edge: it says what it is, where it
-  // goes, and when (design review 9, H1 and H4).
+  // Story 2's ReserveReply, delayed 1.33 s, runs to the window's right edge: it says what it is, where it
+  // goes, and when.
   const s = STORIES.find((x) => x.id === "timeout");
   if (s === undefined) throw new Error("no timeout story");
   const l = load(s);
@@ -1338,10 +1337,10 @@ describe("a message that leaves the window", () => {
       if (all || seq < send || seq >= (l.model.flightEnd[late ?? 0] ?? 0)) continue;
       const { r } = draw(l, s, size, v, at(l, seq, all));
       const own = r.arrowPieces.filter((p) => p.send === send);
-      // Cut by the right edge of the plot, whether or not it has a label (H1).
+      // Cut by the right edge of the plot, whether or not it has a label.
       if (own.length === 0 || v.u(l.model.timeOf(l.model.flightEnd[late ?? 0] ?? 0)) <= v.vp.t1) continue;
       const note = r.texts.find((t) => t.flight === send && t.edge === true && t.text.includes(" to "));
-      // Always whole: the message, its receiver, and when it arrives (H4). (A view with no room for it is counted
+      // Always whole: the message, its receiver, and when it arrives. (A view with no room for it is counted
       // in UNNAMED_ARROW_MISSES.)
       if (note === undefined) continue;
       expect(note.text, where).toMatch(/^ReserveReply to switch, 1\.4\d+ s$/);
@@ -1360,7 +1359,7 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
       const mine = draw(l, s, size, v, at(l, seq, true)).r;
       const strokes = new Map(mine.strokes);
       const background = mine.backgroundStroke;
-      // "N messages of M other payments", in that one form at every width (design review 10, J6; 11, K5: no longer
+      // "N messages of M other payments", in that one form at every width (never
       // shortened to "+N of M other payments").
       const notes = mine.texts.filter((t) => / of (\d+ other payments?|other traffic)$/.test(t.text));
       for (const t of notes) expect(t.text, where).toMatch(/^\d+ faint messages? of (\d+ other payments?|other traffic)$/);
@@ -1374,7 +1373,7 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
         expect(background.width).toBe(1);
         expect(background.alpha).toBe(0.4);
         expect(background.color).toBe(palette.textDim);
-        // K7 (design review 11): on a phone the other payments' messages are short ticks at their ends, never lines
+        // On a phone the other payments' messages are short ticks at their ends, never lines
         // across the lanes through the selected payment's arrows.
         if (size.width <= NARROW_CANVAS) {
           for (const sh of drawnBy(mine).shapes) {
@@ -1401,7 +1400,7 @@ describe("repeated messages", () => {
     const l = load(s);
     {
       const size = TALL_1366;
-      // The whole payment, as the "Fit the payment" button shows it (a link opens on a window of it, F5).
+      // The whole payment, as the "Fit the payment" button shows it (a link opens on a window of it).
       const v = view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width)));
       const { r } = draw(l, s, size, v, { position: 50, playheadNs: l.model.timeOf(50) });
       const texts = r.texts.map((t) => t.text);
@@ -1457,8 +1456,8 @@ describe("the caught bug's freeze-frame", () => {
   const chainSeqs = [...chain].filter((q) => q >= first && q <= last).sort((a, b) => a - b);
   const frozen = (size: Size) => {
     const fv = view(l, size.width, chainFit(onLanes(l.model, l.lanes, l.txn), chainSeqs, plotWidthFor(size.width), l.events));
-    // As the recorder draws it: the violation focused (its ring drawn), the narrated step at the playhead. Until design
-    // review 11 this drew no focus, so the ring the browser drew around the diamond was never checked (K4).
+    // As the recorder draws it: the violation focused (its ring drawn), the narrated step at the playhead. With the focus
+    // drawn, the ring the browser draws around the diamond is checked too.
     return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain, focus: vseq, narrated: narratedAt(l.steps, vseq) }) };
   };
 
@@ -1484,7 +1483,7 @@ describe("the caught bug's freeze-frame", () => {
 
   it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("labels every arrow of its chain, and only its chain, by the layout rules, at $name px", (size) => {
     const { fv, r, stats, v: st } = frozen(size);
-    // The chain's arrows go first, in causal order, so the bug's own CreditCancel is labelled (design review 10, J5).
+    // The chain's arrows go first, in causal order, so the bug's own CreditCancel is labelled.
     expectRules(l, size, fv, r, st, "in the freeze-frame", (send) => chain.has(send));
     // Chips name chain events only.
     for (const t of r.texts) if (t.seq > 0 && l.d.kind(t.seq) === EventKind.EvTransition) expect(chain.has(t.seq), t.text).toBe(true);
@@ -1574,7 +1573,7 @@ describe("the caught bug's freeze-frame", () => {
 
   it("draws the late Credit as one arrow from its send to its delivery, labelled in the segment of its send", () => {
     const { r } = frozen(SIZES[0]);
-    // Its label keeps to the segment of its send (design review 9, H3): with its delay ("Credit, delayed 2.59 s") where
+    // Its label keeps to the segment of its send: with its delay ("Credit, delayed 2.59 s") where
     // that segment has room, else its fault or its name alone; the break notes say how long the axis cuts out.
     const late = r.texts.find((t) => t.flight !== undefined && /^Credit(,? .*delayed.*)?$/.test(t.text));
     expect(late, r.texts.map((t) => t.text).join(" | ")).toBeDefined();

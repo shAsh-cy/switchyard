@@ -21,7 +21,7 @@ function Clock({ color }: { readonly color: string }) {
   );
 }
 
-/** The time column: as wide as its widest value, so a time never wraps (design review 11, finding 1). */
+/** The time column: as wide as its widest value, so a time never wraps. */
 const TIME_COL = "minmax(4.5rem, max-content)";
 
 /**

@@ -34,7 +34,7 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
         <IconButton variant="secondary" icon="jump-start" label="Go to start" onClick={() => { c.seek(0); }} />
         <IconButton variant="secondary" icon="step-back" label="Previous event" shortcut={{ keys: "Left", aria: "ArrowLeft" }} onClick={() => { c.step(-1); }} />
         {/* Secondary, like the buttons beside it, with an active state while playing: the page keeps one primary
-            action, "Watch a bug get caught" (design review 8, G6). Not aria-pressed: the name says Play or Pause. */}
+            action, "Watch a bug get caught". Not aria-pressed: the name says Play or Pause. */}
         <IconButton
           variant="secondary"
           data-active={cursor.playing ? "true" : undefined}
@@ -72,7 +72,7 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
           label="Messages drawn"
           options={[
             { id: "only", label: `Only txn ${selected}`, icon: "filter" },
-            // One name in every run (design review 7, finding 18), as the note of the others' messages counts them.
+            // One name in every run, as the note of the others' messages counts them.
             { id: "all", label: "All traffic" },
           ]}
           value={allTraffic ? "all" : "only"}

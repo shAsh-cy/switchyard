@@ -45,7 +45,7 @@ export interface InvariantCard {
   readonly when: CheckedWhen | null;
   /** Mutations that made it fire, most often first, then mutations only expected to. */
   readonly hits: readonly MutationHit[];
-  /** The hits that made it fire first in some search: "Violated by" (design review 10, J10). */
+  /** The hits that made it fire first in some search: "Violated by". */
   readonly violatedBy: readonly MutationHit[];
   /** The hits expected to break it that never made it fire first, caught by another invariant or not at all. */
   readonly notCaught: readonly MutationHit[];

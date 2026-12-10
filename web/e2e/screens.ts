@@ -55,7 +55,7 @@ export async function captureAll(page: Page, view: string, state: string, settle
 
 /**
  * The recorder's timeline canvas, where one is shown, is one of the sizes the layout tests draw (CANVAS_SIZES), so a
- * state a reviewer captures is a state the tests check (design review 10).
+ * state a screenshot captures is a state the tests check.
  */
 export async function expectKnownCanvas(page: Page, screen: number, where: string): Promise<void> {
   const size = await page.evaluate(() => {
@@ -87,10 +87,10 @@ export async function layoutProbe(page: Page): Promise<LayoutProbe> {
 }
 
 /**
- * The freeze-frame's step badges as the browser drew them (design review 11, K4): no two closer than BADGE_GAP; none
+ * The freeze-frame's step badges as the browser drew them: no two closer than BADGE_GAP; none
  * within BADGE_GAP of the violation's diamond or the focus ring around it, of the playhead's line or the violation's,
  * or of a clock other than the one of its own event, which it sits on; none on an arrowhead or a label. The unit tests
- * check the same rules over a recording context; this checks the page a reviewer sees, at its canvas size, fonts and
+ * check the same rules over a recording context; this checks the page a reader sees, at its canvas size, fonts and
  * device pixel ratio.
  */
 export async function expectBadgesClear(page: Page, where: string): Promise<void> {

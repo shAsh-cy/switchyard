@@ -71,8 +71,8 @@ function fittedPx(plotPx: number, pad: number = FIT_PAD): number {
 
 /**
  * The margin a payment's view keeps on each side of its events, as a share of the plot: less than the viewport's
- * FIT_PAD, as labels start at their senders and every pixel of the payment's segments is room for them (design review
- * 9, H2). The first chip and the edge notes need little.
+ * FIT_PAD, as labels start at their senders and every pixel of the payment's segments is room for them. The
+ * first chip and the edge notes need little.
  */
 const PAYMENT_PAD = 0.02;
 
@@ -131,7 +131,7 @@ function weightsOf(model: FitSource, seqs: readonly number[]): Weight[] {
   for (const s of seqs) {
     const kind = model.decoder.kind(s);
     const t = model.timeOf(s);
-    // A message's label starts near its sender and stays in its segment (H2, H3); with the playhead on its send, it
+    // A message's label starts near its sender and stays in its segment; with the playhead on its send, it
     // starts just right of the playhead's line. Its name at the width it is drawn (7 px a character), its pill, and
     // that clearance.
     if (isMark(kind)) out.push(kind === EventKind.EvSend ? { t, px: labelPx(model, s), reach: reach(s) } : { t, px: labelPx(model, s) });
@@ -208,7 +208,7 @@ function warpFor(model: FitSource, events: readonly number[], plotPx: number, pl
   return chooseBreaks(anchors, fittedPx(plotPx, plan.pad), {
     scale: readableScale(marks, READABLE_BIN_PX, READABLE_MARKS),
     keep: keptSpans(model, first, last),
-    // On a phone a payment's view may cut the idle middle of an outage, so the steps beside it keep their room (J1).
+    // On a phone a payment's view may cut the idle middle of an outage, so the steps beside it keep their room.
     cutEmpty: plotPx < NARROW_PLOT_PX && plan.content === undefined,
     weights: plan.weights,
     // On a narrow plot a crossing label runs along the whole arrow; its room after the sender would starve the events.
@@ -253,7 +253,7 @@ export function wholeFit(model: FitSource, events: readonly number[], plotPx: nu
 
 /**
  * The end of a payment's view, `b` or past it: far enough that the label of every message sent (or delivered, with
- * the playhead's line there) near the end fits right of it, from its arrow's start (design review 9, H2): the
+ * the playhead's line there) near the end fits right of it, from its arrow's start: the
  * segments before a break keep that room (allotWidths); the last keeps it here.
  */
 function roomAfter(model: FitSource, events: readonly number[], warp: TimeWarp, a: number, b: number, plotPx: number): number {
@@ -276,7 +276,7 @@ function roomAfter(model: FitSource, events: readonly number[], warp: TimeWarp, 
   return extra > 0 ? warp.t(ub + extra) : b;
 }
 
-/** A payment of at most this many events always opens whole (E4, E6). */
+/** A payment of at most this many events always opens whole. */
 export const SHORT_PAYMENT = 40;
 /**
  * Pixels of label a pixel of plot holds when the labels sit beside their
@@ -328,8 +328,7 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
   const room = Math.max(plotPx * LABEL_PX_PER_PLOT_PX, MIN_WINDOW_LABEL_PX);
   const ask = labelDemands(model, events);
   const total = ask.reduce((x, y) => x + y, 0);
-  // A phone opens a short payment on a window too: whole, its labels would not fit beside their arrows (design review
-  // 9, H6).
+  // A phone opens a short payment on a window too: whole, its labels would not fit beside their arrows.
   if ((events.length <= SHORT_PAYMENT && plotPx >= NARROW_PLOT_PX) || total <= room) return null;
   const n = events.length;
   const t = (i: number) => model.timeOf(events[i] ?? 0);
@@ -355,9 +354,9 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
   if (atNs !== undefined) while (p + 1 < n && t(p + 1) <= atNs) p++;
   let best = { lo: p, hi: p + 1, score: -Infinity };
   // A window whose edges cut none of the payment's messages comes before any that cuts one: a cut arrow needs a note
-  // at its broken end, and a phone's row under the lanes has room for few (design review 9, H1).
+  // at its broken end, and a phone's row under the lanes has room for few.
   const whole = (i: number) => i <= 0 || i >= n || (cuts[i] ?? 0) === 0;
-  // The message delivered at the playhead's event is drawn whole: the story step there is its arrow (design review 9, H6).
+  // The message delivered at the playhead's event is drawn whole: the story step there is its arrow.
   // (Of every event at the playhead's time: the last of them is the playhead's event.)
   let start = p;
   for (let j = p; j >= 0 && t(j) === t(p); j--) {
@@ -367,8 +366,8 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
   // Unless its send is so far back that the labels between would not fit: a long-delayed message's arrival.
   if ((sum[p + 1] ?? 0) - (sum[start] ?? 0) > room) start = p;
   // At a node's restart, or the step after it, the window reaches back over the outage to the payment's last event
-  // before the crash, so the band, its crash mark and the commit the crash interrupted are in view (design review 10,
-  // J1), with as much room again for what follows; unless the payment did so much during the outage (its retries lost
+  // before the crash, so the band, its crash mark and the commit the crash interrupted are in view,
+  // with as much room again for what follows; unless the payment did so much during the outage (its retries lost
   // while the node was down) that the labels from there would take more than OUTAGE_ROOMS plots.
   const found = outageStart(model, events, p, atNs);
   const back = found !== null && (sum[p + 1] ?? 0) - (sum[found.before] ?? 0) <= OUTAGE_ROOMS * room ? found : null;
@@ -459,7 +458,7 @@ export function chainFit(model: FitSource, chain: readonly number[], plotPx: num
   const whole = plotPx < NARROW_PLOT_PX;
   // Only the chain keeps a stretch open: a stretch with the payment's events off the chain alone goes behind one break
   // with the idle time either side, so the chain's stretches get the width and the frame shows no fragments of the
-  // payment beside it (design review 8, G3); the break's note counts the events it holds.
+  // payment beside it; the break's note counts the events it holds.
   const warp = warpFor(model, all, plotPx, { weights: weightsOf(model, chain), minStretchPx: 0, pxPerBreak: CHAIN_PX_PER_BREAK, pad: whole ? 0 : FIT_PAD, content: chain });
   const fit = rangeOf(warp, model.timeOf(first), model.timeOf(last), whole ? 0 : FIT_PAD);
   if (!whole) return fit;

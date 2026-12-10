@@ -87,8 +87,7 @@ const creditFate: Partial<Record<NonNullable<Payment["scenario"]>, string>> = {
 /**
  * The Credit the switch sent and heard nothing back from, when the credit
  * deadline fires: the API reports the timer, not the Credit, so it is drawn
- * as inferred, to the payee's bank, named with what the scenario did to it
- * (design review 8, finding 13).
+ * as inferred, to the payee's bank, named with what the scenario did to it.
  */
 function unansweredCredit(cause: Cause | null, p: Payment, accounts: readonly AccountSummary[]): InferredRequest | null {
   if (cause?.kind !== "timer" || cause.label !== "CreditDeadline") return null;
@@ -145,9 +144,9 @@ const DECIMALS = { s: [2, 6], ms: [0, 3] } as const;
  * The time column of a payment's rows: one unit for every row (seconds when
  * any row is a second or more after the first, else milliseconds) and one
  * number of decimals, as few as keep rows at different times reading
- * differently ("+2.000 s", "+2.004 s" rather than "+2.00 s" twice; design
- * review 8, finding 13). A column of mixed units and precisions ("+126 µs",
- * "+2.0007 s", "+2.00031 s") read as unaligned (design review 9, finding 22).
+ * differently ("+2.000 s", "+2.004 s" rather than "+2.00 s" twice). A
+ * column of mixed units and precisions ("+126 µs",
+ * "+2.0007 s", "+2.00031 s") read as unaligned.
  */
 export function formatOffsets(ms: readonly number[]): string[] {
   const at = ms.map((m) => (Number.isFinite(m) && m > 0 ? m : 0));
@@ -235,7 +234,7 @@ export function defaultPayee(accounts: readonly AccountSummary[], payer: string)
 /** An amount typed in INR, with up to two decimals, in paise; null when it is not a number of that form. */
 export function parseAmount(text: string): number | null {
   const t = text.trim();
-  // Plain digits, or grouped in thousands as formatPaise writes them ("100,000,000.00", design review 11, K9).
+  // Plain digits, or grouped in thousands as formatPaise writes them ("100,000,000.00").
   if (!/^(\d{1,12}|\d{1,3}(,\d{3}){1,3})(\.\d{1,2})?$/.test(t)) return null;
   return Math.round(Number(t.replaceAll(",", "")) * 100);
 }
@@ -249,7 +248,7 @@ export function formatAmountField(text: string): string {
 /**
  * The Amount field's error, in INR with grouping as the form takes it
  * ("Amount must be 0.01 to 100,000,000.00 INR."), or null for an amount the
- * API accepts: from 1 paisa to Paise.MaxPaymentAmount (design review 10, J11).
+ * API accepts: from 1 paisa to Paise.MaxPaymentAmount.
  */
 export function amountError(paise: number | null): string | null {
   if (paise !== null && paise >= 1 && paise <= Paise.MaxPaymentAmount) return null;

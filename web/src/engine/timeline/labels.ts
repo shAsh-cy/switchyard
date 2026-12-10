@@ -199,8 +199,7 @@ export const BAND_INSET_PX = 2;
 /**
  * Whether a segment enters a band (a node-down period): passes through it
  * more than BAND_INSET_PX inside its left and right sides. An arrow sent at
- * a restart starts on the band's right edge and is not inside the outage
- * (design review 9, finding 2).
+ * a restart starts on the band's right edge and is not inside the outage.
  */
 export function entersBand(s: Segment, b: Box): boolean {
   if (b.w <= 2 * BAND_INSET_PX) return false;
@@ -256,7 +255,7 @@ export interface Badge {
 const CALLOUT_RISE = 4;
 /**
  * Badges keep this gap from each other and from what they must not cover. At 2 px, two badges with a chain arrow
- * between them read as one shape (design review 10, J5).
+ * between them read as one shape.
  */
 export const BADGE_GAP = 4;
 /** The longest leader line from a badge's rim to its event. */
@@ -267,14 +266,14 @@ export const FAN_SPAN = 4;
 const FAN_STEP_DEG = 64;
 /**
  * A wider spread of a fan of two, tried after FAN_STEP_DEG: two badges fanned over a line through their point (the playhead's,
- * at the violation) keep clear of it either side (design review 11, K4).
+ * at the violation) keep clear of it either side.
  */
 const FAN_WIDE_DEG = 80;
 
 /**
  * Every other way to fan two badges on their ring, FAN_PAIR_STEP_DEG apart from -180 (left of the point, at its
  * height) to 0 (right of it), at least FAN_STEP_DEG between them, nearest to above the point first: where a line runs
- * through the point and arrows reach it from one side, the two may sit far apart (design review 11, K4).
+ * through the point and arrows reach it from one side, the two may sit far apart.
  */
 const FAN_PAIR_STEP_DEG = 5;
 /** The pairs of angles FAN_PAIR_STEP_DEG apart, worked out when the usual fans have no room. */
@@ -292,7 +291,7 @@ export interface BadgeBounds {
   readonly minY?: number;
   readonly maxY?: number;
   readonly badges?: readonly { readonly x: number; readonly y: number }[];
-  /** Round marks badges keep BADGE_GAP from: a delayed message's clock, the violation's focus ring (design review 11, K4). */
+  /** Round marks badges keep BADGE_GAP from: a delayed message's clock, the violation's focus ring. */
   readonly discs?: readonly Disc[];
 }
 
@@ -387,7 +386,7 @@ export function layoutBadges(points: readonly Badge[], r: number, obstacles: rea
       const ring = BADGE_LEADER_MAX + r - 1 - Math.max(...xs.map((x) => Math.abs(x - g.centre)));
       const k = members.length;
       // Slots FAN_STEP_DEG apart (so neighbours keep their gap), centred above the point, else turned to either side,
-      // never below the lane, where they would hang into the note row (design review 8, G4); a pair then FAN_WIDE_DEG apart.
+      // never below the lane, where they would hang into the note row; a pair then FAN_WIDE_DEG apart.
       const arcs = (k === 2 ? [FAN_STEP_DEG, FAN_WIDE_DEG] : [FAN_STEP_DEG])
         .flatMap((spread) => [0, 30, -30, 60, -60].map((turn) => Array.from({ length: k }, (_, i) => -90 + turn + (i - (k - 1) / 2) * spread)))
         .filter((a) => a.every((x) => x >= -180 && x <= 0));

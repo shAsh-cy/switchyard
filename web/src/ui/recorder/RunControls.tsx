@@ -94,7 +94,7 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
       <Button type="submit" variant="secondary" icon="play" disabled={parsed === null || busy || failed} aria-describedby={failed ? "run-unavailable" : undefined} data-testid="run">
         {busy ? "Running" : "Run"}
       </Button>
-      {/* The same action and name as the freeze card's (design review 7, finding 18). */}
+      {/* The same action and name as the freeze card's. */}
       <Button icon="copy" onClick={onShare} data-testid="share">
         Copy link
       </Button>

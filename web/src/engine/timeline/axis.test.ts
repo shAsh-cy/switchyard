@@ -223,9 +223,9 @@ describe("fitting a payment or a freeze-frame", () => {
     v.setWidth(1000);
     v.fit(fit.from, fit.to);
     // The payment's first and last events 2% of the plot in from its edges: a payment's view keeps narrow margins, so
-    // its segments have the room for labels that start at their senders (design review 9, H2).
+    // its segments have the room for labels that start at their senders.
     expect(v.x(fit.warp.u(10 * S))).toBeCloseTo(20, 0);
-    // The last, a send, with the room for its label after it (H2): at most 2% in from the right edge.
+    // The last, a send, with the room for its label after it: at most 2% in from the right edge.
     expect(v.x(fit.warp.u(12 * S + 3 * MS))).toBeLessThanOrEqual(980.5);
     expect(v.x(fit.warp.u(12 * S + 3 * MS))).toBeGreaterThan(900);
     // Each burst spans a readable width: its 3 ms hops are tens of pixels apart, not one.

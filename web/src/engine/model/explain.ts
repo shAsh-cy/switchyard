@@ -47,7 +47,7 @@ export function explainViolation(v: ViolationRecord, state: ReplayState, index: 
   switch (v.invariant) {
     case InvariantID.InvI3: {
       // The cited events are the freeze-frame's numbered steps, which say what happened at each; the detail says
-      // only what the steps do not: why nothing stopped it, and what it did to the money (design review 10, J8).
+      // only what the steps do not: why nothing stopped it, and what it did to the money.
       if (t !== undefined && t.postings.void > 0 && t.postings.credit > t.postings.void) {
         const cancel = cancelWithoutTombstone(index, v.txn);
         const why =

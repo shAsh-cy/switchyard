@@ -30,8 +30,7 @@ export interface InspectorProps {
    * Under a freeze-frame's card: the inspector takes the height the card
    * leaves. Where that is too little to show its panel whole, it gives way to
    * a link to the inspector below the timeline (onBelow), so neither tabs
-   * with nothing under them nor a meter cut at the box's foot show (design
-   * review 9, H8).
+   * with nothing under them nor a meter cut at the box's foot show.
    */
   readonly folded?: boolean;
   /** Told whether the folded inspector has given way: the view then draws one below, with BELOW_ID. */
@@ -69,7 +68,7 @@ export function Inspector(props: InspectorProps) {
     if (!foldable || below || el === null) return;
     const body = el.querySelector<HTMLElement>("[role='tabpanel'] .ui-scroll-fade-body");
     // The card's height with its panel unscrolled: the ledger, whose meter, payer, payee and other accounts' button
-    // must show whole (design review 9, H8; review 11, K6), sets the measure.
+    // must show whole, sets the measure.
     if (body !== null && tab === "ledger") setNeed(el.scrollHeight - body.clientHeight + body.scrollHeight);
   }, [foldable, below, tab, room, props.seq]);
   const onBelow = props.onBelow;
@@ -77,14 +76,14 @@ export function Inspector(props: InspectorProps) {
     onBelow?.(below);
   }, [below, onBelow]);
   // Below the timeline the card is at least as tall as the event table beside it and grows with its panel, so the
-  // payer, the payee and the other accounts' button never fall under its foot (design review 11, K6); beside the
+  // payer, the payee and the other accounts' button never fall under its foot; beside the
   // timeline it fills the column and scrolls under a fade.
   const size = props.fill !== true ? "min-h-[360px] lg:min-h-[32.75rem]" : "min-h-0 flex-1";
 
   const card = (
     <Card pad="none" id={props.id} className={`flex flex-col ${size}`} aria-label="Inspector">
       {/* Capped beside the timeline, the panel scrolls with its bottom edge faded and a "More below" cue, so rows
-          past the edge never read as the end of the ledger (design review 11, K6). */}
+          past the edge never read as the end of the ledger. */}
       <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="flex min-h-0 flex-1 flex-col">
         {(t) => (
           <ScrollFade className="min-h-0 flex-1" data-testid="inspector-scroll">
@@ -101,7 +100,7 @@ export function Inspector(props: InspectorProps) {
   );
   // Folded, the card sits in a box that takes the height the column has left. Where the ledger does not fit it
   // whole, the box holds a link to the inspector below the timeline instead: tabs with nothing under them read as a
-  // ledger that failed to draw (design review 8, finding 1), a meter cut at the box's foot as a broken one (review 9).
+  // ledger that failed to draw, a meter cut at the box's foot as a broken one.
   if (!foldable) return card;
   return (
     <div ref={box} className="flex min-h-0 flex-1 basis-0 flex-col" data-below={below ? "true" : undefined}>

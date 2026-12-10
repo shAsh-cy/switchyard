@@ -124,7 +124,7 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
               {/* The label sits beside its line; a transparent box over the gap and the label makes both point at the edge. */}
               <HitBox box={e.box} at={at} p={p} q={q} />
               {/* The number, as in the key: outlined in the accent when it plays a story, filled when pointed at. */}
-              {/* A pill as wide as its number, so "10" stays inside it (design review 8, finding 23); one digit is round. */}
+              {/* A pill as wide as its number, so "10" stays inside it; one digit is round. */}
               <rect
                 x={e.number.x - pillWidth(e.n, l.labelFont) / 2}
                 y={e.number.y - NUMBER_SIZE / 2 + 0.75}
@@ -242,7 +242,7 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                 ) : t.story.mutations.length > 0 ? (
                   // A clean run is preferred, so a story with a bug here means no clean bundled run takes this
                   // transition. Say that first, with the sandbox where it can take it, and offer the run with the bug
-                  // after it, so a normal step does not read as the bug (design review 8, finding 24).
+                  // after it, so a normal step does not read as the bug.
                   <span className="text-xs text-muted" data-testid={`injected-${key}`}>
                     No clean bundled story
                     {key === DECLINE_KEY ? (
