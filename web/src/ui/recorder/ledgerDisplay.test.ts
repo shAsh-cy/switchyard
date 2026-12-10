@@ -73,7 +73,7 @@ describe("withMinus", () => {
 });
 
 describe("conservationNote", () => {
-  it("says both lines must be zero once every payment is terminal, and which is not (design review 10, finding 22)", () => {
+  it("says both lines must be zero once every payment is terminal, and which is not", () => {
     expect(conservationNote(5n, -5n, 2)).toBe("Both lines above must be zero once every payment is terminal (I7).");
     expect(conservationNote(0n, 0n, 0)).toBe("Every payment is terminal, and both lines above are zero (I7).");
     expect(conservationNote(5n, 0n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Customer + holds − initial is not.");
@@ -83,7 +83,7 @@ describe("conservationNote", () => {
 });
 
 describe("customersFirst", () => {
-  it("puts the payer and the payee first, keeping the money's order otherwise (design review 11, K6)", () => {
+  it("puts the payer and the payee first, keeping the money's order otherwise", () => {
     const rows = [["payer"], ["holds"], ["payable"], ["receivable"], ["payee"]].map((roles, i) => ({ i, roles }));
     expect(customersFirst(rows).map((r) => r.roles.join())).toEqual(["payer", "payee", "holds", "payable", "receivable"]);
     expect(customersFirst([{ roles: ["holds"] }, { roles: ["payer", "payee"] }]).map((r) => r.roles.join())).toEqual(["payer,payee", "holds"]);

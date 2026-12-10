@@ -18,7 +18,7 @@ describe("RowHeights", () => {
     expect(r.rowAt(10_000)).toBe(10);
   });
 
-  it("moves every row below a measured one, and finds rows by offset (wrapped event text, design review 10, J8)", () => {
+  it("moves every row below a measured one, and finds rows by offset (wrapped event text)", () => {
     const n = 37;
     const r = new RowHeights(n, 28);
     const hs = Array.from({ length: n }, () => 28);

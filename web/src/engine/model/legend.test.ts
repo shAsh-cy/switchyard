@@ -41,7 +41,7 @@ describe("legendKeys", () => {
 });
 
 describe("legendEntries", () => {
-  it("lists the present entries in one order, and the one-line key is a prefix of it (design review 10, J7)", () => {
+  it("lists the present entries in one order, and the one-line key is a prefix of it", () => {
     const views: LegendView[] = [base, { ...base, frozen: true, crowded: true }, { ...base, allTraffic: true, breaks: true, bands: true }];
     for (const v of views) {
       const present = legendKeys(source, v);

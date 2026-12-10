@@ -291,7 +291,7 @@ describe("views", () => {
     expect(region?.textContent).toBe("Cancelled");
   });
 
-  it("hunt keeps the rate chart with its points after a hunt, or says it was too short to chart (design review 10, J9)", () => {
+  it("hunt keeps the rate chart with its points after a hunt, or says it was too short to chart", () => {
     const svc = services();
     const el = render(<HuntView preset="M01" />, svc);
     expect(el.querySelector("[data-testid='sparkline-empty']")?.textContent).toBe("A rate chart appears here during a hunt.");
@@ -307,7 +307,7 @@ describe("views", () => {
     expect(el.querySelectorAll("[data-testid='sparkline-point']")).toHaveLength(4);
   });
 
-  it("hunt's rate chart tops its scale at a round value and keeps its label whole in the gutter (design review 11, K2)", () => {
+  it("hunt's rate chart tops its scale at a round value and keeps its label whole in the gutter", () => {
     expect([0, 0.3, 1, 1.2, 4, 7.5, 10, 102.5, 499, 501, 18000].map(niceMax)).toEqual([1, 0.5, 1, 2, 5, 10, 10, 200, 500, 1000, 20000]);
     const svc = services();
     const el = render(<HuntView preset="M01" />, svc);

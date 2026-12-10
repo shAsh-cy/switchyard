@@ -44,7 +44,7 @@ describe("CaptionBar", () => {
     expect(el.textContent).toContain("INITIATED");
   });
 
-  it("shows the last step muted between two steps, with no event number (design review 9, H7)", () => {
+  it("shows the last step muted between two steps, with no event number", () => {
     const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
     expect(lagging(el)).toBe(true);
     expect(el.querySelector("[data-lagging='true']")?.className).toContain("text-muted");
@@ -100,7 +100,7 @@ describe("Legend", () => {
     expect(names(full, "legend-compact")).toEqual(["request", "reply", "lost", "duplicated", "delayed", "state chip", "freeze-frame step", "N labels hidden"]);
   });
 
-  it("keeps the one-line key a prefix of the full one, for the glyphs present only (design review 10, J7)", () => {
+  it("keeps the one-line key a prefix of the full one, for the glyphs present only", () => {
     // A clean payment: nothing lost, duplicated, or delayed, and no freeze-frame.
     const present = new Set(["request", "reply", "state chip", "posting", "timer", "faint", "in flight", "overview"] as const);
     const el = render(<Legend present={present} />);

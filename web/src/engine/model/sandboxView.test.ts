@@ -47,7 +47,7 @@ describe("paymentSequence", () => {
     expect(s.sameTime).toBe(false);
   });
 
-  it("reads a credit_result_lost payment as the server answers it: the credit deadline 2 s after the reserve (K1)", () => {
+  it("reads a credit_result_lost payment as the server answers it: the credit deadline 2 s after the reserve", () => {
     // The response of POST /v1/payments?wait=5s for this scenario from the dev server, as served. The server writes
     // RFC 3339 times to the microsecond with trailing zeros cut ("…25.82816Z"), and its PSP may stamp INITIATED a few
     // microseconds before created_at. A server that stamped transitions with the wall clock could show "+14211.9491 s"
@@ -211,7 +211,7 @@ describe("sentence", () => {
 });
 
 describe("amountError", () => {
-  it("names the API's range in INR with grouping, as the form takes it (design review 10, J11)", () => {
+  it("names the API's range in INR with grouping, as the form takes it", () => {
     const message = "Amount must be 0.01 to 100,000,000.00 INR.";
     expect(parseAmount("500.00")).toBe(50_000);
     expect(parseAmount("0.5")).toBe(50);
@@ -225,7 +225,7 @@ describe("amountError", () => {
     expect(amountError(parseAmount("abc"))).toBe(message);
   });
 
-  it("takes the amount grouped as the help writes it, and groups it when the reader leaves the field (design review 11, K9)", () => {
+  it("takes the amount grouped as the help writes it, and groups it when the reader leaves the field", () => {
     expect(parseAmount("100,000,000.00")).toBe(10_000_000_000);
     expect(parseAmount("999,999,999.00")).toBe(99_999_999_900);
     expect(parseAmount("1,000")).toBe(100_000);

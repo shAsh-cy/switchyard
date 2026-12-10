@@ -1177,12 +1177,12 @@ describe("the crash story at the switch's restart", () => {
 describe("the timeline on a phone", () => {
   const size = SIZES[2];
 
-  it("keeps 270 px of a 338 px canvas for the plot beside the lanes' names and roles (G1)", () => {
+  it("keeps 270 px of a 338 px canvas for the plot beside the lanes' names and roles", () => {
     expect(size.width).toBe(338);
     expect(plotWidthFor(size.width)).toBeGreaterThanOrEqual(270);
   });
 
-  it("names the client lane's role, app, under its name (J12)", () => {
+  it("names the client lane's role, app, under its name", () => {
     const s = STORIES.find((x) => x.id === "clean");
     if (s === undefined) throw new Error("no clean story");
     const l = load(s);
@@ -1197,7 +1197,7 @@ describe("the timeline on a phone", () => {
 
   // The narrated step's message is drawn, with a part in view, at every step of playback; the sweep above checks
   // its label and its chip.
-  it.each(STORIES)("draws the narrated step's arrow at every step of the $id story (H6)", (s) => {
+  it.each(STORIES)("draws the narrated step's arrow at every step of the $id story", (s) => {
     const l = load(s);
     let v = opening(l, size);
     for (const seq of l.events) {
@@ -1211,7 +1211,7 @@ describe("the timeline on a phone", () => {
     }
   }, SWEEP_TIMEOUT_MS);
 
-  it.each(STORIES.filter((x) => x.id === "timeout" || x.recorded.violation !== null))("opens the $id story's busy payment on a window around the playhead (F5)", (s) => {
+  it.each(STORIES.filter((x) => x.id === "timeout" || x.recorded.violation !== null))("opens the $id story's busy payment on a window around the playhead", (s) => {
     const l = load(s);
     for (const seq of [0, l.events[Math.floor(l.events.length / 2)] ?? 0]) {
       const v = opening(l, size, seq);
@@ -1300,7 +1300,7 @@ describe("the crash story's outage", () => {
     expect(seen.band).toBeGreaterThan(0);
   });
 
-  it.each(SIZES)("marks the crash and the restart at the band's edges wherever they are in view at $name px (H2)", (size) => {
+  it.each(SIZES)("marks the crash and the restart at the band's edges wherever they are in view at $name px", (size) => {
     expect(crash).toBeDefined();
     if (crash === undefined) return;
     const marks = { crash: 0, restart: 0 };
@@ -1350,9 +1350,9 @@ describe("a message that leaves the window", () => {
   });
 });
 
-describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
+describe.each(STORIES)("the $id story with all traffic", (s) => {
   const l = load(s);
-  it.each(SIZES)("draws the selected payment as in focus mode and the others 1 px, 40% opaque, in one hue, with a note that counts them, at $name px (J6)", (size) => {
+  it.each(SIZES)("draws the selected payment as in focus mode and the others 1 px, 40% opaque, in one hue, with a note that counts them, at $name px", (size) => {
     let checked = 0;
     for (const { v, seq, all, where } of views(l, size)) {
       if (!all) continue;
@@ -1505,7 +1505,7 @@ describe("the caught bug's freeze-frame", () => {
     expect(misses).toEqual([]);
   });
 
-  it.each(SIZES)("draws its chain alone, each break counting what it holds and each stretch reading a time, at $name px (G3)", (size) => {
+  it.each(SIZES)("draws its chain alone, each break counting what it holds and each stretch reading a time, at $name px", (size) => {
     const { fv, r } = frozen(size);
     // No fragments of the payment off the chain: those messages and events are left out, or counted in a break.
     for (const p of r.arrowPieces) expect(chain.has(p.send), `message ${String(p.send)} off the chain`).toBe(true);
@@ -1537,7 +1537,7 @@ describe("the caught bug's freeze-frame", () => {
     }
   });
 
-  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("keeps the faults in its labels and labels or counts its timers, at $name px (G2)", (size) => {
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("keeps the faults in its labels and labels or counts its timers, at $name px", (size) => {
     const { r } = frozen(size);
     // A delayed or lost message's label keeps its fault in its shorter forms ("CancelReply (delayed)"); only where
     // none of those has room is it the name alone. The bug's CancelReply, step 3, keeps its fault at these sizes.
@@ -1556,7 +1556,7 @@ describe("the caught bug's freeze-frame", () => {
     }
   });
 
-  it.each(SIZES)("draws a lane without a chain event as a thin named row, so the chain's lanes have the height, at $name px (H8)", (size) => {
+  it.each(SIZES)("draws a lane without a chain event as a thin named row, so the chain's lanes have the height, at $name px", (size) => {
     const { r } = frozen(size);
     const used = new Set([...chain].map((q) => l.d.node(q)));
     const rows = r.laneRows;
