@@ -5,7 +5,7 @@ exposed each one, its symptom, its root cause, and the fixing commit. Every
 seed listed here is in the regression corpus (`testdata/seeds/`) and is
 replayed by the determinism and corpus tests.
 
-Injected bugs (mutations M01 to M15) are not listed here; see
+Injected bugs (mutations M01 to M17) are not listed here; see
 [MUTATIONS.md](MUTATIONS.md).
 
 ## Found by the simulator
@@ -46,7 +46,7 @@ because they were real defects in code that was otherwise passing.
 
 ### Events lost when a crashed commit was durable
 
-- Found by: a randomised fault test in `internal/core` (protocol workstream).
+- Found by: a randomised fault test in `internal/core`.
 - Symptom: after a crash in which the storage write became durable but
   `Storage.Update` returned `ErrCrashed`, the bank ledger contained postings
   that no observer had seen. The incremental invariant checkers' mirror

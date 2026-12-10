@@ -102,13 +102,26 @@ CU-hours and 1 GB) comes to about $15 per month.
    `curl https://<service>.onrender.com/healthz` and `/readyz`.
 
 The image (`deploy/Dockerfile`) is a static binary on a distroless nonroot
-base: no shell, UID 65532, nothing written to disk. To build and run it
-locally:
+base: no shell, UID 65532, nothing written to disk. It has no Docker
+`HEALTHCHECK`, as there is no shell or HTTP client in it to run one;
+probe `/healthz` and `/readyz` over HTTP. To build and run it locally:
 
 ```sh
 docker build -f deploy/Dockerfile -t switchyard-server .
 docker run --rm --read-only -p 8080:8080 --env-file .env switchyard-server
 ```
+
+or, with a local PostgreSQL, through the `server` profile of `compose.yaml`
+(it reads `SWITCHYARD_KEY_PEPPER` and `SWITCHYARD_LINK_KEY` from the
+environment):
+
+```sh
+docker compose --profile server up -d --build
+```
+
+`scripts/docker-smoke.sh` does that with throwaway keys, makes one payment
+per scenario, and runs `switchyard-server audit` in the container. The
+`docker` workflow runs it (see [CI workflows](#ci-workflows)).
 
 Free web service limits that apply:
 
@@ -134,7 +147,46 @@ is $0 per month plus compute. It does not spin down.
 The site is uploaded as built files (Direct Upload). The Pages build image
 would need Go to build `sim.wasm`, so the build runs locally or in CI.
 Cloudflare does not allow a Direct Upload project to switch to Git
-integration later.
+integration later. Cloudflare also offers static assets on Workers, which
+reads the same `_headers` file; Pages Direct Upload is still documented and
+supported, so the setup below stays on Pages.
+
+### Automatic deployment (deploy-demo workflow)
+
+`.github/workflows/deploy-demo.yml` deploys the demo: the web app with the
+in-browser simulator and no sandbox API. It runs when the `check`
+workflow completes successfully for a push to `main` in this repository,
+and can be started by hand from `main` (**Actions > deploy-demo > Run
+workflow**). It checks out the exact commit `check` ran on, runs
+`make wasm`, `npm ci`, `npm run build` (without `VITE_API_URL`) and the
+size budgets, writes `web/dist/_headers` with
+`SWITCHYARD_API_ORIGIN=none ./scripts/prepare-pages.sh` (so `connect-src`
+is `'self'` only), and uploads `web/dist` with
+`npx wrangler@4.173.0 pages deploy --branch main`.
+
+Set these under **Settings > Secrets and variables > Actions**:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `CLOUDFLARE_API_TOKEN` | an API token with the single permission **Account > Cloudflare Pages > Edit**, limited to the account below |
+| Secret | `CLOUDFLARE_ACCOUNT_ID` | the account ID (dashboard, **Workers & Pages**, right-hand column) |
+| Variable | `CLOUDFLARE_PROJECT_NAME` | the Pages project name: lowercase letters, digits, and dashes; the site is `https://<name>.pages.dev` |
+
+Create the token under **My Profile > API Tokens > Create Token > Create
+Custom Token**: Permissions **Account**, **Cloudflare Pages**, **Edit**;
+Account Resources: the one account. That permission covers looking the
+project up, creating it, and deploying to it.
+
+If any of the three is missing, the workflow ends successfully with a
+notice naming what to set, and deploys nothing. If the project does not
+exist yet, the workflow creates it with production branch `main`
+(`wrangler pages project create`), so no manual step is needed before the
+first deploy.
+
+To deploy with the sandbox API instead, follow the manual steps below with
+the API origin.
+
+### Manual deployment
 
 1. Build the WebAssembly simulator and the web app:
 
@@ -150,25 +202,30 @@ integration later.
    SWITCHYARD_API_ORIGIN=https://<service>.onrender.com ./scripts/prepare-pages.sh
    ```
 
-   This fills `deploy/cloudflare/_headers` into `web/dist/_headers`:
+   This fills `deploy/cloudflare/_headers` into `web/dist/_headers`
+   (`SWITCHYARD_API_ORIGIN=none` for a site without the API):
    Content-Security-Policy (`default-src 'self'`, `script-src 'self'
    'wasm-unsafe-eval'`, no inline script, `connect-src 'self'` plus the API
    origin, `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options`,
    `Referrer-Policy`, `Permissions-Policy`, immutable caching for the
    content-hashed files in `/assets/` (the WASM module and its loader
    included), and revalidation for `/` and `index.html`.
-3. Create the project once and deploy. Wrangler was at 4.170.0 when this was
-   written; pin the version you use:
+3. Create the project once and deploy. Wrangler was at 4.173.0 when this was
+   written, the version the workflow pins:
 
    ```sh
-   npx wrangler@4.170.0 login
-   npx wrangler@4.170.0 pages project create   # prompts for the name and production branch
-   npx wrangler@4.170.0 pages deploy web/dist
+   npx wrangler@4.173.0 login
+   npx wrangler@4.173.0 pages project create <name> --production-branch main
+   npx wrangler@4.173.0 pages deploy web/dist --project-name <name> --branch main
    ```
 
    Dashboard drag-and-drop also works, up to 1,000 files of at most 25 MiB.
 4. Open the site, check the response headers in the browser's network panel,
-   and confirm the console shows no CSP violations.
+   and confirm the console shows no CSP violations. Check also that the
+   `.wasm` file under `/assets/` is served as `application/wasm` (the
+   browser's streaming compilation needs it) and compressed: Cloudflare's
+   compression documentation lists `application/wasm` among the types it
+   compresses.
 5. If the Pages origin differs from what Render has in
    `SWITCHYARD_WEB_ORIGIN`, update it there; the server's CORS policy allows
    only that origin.
@@ -188,6 +245,49 @@ Static sites do not sleep and have no cold start.
 First paid step: Workers Paid, a minimum of $5 per month per account. It
 raises the limits of Pages Functions, which this site does not use. The
 pages listed below do not say whether it changes the Pages build quota.
+
+## CI workflows
+
+The workflows in `.github/workflows` run on GitHub-hosted runners. Every
+action is pinned by full commit SHA with its version in a comment;
+Dependabot proposes updates. Each workflow grants `contents: read` only.
+
+| Workflow | Trigger | What it runs |
+|---|---|---|
+| `check` | every push and pull request | `make check` and shellcheck on ubuntu-24.04; job `determinism (<os>)` runs the determinism and golden tests (`go test -run 'Determinism\|Golden'` over `./cmd/...`, `./internal/sim/...`, `./internal/trace/...`, with and without `-tags mutation`) on ubuntu-latest (amd64), macos-latest (arm64), and windows-latest (amd64) |
+| `quality` | every push and pull request | `make coverage`; `make lighthouse` with the performance budget lowered to a gross-regression floor (below) |
+| `full` | push to `main`, by hand | `make full`, then `scripts/bench-gross.sh`; uploads the benchmarks and the reduced mutation table |
+| `docker` | every push and pull request | `scripts/docker-smoke.sh`: image build, compose with PostgreSQL, one payment per scenario, audit |
+| `nightly` | 01:17 UTC daily, by hand | `scripts/soak.sh` for 3 hours; by hand with a duration, a first seed, and injected bugs (`mutations`, for example `M09`) |
+| `deploy-demo` | `check` succeeded on `main`, by hand | Cloudflare Pages deployment (section 3) |
+
+Shared setup is the composite action `.github/actions/setup`: Go 1.27.4,
+Node.js 26.14.0, the pinned Go tools (`make tools`, cached in
+`~/.cache/switchyard/bin`), and `npm ci`, each optional.
+
+PostgreSQL: `quality` and `full` set `REQUIRE_PG=1` and no database URL,
+so `scripts/with-postgres.sh` starts a fresh digest-pinned container with
+the runner's Docker for each target, as on a developer machine.
+
+Machine-dependent numbers: on a shared runner they are published as
+artifacts and fail the job only on a gross regression.
+
+- Benchmarks: `make full` rewrites `docs/BENCHMARKS.md` on the runner.
+  `scripts/bench-gross.sh` compares it with the committed file and fails
+  when simulator seeds per second per core, or `BenchmarkEventLoop` ns/op,
+  is more than `BENCH_GROSS_FACTOR` (4) times worse. The local gate is
+  unchanged.
+- Lighthouse: the `quality` workflow sets `LH_MIN_PERFORMANCE=80` against
+  the local budget of 95, because the performance score scales with the
+  runner's CPU; accessibility keeps 95.
+
+Line endings: `.gitattributes` marks `testdata/**` as `-text`, so Git for
+Windows does not convert the golden files to CRLF on checkout; the
+determinism job also fails if it finds a CR in `testdata`.
+
+Nightly soak: the job fails whenever the search finds a failing seed,
+including with an injected bug, and always uploads the search log and, if
+there is one, the seed, the replay log, and the trace.
 
 ## Database roles
 
@@ -230,7 +330,7 @@ key is lost by a reset, which is acceptable for fake money.
 
 ## Sources
 
-Checked on 2026-12-02:
+Checked on 2026-12-02, except where noted:
 
 - Render free instances: <https://render.com/docs/free>
 - Render pricing: <https://render.com/pricing>
@@ -240,3 +340,8 @@ Checked on 2026-12-02:
 - Cloudflare Pages headers: <https://developers.cloudflare.com/pages/configuration/headers/>
 - Cloudflare Pages Direct Upload: <https://developers.cloudflare.com/pages/get-started/direct-upload/>
 - Cloudflare Workers pricing: <https://developers.cloudflare.com/workers/platform/pricing/>
+- Cloudflare Pages Direct Upload in CI, token permission (checked
+  2026-12-10): <https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/>
+- Wrangler Pages commands (checked 2026-12-10): <https://developers.cloudflare.com/workers/wrangler/commands/pages/>
+- Cloudflare compression content types (checked 2026-12-10): <https://developers.cloudflare.com/speed/optimization/content/compression/>
+- Migrating from Pages to Workers static assets (checked 2026-12-10): <https://developers.cloudflare.com/workers/static-assets/migration-guides/migrate-from-pages/>

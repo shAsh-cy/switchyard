@@ -1,0 +1,7 @@
+# Golden files and test inputs are compared byte for byte (trace .bin and
+# .json goldens) or parsed line by line (seed lists). Git for Windows
+# converts LF to CRLF on checkout when core.autocrlf is true, as on
+# GitHub's Windows runners, which would fail the determinism job for line
+# endings alone. -text keeps these files exactly as committed.
+testdata/** -text
+**/testdata/** -text

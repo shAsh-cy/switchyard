@@ -1,0 +1,142 @@
+name: deploy-demo
+
+# Deploys the web app (static files and sim.wasm, no sandbox API) to
+# Cloudflare Pages by Direct Upload with Wrangler, after the check workflow
+# succeeds for a push to main, or by hand from main. docs/DEPLOY.md, section
+# 3, describes the setup.
+#
+# Configuration (Settings > Secrets and variables > Actions):
+#   secret   CLOUDFLARE_API_TOKEN     token with Account > Cloudflare Pages > Edit
+#   secret   CLOUDFLARE_ACCOUNT_ID    the account that owns the Pages project
+#   variable CLOUDFLARE_PROJECT_NAME  the Pages project, created if missing
+# If any of them is missing, the job ends successfully with a notice naming
+# what to set, so forks and fresh clones stay green.
+on:
+  workflow_run:
+    workflows: [check]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+env:
+  # Pinned Wrangler, run through npx.
+  WRANGLER: wrangler@4.173.0
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  deploy:
+    # Only a successful check of a push to main in this repository: the
+    # branches filter alone matches any head branch named main, including
+    # one in a fork's pull request. By hand, only from main.
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'push'
+        && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      # The exact commit the check workflow ran on (the dispatched commit
+      # when run by hand).
+      DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: configuration
+        id: config
+        env:
+          HAVE_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAVE_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+        run: |
+          missing=()
+          [[ "${HAVE_TOKEN}" == "true" ]] || missing+=("secret CLOUDFLARE_API_TOKEN")
+          [[ "${HAVE_ACCOUNT}" == "true" ]] || missing+=("secret CLOUDFLARE_ACCOUNT_ID")
+          [[ -n "${PROJECT}" ]] || missing+=("variable CLOUDFLARE_PROJECT_NAME")
+          if [[ "${#missing[@]}" -gt 0 ]]; then
+            list="$(printf '%s, ' "${missing[@]}")"
+            echo "::notice title=deploy-demo skipped::Not deployed. Set ${list%, } under Settings > Secrets and variables > Actions (see docs/DEPLOY.md, section 3)."
+            echo "ready=false" >>"${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # Pages project names: lowercase letters, digits, and dashes.
+          if [[ ! "${PROJECT}" =~ ^[a-z0-9][a-z0-9-]{0,57}$ ]]; then
+            echo "::error::CLOUDFLARE_PROJECT_NAME must be lowercase letters, digits, and dashes (got ${PROJECT})"
+            exit 1
+          fi
+          echo "ready=true" >>"${GITHUB_OUTPUT}"
+
+      - if: steps.config.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+          persist-credentials: false
+      - if: steps.config.outputs.ready == 'true'
+        uses: ./.github/actions/setup
+        with:
+          tools: "false"
+      - name: build sim.wasm
+        if: steps.config.outputs.ready == 'true'
+        run: make wasm
+      - name: build the web app
+        if: steps.config.outputs.ready == 'true'
+        working-directory: web
+        # No VITE_API_URL: the demo runs the simulator in the browser and
+        # has no sandbox API. make web-install (setup) already ran npm ci.
+        run: npm run build && npm run size
+      - name: write _headers
+        if: steps.config.outputs.ready == 'true'
+        # Without an API, connect-src is 'self' only.
+        env:
+          SWITCHYARD_API_ORIGIN: none
+        run: |
+          ./scripts/prepare-pages.sh
+          test -s web/dist/_headers
+          ls web/dist/assets/*.wasm
+
+      - name: create the Pages project if missing
+        if: steps.config.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+        run: |
+          # The token goes to curl in a header file, never on a command
+          # line or in the log.
+          umask 077
+          auth="${RUNNER_TEMP}/cf-auth"
+          printf 'Authorization: Bearer %s\n' "${CLOUDFLARE_API_TOKEN}" >"${auth}"
+          code="$(curl -sS -o "${RUNNER_TEMP}/cf-project.json" -w '%{http_code}' -H @"${auth}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${PROJECT}")"
+          rm -f -- "${auth}"
+          case "${code}" in
+            200) echo "Pages project ${PROJECT} exists" ;;
+            404)
+              echo "creating Pages project ${PROJECT} with production branch main"
+              npx --yes "${WRANGLER}" pages project create "${PROJECT}" --production-branch main
+              ;;
+            *)
+              echo "::error::Cloudflare API answered HTTP ${code} when looking up Pages project ${PROJECT}; check the token's permission (Account > Cloudflare Pages > Edit) and CLOUDFLARE_ACCOUNT_ID"
+              jq -c '.errors // empty' "${RUNNER_TEMP}/cf-project.json" || true
+              exit 1
+              ;;
+          esac
+
+      - name: deploy
+        if: steps.config.outputs.ready == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+        run: |
+          npx --yes "${WRANGLER}" pages deploy web/dist \
+            --project-name "${PROJECT}" --branch main \
+            --commit-hash "${DEPLOY_SHA}" --commit-dirty=false

@@ -1,6 +1,8 @@
-# Used by BuildKit for `docker build -f deploy/Dockerfile .`. The image only
-# copies go.mod, go.sum, api/, cmd/, and internal/; this keeps the rest out
-# of the build context.
+# Used by BuildKit for `docker build -f deploy/Dockerfile .` and for the
+# server service in compose.yaml: BuildKit reads <Dockerfile>.dockerignore
+# from the Dockerfile's directory in preference to a .dockerignore at the
+# root of the context. The image only copies go.mod, go.sum, api/, cmd/,
+# and internal/; this keeps the rest out of the build context.
 .git
 .github
 .claude
@@ -14,3 +16,5 @@ bin
 **/*.wasm
 .env
 .env.*
+coverage
+**/node_modules

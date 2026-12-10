@@ -8,6 +8,10 @@
 #   20261202000000), so each night explores new seeds and any night can be
 #   repeated exactly.
 #   SOAK_OUT sets the output directory (default: $TMPDIR/switchyard-soak).
+#   SOAK_MUTATIONS, for example M09 or M03,M04, injects those bugs into the
+#   search and the replay (the binary is always built with -tags mutation).
+#   A search with an injected bug is expected to fail quickly; it checks
+#   that a failing seed and its trace come out as they should.
 #
 # What this script relies on in cmd/switchyard-sim:
 #   - `search --duration D --start S` exits non-zero on a violation and
@@ -28,6 +32,15 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${root}"
 GO="${GO:-go}"
 out="${SOAK_OUT:-${TMPDIR:-/tmp}/switchyard-soak}"
+mutations="${SOAK_MUTATIONS:-}"
+mutation_args=()
+if [[ -n "${mutations}" ]]; then
+  if [[ ! "${mutations}" =~ ^M[0-9]{2}(,M[0-9]{2})*$ ]]; then
+    echo "soak: SOAK_MUTATIONS must be a comma-separated list such as M09 or M03,M04, got ${mutations}" >&2
+    exit 2
+  fi
+  mutation_args=(--mutations "${mutations}")
+fi
 
 if [[ ! -d cmd/switchyard-sim ]]; then
   echo "soak: ./cmd/switchyard-sim does not exist yet" >&2
@@ -40,9 +53,9 @@ mkdir -p "${bin}"
 "${GO}" build -tags mutation -o "${bin}/switchyard-sim" ./cmd/switchyard-sim
 sim="${bin}/switchyard-sim"
 
-echo "soak: search --duration ${secs}s --start ${start}" | tee "${out}/search.log"
+echo "soak: search --duration ${secs}s --start ${start} ${mutation_args[*]}" | tee "${out}/search.log"
 set +e
-"${sim}" search --duration "${secs}s" --start "${start}" 2>&1 | tee -a "${out}/search.log"
+"${sim}" search --duration "${secs}s" --start "${start}" "${mutation_args[@]}" 2>&1 | tee -a "${out}/search.log"
 status="${PIPESTATUS[0]}"
 set -e
 if [[ "${status}" -eq 0 ]]; then
@@ -58,7 +71,7 @@ if [[ -z "${seed}" ]]; then
 fi
 echo "${seed}" >"${out}/seed.txt"
 echo "soak: violation at seed ${seed}; recording its trace"
-if ! "${sim}" run --seed "${seed}" --trace "${out}/seed-${seed}.trace" >"${out}/run.log" 2>&1; then
+if ! "${sim}" run --seed "${seed}" "${mutation_args[@]}" --trace "${out}/seed-${seed}.trace" >"${out}/run.log" 2>&1; then
   echo "soak: the replay of seed ${seed} exited non-zero (expected for a violation); see ${out}/run.log"
 fi
 if [[ ! -s "${out}/seed-${seed}.trace" ]]; then

@@ -77,7 +77,7 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	}
 	a.projector = api.NewProjector(repo, a.log, statementTimeout)
 	// One steady clock for the actors and the API, so a payment's created_at and its transitions share a base that a
-	// step of the system's wall clock does not move (design review 11, finding 1).
+	// step of the system's wall clock does not move.
 	clock := runtime.NewSteadyTime()
 	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth,
 		Sink: a.projector, Log: a.log}

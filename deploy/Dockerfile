@@ -26,4 +26,7 @@ COPY --from=build /out/switchyard-server /switchyard-server
 USER 65532:65532
 ENV SWITCHYARD_ADDR=:8080
 EXPOSE 8080
+# No HEALTHCHECK: the image has no shell and no HTTP client to run one.
+# Orchestrators probe GET /healthz and /readyz over HTTP instead (Render's
+# healthCheckPath, scripts/docker-smoke.sh).
 ENTRYPOINT ["/switchyard-server"]

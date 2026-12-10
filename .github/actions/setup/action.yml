@@ -1,29 +1,44 @@
 name: setup
 description: Install pinned Go, Node.js, the pinned Go tools, and the web dependencies.
 inputs:
+  node:
+    description: Install Node.js.
+    default: "true"
+  tools:
+    description: Install the pinned Go tools (make tools) into ~/.cache/switchyard/bin.
+    default: "true"
   web:
-    description: Install web dependencies with npm ci.
+    description: Install web dependencies with npm ci (needs node).
     default: "true"
 runs:
   using: composite
   steps:
     - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
-        # Keep in step with docs/STATUS.md.
+        # Pinned here rather than read from go.mod: go.mod states the
+        # minimum language version (1.26.0), not the toolchain the gates and
+        # docs/BENCHMARKS.md use. Keep in step with docs/STATUS.md and the
+        # golang image in deploy/Dockerfile.
         go-version: "1.27.4"
         cache-dependency-path: go.sum
-    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+    - if: inputs.node == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
+        # web/package.json requires node >= 24; this is the version the
+        # gates were run with locally.
         node-version: "26.14.0"
         cache: npm
         cache-dependency-path: web/package-lock.json
-    - id: tools-cache
+    - if: inputs.tools == 'true'
+      id: tools-cache
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/switchyard/bin
-        # The versions are the ones pinned in the Makefile.
-        key: switchyard-tools-${{ runner.os }}-go1.27.4-${{ hashFiles('Makefile') }}
-    - if: steps.tools-cache.outputs.cache-hit != 'true'
+        # The tool versions are pinned in the Makefile, so its hash keys the
+        # cache; the Go version is part of the key because the binaries are
+        # built with it.
+        key: switchyard-tools-${{ runner.os }}-${{ runner.arch }}-go1.27.4-${{ hashFiles('Makefile') }}
+    - if: inputs.tools == 'true' && steps.tools-cache.outputs.cache-hit != 'true'
       shell: bash
       run: make tools
     - if: inputs.web == 'true'

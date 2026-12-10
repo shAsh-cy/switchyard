@@ -1,6 +1,8 @@
 name: check
 
-# The merge gate: make check on every push and pull request.
+# The merge gate: make check on every push and pull request, and the
+# determinism and golden tests on Linux, macOS, and Windows. deploy-demo.yml
+# deploys main only after this workflow succeeds.
 on:
   push:
   pull_request:
@@ -16,12 +18,70 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: shellcheck
-        run: shellcheck scripts/*.sh
+        # shellcheck is preinstalled on the ubuntu-24.04 runner image.
+        run: shellcheck scripts/*.sh scripts/hooks/*
       - name: make check
         run: make check
+
+  # CONTRIBUTING.md, hard rule 2: the same seed gives a byte-identical trace
+  # and state hash on every OS. Plain go test, so that Windows needs neither
+  # make nor the pinned lint tools.
+  determinism:
+    name: determinism (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goarch: amd64
+          # macos-latest is Apple silicon (arm64) since macos-14.
+          - os: macos-latest
+            goarch: arm64
+          - os: windows-latest
+            goarch: amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          tools: "false"
+          web: "false"
+      - name: architecture
+        # Fails if the runner image changes architecture, so the matrix
+        # keeps testing amd64 and arm64.
+        env:
+          WANT_GOARCH: ${{ matrix.goarch }}
+        run: |
+          got="$(go env GOOS)/$(go env GOARCH)"
+          echo "go: $(go env GOVERSION) ${got}"
+          [[ "$(go env GOARCH)" == "${WANT_GOARCH}" ]] || { echo "::error::expected GOARCH ${WANT_GOARCH}, got ${got}"; exit 1; }
+      - name: golden files kept byte for byte
+        # .gitattributes marks testdata as -text; a CRLF here means the
+        # checkout converted line endings and every golden test would fail
+        # for that reason alone.
+        run: |
+          if grep -rlI $'\r' testdata; then
+            echo "::error::testdata has CRLF line endings after checkout"
+            exit 1
+          fi
+      - name: determinism and golden tests
+        run: go test -count=1 -run 'Determinism|Golden' ./cmd/... ./internal/sim/... ./internal/trace/...
+      - name: determinism and golden tests (mutation build)
+        run: go test -count=1 -tags mutation -run 'Determinism|Golden' ./cmd/... ./internal/sim/... ./internal/trace/...

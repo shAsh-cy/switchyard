@@ -1,18 +1,29 @@
 name: nightly
 
-# A long simulator search. A failing seed, the search log, and the trace of
-# that seed are uploaded as an artifact.
+# A long simulator search (scripts/soak.sh). The search log is always
+# uploaded; when a seed violates an invariant, the job fails and the
+# artifact also holds the seed and its trace.
+#
+# Run by hand with a short duration and an injected bug (for example
+# seconds 60, mutations M09) to check the failure path end to end: the
+# search finds a failing seed within seconds, the job goes red, because a
+# failing seed is a failure whatever its cause, and the artifact holds the
+# seed and the trace.
 on:
   schedule:
     - cron: "17 1 * * *"
   workflow_dispatch:
     inputs:
       seconds:
-        description: Search duration in seconds
+        description: Search duration in seconds (for example 60 for a short run)
         type: number
         default: 10800
       start:
         description: First seed (empty for the UTC date followed by six zeros)
+        type: string
+        default: ""
+      mutations:
+        description: Injected bugs, for example M09 or M03,M04 (empty for none)
         type: string
         default: ""
 
@@ -28,25 +39,34 @@ jobs:
     runs-on: ubuntu-24.04
     # The default duration is 3 h; GitHub-hosted jobs stop at 6 h.
     timeout-minutes: 240
+    permissions:
+      contents: read
     env:
+      # Inputs reach the script through the environment only; soak.sh
+      # validates each one.
       SOAK_SECS: ${{ inputs.seconds || 10800 }}
       SOAK_START: ${{ inputs.start }}
+      SOAK_MUTATIONS: ${{ inputs.mutations }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          node: "false"
+          tools: "false"
           web: "false"
       - name: search
         env:
           SOAK_OUT: ${{ runner.temp }}/soak
         run: ./scripts/soak.sh "${SOAK_SECS}" ${SOAK_START:+"${SOAK_START}"}
-      - name: upload failing seed and trace
-        if: failure()
+      - name: upload search log, failing seed, and trace
+        # always(): also after a failure or a timeout, which is when the
+        # seed and the trace matter.
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: soak-failure-${{ github.run_id }}
+          name: soak-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/soak/search.log
             ${{ runner.temp }}/soak/seed.txt

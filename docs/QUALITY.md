@@ -99,7 +99,7 @@ code as `5797f58`, load about 1.5 to 2.4).
 | Duplicated lines, TypeScript | 0.37% (107 of 28,612 lines in 164 files, 13 clones) |
 
 No Go package is below 80%. `internal/api/apitest` went from 78.6% to 100%
-in iteration 1, by tests of its own.
+with tests of its own.
 
 Web engine files below 80% of lines: `wasm/browser.ts` 0%,
 `wasm/simWorker.ts` 0%, `model/eventFields.ts` 29.7%,

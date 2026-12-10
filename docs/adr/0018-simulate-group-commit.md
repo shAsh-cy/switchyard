@@ -56,7 +56,7 @@ Mutation M17 sends a group's messages before its write, which is the bug
 the package exists to prevent; the mutation table reports which invariant
 catches it.
 
-The runtime uses the same package (phase B of the change), so the code the
+The runtime uses the same package, so the code the
 simulator searches is the code that batches in production; only the
 mailbox (Go channels) and wall-clock timers stay runtime-specific.
 
