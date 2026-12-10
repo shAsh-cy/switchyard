@@ -16,7 +16,7 @@ import { SHORT_PAYMENT, chainFit, isQuiet, onLanes, paymentFit, wholeFit, type V
 import { formatAxisPoint } from "./axis.ts";
 import { boxToSegment, diamondDistance, entersBand, nearestOnBox, overlaps, segmentHitsBox, segmentsCross, type Box } from "./labels.ts";
 import { FlightStatus, TimelineModel, type Lane } from "./model.ts";
-import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, noteHeightFor, THIN_ROW_PX, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
+import { CanvasTimelineRenderer, NEAR_REACH_PX, gutterFor, narratedChip, noteHeightFor, THIN_ROW_PX, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { FOLLOW_MARGIN, TimelineViewport } from "./viewport.ts";
 import { CANVAS_SIZES } from "./canvasSizes.ts";
 
@@ -544,9 +544,10 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     for (const b of texts.slice(i + 1)) if (overlaps(a.box, b.box)) expect.fail(`${name} / "${b.text}"`);
     for (const b of r.stepBadges) if (overlaps(a.box, { x: b.x - BADGE_R + 2, y: b.y - BADGE_R + 2, w: 2 * BADGE_R - 4, h: 2 * BADGE_R - 4 })) expect.fail(`${name} on badge ${String(b.n)}`);
     for (const gl of r.glyphs) if (overlaps(a.box, gl)) expect.fail(`${name} on a glyph at ${gl.x.toFixed(0)},${gl.y.toFixed(0)}`);
-    // Not on a foreign arrow.
+    // Not on a foreign arrow; on a phone, whose canvas has the narrated step's label and chip alone, they may lie over
+    // other arrows on their pills where no place clear of them is left.
     const at = a.seq > 0 ? dot(l, v, size, a.seq, r) : null;
-    for (const p of pieces) {
+    for (const p of size.width <= NARROW_CANVAS ? [] : pieces) {
       if (a.flight !== undefined && p.send === a.flight) continue;
       if (at !== null && (near(at, p.x0, p.y0) || near(at, p.x1, p.y1))) continue;
       if (segmentHitsBox(p, a.box)) expect.fail(`${name} on message ${String(p.send)}`);
@@ -556,7 +557,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
       const from = nearestOnBox(a.box, a.leader.x, a.leader.y);
       expect(Math.hypot(from.x - a.leader.x, from.y - a.leader.y), `leader of ${name}`).toBeLessThanOrEqual(LEADER_MAX + 0.5);
       const line = { x0: from.x, y0: from.y, x1: a.leader.x, y1: a.leader.y };
-      for (const p of pieces) if (p.send !== a.flight && segmentsCross(p, line)) expect.fail(`leader of ${name} across message ${String(p.send)}`);
+      for (const p of size.width <= NARROW_CANVAS ? [] : pieces) if (p.send !== a.flight && segmentsCross(p, line)) expect.fail(`leader of ${name} across message ${String(p.send)}`);
     }
     // A note of an arrow cut by the edge with no room in its lanes lies in the row under the lanes (H1).
     if (a.row === true) {
@@ -584,14 +585,16 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
         // H2: along its own arrow's span: it starts no more than 12 px left of the arrow's start, and before its end.
         // (Round 8 asked only that the label's right edge reach within 12 px of the start, so a label wholly left of
         // its arrow passed: "DebitCommit to bank2" in the switch's outage, design review 9, finding 2.)
+        // On a phone, whose canvas labels the narrated arrow alone, it may end at the arrow's start instead.
         const xs = own.flatMap((p) => [p.x0, p.x1]);
-        if (a.box.x < Math.min(...xs) - 12 - 0.5) expect.fail(`${name} starts left of its arrow's start`);
+        const reach = size.width <= NARROW_CANVAS ? a.box.x + a.box.w : a.box.x;
+        if (reach < Math.min(...xs) - 12 - 0.5) expect.fail(`${name} starts left of its arrow's start`);
         if (a.box.x > Math.max(...xs) + 12 + 0.5) expect.fail(`${name} beyond the end of its arrow`);
         // H3: in the axis segment of its arrow's start (where it comes into view), never across a break.
         const start = Math.max(left, Math.min(...own.map((p) => p.x0)));
         const from = Math.max(left, ...r.breaksDrawn.filter((b) => b.x1 <= start + 0.5).map((b) => b.x1));
         const to = Math.min(size.width - RIGHT_PAD, ...r.breaksDrawn.filter((b) => b.x0 >= start - 0.5).map((b) => b.x0));
-        if (a.box.x < from - 0.5 || a.box.x + a.box.w > to + 0.5) expect.fail(`${name} outside the axis segment its arrow starts in (${from.toFixed(0)} to ${to.toFixed(0)})`);
+        if (size.width > NARROW_CANVAS && (a.box.x < from - 0.5 || a.box.x + a.box.w > to + 0.5)) expect.fail(`${name} outside the axis segment its arrow starts in (${from.toFixed(0)} to ${to.toFixed(0)})`);
       }
       // H2: never in a drawn node-down band its own arrow does not enter: an arrow that starts or ends on the band's
       // edge (sent at the restart) does not enter it (round 8 counted touching the edge as entering).
@@ -725,13 +728,17 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
   });
 }
 
-/** Every event of the payment is in view or counted by a note at the edge. */
-function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly { readonly text: string; readonly breakNote?: boolean }[], where = "at the opening"): void {
-  const texts = drawn.map((t) => t.text);
+/**
+ * Every event of the payment is in view or counted at the edge, and (with `drawn`, the texts of a desktop's canvas)
+ * by a note there; a phone's canvas draws no notes, so it passes null.
+ */
+function expectAccounted(l: Loaded, v: View, stats: RenderStats, drawn: readonly { readonly text: string; readonly breakNote?: boolean }[] | null, where = "at the opening"): void {
+  const texts = (drawn ?? []).map((t) => t.text);
   const all = `${where}: ${texts.join(" | ")}`;
   const w = v.fit.window;
   const inView = l.events.filter((q) => v.u(l.model.timeOf(q)) >= v.vp.t0 && v.u(l.model.timeOf(q)) <= v.vp.t1 && (w === undefined || (q >= w.first && q <= w.last))).length;
   expect(stats.before + inView + stats.after, all).toBe(l.events.length);
+  if (drawn === null) return;
   if (stats.after > 0) expect(texts.some((t) => t.startsWith(`${String(stats.after)} more`)), `${String(stats.after)} more ${all}`).toBe(true);
   // Arrows without room for a label are summarised.
   if (stats.unlabelled > 0) expect(texts.some((t) => /^\+\d+( unlabelled)?$/.test(t)), all).toBe(true);
@@ -765,21 +772,16 @@ function lanesOf(l: Loaded, all: boolean): readonly Lane[] {
  * whose bank is down through most of the payment. The node-down band is in view at every restart, with no misses.
  */
 const J1_MISSES: Readonly<Record<string, number>> = {
-  "clean 390": 20,
   "timeout 1366": 110,
   "timeout 1366 first visit": 110,
-  "timeout 390": 72,
   "timeout 1440": 108,
   "timeout 1440 first visit": 108,
   "already-credited 1366": 104,
   "already-credited 1366 first visit": 104,
-  "already-credited 390": 88,
   "already-credited 1440": 108,
   "already-credited 1440 first visit": 108,
-  "recovery 390": 40,
   "bug 1366": 124,
   "bug 1366 first visit": 124,
-  "bug 390": 102,
   "bug 1440": 120,
   "bug 1440 first visit": 120,
 };
@@ -791,28 +793,38 @@ const J1_MISSES: Readonly<Record<string, number>> = {
  * may only fall.
  */
 const H1_MISSES: Readonly<Record<string, number>> = {
-  "clean 390": 4,
   "timeout 1366": 24,
   "timeout 1366 first visit": 24,
-  "timeout 390": 360,
   "timeout 1440": 12,
   "timeout 1440 first visit": 12,
   "already-credited 1366": 16,
   "already-credited 1366 first visit": 16,
-  "already-credited 390": 28,
   "already-credited 1440": 4,
   "already-credited 1440 first visit": 4,
   "bug 1366": 12,
   "bug 1366 first visit": 12,
-  "bug 390": 154,
 };
 
 /**
- * H6's misses on a phone measured at the same amendment, by story, for the stories other than the clean payment
- * (which has none): steps of a 338 px view with more than three left unlabelled, or without the narrated or next
- * step's arrow, or the chip at the playhead. Known issues (docs/STATUS.md); the counts may only fall.
+ * A phone's canvas is a compact overview beside the ordered step list: it labels the narrated story step's arrow, where
+ * a part of it is in view, and the chip of the state change the step makes, and nothing else (no notes, no other
+ * labels). `misses` collects a narrated arrow or chip in view without its label.
  */
-const H6_MISSES: Readonly<Record<string, number>> = { timeout: 12, "already-credited": 9, bug: 12 };
+function expectCompact(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, state: TimelineViewState, where: string, misses: string[]): void {
+  expect(noteHeightFor(size.width), "a phone's note row").toBe(0);
+  const step = state.narrated ?? null;
+  const chip = step === null ? null : narratedChip(l.d, l.events, step);
+  for (const t of r.texts) {
+    const own = t.flight !== undefined ? step !== null && r.arrowPieces.some((p) => p.send === t.flight && (p.send === step || p.end === step)) : chip !== null && t.seq === chip;
+    if (!own) expect.fail(`"${t.text}" on a phone's canvas, narrated step ${String(step)} ${where}`);
+  }
+  if (step === null) return;
+  if (r.arrowPieces.some((p) => p.send === step || p.end === step) && !r.texts.some((t) => t.flight !== undefined)) misses.push(`the narrated step's arrow unlabelled ${where}`);
+  if (chip !== null) {
+    const t = v.u(l.model.timeOf(chip));
+    if (t >= v.vp.t0 && t <= v.vp.t1 && v.fit.warp.breakAt(l.model.timeOf(chip)) === null && !r.texts.some((x) => x.seq === chip)) misses.push(`the narrated step's chip ${String(chip)} missing ${where}`);
+  }
+}
 
 /** The view state at event `seq` (0: before the first), in either mode, with the story steps the caption bar is on. */
 function at(l: Loaded, seq: number, all: boolean): Partial<TimelineViewState> {
@@ -925,18 +937,22 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     // would not fit beside their arrows (design review 9, H6).
     if (short && size.width > NARROW_CANVAS) expect(stats.before + stats.after).toBe(0);
     else expect(v.fit.window).toBeDefined();
-    expectAccounted(l, v, stats, r.texts);
+    expectAccounted(l, v, stats, size.width > NARROW_CANVAS ? r.texts : null);
   });
 
   it.each(SIZES)("keeps the layout rules in every view a reader reaches at $name px", (size) => {
     const misses: string[] = [];
     const placed: string[] = [];
+    const phone = size.width <= NARROW_CANVAS;
     for (const { v, seq, all, where } of views(l, size)) {
       const { r, stats, v: state } = draw(l, s, size, v, at(l, seq, all));
-      expectRules(l, size, v, r, state, where, () => seq === 0 && !all && size.width > NARROW_CANVAS);
-      expectEdgeNotes(l, size, v, r, where, misses);
-      expectPriorityLabels(l, r, state, where, misses);
-      if (!all) expectAccounted(l, v, stats, r.texts, where);
+      expectRules(l, size, v, r, state, where, () => seq === 0 && !all && !phone);
+      if (phone) expectCompact(l, size, v, r, state, where, misses);
+      else {
+        expectEdgeNotes(l, size, v, r, where, misses);
+        expectPriorityLabels(l, r, state, where, misses);
+      }
+      if (!all) expectAccounted(l, v, stats, phone ? null : r.texts, where);
       if (seq > 0) {
         // The playhead's event is in view.
         const t = v.u(l.model.timeOf(seq));
@@ -974,11 +990,13 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
       }
       expectWindowPlace(l, size, v, r, stats, seq, where, placed);
     }
-    // H1, at most the views measured without room for them (H1_MISSES): the count may only fall.
+    // H1, at most the views measured without room for them (H1_MISSES): the count may only fall. On a phone, none.
     const budget = H1_MISSES[`${s.id} ${size.name}`] ?? 0;
     expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(budget);
-    // J1, at most the views measured without a placement (J1_MISSES); none in the recovery story on a phone.
-    expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(J1_MISSES[`${s.id} ${size.name}`] ?? 0);
+    // J1, at most the views measured without a placement (J1_MISSES). A phone's window is not held to J1: its step
+    // list, not the canvas, is the primary view of a payment there.
+    if (!phone) expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(J1_MISSES[`${s.id} ${size.name}`] ?? 0);
+
   }, SWEEP_TIMEOUT_MS);
 });
 
@@ -1175,42 +1193,20 @@ describe("the timeline on a phone", () => {
     expect((role?.y ?? 0) - (client?.y ?? 0)).toBeGreaterThan(8);
   });
 
-  // H6. Round 6 (E4) checked the timeout story alone, and counted its arrows (labels and unlabelled, at most 3) from
-  // the renderer's stats: the "+N unlabelled" note also counts the state chips owed and left out, which the stats
-  // do not, so the clean payment's phone view read "+8 unlabelled" with the test green. This counts what the notes
-  // say, in every story, and checks what is drawn at each step.
-  it.each(STORIES)("leaves at most 3 unlabelled in the $id story, and draws the narrated step, the next one and the chip at the playhead, at every step (H6)", (s) => {
+  // The narrated step's message is drawn, with a part in view, at every step of playback (H6); the sweep above checks
+  // its label and its chip.
+  it.each(STORIES)("draws the narrated step's arrow at every step of the $id story (H6)", (s) => {
     const l = load(s);
-    const misses: string[] = [];
     let v = opening(l, size);
     for (const seq of l.events) {
       v = follow(l, size, v, seq, false);
       const { r } = draw(l, s, size, v, at(l, seq, false));
-      const notes = r.texts.map((t) => /^\+(\d+)( unlabelled)?$/.exec(t.text)).reduce((n, m) => n + Number(m?.[1] ?? 0), 0);
-      if (notes > 3) misses.push(`${String(notes)} unlabelled at event ${String(seq)}: ${r.unlabelledNotes.flatMap((n) => n.names).join(", ")}`);
-      // One "+N unlabelled" note at most, never a bare "+1" beside another (design review 9, finding 12).
-      expect(r.texts.filter((t) => /^\+\d+( unlabelled)?$/.test(t.text)).length, `notes at event ${String(seq)}: ${r.texts.map((t) => t.text).join(" | ")}`).toBeLessThanOrEqual(1);
-      const { narrated, nextStep } = storyAt(l, seq);
-      const inView = (q: number) => {
-        const t = v.u(l.model.timeOf(q));
-        return t >= v.vp.t0 && t <= v.vp.t1;
-      };
-      for (const q of [narrated, nextStep]) {
-        if (q === null) continue;
-        // The step's message: drawn, with a part in view.
-        const kind = l.d.kind(q);
-        if (kind === EventKind.EvSend || kind === EventKind.EvDeliver) {
-          const drawn = r.arrowPieces.some((p) => p.send === q || p.end === q);
-          if (!drawn && (inView(q) || q === narrated)) misses.push(`the arrow of step ${String(q)} not drawn at event ${String(seq)}`);
-        }
-      }
-      // The chip of a state change at the playhead is drawn.
-      if (l.d.kind(seq) === EventKind.EvTransition) {
-        if (!r.texts.some((t) => t.seq === seq)) misses.push(`no chip at the playhead, event ${String(seq)}`);
-      }
+      const { narrated } = storyAt(l, seq);
+      if (narrated === null) continue;
+      const kind = l.d.kind(narrated);
+      if (kind !== EventKind.EvSend && kind !== EventKind.EvDeliver) continue;
+      expect(r.arrowPieces.some((p) => p.send === narrated || p.end === narrated), `the arrow of step ${String(narrated)} at event ${String(seq)}`).toBe(true);
     }
-    // None in the clean payment; in the others, at most the steps measured without room (H6_MISSES).
-    expect(misses.length, misses.slice(0, 6).join("\n")).toBeLessThanOrEqual(s.id === "clean" ? 0 : (H6_MISSES[s.id] ?? 0));
   }, SWEEP_TIMEOUT_MS);
 
   it.each(STORIES.filter((x) => x.id === "timeout" || x.recorded.violation !== null))("opens the $id story's busy payment on a window around the playhead (F5)", (s) => {
@@ -1238,7 +1234,7 @@ describe("the crash story's outage", () => {
   // Design review 11 (K3): every band in view is named, on the band ("switch down, 0.036 s", "switch down", "down") or
   // in the note of a break that cuts it ("switch down, 0.027 s"), however narrow it is. Until then this held only
   // for a band at least 84 px wide, the width of its short name, so a phone's band went unnamed.
-  it.each(SIZES)("names the band of the outage wherever it is in view at $name px", (size) => {
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("names the band of the outage wherever it is in view at $name px", (size) => {
     expect(crash).toBeDefined();
     if (crash === undefined) return;
     let checked = 0;
@@ -1338,8 +1334,8 @@ describe.each(STORIES)("the $id story with all traffic (H5)", (s) => {
             }
           }
         }
-        // At the opening, at every width, the note is there.
-        if (seq === 0) expect(notes.length, `the other payments' note ${where}`).toBe(1);
+        // At the opening, at every desktop width, the note is there; a phone's canvas draws no notes.
+        if (seq === 0) expect(notes.length, `the other payments' note ${where}`).toBe(size.width > NARROW_CANVAS ? 1 : 0);
         checked++;
       }
     }
@@ -1423,26 +1419,28 @@ describe("the caught bug's freeze-frame", () => {
     }
   });
 
-  it.each(SIZES)("labels every arrow of its chain, and only its chain, by the layout rules, at $name px", (size) => {
+  it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("labels every arrow of its chain, and only its chain, by the layout rules, at $name px", (size) => {
     const { fv, r, stats, v: st } = frozen(size);
-    // On a phone one of the chain's replies may find no room in the 126 px segment of its send, which it keeps to
-    // (design review 9, H3): it is named in the "+N unlabelled" note (docs/STATUS.md, known issues). The chain's
-    // arrows go first, in causal order, so the bug's own CreditCancel is labelled at every size (design review 10, J5).
-    const phone = size.width <= NARROW_CANVAS;
-    const named = r.unlabelledNotes.flatMap((n) => n.names);
-    const out = (send: number) => phone && named.some((n) => n === msgName(l.d.msg(send)) || n.startsWith(`${msgName(l.d.msg(send))} `) || n.startsWith(`${msgName(l.d.msg(send))},`));
-    expectRules(l, size, fv, r, st, "in the freeze-frame", (send) => chain.has(send) && !out(send));
+    // The chain's arrows go first, in causal order, so the bug's own CreditCancel is labelled (design review 10, J5).
+    expectRules(l, size, fv, r, st, "in the freeze-frame", (send) => chain.has(send));
     // Chips name chain events only.
     for (const t of r.texts) if (t.seq > 0 && l.d.kind(t.seq) === EventKind.EvTransition) expect(chain.has(t.seq), t.text).toBe(true);
     // Every message of the chain is labelled.
     const flights = [...l.model.flightsOf(s.focusTxn)].filter((i) => chain.has(l.model.flightSend[i] ?? 0) && chain.has(l.model.flightEnd[i] ?? 0));
-    const left = flights.filter((i) => out(l.model.flightSend[i] ?? 0)).length;
-    expect(left, named.join(", ")).toBeLessThanOrEqual(phone ? 1 : 0);
     const cancel = flights.map((i) => l.model.flightSend[i] ?? 0).find((q) => msgName(l.d.msg(q)) === "CreditCancel");
     expect(cancel, "the chain's CreditCancel").toBeDefined();
-    expect(r.texts.some((t) => t.flight === cancel && t.text.startsWith("CreditCancel")), `CreditCancel labelled: ${named.join(", ")}`).toBe(true);
-    expect(stats.labels, r.texts.map((t) => t.text).join(" | ")).toBe(flights.length - left);
-    expect(stats.unlabelled).toBe(left);
+    expect(r.texts.some((t) => t.flight === cancel && t.text.startsWith("CreditCancel")), "CreditCancel labelled").toBe(true);
+    expect(stats.labels, r.texts.map((t) => t.text).join(" | ")).toBe(flights.length);
+    expect(stats.unlabelled).toBe(0);
+  });
+
+  it("labels only the narrated step on a phone, by the layout rules", () => {
+    const size = SIZES[2];
+    const { fv, r, v: st } = frozen(size);
+    expectRules(l, size, fv, r, st, "in the freeze-frame", () => false);
+    const misses: string[] = [];
+    expectCompact(l, size, fv, r, st, "in the freeze-frame", misses);
+    expect(misses).toEqual([]);
   });
 
   it.each(SIZES)("draws its chain alone, each break counting what it holds and each stretch reading a time, at $name px (G3)", (size) => {
@@ -1451,7 +1449,9 @@ describe("the caught bug's freeze-frame", () => {
     for (const p of r.arrowPieces) expect(chain.has(p.send), `message ${String(p.send)} off the chain`).toBe(true);
     const texts = r.texts.map((t) => t.text);
     const breaks = fv.fit.warp.breaks.filter((b) => fv.u(b.from) >= fv.vp.t0 && fv.u(b.from) <= fv.vp.t1);
-    for (const b of breaks) {
+    // (A phone's canvas draws no notes.)
+    for (const b of size.width > NARROW_CANVAS ? breaks : []) {
+
       const n = l.events.filter((q) => !chain.has(q) && l.model.timeOf(q) > b.from && l.model.timeOf(q) < b.to).length;
       const note = n === 0 ? / idle$/ : new RegExp(`, ${String(n)} ${n === 1 ? "event" : "events"}$`);
       expect(texts.some((t) => note.test(t)), `a break holding ${String(n)} events: ${texts.join(" | ")}`).toBe(true);

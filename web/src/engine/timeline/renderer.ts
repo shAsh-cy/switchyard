@@ -242,10 +242,6 @@ const LEADER_END_PX = 6;
 const NEAR_PART_PX = 48;
 /** The longest part of an arrow, from its sender (or the window's edge), that its label keeps to (rule 2). */
 export const NEAR_REACH_PX = 160;
-/** On a narrow plot only this many arrows nearest the playhead carry a label. */
-const NEAR_ARROWS = 3;
-/** On a narrow plot, the state chips (and, apart, the timers' labels) owed a place: the ones of the events nearest the playhead. */
-const NEAR_TEXTS = 2;
 /** Lane roles shortened when the full text does not fit the gutter. */
 const SHORT_ROLES: Readonly<Record<string, string>> = {
   "payer and payee bank": "both",
@@ -310,12 +306,11 @@ export function gutterFor(width: number): number {
 const NARROW_GUTTER = 56;
 
 /**
- * Height of the note row under the lanes for a canvas width: two rows on a
- * narrow plot, where the break notes and the "+N unlabelled" ones do not
- * fit in one.
+ * Height of the note row under the lanes for a canvas width: none on a
+ * phone, whose canvas draws no notes (compactLabels).
  */
 export function noteHeightFor(width: number): number {
-  return width < NARROW ? 2 * NOTE_H : NOTE_H;
+  return width < NARROW ? 0 : NOTE_H;
 }
 
 /** The y of each row of the note row's labels, under the lanes at `bottom`. */
@@ -488,7 +483,7 @@ interface SpotMemo {
 const SPOT_MEMOS = 4;
 
 /** Which labels a frame asks for (CanvasTimelineRenderer.labelMode). */
-type LabelMode = "all" | "near" | "chain";
+type LabelMode = "all" | "chain";
 
 /** The state shared by the label passes of one frame. */
 interface Placing {
@@ -1960,13 +1955,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   /**
    * Which labels a frame asks for. On a freeze-frame only its chain is
-   * labelled and the rest of the payment is drawn quietly; on a narrow plot
-   * only the arrows nearest the playhead; otherwise every arrow, nearest the
-   * playhead first.
+   * labelled and the rest of the payment is drawn quietly; otherwise every
+   * arrow, nearest the playhead first. A phone's canvas labels the narrated
+   * step alone (compactLabels).
    */
   private labelMode(v: TimelineViewState): LabelMode {
-    if (v.steps !== null && v.chain !== null) return "chain";
-    return this.width < NARROW ? "near" : "all";
+    return v.steps !== null && v.chain !== null ? "chain" : "all";
   }
 
   private drawLayer(
@@ -2016,6 +2010,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     this.glyphBoxes = marks ?? [];
     const head = this.x(g, v.playheadNs);
     const headBox = head >= g.gutter && head <= g.right ? { x: head - 1, y: RULER, w: 2, h: g.bottom - RULER } : null;
+    if (this.width < NARROW) {
+      const o: Placing = { placer, avoid, missed: [], mode: "all", which: "states", memo: new Map(), later: [], rowNotes: [], noted: new Set(), head: headBox };
+      const texts = labelled ? this.compactLabels(g, v, m, arrows, events, o) : { texts: [], labels: 0, unlabelled: 0 };
+      this.summaryNotes = [];
+      this.noteTitles = [];
+      for (const t of texts.texts) this.drawText(v.palette, t);
+      this.chips = texts.texts;
+      this.drawBadges(v.palette, badges);
+      return { events: drawn, flights: flights.length, labels: texts.labels, unlabelled: texts.unlabelled, before: outside?.before.length ?? 0, after: outside?.after.length ?? 0 };
+    }
     // Labels claim space in order of importance (design review 9, H1): the notes at the broken ends of arrows that
     // leave or enter the window, the narrated step's arrow and the payment's messages in flight, the bands, the
     // violation, state chips and deadlines, then the other arrows.
@@ -2029,28 +2033,18 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const layout = (first: ReadonlySet<number>) => {
       const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states", memo, later: [], rowNotes: [], noted: new Set(), head: headBox };
       if (headBox !== null) o.placer.block(headBox);
-      // On a phone, the chip of the state change at the playhead goes with the first labels (design review 9, H6).
-      const pos = Math.floor(v.position);
-      const headFirst = mode === "near" && labelled && events.includes(pos);
-      const rest0 = headFirst ? events.filter((q) => q !== pos) : events;
-      const pass = (which: Placing["which"]) => (labelled ? this.placeEventTexts(g, v, m, rest0, { ...o, which }) : []);
+      const pass = (which: Placing["which"]) => (labelled ? this.placeEventTexts(g, v, m, events, { ...o, which }) : []);
       // The narrated step's arrow and the payment's messages in flight first (design review 9, H1), then a note for
       // every arrow cut by the window's edge: beside its broken end, else in the row under the lanes.
-      const headChip = headFirst ? this.placeEventTexts(g, v, m, [pos], { ...o, which: "states" }) : [];
-      const top = this.placeArrowLabels(g, v, arrows, o, (a) => priority.has(a.send), [], true);
+      const top = this.placeArrowLabels(g, v, arrows, o, (a) => priority.has(a.send), []);
       const notes = labelled ? arrows.filter((a) => a.pieces.length > 0).flatMap((a) => this.placeEndNotes(v, a, o)) : [];
       const bandTexts = labelled ? this.placeBandLabels(g, v, m, o.placer, avoid) : { texts: [], missed: [] };
-      const violation = [...headChip, ...pass("violation")];
-      // On a narrow plot the arrows nearest the playhead go before the state chips.
-      const pre = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && (mode === "near" || first.has(a.send)), top.texts);
-      const states = [...violation, ...(mode === "near" ? [] : pass("states"))];
+      const violation = pass("violation");
+      const pre = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && first.has(a.send), top.texts);
+      const states = [...violation, ...pass("states")];
       // Deadline labels sit on their timer's dot with few places to go, so they go before the other arrows.
-      const deadlines = mode === "near" ? [] : pass("timers");
-      const rest = this.placeArrowLabels(g, v, arrows, o, (a) => mode !== "near" && !priority.has(a.send) && !first.has(a.send), [...top.texts, ...pre.texts]);
-      if (mode === "near") {
-        states.push(...pass("states"));
-        deadlines.push(...pass("timers"));
-      }
+      const deadlines = pass("timers");
+      const rest = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && !first.has(a.send), [...top.texts, ...pre.texts]);
       for (const f of o.later) {
         const t = f();
         if (t !== null) states.push(t);
@@ -2066,7 +2060,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     let laid = layout(new Set());
     // With few arrows, those whose labels found no room clear of the others get their places before the chips,
     // a few times over, and the layout that leaves the fewest labels crowded or out wins.
-    if (mode !== "near" && arrows.length <= FEW_ARROWS) {
+    if (arrows.length <= FEW_ARROWS) {
       // A label on another arrow misleads more than a chip left to the "+N unlabelled" note.
       const cost = (l: typeof laid) => ARROW_COST * l.arrowTexts.crowded.length + l.missed.length;
       const first = new Set<number>();
@@ -2092,9 +2086,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     let named: typeof this.summaryNotes = [];
     let keptTitles: typeof this.noteTitles = [];
     const wanted = summaryClusters(missed).length;
-    // Three passes: the notes whole; the edge notes in their short forms; and the earlier events' as "← 8",
-    // so a phone's row keeps room for a "+N unlabelled" note in its one wording (design review 11, K5).
-    // A fourth places the break notes before the notes of cut arrows.
+    // Three passes: the notes whole; the edge notes in their short forms; and the earlier events' as "← 8", so the
+    // row keeps room for the notes of cut arrows (design review 11, K5). A fourth places the break notes before the
+    // notes of cut arrows.
     for (const level of [0, 1, 2, 3]) {
       const compact = level > 0;
       const tiny = level > 1;
@@ -2174,6 +2168,36 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   /**
+   * A phone's labels: the canvas is a compact overview beside the ordered step list, so it names the narrated story
+   * step alone, its arrow and the state chip of its state change, and draws the rest as shapes. No notes.
+   */
+  private compactLabels(g: Geometry, v: TimelineViewState, m: TimelineModel, arrows: readonly ArrowLabel[], events: readonly number[], o: Placing): { texts: PlacedText[]; labels: number; unlabelled: number } {
+    const step = v.selectedTxn === null ? null : (v.narrated ?? null);
+    if (step === null) return { texts: [], labels: 0, unlabelled: 0 };
+    if (o.head !== null) o.placer.block(o.head);
+    // Where no place clear of the other arrows and the axis breaks is left, the label goes over them on its pill: it
+    // is the one label.
+    const over: Placing = { ...o, avoid: { ...o.avoid, crossesArrow: () => false, lineCrosses: () => false, onLine: o.avoid.onViolation, onBreak: () => false }, memo: new Map(), later: [] };
+    const own = arrows.filter((a) => a.send === step || a.end === step);
+    let named = this.placeArrowLabels(g, v, own, o, () => true, []);
+    if (named.unlabelled > 0) named = this.placeArrowLabels(g, v, own, over, () => true, []);
+    const chip = narratedChip(m.decoder, v.paymentEvents ?? events, step);
+    const placeChip = (p: Placing): PlacedText[] => {
+      // The places off its dot are tested against this pass's obstacles, not kept from another scene or pass.
+      this.chipSpots = new Map();
+      const out = chip === null ? [] : this.placeEventTexts(g, v, m, [chip], { ...p, which: "states" });
+      for (const f of p.later) {
+        const t = f();
+        if (t !== null) out.push(t);
+      }
+      return out;
+    };
+    let chips = placeChip(o);
+    if (chip !== null && chips.length === 0) chips = placeChip(over);
+    return { texts: [...named.texts, ...chips], labels: named.labels, unlabelled: named.unlabelled };
+  }
+
+  /**
    * Labels the arrows that ask for one (see labelMode), nearest the playhead
    * first. Arrows with the same label close together share one label with a
    * count ("×3"), placed on the one nearest the playhead. Only the arrows
@@ -2188,14 +2212,12 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     o: Placing,
     only: (a: ArrowLabel) => boolean,
     prior: readonly PlacedText[],
-    everyMode = false,
   ): { texts: PlacedText[]; labels: number; unlabelled: number; crowded: number[] } {
     const pos = Math.floor(v.position);
     const dist = (a: ArrowLabel) => Math.min(Math.abs(a.send - pos), Math.abs(a.end - pos));
     // Only arrows with a part in view: a label beside nothing names nothing.
     const shown = arrows.filter((a) => a.pieces.length > 0);
     let wanted = o.mode === "chain" ? shown.filter((a) => a.onChain) : shown;
-    if (o.mode === "near" && !everyMode) wanted = wanted.sort((a, b) => dist(a) - dist(b) || a.send - b.send).slice(0, NEAR_ARROWS);
     wanted = collapseRepeats(wanted, (a) => this.visibleMid(a, g), dist).filter(only);
     // In a freeze-frame, the chain's arrows in causal order, not by distance from the violation: the bug's own message
     // before the later replies (design review 10, J5).
@@ -2342,13 +2364,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       }
       return null;
     };
-    // On a phone the row holds one note for the whole view, so it reads "+N unlabelled" and never a bare "+1" beside
-    // it (design review 9, finding 12).
-    const found = summaryClusters(missed);
-    let clusters =
-      this.width < NARROW && found.length > 1
-        ? [{ x: found.reduce((s, c) => s + c.x * c.n, 0) / found.reduce((s, c) => s + c.n, 0), n: found.reduce((s, c) => s + c.n, 0), names: found.flatMap((c) => c.names) }]
-        : found;
+    let clusters = summaryClusters(missed);
     let spots: ({ box: Box; text: string } | null)[] = [];
     for (;;) {
       spots = [];
@@ -2439,7 +2455,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         const w = this.textWidth(text, font) + 8;
         const x = past === null ? (right ? g.right - 2 - w : g.gutter + 2) : right ? head - 4 - w : head + 4;
         if (x < g.gutter + 2 || x + w > g.right - 2) continue;
-        // In the first row, else the next (a phone's row has two).
+        // In the row under the lanes.
         const box = placer.place(noteRows(g.bottom, this.height).map((ry) => ({ x, y: ry, w, h: LABEL_H })));
         if (box !== null) {
           out.push({ box, text, color: p.text, dim: false, seq, border: p.textDim, bold: false, size: CHIP_FONT });
@@ -2460,7 +2476,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     if (first !== undefined) {
       const n = `${String(before.length)} earlier`;
       const forms = [`← ${n} ${eventsWord(before.length)} from ${formatAxisPoint(m.timeOf(first), g.runEnd)}`, `← ${n} from ${formatAxisPoint(m.timeOf(first), g.runEnd)}`, `← ${n} ${eventsWord(before.length)}`, `← ${n}`];
-      note(tiny ? [`← ${String(before.length)}`] : compact ? forms.slice(3) : forms, false, before.at(-1) ?? 0);
+      note(tiny ? [`← ${String(before.length)}`] : compact ? forms.slice(3) : forms, false
+
+, before.at(-1) ?? 0);
 
     }
     return out;
@@ -2886,14 +2904,17 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private labelBlocked(a: ArrowLabel, avoid: Avoid): (b: Box) => boolean {
     // Along its own arrow's span (finding 8): a label that starts before its sender reads as the label of what
     // arrives there, so it starts no more than SPAN_SLACK_PX left of the arrow's start and before its end (design
-    // review 9, H2).
+    // review 9, H2). A phone's canvas labels one arrow alone, so there the label may end at the arrow's start, and
+    // cross an axis break: a short arrow by the plot's edge or a break keeps its label.
+    const phone = this.width < NARROW;
     const xs = a.pieces.flatMap((p) => [p.x0, p.x1]);
     const lo = Math.min(...xs) - SPAN_SLACK_PX;
     const hi = Math.max(...xs) + SPAN_SLACK_PX;
+    const early = phone ? (b: Box) => b.x + b.w < lo : (b: Box) => b.x < lo;
     // In the axis segment where the arrow starts, or comes into view, never across a break (design review 9, H3): a
-    // label in the next segment reads as a message of another time. On a phone too.
-    const seg = this.segmentAt(a.x0);
-    return (b: Box) => b.x < lo || b.x > hi || b.x < seg.from || b.x + b.w > seg.to || avoid.onLine(b) || avoid.crossesArrow(b, a.send) || avoid.foreignBand(b, a.pieces);
+    // label in the next segment reads as a message of another time.
+    const seg = phone ? { from: gutterFor(this.width), to: this.width - RIGHT_PAD } : this.segmentAt(a.x0);
+    return (b: Box) => early(b) || b.x > hi || b.x < seg.from || b.x + b.w > seg.to || avoid.onLine(b) || avoid.crossesArrow(b, a.send) || avoid.foreignBand(b, a.pieces);
   }
 
   /** The stretch of the plot between the axis breaks of the last frame that holds canvas x: from and to in canvas x. */
@@ -2929,8 +2950,9 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const out: Spot[] = [];
     const dx = a.x1 - a.x0;
     const blocked = this.labelBlocked(a, avoid);
-    // A place that starts left of the arrow's start is moved right to start there (labelBlocked).
-    const start = Math.min(...a.pieces.map((p) => p.x0)) - SPAN_SLACK_PX + 1;
+    // A place that starts left of the arrow's start is moved right to start there (labelBlocked), but on a phone.
+    const start = this.width < NARROW ? -Infinity : Math.min(...a.pieces.map((p) => p.x0)) - SPAN_SLACK_PX + 1;
+
     const add = (box: Box, text: string) => {
       // Never on a lane the message does not touch.
       const b = box.x < start ? { ...box, x: start } : box;
@@ -3075,9 +3097,6 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const font = `600 ${String(CHIP_FONT)}px ${p.font}`;
     const pos = Math.floor(v.position);
     const order = events.filter((s) => this.wantsText(v, m, s, o)).sort((a, b) => rank(d.kind(a)) - rank(d.kind(b)) || Math.abs(a - pos) - Math.abs(b - pos) || a - b);
-    // On a narrow plot, as with the arrows, only the labels of the events nearest the playhead are owed: the others
-    // are placed where there is room, and one without room is not counted in a "+N unlabelled" note.
-    const owed = o.mode === "near" ? new Set(order.filter((q) => d.kind(q) !== EventKind.EvViolation).slice(0, NEAR_TEXTS)) : null;
     /** Chips placed, by lane: their event's time and seq, and their box, to keep their order in time. */
     const placed: { lane: number; t: number; seq: number; box: Box }[] = [];
     const inOrder = (lane: number, t: number, seq: number, b: Box) =>
@@ -3152,7 +3171,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const blocked = chip ? (b: Box) => o.avoid.onBreak(b) || o.avoid.crossesArrow(b, undefined, at) : (b: Box) => o.avoid.onLine(b) || o.avoid.crossesArrow(b, undefined, at);
       const box = o.placer.placeClear(candidates, blocked);
       const miss = () => {
-        if (owed === null || kind !== EventKind.EvTimer || owed.has(s)) o.missed.push({ x, name: text });
+        o.missed.push({ x, name: text });
       };
       const dim = this.alpha(v, s) < 1;
       if (box === null && chip) {
@@ -3750,6 +3769,17 @@ function collapseRepeats(arrows: readonly ArrowLabel[], mid: (a: ArrowLabel) => 
     flush();
   }
   return out;
+}
+
+/**
+ * The state change a narrated story step makes: its own event when it is one, else the payment's next event when
+ * that is a state change at the same node (a delivery and the state it moves its receiver to). Null without one.
+ */
+export function narratedChip(d: TimelineModel["decoder"], events: readonly number[], step: number): number | null {
+  if (d.kind(step) === EventKind.EvTransition) return step;
+  const next = events[events.indexOf(step) + 1];
+  if (!events.includes(step) || next === undefined) return null;
+  return d.kind(next) === EventKind.EvTransition && d.node(next) === d.node(step) ? next : null;
 }
 
 function eventsWord(n: number): string {

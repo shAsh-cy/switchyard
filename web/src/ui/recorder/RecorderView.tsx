@@ -52,6 +52,11 @@ const LEGEND_LINE = 20;
 const LEGEND_OPEN = 4 * LEGEND_LINE;
 const LEGEND_OPEN_QUERY = "(min-width: 1024px) and (min-height: 860px)";
 const BELOW_TIMELINE = 216;
+/**
+ * A phone's timeline: a compact overview of the payment beside its ordered step list, which is the primary view there
+ * (the canvas labels the narrated step alone). CANVAS_SIZES holds the canvas it gives.
+ */
+const PHONE_HEIGHT = 280;
 /** A phone's timeline is the screen less the page's and the card's padding. */
 const PHONE_INSET = 50;
 /**
@@ -406,7 +411,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   // scrubber, transport, and caption, and the legend's room, under it.
   const below = BELOW_TIMELINE + (legendOpens ? LEGEND_OPEN : LEGEND_LINE);
 
-  const height = narrow ? 320 : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
+  const height = narrow ? PHONE_HEIGHT : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
 
   return (
     <>
