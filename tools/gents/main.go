@@ -27,7 +27,7 @@ import (
 type source struct {
 	path string
 	// optional skips the package while it does not exist yet, so that the
-	// generator keeps working while another workstream creates it.
+	// generator keeps working in a tree that does not have it.
 	optional bool
 	// groupsOnly skips the exported constants and name tables and emits only
 	// the groups, for packages of which the web needs a few values.

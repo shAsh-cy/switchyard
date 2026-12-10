@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Targets of iteration 1 (docs/STATUS.md).
+// Server targets (docs/STATUS.md).
 const (
 	// targetTerminalToResponse bounds the p50, at concurrency 1, of the
 	// time from the switch's terminal commit to the HTTP response.

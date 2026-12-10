@@ -31,7 +31,7 @@ func (SystemTime) AfterFunc(d time.Duration, f func()) { time.AfterFunc(d, f) }
 // wall clock (an NTP step, a virtual machine resynchronising after the
 // host slept) never moves the times the process reports. A payment whose
 // credit deadline fired 2 s after its reserve reads 2 s apart, not the
-// size of a clock step between them (design review 11, finding 1).
+// size of a clock step between them.
 type SteadyTime struct {
 	base  time.Time
 	since func(time.Time) time.Duration

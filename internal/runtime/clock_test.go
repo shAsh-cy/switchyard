@@ -7,8 +7,8 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
-// TestSteadyTimeIgnoresWallClockJumps replays the credit_result_lost payment
-// of design review 11: the reserve 0.3 ms after creation, then the credit
+// TestSteadyTimeIgnoresWallClockJumps replays a credit_result_lost payment
+// once seen in the sandbox: the reserve 0.3 ms after creation, then the credit
 // deadline 2 s later, while the system's wall clock stepped forward by
 // 3 h 57 min in between (a virtual machine resynchronising its clock). The
 // transitions read their monotonic distances, not the step.
