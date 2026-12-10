@@ -84,7 +84,7 @@ curl -fsS "${base}/healthz" >/dev/null || fail "/healthz failed after /readyz su
 work="$(mktemp -d "${TMPDIR:-/tmp}/swsmoke.XXXXXX")"
 trap 'case "${work}" in */swsmoke.*) rm -rf -- "${work}" ;; esac' EXIT
 
-curl -fsS --fail-with-body -X POST "${base}/v1/sandboxes" -o "${work}/sandbox.json" ||
+curl -sS --fail-with-body -X POST "${base}/v1/sandboxes" -o "${work}/sandbox.json" ||
   fail "POST /v1/sandboxes failed: $(cat "${work}/sandbox.json" 2>/dev/null)"
 # The API key goes into a curl header file, so it never appears in a
 # command line or in the log.
@@ -102,7 +102,7 @@ pay() {
   local body out="${work}/${name}.json"
   body="$(jq -nc --arg payer "${payer}" --arg payee "${payee}" --argjson amount "${amt}" --arg s "${scenario}" \
     '{payer: $payer, payee: $payee, amount: $amount} + (if $s == "" then {} else {scenario: $s} end)')"
-  curl -fsS --fail-with-body -X POST "${base}/v1/payments?wait=${wait_secs}" \
+  curl -sS --fail-with-body -X POST "${base}/v1/payments?wait=${wait_secs}" \
     -H @"${work}/auth" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: smoke-${name}-$$" -d "${body}" -o "${out}" ||
     fail "${name}: POST /v1/payments failed: $(cat "${out}" 2>/dev/null)"
@@ -111,7 +111,7 @@ pay() {
   status="$(jq -r '.status' "${out}")"
   for _ in $(seq "${wait_rounds}"); do
     [[ "${status}" == "PENDING" ]] || break
-    curl -fsS --fail-with-body "${base}/v1/payments/${id}?wait=${wait_secs}" -H @"${work}/auth" -o "${out}" ||
+    curl -sS --fail-with-body "${base}/v1/payments/${id}?wait=${wait_secs}" -H @"${work}/auth" -o "${out}" ||
       fail "${name}: GET /v1/payments/${id} failed: $(cat "${out}" 2>/dev/null)"
     status="$(jq -r '.status' "${out}")"
   done
