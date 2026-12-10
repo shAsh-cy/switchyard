@@ -130,6 +130,21 @@
     color: var(--accent);
     text-decoration-style: solid;
   }
+  /* A whole row of a list as one target: the row's own layout, no underline. */
+  .ui-text-btn[data-variant="row"] {
+    display: flex;
+    width: 100%;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--r-sm);
+    text-align: left;
+    text-decoration: none;
+  }
+  .ui-text-btn[data-variant="row"]:hover {
+    color: inherit;
+    background: var(--surface-2);
+  }
+
   .ui-text-btn:disabled {
     color: var(--text-muted);
     cursor: not-allowed;

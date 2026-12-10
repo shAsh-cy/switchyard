@@ -42,15 +42,15 @@ const LaggingInspector = memo(Inspector);
 const LaggingEventTable = memo(EventTable);
 const LaggingNarration = memo(NarrationList);
 const LEGEND_ID = "timeline-legend";
-/** Height of the one-line legend key, and of the rest of the timeline card under the timeline without it. */
-const LEGEND_LINE = 20;
+/** The id of the payment's ordered step list. */
+const STEPS_ID = "story-steps";
 /**
- * Room kept under the timeline for the full legend where it opens by default: four lines, the most it takes at
- * 1440 px. The timeline's height does not follow the legend's, so it is one of the sizes the layout tests draw
- * whatever the story, the mode, or the legend's state (design review 10).
+ * Height of the legend's line under the timeline, and of the rest of the timeline card under the timeline without
+ * it. The legend opens on request only, and the timeline's height does not follow it, so it is one of the sizes the
+ * layout tests draw whatever the story, the mode, or the legend's state (design review 10).
  */
-const LEGEND_OPEN = 4 * LEGEND_LINE;
-const LEGEND_OPEN_QUERY = "(min-width: 1024px) and (min-height: 860px)";
+const LEGEND_LINE = 20;
+
 const BELOW_TIMELINE = 216;
 /**
  * A phone's timeline: a compact overview of the payment beside its ordered step list, which is the primary view there
@@ -237,8 +237,13 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
   const allTraffic = useStore(allTrafficStore);
-  const [legendOpens] = useState(() => window.matchMedia(LEGEND_OPEN_QUERY).matches);
-  const [legend, setLegend] = useState(legendOpens);
+  const [legend, setLegend] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const stepsRef = useRef<HTMLElement>(null);
+  // The step list opened from the caption takes the focus, so a keyboard reaches its steps next.
+  useEffect(() => {
+    if (stepsOpen) stepsRef.current?.focus();
+  }, [stepsOpen]);
   // All traffic adds a lane for every bank the payment does not touch, so other payments show in full.
   const lanes = useMemo(
     () => (allTraffic ? run.model.lanesWithOthers(cursor.selectedTxn) : run.model.lanesFor(cursor.selectedTxn)),
@@ -409,12 +414,30 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption, and the legend's room, under it.
-  const below = BELOW_TIMELINE + (legendOpens ? LEGEND_OPEN : LEGEND_LINE);
+  const below = BELOW_TIMELINE + LEGEND_LINE;
 
   const height = narrow ? PHONE_HEIGHT : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
+  // The payment's ordered step list: each step moves the playhead to its event, the current one highlighted.
+  const storyCard = (
+    <Card className="flex min-h-0 flex-1 flex-col gap-2">
+      <h2 className="text-sm font-semibold">
+        {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
+        {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
+      </h2>
+      {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
+      <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />
+    </Card>
+  );
 
   return (
     <>
+      {/* On a phone the ordered step list is the primary view of the payment, directly under the story strip; the
+          timeline under it is a compact overview that labels the narrated step alone. */}
+      {narrow && (
+        <section id={STEPS_ID} aria-label="Steps of the payment" className="flex flex-col" data-testid="story-steps">
+          {storyCard}
+        </section>
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
         <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
           {narrow && frozen !== null && (
@@ -455,10 +478,24 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             onPick={goTo}
           />
           </div>
-          {/* On a phone the caption and then the transport sit directly under the timeline, so
-              the picture, the words describing it, and its controls fit on the first screen
-              (design review 8, finding 16: under the transport the caption fell under the tab bar). */}
-          {narrow && <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} seq={cursor.seq} small />}
+          {/* The caption of the step at the playhead sits directly under the timeline, with the step counter, the
+              buttons that step through the story, and (beside the timeline) the button that opens every step. */}
+          <CaptionBar
+            captions={captions}
+            current={current}
+            onStep={stepCaption}
+            txn={txn}
+            seq={cursor.seq}
+            small={narrow}
+            onAllSteps={narrow ? undefined : () => { setStepsOpen(!stepsOpen); }}
+            allStepsOpen={stepsOpen}
+            allStepsId={STEPS_ID}
+          />
+          {!narrow && stepsOpen && (
+            <section id={STEPS_ID} ref={stepsRef} tabIndex={-1} aria-label="Steps of the payment" className="flex max-h-72 flex-col rounded-sm border border-border p-1 focus-visible:outline-2 focus-visible:outline-accent" data-testid="story-steps">
+              <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} />
+            </section>
+          )}
           {!narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
           <Transport
             run={run}
@@ -475,17 +512,13 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
           />
           {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
 
-          <div className="flex items-start gap-2">
-            {!narrow && (
-              <div className="min-w-0 flex-1">
-                <CaptionBar captions={captions} current={current} onStep={stepCaption} txn={txn} seq={cursor.seq} />
-              </div>
-            )}
+          {/* The legend is a disclosure, closed at first; while it is closed a one-line key beside its button names
+              the glyphs met first. */}
+          <div className="flex items-center gap-3">
             <Button
               size="sm"
               variant="ghost"
               icon={legend ? "chevron-up" : "chevron-down"}
-              className="mt-2"
               aria-expanded={legend}
               aria-controls={LEGEND_ID}
               onClick={() => { setLegend(!legend); }}
@@ -493,12 +526,15 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               {/* One label whether the one-line key shows or not (design review 9, finding 14). */}
               Legend
             </Button>
+            {!legend && !narrow && (
+              <div className="min-w-0 flex-1">
+                <Legend compact present={legendView?.keys} />
+              </div>
+            )}
           </div>
-          {/* While the full legend is closed, a one-line key names the glyphs met first. */}
-          <div>
-            {legend ? <Legend id={LEGEND_ID} present={legendView?.keys} faint={legendView?.faint} /> : !narrow && <Legend compact present={legendView?.keys} />}
-          </div>
+          {legend && <Legend id={LEGEND_ID} present={legendView?.keys} faint={legendView?.faint} />}
         </Card>
+        {(wide || violationCard !== null || !narrow) && (
         <aside className="min-w-0 xl:relative" aria-label={frozen !== null ? (wide ? "Violation and inspector" : "Violation") : wide ? "Inspector" : "Story of the payment"}>
           {/* On a phone the column flows at its full height in the page: no box scrolls inside the scrolling page. */}
           <div className={`flex flex-col xl:absolute xl:inset-0 xl:max-h-none ${narrow ? "" : "max-h-[28rem]"}`}>
@@ -510,19 +546,11 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
                 <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
               </div>
             ) : (
-              violationCard ?? (
-              <Card className="flex min-h-0 flex-1 flex-col gap-2">
-                <h2 className="text-sm font-semibold">
-                  {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
-                  {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
-                </h2>
-                {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
-                <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />
-              </Card>
-              )
+              (violationCard ?? (narrow ? null : storyCard))
             )}
           </div>
         </aside>
+        )}
       </div>
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
         {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} />}

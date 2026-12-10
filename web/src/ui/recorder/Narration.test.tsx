@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Caption } from "../../engine/narration/narrate.ts";
 import { Legend } from "./Legend.tsx";
-import { CaptionBar } from "./Narration.tsx";
+import { CaptionBar, NarrationList } from "./Narration.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,12 +44,47 @@ describe("CaptionBar", () => {
     expect(el.textContent).toContain("INITIATED");
   });
 
-  it("shows the last step muted between two steps, with no counter and no event number (design review 9, H7)", () => {
+  it("shows the last step muted between two steps, with no event number (design review 9, H7)", () => {
     const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
     expect(lagging(el)).toBe(true);
     expect(el.querySelector("[data-lagging='true']")?.className).toContain("text-muted");
-    // The position is in the readout only: no "event 7", no "playhead at 8", no "1 / 2".
-    expect(el.textContent).not.toMatch(/event \d|playhead|\d+ \/ \d+|step \d+ of/);
+    // The caption names no event and no playhead: no "event 7", no "playhead at 8", no "1 / 2".
+    expect(el.querySelector("[data-testid='caption']")?.textContent).not.toMatch(/event \d|playhead|\d+ \/ \d+|step \d+ of/);
+  });
+
+  it("counts the steps beside the caption in the position readout's numbering, in body type", () => {
+    const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={8} />);
+    expect(el.querySelector("[data-testid='caption-counter']")?.textContent).toBe("step 1 of 2");
+    expect(el.querySelector("[data-testid='caption']")?.className).toContain("text-base");
+    const before = render(<CaptionBar captions={captions} current={-1} onStep={() => undefined} txn={1n} seq={3} />);
+    expect(before.querySelector("[data-testid='caption-counter']")?.textContent).toBe("before step 1 of 2");
+  });
+
+  it("opens the ordered step list from the caption", () => {
+    let opened = 0;
+    const el = render(<CaptionBar captions={captions} current={0} onStep={() => undefined} txn={1n} seq={7} onAllSteps={() => { opened++; }} allStepsId="steps" />);
+    const button = el.querySelector<HTMLButtonElement>("[data-testid='all-steps']");
+    expect(button?.textContent).toContain("All steps");
+    expect(button?.getAttribute("aria-controls")).toBe("steps");
+    expect(button?.getAttribute("aria-expanded")).toBe("false");
+    act(() => {
+      button?.click();
+    });
+    expect(opened).toBe(1);
+  });
+});
+
+describe("NarrationList", () => {
+  it("highlights the current step and moves the playhead to a step tapped anywhere on it", () => {
+    const picked: number[] = [];
+    const el = render(<NarrationList captions={captions} current={0} onStep={(i) => { picked.push(i); }} flow />);
+    expect(el.querySelector("[aria-current='step']")?.textContent).toContain("Pay");
+    const second = el.querySelector<HTMLButtonElement>("[data-testid='narration-step-2']");
+    expect(second?.textContent).toContain("INITIATED");
+    act(() => {
+      second?.click();
+    });
+    expect(picked).toEqual([1]);
   });
 });
 
