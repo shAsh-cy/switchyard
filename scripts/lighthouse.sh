@@ -78,10 +78,24 @@ wait_for "http://127.0.0.1:${CDP_PORT}/json/version"
 
 # Scores vary from run to run; the budget applies to the median run.
 runs=()
+# A run that ends in a Lighthouse runtime error (for example NO_NAVSTART,
+# "Something went wrong with recording the trace", seen on GitHub's hosted
+# runners) produced no scores, so it is run again, at most ATTEMPTS times.
+# The budget below still applies to every scored run.
+ATTEMPTS=3
 for n in $(seq "${RUNS}"); do
-  npx --no-install lighthouse "${url}" --port="${CDP_PORT}" \
-    --config-path=lighthouse/config.json \
-    --output=json --output-path="${profile}/run-${n}.json" --quiet
+  for attempt in $(seq "${ATTEMPTS}"); do
+    if npx --no-install lighthouse "${url}" --port="${CDP_PORT}" \
+      --config-path=lighthouse/config.json \
+      --output=json --output-path="${profile}/run-${n}.json" --quiet; then
+      break
+    fi
+    if (( attempt == ATTEMPTS )); then
+      echo "lighthouse: run ${n} failed ${ATTEMPTS} times" >&2
+      exit 1
+    fi
+    echo "lighthouse: run ${n} attempt ${attempt} failed; running it again" >&2
+  done
   runs+=("${profile}/run-${n}.json")
 done
 
