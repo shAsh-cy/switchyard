@@ -100,6 +100,7 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   await page.keyboard.press("Enter");
   await expect(guide.getByTestId("chip-key")).toBeVisible();
   await expect(guide.locator("[data-example='true']")).toHaveCount(4);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "bugs", "guide");
   await guide.getByTestId("table-guide-toggle").click();
   await expect(guide.getByTestId("chip-key")).toBeHidden();
@@ -246,5 +247,6 @@ test("the unconfigured sandbox explains how to run the server", async ({ page })
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "sandbox", "unconfigured");
 });
