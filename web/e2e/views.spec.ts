@@ -93,6 +93,17 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   await expect(rows).toHaveCount(table.mutations.length);
   await captureAll(page, "bugs", "list");
 
+  // How to read the table is collapsed: no key chip shows until it is opened, by keyboard too.
+  const guide = page.getByTestId("table-guide");
+  await expect(guide.getByTestId("chip-key")).toBeHidden();
+  await guide.getByTestId("table-guide-toggle").focus();
+  await page.keyboard.press("Enter");
+  await expect(guide.getByTestId("chip-key")).toBeVisible();
+  await expect(guide.locator("[data-example='true']")).toHaveCount(4);
+  await captureAll(page, "bugs", "guide");
+  await guide.getByTestId("table-guide-toggle").click();
+  await expect(guide.getByTestId("chip-key")).toBeHidden();
+
   // Never "0 ms".
   await expect(page.locator("main")).not.toContainText(/(^|[^\d.])0 ms/);
   const instant = table.mutations.find((m) => m.median_ms === 0);

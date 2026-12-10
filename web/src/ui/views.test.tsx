@@ -184,18 +184,22 @@ describe("views", () => {
     expect(rows()).toBe(mutationTable.mutations.filter((m) => m.expected.includes("I10") || (m.fired.I10 ?? 0) > 0).length);
   });
 
-  it("bug gallery folds its chip key on a phone behind a button, with example counts (design review 11, findings 21, 24)", () => {
+  it("bug gallery keeps how to read the table behind a collapsed disclosure, with chips framed as examples", () => {
     const el = render(<BugGallery />);
-    const toggle = el.querySelector<HTMLButtonElement>("[data-testid='chip-key-toggle']");
-    const key = el.querySelector("#chip-key");
-    expect(key?.className).toContain("max-sm:hidden");
+    const guide = el.querySelector<HTMLDetailsElement>("details[data-testid='table-guide']");
+    if (guide === null) throw new Error("no table guide");
+    expect(guide.open).toBe(false);
+    expect(guide.querySelector("summary")?.textContent).toBe("How to read this table");
+    const terms = [...guide.querySelectorAll("dt")].map((d) => d.textContent);
+    expect(terms).toEqual(["Bug", "Detected", "Invariants fired", "Median seeds", "Median time"]);
+    const key = guide.querySelector("[data-testid='chip-key']");
     expect(key?.textContent).toContain(`I8 ×${String(mutationTable.searches)}`);
     expect(key?.textContent).toContain(`fired first in ${String(mutationTable.searches)} of ${String(mutationTable.searches)} searches`);
-    act(() => {
-      toggle?.click();
-    });
-    expect(toggle?.getAttribute("aria-expanded")).toBe("true");
-    expect(el.querySelector("#chip-key")?.className).not.toContain("max-sm:hidden");
+    // Every chip in the key sits in an example frame, never bare like a row's result.
+    const chips = [...(key?.querySelectorAll(".ui-chip") ?? [])];
+    expect(chips.length).toBe(4);
+    for (const c of chips) expect(c.closest("[data-example='true']"), c.textContent).not.toBeNull();
+    expect(el.querySelectorAll("[data-testid='chip-key']")).toHaveLength(1);
   });
 
   it("bug gallery shows a coloured diff on request", () => {
