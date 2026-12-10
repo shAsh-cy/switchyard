@@ -58,7 +58,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/swdev.XXXXXX")"
 # killing the group also stops the children npm and Vite start.
 set -m
 pids=()
-# shellcheck disable=SC2329 # invoked by the EXIT trap
+# shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap (SC2317 in shellcheck before 0.10)
 cleanup() {
   trap - EXIT INT TERM
   for pid in "${pids[@]}"; do
