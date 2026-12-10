@@ -1,15 +1,23 @@
-# Local PostgreSQL for development and tests (scripts/with-postgres.sh uses
-# this service when Docker is available). Not a production deployment.
+# Local PostgreSQL for development and tests, and, under the "server"
+# profile, the sandbox server image built from deploy/Dockerfile.
+# Not a production deployment.
 #
-# The password comes from SWITCHYARD_POSTGRES_PASSWORD. The default,
-# "switchyard", is for a local throwaway database only: the port is bound to
-# 127.0.0.1 and must never be exposed or reused elsewhere.
+#   docker compose up -d                                  PostgreSQL only
+#   docker compose --profile server up -d --build         plus the server on 127.0.0.1:8080
+#
+# scripts/docker-smoke.sh runs the second form and checks it end to end.
+#
+# The PostgreSQL password comes from SWITCHYARD_POSTGRES_PASSWORD. The
+# default, "switchyard", is for a local throwaway database only: the port is
+# bound to 127.0.0.1 and must never be exposed or reused elsewhere.
 name: switchyard
 
 services:
   postgres:
-    # Same minor version as the local binaries in docs/STATUS.md.
-    image: postgres:16.15
+    # Same minor version as the local binaries in docs/STATUS.md. Pinned by
+    # multi-platform index digest, looked up on 2026-12-10 with the registry
+    # API as in scripts/with-postgres.sh.
+    image: postgres:16.15@sha256:f9a7b9ebf6f56201f949db745e47bc423c0f0f8294bafe991cc10bf74b029657
     environment:
       POSTGRES_DB: switchyard
       POSTGRES_USER: switchyard
@@ -24,6 +32,31 @@ services:
       timeout: 5s
       retries: 30
       start_period: 5s
+
+  server:
+    profiles: [server]
+    build:
+      # The context is the repository root; BuildKit then reads
+      # deploy/Dockerfile.dockerignore, which sits next to the Dockerfile.
+      context: .
+      dockerfile: deploy/Dockerfile
+    image: switchyard-server:local
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SWITCHYARD_DATABASE_URL: postgres://switchyard:${SWITCHYARD_POSTGRES_PASSWORD:-switchyard}@postgres:5432/switchyard?sslmode=disable
+      # Required; the server refuses to start without them and names the
+      # missing one. Generate each with: openssl rand -hex 32
+      SWITCHYARD_KEY_PEPPER: ${SWITCHYARD_KEY_PEPPER:-}
+      SWITCHYARD_LINK_KEY: ${SWITCHYARD_LINK_KEY:-}
+      SWITCHYARD_WEB_ORIGIN: ${SWITCHYARD_WEB_ORIGIN:-http://localhost:5173}
+    ports:
+      - "127.0.0.1:8080:8080"
+    # The image writes nothing to disk (deploy/Dockerfile).
+    read_only: true
+    # The image is distroless (no shell, no curl), so there is no container
+    # health check; poll http://127.0.0.1:8080/readyz from the host instead.
 
 volumes:
   pgdata:

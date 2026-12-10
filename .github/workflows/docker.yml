@@ -1,0 +1,43 @@
+name: docker
+
+# Builds the server image (deploy/Dockerfile), starts it with PostgreSQL
+# through compose.yaml, makes one payment per scenario, and runs the journal
+# audit inside the container. The steps are in scripts/docker-smoke.sh.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: docker smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tool versions
+        run: |
+          docker version --format 'docker {{.Server.Version}}'
+          docker compose version
+          jq --version
+          curl --version | head -n 1
+      - name: smoke test
+        # Generates throwaway secrets for this run; the script never prints
+        # them.
+        run: ./scripts/docker-smoke.sh
+      - name: container logs
+        if: always()
+        run: docker compose --profile server logs --no-color --timestamps
+      - name: stop
+        if: always()
+        run: docker compose --profile server down -v
