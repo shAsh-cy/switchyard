@@ -1411,6 +1411,18 @@ describe("the caught bug's freeze-frame", () => {
     return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain, focus: vseq, narrated: narratedAt(l.steps, vseq) }) };
   };
 
+  // The card's steps cite only what the frozen diagram draws: bank2 came back from its outage before the first step,
+  // so the diagram has no outage on it and the card's CancelReply step no longer says "back after its outage" (the
+  // payment's story outside the freeze-frame, which draws the outage, still does).
+  it.each(SIZES)("names an outage in its steps only where it draws one, at $name px", (size) => {
+    const { r } = frozen(size);
+    const cancel = steps.find((x) => l.d.kind(x.seq) === EventKind.EvSend && msgName(l.d.msg(x.seq)) === "CancelReply");
+    expect(cancel?.text).toBe("bank2 answers CANCELLED (CancelReply).");
+    expect(narrate(l.d, l.index, s.focusTxn).find((c) => c.seq === cancel?.seq)?.text).toContain("back after its outage");
+    if (steps.some((x) => x.text.includes("outage"))) expect(r.downBands.length).toBeGreaterThan(0);
+    if (r.downBands.length === 0) for (const x of steps) expect(x.text).not.toContain("outage");
+  });
+
   it("joins every step to the next by highlighted links", () => {
     for (const q of seqs) expect(chain.has(q)).toBe(true);
     // Every message whose delivery is on the chain was sent on it too, so the chain has no gaps.

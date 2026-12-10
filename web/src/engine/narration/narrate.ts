@@ -26,6 +26,9 @@ import type { TraceDecoder } from "../trace/decoder.ts";
 /** How a caption reads: plain progress, a fault, an outcome, or the violation. */
 export type CaptionTone = "info" | "fault" | "outcome" | "violation";
 
+/** The clause a caption adds after a node that resumes the payment after its restart: "bank2, back after its outage, sends". */
+export const AFTER_OUTAGE = ", back after its outage,";
+
 export interface Caption {
   /** The event the caption describes; stepping to it moves the playhead there. */
   readonly seq: number;
@@ -267,7 +270,7 @@ class Narrator {
       const e = events[i] ?? s;
       if (d.kind(e) === EventKind.EvSend && d.node(e) === from) return c;
     }
-    return { ...c, text: `${lead}, back after its outage,${c.text.slice(lead.length)}` };
+    return { ...c, text: `${lead}${AFTER_OUTAGE}${c.text.slice(lead.length)}` };
   }
 
   private send(s: number): Caption {
@@ -279,7 +282,7 @@ class Narrator {
     if (isReply(msg)) return { seq: s, text: this.reply(s), tone: "info" };
     const n = this.attempt(s);
     if (n > 1) {
-      const lead = this.afterRestart(s) ? `${actor(from)}, back after its outage, sends` : `${actor(from)} sends`;
+      const lead = this.afterRestart(s) ? `${actor(from)}${AFTER_OUTAGE} sends` : `${actor(from)} sends`;
       return { seq: s, text: `${lead} the ${name} to ${object(to)} for the ${ordinal(n)} time.`, tone: "fault" };
     }
     const amount = this.f === null ? "" : inr(this.f.amount);
