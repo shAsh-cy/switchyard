@@ -5,8 +5,8 @@ import { meterFraction, withMinus } from "./ledgerDisplay.ts";
 
 /**
  * Money a payment in flight holds outside customer accounts: a neutral
- * hatched fill with its own key, since it is expected and not an imbalance
- * (design review 8, finding 9). Only an actual imbalance fills the meter red.
+ * hatched fill with its own key, since it is expected and not an imbalance.
+ * Only an actual imbalance fills the meter red.
  */
 const FLIGHT_FILL = "repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 5px)";
 
@@ -15,7 +15,7 @@ export interface ConservationMeterProps {
   readonly selectedTxn: bigint | null;
   /**
    * One row with its name and no scale, for the freeze-frame card's header,
-   * so the imbalance is on screen beside the steps (design review 8, G4).
+   * so the imbalance is on screen beside the steps.
    */
   readonly compact?: boolean;
 }

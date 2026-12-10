@@ -20,7 +20,7 @@ export interface LedgerTabProps {
 }
 
 // Money a payment in flight holds is balanced, not an imbalance: one status for both, "Balanced", and the count
-// of payments still in flight beside it (design review 7, finding 13).
+// of payments still in flight beside it.
 const meterText: Record<string, [Tone, string]> = {
   balanced: ["ok", "Balanced"],
   "in-flight": ["ok", "Balanced"],
@@ -60,7 +60,7 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
         // The Role column needs about 390 px with the 16 px padding kept on the right; in a narrower panel (beside
         // the timeline, on a phone) the payer's and the payee's roles follow their accounts on one line, and the
         // other rows' labels say their role, so each row is one line and a capped panel shows the payer, the payee,
-        // and the other accounts' button (design review 10, J8; review 11, K6).
+        // and the other accounts' button.
         <div className="@container">
           <table className="num w-full text-sm" data-testid="payment-ledger">
             <caption className="mb-1 text-left font-sans text-sm font-semibold">
@@ -151,7 +151,7 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
       <dl className="num mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
         <dt className="text-muted">Initial total</dt>
         <dd className="text-right">{formatPaise(s.initial)}</dd>
-        {/* Short enough for one line beside a payment-sized change (design review 7, finding 21). */}
+        {/* Short enough for one line beside a payment-sized change. */}
         <dt className="text-muted">{DRIFT_LINE}</dt>
         <dd className="text-right" style={{ color: bad && s.customerDrift !== 0n ? "var(--violation)" : undefined }}>{withMinus(formatDelta(s.customerDrift))}</dd>
         <dt className="text-muted">{GAP_LINE}</dt>

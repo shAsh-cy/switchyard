@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { afterText, eventName, eventText, flowWindow, narratedAt, numbering, positionText, stepAt } from "./position.ts";
 
 describe("positionText", () => {
-  it("reads the story step and the event at the playhead (design review 10, J4)", () => {
+  it("reads the story step and the event at the playhead", () => {
     expect(positionText(78, 273, { index: 59, count: 74 })).toBe("step 60 of 74, event 78");
   });
 
@@ -16,7 +16,7 @@ describe("positionText", () => {
   });
 });
 
-describe("one numbering for the readout, the inspector, and the freeze card (design review 10, J4)", () => {
+describe("one numbering for the readout, the inspector, and the freeze card", () => {
   const step = { index: 59, count: 74 };
 
   it("names the same step and event in each", () => {

@@ -63,7 +63,7 @@ export default defineConfig({
     permissions: ["clipboard-read", "clipboard-write"],
   },
   projects: [
-    { name: "chromium", testIgnore: /sandbox\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
+    { name: "chromium", testIgnore: /(sandbox|live)\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },
     {
       name: "sandbox",
       testMatch: /sandbox\.spec\.ts/,

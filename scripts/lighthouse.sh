@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Runs Lighthouse (pinned in web/package.json) on the production build,
 # served by `vite preview` with the deployed headers (web/vite.config.ts),
-# in Playwright's Chromium. Only localhost is contacted.
+# in Playwright's Chromium. Only localhost is contacted unless LH_URL is set.
 #
 # Runs Lighthouse LH_RUNS times (default 5), writes the median run by
 # performance score to web/lighthouse/report.json (committed), and fails
 # when a category score of that run is below its budget:
 #   LH_MIN_PERFORMANCE     default 95
 #   LH_MIN_ACCESSIBILITY   default 95
+# LH_URL=https://... runs it against a deployed site instead of a local
+# build, and LH_REPORT sets where the median run is written (default
+# web/lighthouse/report.json).
 # Settings: web/lighthouse/config.json (Lighthouse defaults: mobile form
 # factor, simulated throttling). Build the WASM module first (make
 # lighthouse does), as the deployed build includes it.
@@ -20,17 +23,18 @@ PORT="${LH_PORT:-4174}"
 CDP_PORT="${LH_CDP_PORT:-9334}"
 # Lighthouse runs; the median by performance score is kept.
 RUNS="${LH_RUNS:-5}"
-url="http://localhost:${PORT}/"
-report="lighthouse/report.json"
+url="${LH_URL:-http://localhost:${PORT}/}"
+report="${LH_REPORT:-lighthouse/report.json}"
 # How long to wait for the preview server and Chromium.
 READY_SECS=60
 
-if [[ ! -f src/wasm/sim.wasm ]]; then
-  echo "lighthouse: web/src/wasm/sim.wasm not found; run make wasm first" >&2
-  exit 2
+if [[ -z "${LH_URL:-}" ]]; then
+  if [[ ! -f src/wasm/sim.wasm ]]; then
+    echo "lighthouse: web/src/wasm/sim.wasm not found; run make wasm first" >&2
+    exit 2
+  fi
+  "${NPM}" run --silent build >/dev/null
 fi
-
-"${NPM}" run --silent build >/dev/null
 
 chrome="$(node -e 'import("@playwright/test").then((m) => console.log(m.chromium.executablePath()))')"
 if [[ ! -x "${chrome}" ]]; then
@@ -65,8 +69,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-npx --no-install vite preview --port "${PORT}" --strictPort >/dev/null 2>&1 &
-pids+=("$!")
+if [[ -z "${LH_URL:-}" ]]; then
+  npx --no-install vite preview --port "${PORT}" --strictPort >/dev/null 2>&1 &
+  pids+=("$!")
+fi
 wait_for "${url}"
 
 # Chromium is started here rather than by Lighthouse: Lighthouse's launcher
@@ -78,10 +84,24 @@ wait_for "http://127.0.0.1:${CDP_PORT}/json/version"
 
 # Scores vary from run to run; the budget applies to the median run.
 runs=()
+# A run that ends in a Lighthouse runtime error (for example NO_NAVSTART,
+# "Something went wrong with recording the trace", seen on GitHub's hosted
+# runners) produced no scores, so it is run again, at most ATTEMPTS times.
+# The budget below still applies to every scored run.
+ATTEMPTS=3
 for n in $(seq "${RUNS}"); do
-  npx --no-install lighthouse "${url}" --port="${CDP_PORT}" \
-    --config-path=lighthouse/config.json \
-    --output=json --output-path="${profile}/run-${n}.json" --quiet
+  for attempt in $(seq "${ATTEMPTS}"); do
+    if npx --no-install lighthouse "${url}" --port="${CDP_PORT}" \
+      --config-path=lighthouse/config.json \
+      --output=json --output-path="${profile}/run-${n}.json" --quiet; then
+      break
+    fi
+    if (( attempt == ATTEMPTS )); then
+      echo "lighthouse: run ${n} failed ${ATTEMPTS} times" >&2
+      exit 1
+    fi
+    echo "lighthouse: run ${n} attempt ${attempt} failed; running it again" >&2
+  done
   runs+=("${profile}/run-${n}.json")
 done
 

@@ -99,7 +99,7 @@ export function equivalentAdr(row: MutationRow): string | null {
 
 /**
  * How the views name an equivalent mutation in place of the invariants it
- * should break (design review 10, J10): the one wording of its row, its
+ * should break: the one wording of its row, its
  * detail panel, and the hunt page.
  */
 export function equivalentText(adr: string): string {

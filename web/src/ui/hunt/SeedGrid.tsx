@@ -97,7 +97,7 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
             <li key={i} data-testid={`worker-${String(i + 1)}`} data-explored={r.lane.explored}>
               {/* One line per worker: the seed list gives way first, the counts and the chip never wrap. On a phone the
                   chip of a violating seed stays on its row too, with tighter gaps, so no row is taller than the
-                  others (design review 10, finding 26); the seed list keeps its start (design review 7, finding 25). */}
+                  others; the seed list keeps its start. */}
               <div className="mb-1 flex items-center gap-x-2 text-xs sm:gap-x-3">
                 <span className="shrink-0 font-semibold whitespace-nowrap">Worker {i + 1}</span>
                 <span className="num min-w-0 truncate text-muted">seeds {laneSeeds(r.lane)}</span>
@@ -139,7 +139,7 @@ export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly 
   );
 }
 
-// 60%: apart from the grey of a cell not run in the light theme too (design review 7, finding 26).
+// 60%: apart from the grey of a cell not run in the light theme too.
 const RAN = "color-mix(in srgb, var(--accent) 60%, transparent)";
 
 /** A legend entry: the swatch and its words never wrap apart. */

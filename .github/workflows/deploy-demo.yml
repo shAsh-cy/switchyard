@@ -140,3 +140,47 @@ jobs:
           npx --yes "${WRANGLER}" pages deploy web/dist \
             --project-name "${PROJECT}" --branch main \
             --commit-hash "${DEPLOY_SHA}" --commit-dirty=false
+
+      # Verification of the live site: the deployment is checked as
+      # visitors get it, from Cloudflare, not from the build directory.
+      - name: wait for the new version to be served
+        if: steps.config.outputs.ready == 'true'
+        env:
+          PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+        run: |
+          live="https://${PROJECT}.pages.dev"
+          echo "LIVE_URL=${live}" >>"${GITHUB_ENV}"
+          # The entry script's content hash names this build.
+          want="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' web/dist/index.html | head -n1)"
+          for _ in $(seq 60); do
+            if curl -fsS "${live}/" | grep -q "${want}"; then
+              echo "${live} serves ${want}"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::${live} did not serve ${want} within 5 minutes"
+          exit 1
+      - name: Playwright browser
+        if: steps.config.outputs.ready == 'true'
+        working-directory: web
+        run: npx --no-install playwright install --with-deps chromium
+      - name: live smoke test
+        if: steps.config.outputs.ready == 'true'
+        working-directory: web
+        run: npx --no-install playwright test -c playwright.live.config.ts
+      - name: Lighthouse on the live site
+        if: steps.config.outputs.ready == 'true'
+        env:
+          # As in quality.yml: the score depends on the runner's CPU, so
+          # performance fails only on a gross regression (below 80).
+          LH_MIN_PERFORMANCE: "80"
+          LH_MIN_ACCESSIBILITY: "95"
+        run: LH_URL="${LIVE_URL}/" LH_REPORT="${RUNNER_TEMP}/lighthouse-live.json" ./scripts/lighthouse.sh
+      - name: upload the live Lighthouse report
+        if: always() && steps.config.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighthouse-live
+          path: ${{ runner.temp }}/lighthouse-live.json
+          if-no-files-found: ignore

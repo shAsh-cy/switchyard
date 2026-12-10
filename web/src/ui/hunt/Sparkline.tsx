@@ -2,7 +2,7 @@ import { useContainerWidth } from "../how/useContainerWidth.ts";
 
 const MIN_W = 120;
 const H = 40;
-/** On the type scale: no text under 11 px (design review 8, finding 27). */
+/** On the type scale: no text under 11 px. */
 const LABEL_FONT = 11;
 /** The advance of one character of the code face at LABEL_FONT, rounded up: 0.6 em is 6.6 px. */
 export const LABEL_CHAR_PX = 7;
@@ -27,7 +27,7 @@ export function scaleLabel(v: number, unit: string): string {
   return `${String(v)}${unit}`;
 }
 
-/** The gutter left of the plot: room for the widest scale label and its gap, so no label is ever clipped (design review 11, K2). */
+/** The gutter left of the plot: room for the widest scale label and its gap, so no label is ever clipped. */
 export function scaleGutter(labels: readonly string[]): number {
   return Math.max(MIN_SCALE_W, Math.max(...labels.map((l) => l.length), 0) * LABEL_CHAR_PX + LABEL_GAP + 2);
 }
@@ -51,7 +51,7 @@ export interface SparklineProps {
 /** What stands in the chart's place while it has too few samples to draw. */
 export function sparklineNote(done: boolean, finishedIn: string | null): string {
   if (!done) return "The rate chart starts after three samples.";
-  // After a hunt, its real duration (design review 10, J9): never the note shown before any hunt.
+  // After a hunt, its real duration: never the note shown before any hunt.
   if (finishedIn !== null) return `Hunt finished in ${finishedIn} s, too short to chart.`;
   return "A rate chart appears here during a hunt.";
 }
@@ -91,13 +91,13 @@ export function Sparkline({ values, label, unit, done, finishedIn = null }: Spar
             0
           </text>
           <polyline points={points} fill="none" stroke="var(--accent)" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
-          {/* After the hunt the line stays with a point at every sample (design review 10, J9); while it runs, the latest. */}
+          {/* After the hunt the line stays with a point at every sample; while it runs, the latest. */}
           {done
             ? values.map((v, i) => <circle key={i} cx={x(i)} cy={y(v)} r="2" fill="var(--accent)" data-testid="sparkline-point" />)
             : last !== undefined && <circle cx={x(n - 1)} cy={y(last)} r="2.5" fill="var(--accent)" />}
         </svg>
       ) : (
-        // A note in the chart's place, not an empty frame (design review 7, finding 24).
+        // A note in the chart's place, not an empty frame.
         <p className="flex items-center text-xs text-muted" style={{ height: h }} data-testid="sparkline-empty">
           {sparklineNote(done, finishedIn)}
         </p>

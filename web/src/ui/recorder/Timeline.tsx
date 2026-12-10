@@ -43,7 +43,7 @@ export interface TimelineProps {
   readonly animate?: boolean;
   /**
    * The events of the selected payment's story steps, in order: the step at the playhead is kept in view as the
-   * playhead follows, and its arrow is labelled first (design review 9, H1 and H6).
+   * playhead follows, and its arrow is labelled first.
    */
   readonly storySteps?: readonly number[];
 }
@@ -117,7 +117,7 @@ export function Timeline(props: TimelineProps) {
     }
     const renderer = new CanvasTimelineRenderer(ctx);
     rendererRef.current = renderer;
-    // The end-to-end tests read what the timeline drew (design review 11, K4). The flag is a build-time constant that
+    // The end-to-end tests read what the timeline drew. The flag is a build-time constant that
     // only their build sets, so a production bundle has neither this hook nor the global.
     if (import.meta.env.VITE_LAYOUT_PROBE === "1") (window as ProbeWindow).__switchyardLayoutProbe = () => renderer.layoutProbe();
     renderer.setModel(model);
@@ -193,7 +193,7 @@ export function Timeline(props: TimelineProps) {
       // lies in one, the payment's axis is fitted again with the playhead's time kept off every break.
       // A window of a busy payment serves the playhead times it says; outside them the next window is fitted.
       // A story step past the end of the view of a window (after the window's last event) is fitted again too,
-      // so the step the caption tells is in view (design review 10).
+      // so the step the caption tells is in view.
       const past = narrated === position && warp.u(playheadNs) > vp.t1;
       const left = part !== null && (past || playheadNs < part.since || playheadNs >= part.until);
       if (fitToRef.current === null && events !== null && (left || warp.breakAt(playheadNs) !== null)) refit();
@@ -205,7 +205,7 @@ export function Timeline(props: TimelineProps) {
           const first = part?.first ?? events[0] ?? 1;
           const last = part?.last ?? events.at(-1) ?? 1;
           target = Math.max(model.timeOf(first), Math.min(model.timeOf(last), playheadNs));
-          // The narrated step's event first, so its arrow is in view with the playhead's (design review 9, H6).
+          // The narrated step's event first, so its arrow is in view with the playhead's.
           if (narrated !== null && narrated >= first && narrated <= last) vp.ensureVisible(warp.u(model.timeOf(narrated)), FOLLOW_MARGIN);
         }
         vp.ensureVisible(warp.u(target), FOLLOW_MARGIN);
@@ -334,7 +334,7 @@ export function Timeline(props: TimelineProps) {
       pinch = spread();
     };
     // A note under the pointer says what it stands for, in full, in the canvas's tooltip: a hidden-labels note names
-    // what it leaves out (design review 7, F4), a note in its short form ("Credit →") reads whole (design review 11, K5).
+    // what it leaves out, a note in its short form ("Credit →") reads whole.
     const hint = (p: Pointer) => {
       const title = renderer.noteTipAt(p.x, p.y) ?? "";
       if (canvas.title !== title) canvas.title = title;

@@ -57,7 +57,7 @@ export interface CaptionBarProps {
  * timeline) and the buttons that step the playhead through the payment's
  * story beside it. The caption names no event. Between two story steps it
  * shows the last step in the muted text colour, so it reads as the story so
- * far rather than as the event at the playhead (design review 9, H7).
+ * far rather than as the event at the playhead.
  */
 export function CaptionBar({ captions, current, onStep, txn, seq, small = false, onAllSteps, allStepsOpen = false, allStepsId }: CaptionBarProps) {
   const c = captions[current];

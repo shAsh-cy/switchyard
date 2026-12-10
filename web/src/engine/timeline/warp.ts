@@ -209,7 +209,7 @@ export interface Weight {
   readonly px: number;
   /**
    * How far right of its time the label reaches, in pixels: a message's label starts at its sender and stays in
-   * its segment (design review 9, H2 and H3), so the segment keeps that room after its last send.
+   * its segment, so the segment keeps that room after its last send.
    */
   readonly reach?: number;
   /** Only the room its label reaches: the event does not weigh in its segment's share (a delivery). */
@@ -233,7 +233,7 @@ export interface BreakOptions {
   readonly margin?: number;
   /** Node-down and partition periods: no break crosses an edge of one, and one with no anchor inside is cut only with `cutEmpty`. */
   readonly keep?: readonly AxisBreak[];
-  /** Let a break cut the middle of a kept span with no anchor inside, its edges staying in view (a phone, J1). */
+  /** Let a break cut the middle of a kept span with no anchor inside, its edges staying in view (a phone). */
   readonly cutEmpty?: boolean;
   /**
    * The events whose number sets each segment's width (allotWidths): a
@@ -285,10 +285,10 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   for (const k of keep) for (const t of [k.from, k.to]) if (t > first && t < last) all.push(t);
   all.sort((a, b) => a - b);
   // A kept span with events of its own inside (a payment's retries lost while a node is down) may be cut between
-  // them, its start and end staying in view, so a long outage does not hold the whole axis linear (design review 7,
-  // F1); one with none inside is the story itself there (a crash and its restart) and stays whole, but on a phone
+  // them, its start and end staying in view, so a long outage does not hold the whole axis linear;
+  // one with none inside is the story itself there (a crash and its restart) and stays whole, but on a phone
   // (`cutEmpty`), where whole it took most of the plot and pushed the restart to the window's edge, its middle may
-  // be cut, the band drawn through the break (design review 10, J1).
+  // be cut, the band drawn through the break.
   const cuttable = (k: AxisBreak) => o.cutEmpty === true || anchors.some((t) => t > k.from + (k.to - k.from) * EDGE_SHARE && t < k.to - (k.to - k.from) * EDGE_SHARE);
   const sizes = breakSizes(plotPx);
   const gap = sizes.gap;
@@ -324,7 +324,7 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   }
   // A last break with timers alone before it reaches back to the last content: the timers fire with nothing else of
   // the payment around them, the gaps between them fold into the break (mergeQuiet), and the room goes to the
-  // payment's messages (design review 8, G2).
+  // payment's messages.
   const lastContent = content?.at(-1);
   const lastBreak = chosen.reduce<AxisBreak | undefined>((a, c) => (a === undefined || c.from > a.from ? c : a), undefined);
   if (content !== null && lastContent !== undefined && lastBreak !== undefined && lastBreak.from >= lastContent && !holds(content, lastContent + 1, lastBreak.from)) {
@@ -345,7 +345,7 @@ export function chooseBreaks(anchors: readonly number[], plotPx: number, o: Brea
   let warp = build(chosen);
   // Then the idle gaps that the scales the segments get draw wide: a busy segment's own scale can make a gap of a
   // few milliseconds inside it wider than a break, while the gap's burst on either side starves. Each becomes a
-  // break, widest first, so every burst gets width by what it holds (design review 7, F1).
+  // break, widest first, so every burst gets width by what it holds.
   const pxPerAxisNs = plotPx / Math.max(MIN_LINEAR_NS, last - first);
   const px = (w: TimeWarp, a: number, b: number) => (w.u(b) - w.u(a)) * pxPerAxisNs;
   const tried = new Set<AxisBreak>(chosen);
@@ -539,7 +539,7 @@ function allotWidths(anchors: readonly number[], breaks: readonly AxisBreak[], p
     const marginNs = (i: number) => (a.margin * nsPerPx) / (layout[i]?.gain ?? 1);
     // The room for a leaving message's label comes out of the idle time after the segment, never more than half of
     // what the margins leave of it: taken whole, it emptied the break, the break was dropped, and the room moved on to
-    // the next break until the burst and the idle stretches after it were one linear segment (design review 7, F1).
+    // the next break until the burst and the idle stretches after it were one linear segment.
     const out = gaps.map((g, i) => {
       const to = g.to - (layout[i + 1]?.before ?? 0) - marginNs(i + 1);
       const from = g.from + marginNs(i);

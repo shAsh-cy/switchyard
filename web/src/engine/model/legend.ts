@@ -88,7 +88,7 @@ const ALL: readonly LegendKey[] = [
 export const COMPACT_ENTRIES = 8;
 
 /**
- * The one legend rule (design review 10, J7): the entries for the glyphs the
+ * The one legend rule: the entries for the glyphs the
  * current view draws (`present`, from legendKeys; every entry when absent),
  * in one order. The full legend lists them all; the one-line key lists a
  * prefix of the same list, so it never names a glyph the view does not draw
@@ -138,7 +138,7 @@ export function legendKeys(m: LegendSource, v: LegendView): Set<LegendKey> {
   }
   if (v.frozen || v.chain) keys.add("causal chain");
   if (v.bands) keys.add("node down, partition");
-  // A node-down band's edges: where the node crashed and where it came back (design review 9, H2).
+  // A node-down band's edges: where the node crashed and where it came back.
   if (v.bands) {
     keys.add("crash");
     keys.add("restart");

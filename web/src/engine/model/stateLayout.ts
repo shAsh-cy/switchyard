@@ -262,7 +262,7 @@ function place(spec: Spec): StateLayout {
     let best: { at: Point; box: Rect; hits: number } | null = null;
     for (const c of candidates(p, q, w, h)) {
       const box = { x1: c.x - w / 2, y1: c.y - h / 2, x2: c.x + w / 2, y2: c.y + h / 2 };
-      // A label nearer another transition's line than its own reads as that one's (design review 9, finding 20).
+      // A label nearer another transition's line than its own reads as that one's.
       const own = gapToSegment(box, p, q);
       const nearer = segments.filter((o) => o.e !== e && gapToSegment(box, o.p, o.q) < own).length;
       const hits = collisions(box, spec.width, placed, boxes, segments) + nearer;

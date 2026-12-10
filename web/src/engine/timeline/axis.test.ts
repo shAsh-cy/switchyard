@@ -57,7 +57,7 @@ describe("time axis ticks", () => {
     expect(timeTicks(10, 5, 1, 100).ticks).toEqual([]);
   });
 
-  it("gives a narrow window one tick as round as it allows, never a finer step than half its length (E5)", () => {
+  it("gives a narrow window one tick as round as it allows, never a finer step than half its length", () => {
     // 2.22 s to 2.36 s over 40 px: no multiple of a step 30 px apart falls in it, so one tick at 0.1 s.
     const narrow = timeTicks(2220 * MS, 2360 * MS, (140 * MS) / 40, 120, 1, 30, 3 * S);
     expect(narrow.ticks.map((t) => t.ns)).toEqual([2300 * MS]);
@@ -223,9 +223,9 @@ describe("fitting a payment or a freeze-frame", () => {
     v.setWidth(1000);
     v.fit(fit.from, fit.to);
     // The payment's first and last events 2% of the plot in from its edges: a payment's view keeps narrow margins, so
-    // its segments have the room for labels that start at their senders (design review 9, H2).
+    // its segments have the room for labels that start at their senders.
     expect(v.x(fit.warp.u(10 * S))).toBeCloseTo(20, 0);
-    // The last, a send, with the room for its label after it (H2): at most 2% in from the right edge.
+    // The last, a send, with the room for its label after it: at most 2% in from the right edge.
     expect(v.x(fit.warp.u(12 * S + 3 * MS))).toBeLessThanOrEqual(980.5);
     expect(v.x(fit.warp.u(12 * S + 3 * MS))).toBeGreaterThan(900);
     // Each burst spans a readable width: its 3 ms hops are tens of pixels apart, not one.

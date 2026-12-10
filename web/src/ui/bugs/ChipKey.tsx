@@ -53,8 +53,8 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
   const how = variant === "how";
   const item = how ? "flex items-center gap-2" : "grid items-center gap-x-3 gap-y-1 sm:grid-cols-[14rem_minmax(0,1fr)]";
   const frame = (c: ReactNode) => (how ? <span className="shrink-0">{c}</span> : <span><Example>{c}</Example></span>);
-  // One notation in both views, "I8 ×20" (design review 10, finding 27), with an example count rather than "n", which
-  // read as a template (design review 11, finding 21).
+  // One notation in both views, "I8 ×20", with an example count rather than "n", which
+  // read as a template.
   const chip = (code: string, n: number) => <span className="num">{firedText(code, n)}</span>;
   return (
     <ul className="flex flex-col gap-2 text-xs text-muted" aria-label="Chip key" data-testid="chip-key">
@@ -67,7 +67,7 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
         {how ? (
           <span><span className="font-semibold text-text">Not expected</span>: fired first in 1 of {searches} searches.</span>
         ) : (
-          // In the gallery these chips follow "also": the key reads the same way (design review 7, finding 28).
+          // In the gallery these chips follow "also": the key reads the same way.
           <span><span className="font-semibold text-text">Also fired</span>, not expected: first in 1 of {searches} searches.</span>
         )}
       </li>

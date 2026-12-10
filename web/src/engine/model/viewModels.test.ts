@@ -208,7 +208,7 @@ describe("invariantCards", () => {
     }
   });
 
-  it("splits the mutations that made it fire from those expected to that it never caught first (design review 10, J10)", () => {
+  it("splits the mutations that made it fire from those expected to that it never caught first", () => {
     for (const c of invariantCards(mutationTable)) {
       expect(c.violatedBy.every((h) => h.count > 0)).toBe(true);
       expect(c.notCaught.every((h) => h.count === 0 && h.expected)).toBe(true);

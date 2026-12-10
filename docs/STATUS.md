@@ -59,7 +59,7 @@ file records the load it was measured at.
 | Time to first playing frame | 363 ms, median of 3 cold loads | `make e2e` (web/e2e/report.json) |
 | Browser bug hunt | 78.8 seeds/s on 4 workers (M09, calm profile) | `make e2e` |
 | Timeline frame cost, 106,459 events | 2.19 ms mean, 3.3 ms p95 | `make e2e` (`?bench=timeline`) |
-| Lighthouse, desktop | performance 100, accessibility 100 (median of 5 runs) | `make lighthouse` (web/lighthouse/report.json) |
+| Lighthouse, mobile profile with simulated throttling | performance 100, accessibility 100 (median of 5 runs) | `make lighthouse` (web/lighthouse/report.json) |
 | Go statement coverage of `internal/` | 92.6% (gate 80%) | `make coverage` |
 | Duplicated code | 0.61% Go, 0.37% TypeScript | `make coverage` ([QUALITY.md](QUALITY.md)) |
 
@@ -85,10 +85,19 @@ needed ten sequential durable commits.
 
 ### Numbers measured in CI
 
-GitHub's hosted runners are shared machines of varying speed. There the
-benchmark and Lighthouse jobs publish their numbers as workflow artifacts
-and fail only on a gross regression; the table above is not compared
-against them.
+GitHub's hosted runners are shared machines of varying speed, so the
+table above is not compared against them. There the benchmark and
+Lighthouse jobs publish their numbers as workflow artifacts and fail only
+on a gross regression: Lighthouse performance below 80 (95 locally), or
+simulator throughput per core or the event loop's cost more than 4 times
+worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
+`181e73e`:
+
+| What | Value | Where |
+|---|---|---|
+| Lighthouse, production build served locally on the runner | performance 100, accessibility 100 in each of 5 runs | `quality` workflow, `lighthouse` artifact |
+| Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow, `determinism` jobs |
+| Docker image with PostgreSQL | one payment per scenario reached its expected outcome; audit passed | `docker` workflow |
 
 ## Known limitations
 

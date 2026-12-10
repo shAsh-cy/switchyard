@@ -38,8 +38,7 @@ const SECOND_MS = 1000;
 
 /**
  * Seconds left of the wait a refusal asked for (Retry-After), counted down
- * from when the refusal arrived; 0 when there is none (design review 8,
- * finding 28).
+ * from when the refusal arrived; 0 when there is none.
  */
 function useRetryWait(error: SandboxError | null): number {
   const [now, setNow] = useState(() => Date.now());
@@ -153,7 +152,7 @@ function Waking() {
           <li><Chip>Ready</Chip></li>
         </ol>
       </div>
-      {/* What comes next is said once, by the create card below (design review 9, finding 24). */}
+      {/* What comes next is said once, by the create card below. */}
     </Card>
   );
 }
@@ -186,8 +185,7 @@ function ErrorCard({ error }: { readonly error: SandboxError }) {
         {error.code !== null && <Chip><span className="num">{error.code}</span></Chip>}
       </p>
       {error.kind === "validation" ? (
-        // The form says what to change under its field; the banner keeps the response as the server sent it (design
-        // review 10, J11).
+        // The form says what to change under its field; the banner keeps the response as the server sent it.
         <p className="mt-1 text-sm" data-testid="sandbox-error-detail">
           <span className="text-muted">The server&apos;s detail: </span>
           <span className="num">&quot;{error.detail}&quot;</span>
@@ -314,8 +312,8 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
   const paise = parseAmount(amount);
   const invalid = amountError(paise);
   const payerAccount = accounts.find((a) => a.id === payer);
-  // The payee list leaves out the payer, so the two cannot match and no error is needed (design review 9,
-  // finding 23); choosing the payee's account as payer moves the payee to another.
+  // The payee list leaves out the payer, so the two cannot match and no error is needed;
+  // choosing the payee's account as payer moves the payee to another.
   const choosePayer = (id: string) => {
     setPayer(id);
     if (id === payee) setPayee(defaultPayee(accounts, id));
@@ -344,7 +342,7 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
             {accounts.filter((a) => a.id !== payer).map(option)}
           </Select>
         </div>
-        {/* An amount outside the API's range says so under the field, in INR as typed (design review 10, J11). */}
+        {/* An amount outside the API's range says so under the field, in INR as typed. */}
         <div className="min-w-0">
           <TextInput
             id="pay-amount"
@@ -353,7 +351,7 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
             inputMode="decimal"
             value={amount}
             onChange={(e) => { setAmount(e.target.value); }}
-            // Grouped as the help and the error write amounts, once the reader leaves the field (design review 11, K9).
+            // Grouped as the help and the error write amounts, once the reader leaves the field.
             onBlur={() => { setAmount(formatAmountField(amount)); }}
             aria-describedby={invalid === null ? "amount-help" : "amount-error amount-help"}
             aria-invalid={invalid !== null}
@@ -368,7 +366,7 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
         <p id="scenario-help" className="text-sm text-muted sm:col-span-2">{scenarioHelp[scenario]}</p>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || busy !== null} data-testid="send-payment">
-            {/* The demo sends an amount the server refuses on purpose, to show its 422; the button says so (design review 11, K9). */}
+            {/* The demo sends an amount the server refuses on purpose, to show its 422; the button says so. */}
             {busy === "paying" || busy === "polling" ? "Sending" : invalid === null || paise === null || paise < 1 ? "Send" : "Send anyway (the server will refuse it)"}
           </Button>
         </div>
@@ -533,7 +531,7 @@ function Calls({ state }: { readonly state: SandboxState }) {
               </Button>
             </div>
             {/* Long commands come one option per line with backslash continuations; a line still wider than the panel scrolls sideways, never breaking inside a token.
-                On a phone a line wraps at its spaces instead, so the command is read without scrolling (design review 7, finding 32). */}
+                On a phone a line wraps at its spaces instead, so the command is read without scrolling. */}
             <pre className="overflow-x-auto rounded-sm border border-border p-2 text-xs whitespace-pre max-sm:whitespace-pre-wrap" style={{ background: SCROLL_SHADOW }} data-testid="curl-command">
               {e.display}
             </pre>
@@ -560,7 +558,7 @@ function CallTags({ entry: e }: { readonly entry: CurlEntry }) {
   const tone: ChipTone = e.status !== undefined && e.status !== null && isSoftError(kindOf(e.status)) ? "warning" : "violation";
   return (
     <>
-      {/* One word for a refusal wherever the entry is (design review 7, finding 31). */}
+      {/* One word for a refusal wherever the entry is. */}
       {e.pinned && !e.rejected && <Chip tone="accent">latest payment</Chip>}
       {e.rejected && (e.pinned || e.status !== null) && <Chip tone={tone} shape>rejected</Chip>}
       {e.status === null && <Chip tone={tone} shape>no answer</Chip>}

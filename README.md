@@ -42,13 +42,13 @@ by PostgreSQL, and your browser, compiled to WebAssembly.
 | Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (29.3 billion events, about 309 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
 | The checkers catch realistic bugs | 16 of 17 injected bugs detected in 20 of 20 searches; the undetected one (M01) is an equivalent mutation, explained in [ADR 0017](docs/adr/0017-keep-the-bank-inbox.md) | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
 | The simulator finds real bugs | a late-write bug in the storage contract, found and fixed | [docs/FOUND_BUGS.md](docs/FOUND_BUGS.md) |
-| Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and pinned golden hashes | `make determinism`, `make wasm-parity` |
+| Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and golden hashes checked on Linux, macOS and Windows | `make determinism`, `make wasm-parity` |
 | Production storage behaves like the simulated one | identical traces with the simulator's log, an in-memory store, and PostgreSQL under crash-before-commit faults | `make pg-parity` |
-| Performance | measured, including a missed latency target | [docs/BENCHMARKS.md](docs/BENCHMARKS.md), [docs/STATUS.md](docs/STATUS.md) |
+| Performance | simulator, API latency and throughput, browser load times, each with its command and machine | [docs/STATUS.md](docs/STATUS.md), [docs/BENCHMARKS.md](docs/BENCHMARKS.md) |
 
 Every number in the docs is produced by a committed command, recorded next to
-it. [docs/STATUS.md](docs/STATUS.md) lists what is done, what is missing, and
-targets that were not met.
+it. [docs/STATUS.md](docs/STATUS.md) lists the claims, the evidence, the
+measured numbers and the known limitations.
 
 ## Quick start
 

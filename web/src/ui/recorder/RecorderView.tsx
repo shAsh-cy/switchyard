@@ -32,7 +32,7 @@ import { plotWidthFor } from "../../engine/timeline/renderer.ts";
 const TABLE_ID = "event-table";
 /**
  * The step a story opens on, paused, as the first send of a message kind in its payment: story 2 (the lost Credit)
- * opens on its Credit, so the story's title and the step it is about read first (design review 9, H4).
+ * opens on its Credit, so the story's title and the step it is about read first.
  */
 const STORY_OPENING: Partial<Record<StoryInfo["id"], number>> = { timeout: MsgKind.MsgCredit };
 
@@ -47,7 +47,7 @@ const STEPS_ID = "story-steps";
 /**
  * Height of the legend's line under the timeline, and of the rest of the timeline card under the timeline without
  * it. The legend opens on request only, and the timeline's height does not follow it, so it is one of the sizes the
- * layout tests draw whatever the story, the mode, or the legend's state (design review 10).
+ * layout tests draw whatever the story, the mode, or the legend's state.
  */
 const LEGEND_LINE = 20;
 
@@ -277,7 +277,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   }, [frozen, run, txn, captions]);
   const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
   // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
-  // With it, the meter in small, so the imbalance is on screen while the inspector is folded (design review 8, G4).
+  // With it, the meter in small, so the imbalance is on screen while the inspector is folded.
   const frozenState = useMemo(() => (frozen === null ? null : recorder.stateAt(frozen.seq)), [frozen, recorder]);
   const balance = useMemo(() => {
     if (frozenState === null) return null;
@@ -360,7 +360,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     };
   }, [narrow]);
 
-  // Both legends list only what the view draws (design review 10, J7); a phone shows no key while the legend is closed.
+  // Both legends list only what the view draws; a phone shows no key while the legend is closed.
   const legendView = useMemo(() => {
     if (!legend && narrow) return null;
     const view = { frozen: steps !== null, allTraffic };
@@ -408,7 +408,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       />
     );
   // The inspector is beside the timeline (xl) or beside the events, the same in every state.
-  // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector, H8).
+  // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector).
   const [inspectorBelow, setInspectorBelow] = useState(false);
   const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
   const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
@@ -526,7 +526,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               aria-controls={LEGEND_ID}
               onClick={() => { setLegend(!legend); }}
             >
-              {/* One label whether the one-line key shows or not (design review 9, finding 14). */}
+              {/* One label whether the one-line key shows or not. */}
               Legend
             </Button>
             {!legend && !narrow && (

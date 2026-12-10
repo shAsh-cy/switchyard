@@ -31,7 +31,7 @@ if [[ -x "${PG_BIN}/postgres" ]]; then
   fi
   workdir="$(mktemp -d /tmp/swpg.XXXXXX)"
   port=$(( 40000 + RANDOM % 20000 ))
-  # shellcheck disable=SC2329 # invoked by the EXIT trap
+  # shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap (SC2317 in shellcheck before 0.10)
   cleanup() {
     "${PG_BIN}/pg_ctl" -D "${workdir}/data" -m immediate -w stop >/dev/null 2>&1 || true
     case "${workdir}" in

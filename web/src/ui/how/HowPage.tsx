@@ -100,7 +100,7 @@ export function HowPage() {
             <p className="mt-1 max-w-prose text-sm text-muted">
               Requests are solid, replies dashed. The switch answers Pay at once with PENDING; the PSP polls with Status until the
               status is terminal.
-              {/* The coloured arrow is named, so it does not read as unexplained (design review 7, finding 29). */}
+              {/* The coloured arrow is named, so it does not read as unexplained. */}
               {push !== null && " The switch also pushes the status to the PSP (the coloured StatusReply arrow). The PSP keeps polling anyway."}
             </p>
           </div>
@@ -119,7 +119,7 @@ export function HowPage() {
           <h2 id="inv-title" className="text-md font-semibold">The invariants, and the bugs that break them</h2>
           <p className="text-sm text-muted">Counts are searches, from the measured mutation table.</p>
         </div>
-        {/* A grid in reading order: cards run along each row in invariant number order (design review 9, finding 19). */}
+        {/* A grid in reading order: cards run along each row in invariant number order. */}
         <ul className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           <Card as="li" pad="md" elevation={2} className="flex min-w-0 flex-col gap-2">
             <h3 className="font-semibold">Reading the cards</h3>
@@ -143,8 +143,8 @@ export function HowPage() {
                   <p className="text-sm text-muted">No mutation targets it.</p>
                 </div>
               ) : (
-                // Mutations that made it fire apart from those expected to that it never caught first (design review
-                // 10, J10): a bug no invariant caught is not listed as violating this one.
+                // Mutations that made it fire apart from those expected to that it never caught first:
+                // a bug no invariant caught is not listed as violating this one.
                 <>
                   {c.violatedBy.length > 0 && <Hits title="Violated by" code={c.code} name={c.name} hits={c.violatedBy} />}
                   {c.notCaught.length > 0 && <Hits title="Expected but not caught" code={c.code} name={c.name} hits={c.notCaught} />}
@@ -194,7 +194,7 @@ function Hits({ title, code, name, hits }: { readonly title: string; readonly co
               <NotDetectedChip />
             ) : h.count > 0 ? (
               <Chip tone={h.expected ? "accent" : "muted"} title={`fired first in ${String(h.count)} of ${String(h.searches)} searches`}>
-                {/* The gallery's notation, "I8 ×20", in both views (design review 10, finding 27). */}
+                {/* The gallery's notation, "I8 ×20", in both views. */}
                 <span className="num">{firedText(code, h.count)}</span>
               </Chip>
             ) : (
