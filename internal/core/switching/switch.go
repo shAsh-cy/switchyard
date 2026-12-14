@@ -272,7 +272,7 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 	s.next.state = next
 	s.next.req = request(id, t, next)
 	s.ev = core.Event{Kind: core.EvTransition, Node: s.env.Node, Txn: id, StateFrom: t.state.Code(), StateTo: next.Code()}
-	if err := s.settle(id); err != nil {
+	if err := s.settle(id, t.state); err != nil {
 		return fmt.Errorf("switch: txn %d to %s: %w", id, next, err)
 	}
 	*t = s.next
@@ -289,34 +289,52 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 	return nil
 }
 
-// settle commits s.next and then, if it is terminal, notifies the PSP. The
-// notification is sent only after the commit, so the PSP never learns an
-// outcome that a crash could still undo. Mutation M16 notifies first.
-func (s *Switch) settle(id core.TxnID) error {
+// settle commits s.next and then, if its outcome has just been decided,
+// notifies the PSP. The notification is sent only after the commit, so the
+// PSP never learns an outcome that a crash could still undo. Mutation M16
+// notifies first.
+func (s *Switch) settle(id core.TxnID, from core.SwitchState) error {
 	if s.env.Mut.Has(mutation.M16) {
 		// The outcome is decided, so tell the PSP while the commit is
 		// written.
-		s.notify(id, s.next.state)
+		s.notify(id, from, s.next.state)
 		return s.commit(id, &s.next)
 	}
 	if err := s.commit(id, &s.next); err != nil {
 		return err
 	}
-	s.notify(id, s.next.state)
+	s.notify(id, from, s.next.state)
 	return nil
 }
 
-// notify sends the PSP an unsolicited StatusReply for a terminal state
-// (ADR 0016). It is a hint: it has no outbox entry, is never re-sent, and
+// status is the status the switch reports for state st (core.SwitchState.
+// Status). Mutation M19 reports COMPLETED from CREDIT_UNCERTAIN, where the
+// credit may still be cancelled.
+func (s *Switch) status(st core.SwitchState) core.PaymentStatus {
+	if s.env.Mut.Has(mutation.M19) {
+		// The credit was sent, so it has most likely been applied.
+		if st == core.SwitchCreditUncertain {
+			return core.StatusCompleted
+		}
+		return st.Status()
+	}
+	return st.Status()
+}
+
+// notify sends the PSP an unsolicited StatusReply when the reported status
+// becomes terminal on the move from one state to the next: at CREDIT_POSTED
+// for a completed payment, at the terminal state otherwise (ADR 0016,
+// ADR 0024). It is a hint: it has no outbox entry, is never re-sent, and
 // is not recovered. The PSP's Status polling remains the mechanism that
 // guarantees it learns the outcome.
-func (s *Switch) notify(id core.TxnID, st core.SwitchState) {
-	if !st.Terminal() {
+func (s *Switch) notify(id core.TxnID, from, to core.SwitchState) {
+	st := s.status(to)
+	if !st.Terminal() || s.status(from).Terminal() {
 		return
 	}
 	s.out = core.Message{
 		ID: core.MsgIDFor(id, core.StepNotify), Txn: id, Kind: core.MsgStatusReply,
-		From: s.env.Node, To: core.NodePSP, Status: st.Status(),
+		From: s.env.Node, To: core.NodePSP, Status: st,
 	}
 	s.env.Auth.Seal(&s.out)
 	s.env.Net.Send(&s.out)
@@ -410,7 +428,7 @@ func (s *Switch) send(req *core.Message) {
 func (s *Switch) replyStatus(m *core.Message) {
 	status := core.StatusUnknown
 	if t := s.txns[m.Txn]; t != nil {
-		status = t.state.Status()
+		status = s.status(t.state)
 	}
 	s.out = core.Message{ID: m.ID, Txn: m.Txn, Kind: core.MsgStatusReply, From: s.env.Node, To: m.From, Status: status}
 	s.env.Auth.Seal(&s.out)

@@ -43,7 +43,7 @@ func TestI5PSPReportsOtherOutcome(t *testing.T) {
 	p := pay(1, 500_00)
 	h.reverse(p)
 	h.clientReply(core.MsgID(p.txn), p.key, p.txn, core.StatusCompleted)
-	h.expect(core.InvI5, "PSP reported COMPLETED for txn 1 but the switch ended REVERSED")
+	h.expect(core.InvI5, "PSP reported COMPLETED for txn 1 but the switch decided REVERSED at REVERSED")
 }
 
 func TestI5PendingReplyIsAllowed(t *testing.T) {

@@ -3,7 +3,8 @@ package runtimetest
 import "github.com/shAsh-cy/switchyard/internal/core"
 
 // FakeSwitch walks a payment through reserve, credit, and commit or void,
-// and pushes the terminal status to the PSP. It has no deadlines.
+// and pushes the terminal status to the PSP once it is decided, as the
+// switch does (COMPLETED at CREDIT_POSTED). It has no deadlines.
 type FakeSwitch struct {
 	env  core.Env
 	txns map[core.TxnID]*swTxn
@@ -67,6 +68,7 @@ func (s *FakeSwitch) move(t *swTxn, next core.SwitchState, kind core.MsgKind, st
 		return err
 	}
 	transition(&s.env, t.pay.Txn, t.state.Code(), next.Code())
+	decided := next.Status().Terminal() && !t.state.Status().Terminal()
 	t.state = next
 	if kind != core.MsgNone {
 		req := t.pay
@@ -74,7 +76,7 @@ func (s *FakeSwitch) move(t *swTxn, next core.SwitchState, kind core.MsgKind, st
 		req.Key, req.Fingerprint = 0, 0
 		s.env.Net.Send(&req)
 	}
-	if next.Terminal() {
+	if decided {
 		s.env.Net.Send(&core.Message{ID: core.MsgIDFor(t.pay.Txn, core.StepStatus), Txn: t.pay.Txn,
 			Kind: core.MsgStatusReply, From: s.env.Node, To: core.NodePSP, Status: next.Status()})
 	}

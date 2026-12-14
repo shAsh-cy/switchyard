@@ -36,15 +36,16 @@ const (
 	M16 ID = 16 // switch notifies the PSP before its terminal commit is durable
 	M17 ID = 17 // group commit sends messages before the group is durable
 	M18 ID = 18 // actors prune settled records after a tenth of the retention window
+	M19 ID = 19 // switch reports COMPLETED from CREDIT_UNCERTAIN, before the outcome is decided
 	// Count is the number of mutations.
-	Count = 18
+	Count = 19
 )
 
 // ErrDisabled reports a request to enable mutations in a binary built
 // without the mutation build tag.
 var ErrDisabled = errors.New("mutation: mutations are not compiled into this binary")
 
-// ErrUnknown reports a mutation name that is not M01 to M18.
+// ErrUnknown reports a mutation name that is not M01 to M19.
 var ErrUnknown = errors.New("mutation: unknown mutation")
 
 // Name returns "M01", "M02", and so on.

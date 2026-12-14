@@ -242,12 +242,19 @@ func checkStep(t *testing.T, f *fixture, st, next core.SwitchState, in input) {
 		events[0].StateFrom != st.Code() || events[0].StateTo != next.Code() {
 		t.Fatalf("events = %+v", events)
 	}
-	if next.Terminal() {
-		// The only message is the notification to the PSP (ADR 0016).
-		if len(sent) != 1 {
-			t.Fatalf("terminal transition sent %+v", sent)
+	if next.Status().Terminal() && !st.Status().Terminal() {
+		// The outcome is decided: the notification to the PSP comes first
+		// (ADR 0016, ADR 0024).
+		if len(sent) == 0 {
+			t.Fatalf("deciding transition to %s sent nothing", next)
 		}
 		checkNotification(t, sent[0], next)
+		sent = sent[1:]
+	}
+	if next.Terminal() {
+		if len(sent) != 0 {
+			t.Fatalf("terminal transition sent %+v", sent)
+		}
 		return
 	}
 	if len(sent) != 1 {

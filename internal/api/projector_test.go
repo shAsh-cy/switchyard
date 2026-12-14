@@ -126,6 +126,41 @@ func TestProjectorOutcomeFromSwitch(t *testing.T) {
 	}
 }
 
+// TestProjectorOutcomeAtCreditPosted checks that CREDIT_POSTED, which
+// decides COMPLETED, writes the outcome, and that COMPLETED writes the
+// same outcome again.
+func TestProjectorOutcomeAtCreditPosted(t *testing.T) {
+	m := &recordingModel{}
+	p := api.NewProjector(m, nil, time.Second)
+	for _, st := range []core.SwitchState{core.SwitchCreditUncertain, core.SwitchCreditPosted, core.SwitchCompleted} {
+		p.Record(&runtime.Observation{Event: core.Event{Kind: core.EvTransition, Node: core.NodeSwitch,
+			Txn: 7, StateTo: st.Code()}})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go p.Run(ctx)
+	if err := p.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var kinds []api.ChangeKind
+	for _, c := range m.applied() {
+		kinds = append(kinds, c.Kind)
+		if c.Kind == api.ChangeOutcome && c.Status != core.StatusCompleted {
+			t.Fatalf("outcome %s", c.Status)
+		}
+	}
+	want := []api.ChangeKind{api.ChangeTransition, api.ChangeTransition, api.ChangeOutcome,
+		api.ChangeTransition, api.ChangeOutcome}
+	if len(kinds) != len(want) {
+		t.Fatalf("changes %v, want %v", kinds, want)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Fatalf("changes %v, want %v", kinds, want)
+		}
+	}
+}
+
 // TestProjectorFailedBatchFallsBackToSingleChanges checks that a failed
 // batch costs only the changes that fail on their own.
 func TestProjectorFailedBatchFallsBackToSingleChanges(t *testing.T) {
