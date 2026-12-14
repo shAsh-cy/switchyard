@@ -12,6 +12,7 @@ import type { SimEngine } from "./engine/sim/engine.ts";
 import { createWorkerPort, simWasmUrl } from "./engine/wasm/browser.ts";
 import { poolSize, startWasmEngine } from "./engine/wasm/wasmEngine.ts";
 import { AppNavigator } from "./engine/url/navigator.ts";
+import { requestOf } from "./engine/url/runs.ts";
 import { BrowserUrlStore } from "./engine/url/urlState.ts";
 import { STORIES } from "./fixtures/catalog.ts";
 import { App } from "./ui/App.tsx";
@@ -68,11 +69,9 @@ if (params.get("bench") === "timeline") {
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const story = STORIES[0];
   let first: Promise<void> = Promise.resolve();
-  if (route.seed !== null && route.profile !== null) {
-    first = recorder.load(
-      { seed: route.seed, profile: route.profile, mutations: route.mutations },
-      { at: route.at, txn: route.txn, autoplay: !reduced, atEnd: reduced && route.at === null },
-    );
+  const linked = requestOf(route);
+  if (linked !== null) {
+    first = recorder.load(linked, { at: route.at, txn: route.txn, autoplay: !reduced, atEnd: reduced && route.at === null });
   } else if (story !== undefined) {
     first = recorder.load(story, { autoplay: !reduced, atEnd: reduced });
   }
