@@ -28,7 +28,9 @@ type StorageFaultModel uint8
 // Storage fault models.
 const (
 	// StorageFaultsProfile injects the storage faults the profile draws:
-	// torn writes, crashes before the write, and crashes after it.
+	// torn writes, crashes before the write, late writes (Update reports a
+	// crash and the write lands later, unless recovery fenced it), and
+	// crashes after the write.
 	StorageFaultsProfile StorageFaultModel = 0
 	// StorageFaultsBeforeCommit turns every storage fault the profile draws
 	// into a crash before the write: nothing of the batch is durable and
