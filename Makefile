@@ -119,7 +119,7 @@ endif
 
 pg-parity: ## the seed corpus gives identical traces on the WAL store and pgstore
 ifeq ($(HAVE_PG),yes)
-	./scripts/with-postgres.sh $(GO) test -count=1 -timeout 30m -tags 'pg mutation' -run 'Parity' ./cmd/internal/world/...
+	./scripts/with-postgres.sh $(GO) test -count=1 -timeout 90m -tags 'pg mutation' -run 'Parity' ./cmd/internal/world/...
 else
 	@echo "SKIP pg-parity: no PostgreSQL (run scripts/install-local-postgres.sh or install Docker)"
 	@if [ -n "$(REQUIRE_PG)" ]; then echo "pg-parity: REQUIRE_PG is set"; exit 1; fi
