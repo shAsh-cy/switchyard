@@ -85,8 +85,9 @@ type Config struct {
 	// Roles constructs the actors.
 	Roles Roles
 	// Protocol holds the protocol timeouts (default core.DefaultConfig()).
-	// When left zero, a profile with tight timeouts scales the defaults;
-	// explicit timeouts are used as given.
+	// When left zero, a profile with tight timeouts scales the defaults
+	// and a pruning profile derives the retention window from them;
+	// explicit timeouts, the retention window included, are used as given.
 	Protocol core.Config
 	// Mut selects injected bugs.
 	Mut mutation.Set

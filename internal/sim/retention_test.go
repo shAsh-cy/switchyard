@@ -107,3 +107,48 @@ func TestWorkloadHorizon(t *testing.T) {
 		t.Fatal("recent() without a horizon is not 0")
 	}
 }
+
+// TestExplicitProtocolKeepsRetention checks that explicit protocol
+// timeouts are used as given, their retention window included, and that a
+// pruning profile derives its window only for the default timeouts.
+func TestExplicitProtocolKeepsRetention(t *testing.T) {
+	protocolOf := func(p core.Config) core.Config {
+		t.Helper()
+		cfg := *baseConfig(1, ProfileRetention, newFakeMonitor())
+		cfg.Protocol = p
+		if err := cfg.resolve(); err != nil {
+			t.Fatal(err)
+		}
+		s, err := newEngine(&cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.protocol
+	}
+	if got := protocolOf(core.Config{}); got.Retention == 0 {
+		t.Fatal("the retention profile derived no window for the default timeouts")
+	}
+	explicit := core.DefaultConfig()
+	if got := protocolOf(explicit); got != explicit {
+		t.Fatalf("explicit timeouts %+v became %+v", explicit, got)
+	}
+	explicit.Retention = 300 * core.Second
+	if got := protocolOf(explicit); got != explicit {
+		t.Fatalf("explicit timeouts %+v became %+v", explicit, got)
+	}
+}
+
+// TestTimeoutsKeepRetention checks that scaling the timeouts keeps the
+// fields it does not scale.
+func TestTimeoutsKeepRetention(t *testing.T) {
+	p := Profile{TimeoutScalePPM: 2500}
+	c := core.DefaultConfig()
+	c.Retention = 300 * core.Second
+	got := p.Timeouts(c)
+	if got.Retention != c.Retention || got.RetryCap != c.RetryCap || got.PollCap != c.PollCap {
+		t.Fatalf("Timeouts(%+v) = %+v", c, got)
+	}
+	if got.ReserveDeadline >= c.ReserveDeadline {
+		t.Fatalf("reserve deadline not scaled: %v", got.ReserveDeadline)
+	}
+}
