@@ -33,7 +33,10 @@ type serverProc struct {
 }
 
 // startServer starts bin serve on a free loopback port against dbURL, with
-// fresh secrets, and waits until it reports ready.
+// fresh secrets, and waits until it reports ready. Every server setting
+// that changes what is measured is set here, blank if it must be off, so a
+// value in the caller's environment does not leak into the measurement:
+// os/exec keeps the last value of a repeated variable.
 func startServer(ctx context.Context, bin, dbURL string, logw io.Writer) (*serverProc, error) {
 	addr, err := freeAddr()
 	if err != nil {
@@ -47,6 +50,9 @@ func startServer(ctx context.Context, bin, dbURL string, logw io.Writer) (*serve
 		"SWITCHYARD_ADDR="+addr,
 		"SWITCHYARD_WEB_ORIGIN=",
 		"SWITCHYARD_STAGE_TIMING=1",
+		"SWITCHYARD_MIGRATE_DATABASE_URL=",
+		"SWITCHYARD_RETENTION=",
+		"SWITCHYARD_TRUSTED_PROXY_HOPS=",
 	)
 	cmd.Stdout, cmd.Stderr = logw, logw
 	if err := cmd.Start(); err != nil {
