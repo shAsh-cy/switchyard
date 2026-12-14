@@ -8,6 +8,23 @@ export interface StoryPickerProps {
   readonly current: string | null;
   readonly onPick: (s: StoryInfo) => void;
   readonly onDismiss: () => void;
+  /**
+   * The run shown and the same run with its bug turned the other way: on the
+   * caught bug's story, the run without the bug, and back. Null for a run
+   * with no such pair.
+   */
+  readonly pair?: StoryPair | null;
+}
+
+/** A story with an injected bug and its run without the bug, one click apart. */
+export interface StoryPair {
+  /** Whether the run shown is the story's, with its bug. */
+  readonly withBug: boolean;
+  /** "M05, cancel without tombstone". */
+  readonly bug: string;
+  readonly onSwitch: () => void;
+  /** Why the other run cannot be shown now (the simulator failed to load), or null. */
+  readonly unavailable: string | null;
 }
 
 /** Where the stories scroll in one row (below Tailwind's sm breakpoint). */
@@ -18,7 +35,7 @@ const PHONE_ROW = "(max-width: 639.98px)";
  * fixture catalogue so it works for any number of stories. The current
  * story's summary is shown beside its narration.
  */
-export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: StoryPickerProps) {
+export function StoryPicker({ stories, firstRun, current, onPick, onDismiss, pair = null }: StoryPickerProps) {
   const listRef = useRef<HTMLOListElement>(null);
   // On a phone the row scrolls sideways: bring the current story's button into view on load and when it changes, by
   // scrolling the row alone, so the page neither scrolls nor shifts. After paint, and
@@ -105,6 +122,21 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
           <Button variant="ghost" size="sm" icon="close" onClick={onDismiss}>Dismiss</Button>
         </p>
       ) : null}
+      {pair !== null && (
+        <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted" data-testid="story-pair">
+          <span>{pair.withBug ? `This run injects ${pair.bug}.` : `The caught bug's seed, faults, and workload, with no bug injected (${pair.bug} off).`}</span>
+          <Button
+            size="sm"
+            icon={pair.withBug ? "play" : "step-back"}
+            disabled={pair.unavailable !== null}
+            onClick={pair.onSwitch}
+            data-testid="story-pair-switch"
+          >
+            {pair.withBug ? "Same run without the bug" : "Back to the bug"}
+          </Button>
+          {pair.unavailable !== null && <span>{pair.unavailable}</span>}
+        </p>
+      )}
     </nav>
   );
 }

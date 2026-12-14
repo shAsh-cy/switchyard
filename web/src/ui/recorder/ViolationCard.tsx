@@ -29,10 +29,12 @@ export interface ViolationCardProps {
    * actions fit a 768 px high screen.
    */
   readonly tight?: boolean;
+  /** Plays the same run with its injected bug turned off; null when the run injects none or the simulator failed. */
+  readonly onWithoutBug?: (() => void) | null;
 }
 
 /** The freeze-frame card shown while playback is stopped on a violation. */
-export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, balance = null, meter = null, tight = false }: ViolationCardProps) {
+export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, balance = null, meter = null, tight = false, onWithoutBug = null }: ViolationCardProps) {
   return (
     // The card is as tall as its text, with the actions directly under the
     // rule; only when the column is shorter than that does the text scroll.
@@ -81,6 +83,9 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
         <Button size="sm" icon="step-back" onClick={onCause} data-testid="step-to-cause">Step back to cause</Button>
         <Button size="sm" icon="jump-start" onClick={onReplay}>Replay</Button>
         <Button size="sm" icon="copy" onClick={onCopy} data-testid="copy-link">{copied ? "Link copied" : "Copy link"}</Button>
+        {onWithoutBug !== null && (
+          <Button size="sm" icon="play" onClick={onWithoutBug} data-testid="without-bug">Same run without the bug</Button>
+        )}
       </div>
 
     </Card>

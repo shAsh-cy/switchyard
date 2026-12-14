@@ -39,7 +39,7 @@ export interface CaptionBarProps {
   readonly txn: bigint | null;
   /** The event at the playhead; past the caption's own event, the caption is muted. */
   readonly seq?: number;
-  /** A phone's caption, between the timeline and the transport: smaller text, so most captions take two lines. */
+  /** A phone's caption, between the step list and the transport: smaller text, so most captions take two lines. */
   readonly small?: boolean;
   /**
    * Opens or closes the payment's ordered step list, shown as a button beside the caption ("All steps"), so the list
