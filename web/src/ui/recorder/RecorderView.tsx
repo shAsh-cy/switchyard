@@ -293,7 +293,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
     run.controller.setPace(m);
     return m;
   });
-  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, decoder: run.decoder }));
+  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, select: (seq) => { recorder.select(seq); }, decoder: run.decoder }));
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
@@ -474,7 +474,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
   // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector).
   const [inspectorBelow, setInspectorBelow] = useState(false);
   const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
-  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = `Train graph of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption, and the legend's room, under it.
   const below = BELOW_TIMELINE + LEGEND_LINE;
@@ -516,7 +516,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
         </Card>
       )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
-        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Yard and timeline">
+        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Yard and train graph">
           {/* The yard leads: the selected payment on the railway panel, with the caption and the transport directly
               under it. The timeline follows, at the height it takes as the first view under the story picker, so its
               canvas keeps the sizes its layout tests draw (canvasSizes.ts). */}
@@ -631,7 +631,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
         {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
-          <h2 id="events-title" className="text-sm font-semibold">Events</h2>
+          <h2 id="events-title" className="text-sm font-semibold">Departures</h2>
           <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} payments={models} height={narrow ? 360 : 500} stacked={narrow} />
 
         </section>

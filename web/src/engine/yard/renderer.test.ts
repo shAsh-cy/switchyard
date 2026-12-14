@@ -257,7 +257,12 @@ describe("the yard stage", () => {
     const sched = new ManualScheduler();
     const controller = new TracePlaybackController(src.index, sched, { seq: 0, txn: story.focusTxn });
     const focus = new Store<number | null>(null);
-    const stage = new YardStage(controller, new PaymentModels(src), { focus, decoder: src.decoder });
+    // As RecorderSession.select does: the playhead moves to the selected event, and every view focuses it.
+    const select = (seq: number) => {
+      controller.seek(seq);
+      focus.set(seq);
+    };
+    const stage = new YardStage(controller, new PaymentModels(src), { focus, select, decoder: src.decoder });
     const spy = new Spy();
     return { controller, stage, spy, sched, focus };
   }
