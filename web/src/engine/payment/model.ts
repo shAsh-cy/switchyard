@@ -1,4 +1,4 @@
-import { EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, Reason, TimerKind } from "../../gen/constants.ts";
+import { EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, Reason, Result, TimerKind } from "../../gen/constants.ts";
 import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
 import { postingStep } from "../model/ids.ts";
 import { diagramEdges } from "../model/stateDiagram.ts";
@@ -120,6 +120,8 @@ class Builder {
   private readonly txn: bigint;
   private readonly events: readonly number[];
   private readonly nodes: Set<number>;
+  /** The first CancelReply CANCELLED each station sent for the payment, by node. */
+  private readonly cancels = new Map<number, number>();
 
   constructor(src: PaymentSources, txn: bigint) {
     this.src = src;
@@ -140,6 +142,11 @@ class Builder {
     this.links = this.stations.slice(1).map((s, id) => ({ id, up: upstream(s.node), down: s.node }));
     this.cars = this.buildCars();
     this.deadlines = this.buildDeadlines();
+    for (const s of this.events) {
+      const n = this.d.node(s);
+      if (this.cancels.has(n) || this.d.kind(s) !== EventKind.EvSend || this.d.msg(s) !== MsgKind.MsgCancelReply) continue;
+      if (this.d.result(s) === Result.ResultCancelled) this.cancels.set(n, s);
+    }
   }
 
   linkOf(a: number, b: number): number {
@@ -318,6 +325,7 @@ class Builder {
     const here = seq >= 1 && d.node(seq) === node;
     const kind = seq >= 1 ? d.kind(seq) : EventKind.EvNone;
     const signals = this.signals(node, t);
+    const answered = this.cancels.get(node);
     return {
       station,
       signals,
@@ -325,6 +333,7 @@ class Builder {
       restarted: here && kind === EventKind.EvRestart,
       committing: here && this.committing(node, seq),
       tombstone: signals.some((s) => isTombstone(s.state)),
+      cancelledWithoutTombstone: answered !== undefined && answered <= seq && signals.some((s) => s.side === "credit" && s.state === 0),
       clockJumpNs: here && kind === EventKind.EvClockJump ? Number(d.amount(seq)) : 0,
     };
   }
