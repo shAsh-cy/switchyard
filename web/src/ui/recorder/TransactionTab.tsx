@@ -4,8 +4,11 @@ import { diagramEdges, diagramNodes } from "../../engine/model/stateDiagram.ts";
 import { stateName } from "../../engine/model/describe.ts";
 import { accountLabel, nodeName } from "../../engine/model/ids.ts";
 import { formatPaise } from "../../engine/model/units.ts";
+import { aspectOf } from "../../engine/payment/parts.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { TextButton } from "../components/index.ts";
+import { ASPECT_LAMP, ASPECT_TEXT } from "./signals.ts";
+import "./boards.css";
 
 export interface TransactionTabProps {
   readonly run: LoadedRun;
@@ -23,6 +26,28 @@ function pos(state: number): { x: number; y: number } {
   return { x: 8 + (n?.col ?? 0) * GX, y: 8 + (n?.row ?? 0) * GY };
 }
 
+/** One actor's nameplate: its name, its signal lamp, and its state in the lamp's colour. */
+function Signal({ name, state, testId }: { readonly name: string; readonly state: number; readonly testId?: string }) {
+  const aspect = aspectOf(state);
+  return (
+    <li className="flex items-center gap-2">
+      <span className="board-plate min-w-0 flex-1 truncate rounded-sm px-2 py-0.5 font-sans text-xs">{name}</span>
+      <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true" className="shrink-0">
+        <circle cx="5" cy="5" r="4" fill={ASPECT_LAMP[aspect]} />
+      </svg>
+      <span className="w-40 shrink-0" style={{ color: ASPECT_TEXT[aspect] }} data-testid={testId}>
+        {stateName(state)}
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The selected payment's signals and the switch's route, as the yard shows
+ * them: each actor's state on a nameplate in its signal colour, and the
+ * switch's state machine with the transitions taken lit and its current
+ * state outlined in its aspect.
+ */
 export function TransactionTab({ run, state, txn }: TransactionTabProps) {
   if (txn === null) {
     return <p className="text-muted">Select a payment in the transport bar to see its state machine.</p>;
@@ -34,6 +59,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
   const d = run.decoder;
   const visited = new Set(t.transitions.map((s) => d.stateTo(s)));
   const taken = new Set(t.transitions.map((s) => `${d.stateFrom(s)}>${d.stateTo(s)}`));
+  const current = ASPECT_LAMP[aspectOf(t.switchState)];
   return (
     <div className="space-y-3">
       <dl className="num grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-xs">
@@ -45,16 +71,14 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
         <dd>{t.payer === 0n ? "unknown" : accountLabel(t.payer)}</dd>
         <dt className="text-muted">Payee</dt>
         <dd>{t.payee === 0n ? "unknown" : accountLabel(t.payee)}</dd>
-        <dt className="text-muted">Switch</dt>
-        <dd data-testid="switch-state">{stateName(t.switchState)}</dd>
-        <dt className="text-muted">Debit side ({t.remitter === 0 ? "payer bank" : nodeName(t.remitter)})</dt>
-        <dd>{stateName(t.debitState)}</dd>
-        <dt className="text-muted">Credit side ({t.beneficiary === 0 ? "payee bank" : nodeName(t.beneficiary)})</dt>
-        <dd>{stateName(t.creditState)}</dd>
-        <dt className="text-muted">PSP</dt>
-        <dd>{stateName(t.pspState)}</dd>
       </dl>
-      <div className="overflow-x-auto">
+      <ul className="board num space-y-1 p-2 text-xs" aria-label="Signals of the payment">
+        <Signal name="switch" state={t.switchState} testId="switch-state" />
+        <Signal name={`${t.remitter === 0 ? "payer bank" : nodeName(t.remitter)}, debit side`} state={t.debitState} />
+        <Signal name={`${t.beneficiary === 0 ? "payee bank" : nodeName(t.beneficiary)}, credit side`} state={t.creditState} />
+        <Signal name="psp" state={t.pspState} />
+      </ul>
+      <div className="board overflow-x-auto">
         <svg
           viewBox={`0 0 ${8 * 2 + GX * 3 + W} ${8 * 2 + GY * 2 + H}`}
           className="w-full min-w-[520px]"
@@ -63,10 +87,10 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
         >
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 10 5 0 10Z" fill="var(--text-muted)" />
+              <path d="M0 0 10 5 0 10Z" fill="var(--yard-track-off)" />
             </marker>
             <marker id="arrow-on" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 10 5 0 10Z" fill="var(--accent)" />
+              <path d="M0 0 10 5 0 10Z" fill="var(--yard-track-on)" />
             </marker>
           </defs>
           {diagramEdges.map((e) => {
@@ -88,7 +112,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
                 y1={y1 + dy * k}
                 x2={x2 - dx * k}
                 y2={y2 - dy * k}
-                stroke={on ? "var(--accent)" : "var(--control-border)"}
+                stroke={on ? "var(--yard-track-on)" : "var(--yard-track-off)"}
                 strokeWidth={on ? 2.5 : 1.5}
                 markerEnd={on ? "url(#arrow-on)" : "url(#arrow)"}
               >
@@ -98,7 +122,7 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
           })}
           {diagramNodes.map((n) => {
             const p = pos(n.state);
-            const current = t.switchState === n.state;
+            const here = t.switchState === n.state;
             const seen = visited.has(n.state);
             return (
               <g key={n.state}>
@@ -108,10 +132,10 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
                   width={W}
                   height={H}
                   rx={4}
-                  fill={current ? "var(--accent)" : "var(--surface-2)"}
-                  stroke={current ? "var(--accent)" : seen ? "var(--accent)" : "var(--border)"}
-                  strokeWidth={seen ? 2 : 1}
-                  strokeDasharray={seen || current ? undefined : "4 3"}
+                  fill="var(--yard-plate)"
+                  stroke={here ? current : seen ? "var(--yard-track-on)" : "var(--yard-track-off)"}
+                  strokeWidth={here ? 3 : seen ? 2 : 1}
+                  strokeDasharray={seen || here ? undefined : "4 3"}
                 />
                 <text
                   x={p.x + W / 2}
@@ -119,8 +143,8 @@ export function TransactionTab({ run, state, txn }: TransactionTabProps) {
                   textAnchor="middle"
                   fontSize="11"
                   fontFamily="var(--font-code)"
-                  fontWeight={current ? 700 : 500}
-                  fill={current ? "var(--accent-text)" : seen ? "var(--text)" : "var(--text-muted)"}
+                  fontWeight={here ? 700 : 500}
+                  fill={here ? ASPECT_TEXT[aspectOf(n.state)] : seen ? "var(--text)" : "var(--text-muted)"}
                 >
                   {stateName(n.state)}
                 </text>
