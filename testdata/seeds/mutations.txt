@@ -8,21 +8,24 @@
 # mutation table run chooses the examples again.
 # When swarm seeds that lose no messages started pruning (ADR 0023), the M02
 # example stopped showing I8 and was replaced the same way.
-3000000045   swarm M02:I8  # state and outbox in separate commits
-10000000074  swarm M03:I7  # void without tombstone
-19000000149  swarm M04:I3  # late RESERVED accepted
-2000000016   swarm M05:I3  # cancel without tombstone
-6000000044   swarm M06:I3  # result before durable commit
+# When the switch started reporting COMPLETED at CREDIT_POSTED (ADR 0024),
+# every example was chosen again by make mutation-table.
+5000000037   swarm M02:I8  # state and outbox in separate commits
+6000000052   swarm M03:I7  # void without tombstone
+14           swarm M04:I3  # late RESERVED accepted
+3000000031   swarm M05:I3  # cancel without tombstone
+11000000101  swarm M06:I3  # result before durable commit
 13000000092  swarm M07:I6  # fingerprint ignored
-7000000051   swarm M08:I8  # fresh msg_id per retry
-15000000106  swarm M09:I4  # torn WAL record accepted
-4000000032   swarm M10:I8  # timers not re-armed
+2000000015   swarm M08:I8  # fresh msg_id per retry
+14000000099  swarm M09:I5  # torn WAL record accepted
+4            swarm M10:I8  # timers not re-armed
 9000000064   swarm M11:I9  # reversal reported as FAILED
 14000000099  swarm M12:I2  # repeated reserve or credit decided as new
-6000000048   swarm M13:I5  # write before recovery lands after it
-9000000064   swarm M14:I10  # tenant ignored
+11000000082  swarm M13:I5  # write before recovery lands after it
+5000000036   swarm M14:I10  # tenant ignored
 1            swarm M15:I10  # conflicting opening accepted
 9000000092   swarm M16:I5  # terminal status pushed before durable commit
 2            swarm M17:I5 group=on  # group sends before its commit, with grouping forced on
-8000000064   swarm M17:I5  # group sends before its commit
+14000000099  swarm M17:I5  # group sends before its commit
 17000000122  swarm M18:I6  # settled records pruned too early
+6000000043   swarm M19:I5  # COMPLETED reported from CREDIT_UNCERTAIN
