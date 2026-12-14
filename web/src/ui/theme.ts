@@ -59,6 +59,15 @@ export function readPalette(el: Element = document.documentElement): TimelinePal
     playhead: v("--tl-playhead", "#e7eaee"),
     partition: v("--tl-partition", "rgba(108,182,255,0.12)"),
     crash: v("--tl-crash", "rgba(255,107,107,0.14)"),
+    plate: v("--yard-plate", "#161c24"),
+    track: v("--yard-track-off", "#5d6876"),
+    aspects: {
+      clear: v("--yard-clear", "#43d17e"),
+      caution: v("--yard-caution", "#ffb547"),
+      danger: v("--yard-danger", "#ff6b7f"),
+      reversed: v("--yard-reversed", "#8fb8ff"),
+      dark: v("--text-muted", "#a3adba"),
+    },
     font: v("--font-code", "ui-monospace, monospace"),
   };
 }

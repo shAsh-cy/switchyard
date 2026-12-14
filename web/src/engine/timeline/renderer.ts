@@ -1,5 +1,6 @@
 import { EventKind, FlagAsymmetric, NodeID } from "../../gen/constants.ts";
 import type { TrafficText } from "../payment/traffic.ts";
+import type { Aspect } from "../payment/types.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
 import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
@@ -28,6 +29,15 @@ export interface TimelinePalette {
   readonly playhead: string;
   readonly partition: string;
   readonly crash: string;
+  /** A lane's nameplate behind its name in the gutter, as the yard's stations carry them. */
+  readonly plate: string;
+  /** A lane's line, drawn as the yard's track. */
+  readonly track: string;
+  /**
+   * The yard's signal colours by aspect. A state's chip and dot, and a delivered reply, show their outcome in them,
+   * as the yard's signals and the departure board do; with no aspect a mark keeps its lane's or its fate's colour.
+   */
+  readonly aspects: Readonly<Record<Aspect, string>>;
   readonly font: string;
 }
 
@@ -1154,7 +1164,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       ctx.fillStyle = i % 2 === 0 ? p.laneBg : p.laneBgAlt;
       const row = this.laneBand(g, i);
       ctx.fillRect(g.gutter, row.top, this.width - g.gutter, row.bottom - row.top);
-      ctx.strokeStyle = p.grid;
+      ctx.strokeStyle = p.track;
       ctx.lineWidth = 1;
       ctx.beginPath();
       const y = Math.round(this.laneY(g, i)) + 0.5;
@@ -1189,6 +1199,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // The client lane has the lanes' treatment, its accent the dim text colour: it is no node of the simulation.
     const cy = this.laneY(g, -1);
     const thinClient = this.laneH(g, -1) < 30;
+    this.nameplate(p, 3, g.gutter - 8, cy, thinClient ? 18 : 26);
     ctx.fillStyle = p.textDim;
     ctx.fillRect(6, cy - (thinClient ? 7 : 9), 4, thinClient ? 14 : 18);
     ctx.fillStyle = p.text;
@@ -1203,6 +1214,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const y = this.laneY(g, i);
       // A thin row (a freeze-frame's lane without a chain event) has room for the name alone.
       const thin = this.laneH(g, i) < 30;
+      this.nameplate(p, 3, g.gutter - 8, y, thin ? 18 : 30);
       ctx.fillStyle = laneColor(p, lane);
       ctx.fillRect(6, y - (thin ? 7 : 12), 4, thin ? 14 : 24);
       ctx.fillStyle = p.text;
@@ -1230,6 +1242,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const roleFont = `${String(SMALL_FONT)}px ${p.font}`;
     const name = (y: number, accent: string, text: string, role: string, h: number) => {
       const short = PHONE_ROLES[role] ?? role;
+      this.nameplate(p, 0, g.gutter - 2, y, h + 4);
       ctx.fillStyle = accent;
       ctx.fillRect(2, y - h / 2, 3, h);
       ctx.fillStyle = p.text;
@@ -1248,6 +1261,17 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     v.lanes.forEach((lane, i) => {
       name(this.laneY(g, i), laneColor(p, lane), lane.label, thin(i) ? "" : lane.role, thin(i) ? 14 : 24);
     });
+  }
+
+  /** A station's nameplate in the gutter, from x to x + w, centred on its lane's line at y. */
+  private nameplate(p: TimelinePalette, x: number, w: number, y: number, h: number): void {
+    const ctx = this.ctx;
+    ctx.fillStyle = p.plate;
+    ctx.strokeStyle = p.grid;
+    ctx.lineWidth = 1;
+    roundRect(ctx, x + 0.5, Math.round(y - h / 2) + 0.5, w, h, 3);
+    ctx.fill();
+    ctx.stroke();
   }
 
   /** The text, cut with an ellipsis if it is wider than `room`, so it never runs into the plot. */
@@ -2636,7 +2660,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const text = v.traffic.message(i);
     const reply = text.reply;
     const onChain = v.chain !== null && v.chain.has(send) && (v.chain.has(end) || end > m.length);
-    const color = onChain ? p.highlight : colorFor(p, status);
+    const signal = reply && status === FlightStatus.Delivered && text.aspect !== "dark" ? p.aspects[text.aspect] : null;
+    const color = onChain ? p.highlight : (signal ?? colorFor(p, status));
     const alpha = onChain ? 1 : this.alpha(v, send);
     const { x0, y0, x1, y1 } = geo;
     const lost = status === FlightStatus.Dropped;
@@ -3140,7 +3165,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       let border: string | null = null;
       const bold = named.terminal;
       if (kind === EventKind.EvTransition) {
-        border = laneColor(p, v.lanes[lane]);
+        border = named.aspect === "dark" ? laneColor(p, v.lanes[lane]) : p.aspects[named.aspect];
       } else if (kind === EventKind.EvViolation) {
         color = p.violation;
         border = p.violation;
@@ -3339,7 +3364,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (x < g.gutter - 12 || x > this.width + 12 || g.warp.breakAt(m.timeOf(s)) !== null) continue;
       const y = this.laneY(g, lane);
       ctx.globalAlpha = this.alpha(v, s);
-      const accent = laneColor(p, v.lanes[lane]);
+      const named = kind === EventKind.EvTransition ? v.traffic.event(s) : null;
+      const accent = named === null || named.aspect === "dark" ? laneColor(p, v.lanes[lane]) : p.aspects[named.aspect];
       count++;
       this.glyph(g, v, kind, x, y, accent);
       if (kind === EventKind.EvTimer) this.clocks.push({ x, y });
