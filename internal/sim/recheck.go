@@ -78,6 +78,9 @@ type readOnly struct{ core.Storage }
 // Update implements core.Storage.
 func (readOnly) Update(*core.Batch) error { return errRecheckWrite }
 
+// Prune implements core.Storage.
+func (readOnly) Prune() error { return errRecheckWrite }
+
 // viewWords flattens every view a implements into words, in the views'
 // own order, so that two actors can be compared.
 func viewWords(a core.Actor) []uint64 {

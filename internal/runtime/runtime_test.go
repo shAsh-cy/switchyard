@@ -112,6 +112,8 @@ func (s *countingStore) Load(v func(core.Key, []byte) error) error {
 
 func (s *countingStore) Journal(v func(uint64, []byte) error) error { return s.inner.Journal(v) }
 
+func (s *countingStore) Prune() error { return s.inner.Prune() }
+
 func (s *countingStore) stats() (int, []int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

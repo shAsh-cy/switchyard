@@ -58,6 +58,9 @@ type Group[O, A any] struct {
 	arms   []entry[A]
 	step   int
 	steps  int
+	// prune is set when a step asked the store to prune; the real store
+	// prunes after the group's write.
+	prune bool
 }
 
 // New returns an empty group that commits to store. staged receives the
@@ -112,6 +115,14 @@ func (g *Group[O, A]) Journal(visit func(seq uint64, rec []byte) error) error {
 	return g.real.Journal(visit)
 }
 
+// Prune implements core.Storage. The real store prunes once the group's
+// write has succeeded, so that it gives back what the group's deletes
+// freed; a group that fails or is abandoned prunes nothing.
+func (g *Group[O, A]) Prune() error {
+	g.prune = true
+	return nil
+}
+
 // Stage carries a copy of e in the merged batch, to be published by the
 // real store if and only if the group becomes durable. A staged observer
 // given to New may call it after adjusting the event.
@@ -136,7 +147,8 @@ func (g *Group[O, A]) current() int { return max(g.step, 0) }
 func (g *Group[O, A]) Pending() bool { return g.merged.Len() > 0 }
 
 // Commit writes the merged batch with one Update on the real store, if it
-// holds any operation, and then releases the buffered effects to r:
+// holds any operation, prunes the real store if a step asked for it, and
+// then releases the buffered effects to r:
 // observations, then messages, then timers, each in step order. If Update
 // fails, every buffered effect is dropped and its error is returned
 // unwrapped, so that callers can test it with errors.Is. Either way the
@@ -149,6 +161,11 @@ func (g *Group[O, A]) Commit(r Releaser[O, A]) error {
 	}
 	if g.merged.Len() > 0 {
 		if err := g.real.Update(&g.merged); err != nil {
+			return err
+		}
+	}
+	if g.prune {
+		if err := g.real.Prune(); err != nil {
 			return err
 		}
 	}
@@ -185,6 +202,7 @@ func (g *Group[O, A]) reset() {
 	g.arms = g.arms[:0]
 	g.step = -1
 	g.steps = 0
+	g.prune = false
 }
 
 // stager carries staged events in a batch.

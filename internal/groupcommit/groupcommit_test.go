@@ -301,9 +301,56 @@ type nopStore struct{}
 func (nopStore) Update(*core.Batch) error                         { return nil }
 func (nopStore) Load(func(k core.Key, v []byte) error) error      { return nil }
 func (nopStore) Journal(func(seq uint64, rec []byte) error) error { return nil }
+func (nopStore) Prune() error                                     { return nil }
 
 type nopReleaser struct{}
 
 func (nopReleaser) Observe(int, *string)    {}
 func (nopReleaser) Send(int, *core.Message) {}
 func (nopReleaser) Arm(int, *arm)           {}
+
+// pruneCounting counts Prunes on a memory store, and can fail its Updates.
+type pruneCounting struct {
+	*memstore.Store
+	prunes int
+	fail   bool
+}
+
+func (p *pruneCounting) Update(b *core.Batch) error {
+	if p.fail {
+		return errDown
+	}
+	return p.Store.Update(b)
+}
+
+func (p *pruneCounting) Prune() error {
+	p.prunes++
+	return p.Store.Prune()
+}
+
+// TestPruneFollowsTheCommit checks that a step's Prune reaches the real
+// store only after the group's write succeeded, and never for a group that
+// failed or was abandoned.
+func TestPruneFollowsTheCommit(t *testing.T) {
+	st := &pruneCounting{Store: memstore.New()}
+	g := groupcommit.New[string, arm](st, nil, mutation.Set{})
+	write(t, g, 0, []uint64{1}, nil)
+	if err := g.Prune(); err != nil || st.prunes != 0 {
+		t.Fatalf("Prune = %v, real prunes %d before the commit", err, st.prunes)
+	}
+	if err := g.Commit(&released{}); err != nil || st.prunes != 1 {
+		t.Fatalf("Commit = %v, real prunes %d, want 1", err, st.prunes)
+	}
+	if err := g.Commit(&released{}); err != nil || st.prunes != 1 {
+		t.Fatalf("an empty group pruned again: %v, %d", err, st.prunes)
+	}
+	write(t, g, 0, []uint64{2}, nil)
+	_ = g.Prune()
+	g.Abort()
+	st.fail = true
+	write(t, g, 0, []uint64{3}, nil)
+	_ = g.Prune()
+	if err := g.Commit(&released{}); !errors.Is(err, errDown) || st.prunes != 1 {
+		t.Fatalf("Commit = %v, real prunes %d after an abort and a failed write, want 1", err, st.prunes)
+	}
+}

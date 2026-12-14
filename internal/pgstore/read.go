@@ -121,6 +121,9 @@ type snapshotStore struct{ reader }
 // Update implements core.Storage and always fails.
 func (*snapshotStore) Update(*core.Batch) error { return ErrReadOnly }
 
+// Prune implements core.Storage and always fails.
+func (*snapshotStore) Prune() error { return ErrReadOnly }
+
 // loadPageSQL reads the next page of keys after the cursor ($3, $4) in
 // primary key order. The row comparison is an index condition on the
 // primary key.
