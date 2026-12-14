@@ -219,6 +219,40 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   }
   await page.setViewportSize({ width: 1440, height: 900 });
 
+  // The yard's legend: the recorder's renderer draws a bundled story, and every part of it is a control that explains
+  // it, by pointer and by keyboard.
+  const legend = page.getByTestId("yard-legend");
+  const title = page.getByTestId("legend-detail-title");
+  await expect(legend.locator("[data-testid='spot-station-2']")).toBeAttached({ timeout: 20_000 });
+  expect(await legend.locator("[data-testid^='spot-']").count()).toBeGreaterThan(10);
+  await legend.locator("[data-testid^='spot-weighbridge-']").hover();
+  await expect(title).toHaveText(/^Weighbridge: conservation/);
+  await legend.locator("[data-testid='spot-station-2']").focus();
+  await expect(title).toHaveText(/^Station: switch/);
+  await page.keyboard.press("Tab");
+  const next = await page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? "");
+  expect(next).not.toBe("");
+  await expect(title).toHaveText(next);
+  // The glossary shows a part in the first story that draws it: the alarm, in the caught bug's.
+  await legend.getByTestId("legend-find-alarm").click();
+  await expect(title).toHaveText(/^Alarm: I\d+/);
+  await expect(legend.locator("[data-testid^='spot-alarm-']")).toHaveAttribute("data-selected", "true");
+  await captureAll(page, "how", "legend", () => legend.scrollIntoViewIfNeeded());
+  // On a phone the yard is tall, its parts stay inside it, and the page does not scroll sideways.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(legend.locator("[data-testid='spot-station-2']")).toBeAttached();
+  const outside = await page.getByTestId("legend-yard").evaluate((wrap) => {
+    const r = wrap.getBoundingClientRect();
+    return [...wrap.querySelectorAll("button")].filter((b) => {
+      const s = b.getBoundingClientRect();
+      const cx = s.left + s.width / 2;
+      return cx < r.left || cx > r.right;
+    }).length;
+  });
+  expect(outside).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   const link = page.getByTestId("state-machine").locator("a[data-transition]").first();
   await expect(link).toBeVisible();
   const href = (await link.getAttribute("href")) ?? "";

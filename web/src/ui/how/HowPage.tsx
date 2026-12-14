@@ -8,11 +8,12 @@ import { transitionKey, transitionStories, type TransitionStory } from "../../en
 import { formatUrlState, type UrlState } from "../../engine/url/urlState.ts";
 import { useReducedMotion } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Card, Chip, Status } from "../components/index.ts";
+import { Card, Chip, Nameplate, Status } from "../components/index.ts";
 import { REPO } from "./links.ts";
 import { ChipKey, NeverFiredChip, NotDetectedChip, firedText } from "../bugs/ChipKey.tsx";
 import { SequenceDiagram } from "./SequenceDiagram.tsx";
 import { StateMachine } from "./StateMachine.tsx";
+import { YardLegendCard } from "./YardLegendCard.tsx";
 
 const doc = (path: string) => `${REPO}/blob/main/${path}`;
 
@@ -62,11 +63,13 @@ export function HowPage() {
     <div className="space-y-4">
       <Card pad="lg" className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold">How it works</h1>
-          <p className="mt-1 max-w-[72ch] text-muted">
+          <Nameplate as="h1" size="lg">How it works</Nameplate>
+          <p className="mt-2 max-w-[72ch] text-muted">
             A payer PSP, a switch, and two banks move fake money with idempotent messages. The switch owns each payment&apos;s
             state machine and commits every state change together with its next request. The simulator runs all of them,
-            the network, disks, and clocks from one 64-bit seed, and checks the invariants below after every event.
+            the network, disks, and clocks from one 64-bit seed, and checks the invariants below after every event. The
+            recorder draws each payment as traffic through a railway yard: the stations are the actors, the cars their
+            messages, the signals their states.
           </p>
         </div>
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -77,17 +80,20 @@ export function HowPage() {
         </ul>
       </Card>
 
+      <YardLegendCard />
+
       <div className="grid grid-cols-1 gap-4">
         <Card aria-labelledby="sm-title" className="min-w-0">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 id="sm-title" className="text-md font-semibold">The switch state machine</h2>
+            <Nameplate as="h2" id="sm-title">The switch state machine</Nameplate>
             <p className="text-sm text-muted" data-testid="sm-coverage">
               {stories === null ? "Reading the bundled stories" : `${String(covered)} of ${String(diagramEdges.length)} transitions have a story`}
             </p>
           </div>
           <p className="mt-1 max-w-prose text-sm text-muted">
-            Select a transition to play a bundled run that takes it, from the payment&apos;s step before. Terminal states have a
-            double border. Dashed transitions are in no bundled story.
+            The yard draws this machine as the switch&apos;s points. Select a transition to play a bundled run that takes it,
+            from the payment&apos;s step before. Terminal states have a double border. Dashed transitions are in no bundled
+            story.
           </p>
           <div className="mt-3">
             <StateMachine stories={stories} hrefFor={hrefFor} onPlay={play} />
@@ -96,7 +102,7 @@ export function HowPage() {
 
         <Card aria-labelledby="seq-title" className="grid min-w-0 grid-cols-1 gap-3">
           <div className="min-w-0">
-            <h2 id="seq-title" className="text-md font-semibold">A payment that completes</h2>
+            <Nameplate as="h2" id="seq-title">A payment that completes</Nameplate>
             <p className="mt-1 max-w-prose text-sm text-muted">
               Requests are solid, replies dashed. The switch answers Pay at once with PENDING; the PSP polls with Status until the
               status is terminal.
@@ -116,7 +122,7 @@ export function HowPage() {
       {/* One card holds the heading and the invariant cards, so the heading does not float between cards. */}
       <Card aria-labelledby="inv-title" className="space-y-3" data-testid="invariants">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 id="inv-title" className="text-md font-semibold">The invariants, and the bugs that break them</h2>
+          <Nameplate as="h2" id="inv-title">The invariants, and the bugs that break them</Nameplate>
           <p className="text-sm text-muted">Counts are searches, from the measured mutation table.</p>
         </div>
         {/* A grid in reading order: cards run along each row in invariant number order. */}
@@ -157,8 +163,8 @@ export function HowPage() {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card aria-labelledby="dst-title">
-          <h2 id="dst-title" className="text-md font-semibold">Deterministic simulation</h2>
-          <p className="mt-1 text-sm text-muted">
+          <Nameplate as="h2" id="dst-title">Deterministic simulation</Nameplate>
+          <p className="mt-2 text-sm text-muted">
             Faults (drops, duplicates, delays, partitions, crashes, clock jumps) are drawn from the seed, so a seed is a
             complete recipe: the same seed always produces a byte-identical trace, and a failing seed is a reproducible bug
             report. Mutations are deliberate bugs compiled in with a build tag; a hunt searches seeds until an invariant
@@ -167,8 +173,8 @@ export function HowPage() {
           </p>
         </Card>
         <Card aria-labelledby="runs-title">
-          <h2 id="runs-title" className="text-md font-semibold">What this page runs</h2>
-          <p className="mt-1 text-sm text-muted">
+          <Nameplate as="h2" id="runs-title">What this page runs</Nameplate>
+          <p className="mt-2 text-sm text-muted">
             The same Go code as the command-line tool, compiled to WebAssembly and run in up to four Web Workers that share
             one compiled module. Replays and hunts run in your browser; nothing is sent to a server. The bundled stories are
             traces recorded from the same simulator, so they play while it loads.
