@@ -18,7 +18,7 @@ import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
 import { RunControls } from "./RunControls.tsx";
 import { Scrubber } from "./Scrubber.tsx";
-import { StoryPicker, type StoryPair } from "./StoryPicker.tsx";
+import { StoryPairLine, StoryPicker, type StoryPair } from "./StoryPicker.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
@@ -180,7 +180,7 @@ export function RecorderView() {
         }
       />
       <div id="recorder-picker" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} pair={pair} />
+        <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} />
         {narrow && (
           <Button size="sm" icon={runOpen ? "chevron-up" : "chevron-down"} aria-expanded={runOpen} aria-controls="run-controls" onClick={() => { setRunOpen(!runOpen); }}>
             Run a seed
@@ -209,7 +209,7 @@ export function RecorderView() {
           summary={summaryOf(stories.find((s) => s.id === currentStory))}
           onShareLink={shareLink}
           copied={share?.copied ?? false}
-          onWithoutBug={pair?.withBug === true && pair.unavailable === null ? pair.onSwitch : null}
+          pair={pair}
         />
       ) : status.kind === "error" ? (
         <Card pad="lg" edge="warning" className="flex min-h-[420px] flex-col items-start justify-center gap-2" role="alert" data-testid="run-error">
@@ -271,11 +271,11 @@ interface ReadyProps {
   readonly summary: string | null;
   readonly onShareLink: () => Promise<void>;
   readonly copied: boolean;
-  /** Plays the run with its bug turned off, from the freeze-frame; null when there is none to play. */
-  readonly onWithoutBug: (() => void) | null;
+  /** The bug story and its run without the bug, one click apart, with the story's steps and its freeze-frame. */
+  readonly pair: StoryPair | null;
 }
 
-function ReadyRecorder({ run, summary, onShareLink, copied, onWithoutBug }: ReadyProps) {
+function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) {
   const svc = useServices();
   const { recorder, nav } = svc;
   const cursor = useStore(recorder.cursor);
@@ -467,7 +467,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, onWithoutBug }: Read
         balance={balance}
         meter={frozenState === null ? null : <ConservationMeter state={frozenState} selectedTxn={run.decoder.txn(frozen.seq)} compact />}
         tight={wide}
-        onWithoutBug={onWithoutBug}
+        onWithoutBug={pair?.withBug === true && pair.unavailable === null ? pair.onSwitch : null}
       />
     );
   // The inspector is beside the timeline (xl) or beside the events, the same in every state.
@@ -488,6 +488,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, onWithoutBug }: Read
         {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
       </h2>
       {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
+      {pair !== null && <StoryPairLine pair={pair} />}
       <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />
     </Card>
   );
@@ -545,6 +546,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, onWithoutBug }: Read
           />
           {!narrow && stepsOpen && (
             <section id={STEPS_ID} ref={stepsRef} tabIndex={-1} aria-label="Steps of the payment" className="flex max-h-72 flex-col rounded-sm border border-border p-1 focus-visible:outline-2 focus-visible:outline-accent" data-testid="story-steps">
+              {pair !== null && <div className="px-1 pb-1"><StoryPairLine pair={pair} /></div>}
               <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} />
             </section>
           )}
