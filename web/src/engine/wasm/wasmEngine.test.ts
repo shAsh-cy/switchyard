@@ -256,9 +256,8 @@ describe("startWasmEngine", () => {
     const { create, sent } = ports(fetchFn);
     const engine = await startWasmEngine({ wasmUrl: "/sim.wasm", workers: 3, createPort: create, stories: STORIES });
     expect(engine.capabilities.maxWorkers).toBe(3);
-    // compileStreaming refuses the content type; the bytes are fetched again and compiled.
-    expect(urls.length).toBeLessThanOrEqual(2);
-    expect(new Set(urls)).toEqual(new Set(["/sim.wasm"]));
+    // The bytes of the one response are compiled; sim.wasm is fetched once.
+    expect(urls).toEqual(["/sim.wasm"]);
     expect(sent).toEqual([["compile"], ["init"], ["init"]]);
   });
 
