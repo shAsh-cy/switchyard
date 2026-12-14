@@ -2058,19 +2058,24 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     this.spotMemos = [kept, ...this.spotMemos.filter((e) => e !== kept)].slice(0, SPOT_MEMOS);
     const memo = kept.memo;
     this.chipSpots = kept.chips;
+    // The payment's state changes at the playhead's instant, which the reader sees happen there: their chips go with
+    // the narrated step's arrow, before the other arrows' labels take the room beside their dots.
+    const now = labelled && mode !== "chain" ? events.filter((q) => m.decoder.kind(q) === EventKind.EvTransition && m.timeOf(q) === v.playheadNs) : [];
+    const later = now.length === 0 ? events : events.filter((q) => !now.includes(q));
     // One layout of the labels; `first` are arrows whose labels go before the state chips.
     const layout = (first: ReadonlySet<number>) => {
       const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states", memo, later: [], rowNotes: [], noted: new Set(), head: headBox };
       if (headBox !== null) o.placer.block(headBox);
-      const pass = (which: Placing["which"]) => (labelled ? this.placeEventTexts(g, v, m, events, { ...o, which }) : []);
+      const pass = (which: Placing["which"], list: readonly number[] = events) => (labelled ? this.placeEventTexts(g, v, m, list, { ...o, which }) : []);
       // The narrated step's arrow and the payment's messages in flight first, then a note for
       // every arrow cut by the window's edge: beside its broken end, else in the row under the lanes.
       const top = this.placeArrowLabels(g, v, arrows, o, (a) => priority.has(a.send), []);
       const notes = labelled ? arrows.filter((a) => a.pieces.length > 0).flatMap((a) => this.placeEndNotes(v, a, o)) : [];
       const bandTexts = labelled ? this.placeBandLabels(g, v, m, o.placer, avoid) : { texts: [], missed: [] };
       const violation = pass("violation");
+      const current = pass("states", now);
       const pre = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && first.has(a.send), top.texts);
-      const states = [...violation, ...pass("states")];
+      const states = [...violation, ...current, ...pass("states", later)];
       // Deadline labels sit on their timer's dot with few places to go, so they go before the other arrows.
       const deadlines = pass("timers");
       const rest = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && !first.has(a.send), [...top.texts, ...pre.texts]);
