@@ -27,6 +27,14 @@
 // Inbox record (key SpaceInbox, ID = request MsgID): the core.EncodedSize
 // encoding of the sealed reply (core.Message.AppendBinary). Its To field is
 // the sender of the request.
+//
+// # Retention
+//
+// With a retention window (core.Config.Retention), a transaction record
+// whose debit side is not RESERVED can no longer change its ledger effect.
+// Once no switch request about it has arrived for the window, the bank
+// deletes it together with its inbox records (docs/adr/0021). Accounts,
+// balances, and the journal are never pruned.
 package bank
 
 import (
@@ -66,12 +74,14 @@ type Bank struct {
 	ledger *ledger.Ledger
 	txns   map[core.TxnID]txnRec
 	inbox  map[core.MsgID]core.Message
+	ret    core.Retention[core.TxnID]
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
-	batch core.Batch
-	buf   []byte
-	reply core.Message
-	ev    core.Event
+	batch  core.Batch
+	buf    []byte
+	reply  core.Message
+	ev     core.Event
+	pruned []core.TxnID
 }
 
 // New constructs a bank for env. Call Recover before use.
@@ -92,6 +102,7 @@ func (b *Bank) Recover() error {
 	b.ledger = ledger.New(b.env.Node)
 	b.txns = make(map[core.TxnID]txnRec)
 	b.inbox = make(map[core.MsgID]core.Message)
+	b.ret = core.NewRetention[core.TxnID](b.env.Config.Retention, b.env.Mut)
 	keys := 0
 	err := b.env.Store.Load(func(k core.Key, v []byte) error {
 		keys++
@@ -103,7 +114,18 @@ func (b *Bank) Recover() error {
 	if keys == 0 {
 		return b.postGenesis()
 	}
+	for _, id := range ordered.Keys(b.txns) {
+		if r := b.txns[id]; settled(&r) {
+			b.ret.Settle(id, b.env.Clock)
+		}
+	}
 	return nil
+}
+
+// settled reports whether r can no longer change the ledger: it has a side
+// and its debit side does not hold a reservation.
+func settled(r *txnRec) bool {
+	return r.debit != core.DebitReserved && (r.debit != core.DebitNone || r.credit != core.CreditNone)
 }
 
 func (b *Bank) restore(k core.Key, v []byte) error {
@@ -188,8 +210,56 @@ func (b *Bank) Handle(m *core.Message) error {
 	return nil
 }
 
-// Fire implements core.Actor. Banks arm no timers, so every timer is stale.
-func (b *Bank) Fire(core.Timer) error { return nil }
+// Fire implements core.Actor. The only timer a bank arms is TimerPrune;
+// every other timer is stale.
+func (b *Bank) Fire(t core.Timer) error {
+	if t.Kind == core.TimerPrune {
+		return b.prune()
+	}
+	return nil
+}
+
+// requestSteps are the steps whose requests a bank records in its inbox.
+var requestSteps = [...]core.Step{
+	core.StepReserve, core.StepCredit, core.StepCommit, core.StepVoid, core.StepCancel,
+}
+
+// prune deletes every settled transaction record whose retention window has
+// passed, with its inbox records, in one commit, and then prunes the store.
+func (b *Bank) prune() error {
+	var err error
+	b.pruned, err = b.ret.Sweep(&b.env, &b.batch, b.pruned, b.stagePrune, b.forget)
+	if err != nil {
+		return fmt.Errorf("bank %s: prune: %w", b.env.Node, err)
+	}
+	return nil
+}
+
+// stagePrune stages the deletion of transaction id and its inbox records.
+func (b *Bank) stagePrune(id core.TxnID, batch *core.Batch) {
+	r := b.txns[id]
+	batch.Delete(core.Key{Space: core.SpaceTxn, ID: uint64(id)})
+	for _, step := range requestSteps {
+		if msg := core.MsgIDFor(id, step); b.hasInbox(msg) {
+			batch.Delete(core.Key{Space: core.SpaceInbox, ID: uint64(msg)})
+		}
+	}
+	b.ev = core.Event{Kind: core.EvPrune, Node: b.env.Node, Txn: id, StateFrom: r.debit.Code(), StateTo: r.credit.Code()}
+	batch.Emit(&b.ev)
+}
+
+// forget drops a pruned transaction from memory.
+func (b *Bank) forget(id core.TxnID) {
+	delete(b.txns, id)
+	for _, step := range requestSteps {
+		delete(b.inbox, core.MsgIDFor(id, step))
+	}
+}
+
+func (b *Bank) hasInbox(id core.MsgID) bool {
+	_, ok := b.inbox[id]
+	return ok
+}
 
 // Balances implements core.BankView.
 func (b *Bank) Balances(visit func(core.AccountID, core.Paise)) { b.ledger.Balances(visit) }
@@ -235,6 +305,7 @@ func (b *Bank) request(m *core.Message, decide decider) error {
 		b.ignore(m)
 		return nil
 	}
+	b.ret.Touch(m.Txn, b.env.Clock)
 	old := b.txns[m.Txn]
 	if b.env.Mut.Has(mutation.M12) {
 		// DebitReserve and Credit open their side of a transaction, so
@@ -333,6 +404,9 @@ func (b *Bank) save(m *core.Message, next *txnRec) error {
 	}
 	b.txns[m.Txn] = *next
 	b.inbox[m.ID] = b.reply
+	if settled(next) {
+		b.ret.Settle(m.Txn, b.env.Clock)
+	}
 	return nil
 }
 

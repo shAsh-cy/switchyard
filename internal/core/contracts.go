@@ -18,6 +18,9 @@ const (
 	TimerClientDeadline TimerKind = 4
 	// TimerStatusPoll makes the PSP query the switch for a non-terminal payment.
 	TimerStatusPoll TimerKind = 5
+	// TimerPrune makes an actor prune the settled records whose retention
+	// window has passed. Its Txn is zero.
+	TimerPrune TimerKind = 6
 )
 
 // Timer identifies a pending wake-up. Timers are not cancellable: an actor
@@ -125,6 +128,12 @@ type Config struct {
 	PollBase Duration
 	// PollCap caps the Status poll interval.
 	PollCap Duration
+	// Retention is how long an actor keeps a settled record after the last
+	// message about it before pruning it. Zero keeps every record forever.
+	// Unlike every other field, it bounds safety, not only liveness: it
+	// must exceed the longest silence of a sender plus the longest time a
+	// message spends in flight (docs/adr/0021-prune-settled-records.md).
+	Retention Duration
 }
 
 // Default timeouts, documented in docs/PROTOCOL.md §Timeouts.
@@ -139,7 +148,7 @@ const (
 )
 
 // DefaultConfig returns the timeouts used by the simulator and the sandbox
-// unless overridden.
+// unless overridden. It keeps every record (Retention is zero).
 func DefaultConfig() Config {
 	return Config{
 		ReserveDeadline: DefaultReserveDeadline,

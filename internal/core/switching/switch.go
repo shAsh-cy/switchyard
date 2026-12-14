@@ -25,6 +25,12 @@
 // Outbox entry (key SpaceOutbox, ID = TxnID): the core.EncodedSize encoding
 // (core.Message.AppendBinary) of the outstanding request with a zero tag. It
 // is sealed when sent. Terminal transactions have no outbox entry.
+//
+// # Retention
+//
+// With a retention window (core.Config.Retention), the switch deletes the
+// record of a terminal transaction once no message about it has arrived for
+// the window (docs/adr/0021).
 package switching
 
 import (
@@ -63,13 +69,15 @@ type Switch struct {
 	env     core.Env
 	txns    map[core.TxnID]*txn
 	backoff core.Backoff
+	ret     core.Retention[core.TxnID]
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
-	batch core.Batch
-	buf   []byte
-	out   core.Message
-	ev    core.Event
-	next  txn
+	batch  core.Batch
+	buf    []byte
+	out    core.Message
+	ev     core.Event
+	next   txn
+	pruned []core.TxnID
 }
 
 // New constructs a switch for env. Call Recover before use.
@@ -90,12 +98,14 @@ func Factory(env core.Env) (core.Actor, error) { return New(env) }
 // transaction plus the deadline of its state, for the full duration.
 func (s *Switch) Recover() error {
 	s.txns = make(map[core.TxnID]*txn)
+	s.ret = core.NewRetention[core.TxnID](s.env.Config.Retention, s.env.Mut)
 	if err := s.env.Store.Load(s.restore); err != nil {
 		return fmt.Errorf("switch: recover: %w", err)
 	}
 	for _, id := range ordered.Keys(s.txns) {
 		t := s.txns[id]
 		if t.state.Terminal() {
+			s.ret.Settle(id, s.env.Clock)
 			continue
 		}
 		s.send(&t.req)
@@ -142,6 +152,7 @@ func (s *Switch) Handle(m *core.Message) error {
 		s.ignore(m)
 		return nil
 	}
+	s.ret.Touch(m.Txn, s.env.Clock)
 	switch m.Kind {
 	case core.MsgPay:
 		if m.From == core.NodePSP {
@@ -165,6 +176,9 @@ func (s *Switch) Handle(m *core.Message) error {
 // Fire implements core.Actor.
 // A deadline that no longer applies is ignored with an Ignored event.
 func (s *Switch) Fire(tm core.Timer) error {
+	if tm.Kind == core.TimerPrune {
+		return s.prune()
+	}
 	t := s.txns[tm.Txn]
 	if t != nil && tm.Kind == core.TimerRetry {
 		s.retry(tm.Txn, t)
@@ -264,6 +278,7 @@ func (s *Switch) move(id core.TxnID, t *txn, next core.SwitchState) error {
 	*t = s.next
 	t.attempt = 0
 	if next.Terminal() {
+		s.ret.Settle(id, s.env.Clock)
 		return nil
 	}
 	s.send(&t.req)
@@ -331,6 +346,26 @@ func (s *Switch) commit(id core.TxnID, t *txn) error {
 	}
 	return s.env.Store.Update(&s.batch)
 }
+
+// prune deletes the record of every terminal transaction whose retention
+// window has passed, in one commit, and then prunes the store. A terminal
+// transaction has no outbox entry.
+func (s *Switch) prune() error {
+	var err error
+	s.pruned, err = s.ret.Sweep(&s.env, &s.batch, s.pruned, s.stagePrune, s.forget)
+	if err != nil {
+		return fmt.Errorf("switch: prune: %w", err)
+	}
+	return nil
+}
+
+func (s *Switch) stagePrune(id core.TxnID, b *core.Batch) {
+	b.Delete(core.Key{Space: core.SpaceTxn, ID: uint64(id)})
+	s.ev = core.Event{Kind: core.EvPrune, Node: s.env.Node, Txn: id, StateTo: s.txns[id].state.Code()}
+	b.Emit(&s.ev)
+}
+
+func (s *Switch) forget(id core.TxnID) { delete(s.txns, id) }
 
 // retry handles the retry timer: it re-sends the outstanding request and
 // re-arms. Mutation M08 gives the re-sent request a fresh msg_id here.
