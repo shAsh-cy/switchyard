@@ -6,6 +6,10 @@
 #   curl -sI -H "Accept: application/vnd.oci.image.index.v1+json" \
 #     https://gcr.io/v2/distroless/static-debian13/manifests/nonroot
 # Dependabot (docker ecosystem, /deploy) proposes updates.
+#
+# No ARG instructions: Render passes every environment variable of the
+# service, secrets included, as a build argument, and only a declared ARG
+# would let one into a build step or the image.
 
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 WORKDIR /src

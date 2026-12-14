@@ -1,5 +1,7 @@
 # Render Blueprint for the sandbox server on the free plan. When creating the
-# Blueprint, set the Blueprint path to deploy/render.yaml. See docs/DEPLOY.md.
+# Blueprint, set the Blueprint path to deploy/render.yaml. See docs/DEPLOY.md,
+# section 2. Field names and values follow https://render.com/docs/blueprint-spec
+# as read on 2026-12-14.
 #
 # The database is Neon (not Render PostgreSQL): paste its two connection
 # strings into SWITCHYARD_DATABASE_URL and SWITCHYARD_MIGRATE_DATABASE_URL
@@ -11,14 +13,34 @@ services:
     plan: free
     # Same region as the Neon project (aws-ap-southeast-1) keeps queries local.
     region: singapore
+    # Paths are relative to the repository root (no rootDir). The build
+    # context is the whole repository, filtered by
+    # deploy/Dockerfile.dockerignore.
     dockerContext: .
     dockerfilePath: ./deploy/Dockerfile
-    healthCheckPath: /healthz
+    # /readyz answers 200 once the database answers and every actor has
+    # recovered its state, so a new deploy gets traffic only then. Render
+    # stops routing to an instance after 15 s of failed checks and restarts
+    # it after 60 s. /healthz (process up, no I/O) is the liveness probe.
+    healthCheckPath: /readyz
     # Deploy a commit on main only after its CI checks pass.
     autoDeployTrigger: checksPass
+    # Build only when the server's inputs change, so commits to docs or the
+    # web app spend no build minutes. Paths are relative to the repository
+    # root; this list replaces any filter set in the dashboard.
+    buildFilter:
+      paths:
+        - go.mod
+        - go.sum
+        - api/**
+        - cmd/**
+        - internal/**
+        - deploy/Dockerfile
+        - deploy/Dockerfile.dockerignore
+        - deploy/render.yaml
     envVars:
-      # Render routes traffic to the port the service listens on; 10000 is
-      # Render's default.
+      # Render routes public traffic to PORT (its default is 10000); the
+      # server listens on SWITCHYARD_ADDR, so the two must agree.
       - key: PORT
         value: "10000"
       - key: SWITCHYARD_ADDR
@@ -34,7 +56,10 @@ services:
       - key: SWITCHYARD_TRUSTED_PROXY_HOPS
         value: "1"
       # The values below are prompted for once, at Blueprint creation, and
-      # never stored in the repository.
+      # never stored in the repository. Later Blueprint syncs ignore them;
+      # change them in the dashboard (Environment). Render also passes every
+      # variable to the Docker build as a build argument; the Dockerfile
+      # declares none, so none reaches the image.
       # The application role's connection string (sslmode=verify-full).
       - key: SWITCHYARD_DATABASE_URL
         sync: false
@@ -48,6 +73,9 @@ services:
       # 32 random bytes, hex encoded: openssl rand -hex 32
       - key: SWITCHYARD_LINK_KEY
         sync: false
-      # The Cloudflare Pages origin, for example https://switchyard.pages.dev
+      # The Cloudflare Pages origin exactly as the browser sends it in
+      # Origin: scheme and host, no path, no trailing slash. CORS allows this
+      # one origin. The live site is https://switchyard-2td.pages.dev, as
+      # Cloudflare added a suffix to the taken switchyard.pages.dev.
       - key: SWITCHYARD_WEB_ORIGIN
         sync: false
