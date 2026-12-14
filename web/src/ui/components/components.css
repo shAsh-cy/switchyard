@@ -739,6 +739,20 @@
     display: inline-block;
     width: 0.35em;
   }
+  /* A control over part of a canvas drawing: clear until pointed at, focused, or chosen. */
+  .ui-hotspot {
+    position: absolute;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    cursor: help;
+  }
+  .ui-hotspot:hover,
+  .ui-hotspot[data-selected="true"] {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
   /* A view's code loading: lamps that light in turn (the one loop besides the skeleton; reduced motion stops it). */
   .ui-loading {
     display: flex;
