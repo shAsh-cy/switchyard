@@ -18,8 +18,10 @@ import {
   timerNames,
 } from "../../gen/constants.ts";
 import { invariantName, isNotification, isReply, msgName, stateName } from "../model/describe.ts";
-import { accountBank, accountKind, accountLabel, nodeName, postingStep } from "../model/ids.ts";
+import { accountKind, accountLabel, nodeName, postingStep } from "../model/ids.ts";
 import { formatPaise } from "../model/units.ts";
+import { paymentFacts, type PaymentFacts } from "../payment/facts.ts";
+import { SendTrips } from "../payment/trips.ts";
 import { upperBound, type TraceIndex } from "../state/traceIndex.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 
@@ -34,16 +36,6 @@ export interface Caption {
   readonly seq: number;
   readonly text: string;
   readonly tone: CaptionTone;
-}
-
-/** What the trace records about the payment, read from its Pay message. */
-interface PaymentFacts {
-  readonly txn: bigint;
-  readonly amount: bigint;
-  readonly payer: bigint;
-  readonly payee: bigint;
-  readonly remitter: number;
-  readonly beneficiary: number;
 }
 
 const terminal = new Set<number>([
@@ -93,18 +85,6 @@ function timerPhrase(kind: number): string {
   return timerPhrases[kind] ?? `${timerNames[kind] ?? "unknown"} timer`;
 }
 
-/** The payment's amount and accounts from its first recorded Pay message, or null. */
-function facts(d: TraceDecoder, events: readonly number[], txn: bigint): PaymentFacts | null {
-  for (const s of events) {
-    if (d.kind(s) === EventKind.EvSend && d.msg(s) === MsgKind.MsgPay) {
-      const payer = d.account(s);
-      const payee = d.account2(s);
-      return { txn, amount: d.amount(s), payer, payee, remitter: accountBank(payer), beneficiary: accountBank(payee) };
-    }
-  }
-  return null;
-}
-
 /** Names an account by its part in the payment where the trace shows one. */
 function accountName(a: bigint, f: PaymentFacts | null): string {
   if (f !== null && a === f.payer) return `the payer (${accountLabel(a)})`;
@@ -130,7 +110,7 @@ function accountName(a: bigint, f: PaymentFacts | null): string {
 export function narrate(d: TraceDecoder, index: TraceIndex, txn: bigint): Caption[] {
   const events = index.eventsOf(txn);
   if (events.length === 0) return [];
-  const f = facts(d, events, txn);
+  const f = paymentFacts(d, events, txn);
   const n = new Narrator(d, index, f);
   const seqs = [...events, ...n.environment(events)].sort((a, b) => a - b);
   const out: Caption[] = [];
@@ -158,8 +138,8 @@ class Narrator {
   private readonly index: TraceIndex;
   private readonly f: PaymentFacts | null;
   private readonly nodes: Set<number>;
-  /** Sends per (sender, msg id), in seq order, to spot re-sends. */
-  private readonly sends = new Map<string, number[]>();
+  /** The copies of each message, to spot re-sends. */
+  private readonly trips: SendTrips;
   private readonly restarts: number[] = [];
 
   constructor(d: TraceDecoder, index: TraceIndex, f: PaymentFacts | null) {
@@ -171,15 +151,7 @@ class Narrator {
       this.nodes.add(f.remitter);
       this.nodes.add(f.beneficiary);
     }
-    if (f !== null) {
-      for (const s of index.eventsOf(f.txn)) {
-        if (d.kind(s) !== EventKind.EvSend) continue;
-        const key = `${d.node(s)}:${d.msgId(s).toString()}:${d.msg(s)}`;
-        const list = this.sends.get(key) ?? [];
-        list.push(s);
-        this.sends.set(key, list);
-      }
-    }
+    this.trips = new SendTrips(d, f === null ? [] : index.eventsOf(f.txn));
   }
 
   /** Crashes, restarts, partitions, and heals of the payment's nodes between its first and last event. */
@@ -238,18 +210,10 @@ class Narrator {
     }
   }
 
-  /** 1 for the first send of a message, 2 for its first re-send, and so on. */
-  private attempt(s: number): number {
-    const d = this.d;
-    const list = this.sends.get(`${d.node(s)}:${d.msgId(s).toString()}:${d.msg(s)}`) ?? [s];
-    return upperBound(list, s);
-  }
-
   /** Whether the sender restarted between the previous copy of this message and this one. */
   private afterRestart(s: number): boolean {
     const d = this.d;
-    const list = this.sends.get(`${d.node(s)}:${d.msgId(s).toString()}:${d.msg(s)}`) ?? [];
-    const prev = list[upperBound(list, s) - 2];
+    const prev = this.trips.previous(s);
     if (prev === undefined) return false;
     return this.restarts.some((r) => r > prev && r < s && d.node(r) === d.node(s));
   }
@@ -280,7 +244,7 @@ class Narrator {
     const to = d.peer(s);
     const name = msgName(msg);
     if (isReply(msg)) return { seq: s, text: this.reply(s), tone: "info" };
-    const n = this.attempt(s);
+    const n = this.trips.trip(s);
     if (n > 1) {
       const lead = this.afterRestart(s) ? `${actor(from)}${AFTER_OUTAGE} sends` : `${actor(from)} sends`;
       return { seq: s, text: `${lead} the ${name} to ${object(to)} for the ${ordinal(n)} time.`, tone: "fault" };
