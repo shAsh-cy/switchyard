@@ -35,8 +35,9 @@ type snapshot struct {
 	switches table[switchTxn]
 }
 
-// load reads v into the snapshot.
-func (s *snapshot) load(v sim.Views) {
+// load reads v into the snapshot, then adds the records the switch and the
+// banks have pruned, as f recorded them.
+func (s *snapshot) load(v sim.Views, f *facts) {
 	s.views = v
 	s.txns.reset()
 	s.switches.reset()
@@ -53,6 +54,52 @@ func (s *snapshot) load(v sim.Views) {
 			*s.switches.at(uint64(t)) = switchTxn{state: st, seen: true}
 		})
 	}
+	s.fillPruned(f)
+}
+
+// fillPruned reads every pruned record as still holding the state it was
+// pruned in, if the node that pruned it is up and its view does not list
+// the transaction again. Pruning forgets a settled record on purpose
+// (docs/adr/0021-prune-settled-records.md), so the auditors compare the
+// rest of the run's state against what the record said. A record that
+// comes back after its prune is not filled in: its own state is audited.
+func (s *snapshot) fillPruned(f *facts) {
+	if f.prunes == 0 {
+		return
+	}
+	f.txns.each(func(id uint64, t *txnFact) {
+		if t.swPruned && s.views.Switch != nil {
+			if p := s.switches.at(id); !p.seen {
+				*p = switchTxn{state: t.sw, seen: true}
+			}
+		}
+		if t.prunedDebit != core.DebitNone && s.bankUp(t.debitAt) {
+			s.fillDebit(id, t)
+		}
+		if t.prunedCredit != core.CreditNone && s.bankUp(t.creditAt) {
+			s.fillCredit(id, t)
+		}
+	})
+}
+
+func (s *snapshot) fillDebit(id uint64, t *txnFact) {
+	if bt := s.txns.at(id); bt.debit == core.DebitNone {
+		bt.debit, bt.debitBank, bt.seen = t.prunedDebit, t.debitAt, true
+		bt.amount = max(bt.amount, t.amount)
+	}
+}
+
+func (s *snapshot) fillCredit(id uint64, t *txnFact) {
+	if bt := s.txns.at(id); bt.credit == core.CreditNone {
+		bt.credit, bt.creditBank, bt.seen = t.prunedCredit, t.creditAt, true
+		bt.amount = max(bt.amount, t.amount)
+	}
+}
+
+// bankUp reports whether the view of bank node is present.
+func (s *snapshot) bankUp(node core.NodeID) bool {
+	i := int(node - core.FirstBank)
+	return i >= 0 && i < len(s.views.Banks) && s.views.Banks[i] != nil
 }
 
 func (s *snapshot) loadBank(node core.NodeID, b core.BankView) {

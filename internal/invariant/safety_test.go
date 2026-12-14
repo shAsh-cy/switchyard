@@ -265,7 +265,7 @@ func TestI1AuditIssuedTotal(t *testing.T) {
 	h.balances[sys(bank1, core.AcctFunding)] -= 1
 	var snap snapshot
 	var r reporter
-	snap.load(h.views())
+	snap.load(h.views(), &h.m.facts)
 	auditIssued(&snap, &h.m.facts, &r)
 	expectFrom(t, r.first, core.InvI1,
 		"Customer money, holds, and settlement balances total 4000.01 INR but opening balances total 4000.00 INR: 0.01 INR created")

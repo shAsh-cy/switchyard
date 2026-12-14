@@ -91,7 +91,7 @@ func (m *Monitor) Audit(v sim.Views) {
 	if m.rep.failed() {
 		return
 	}
-	m.snap.load(v)
+	m.snap.load(v, &m.facts)
 	m.runAuditors()
 }
 
@@ -103,7 +103,7 @@ func (m *Monitor) Final(v sim.Views) {
 	if m.rep.failed() {
 		return
 	}
-	m.snap.load(v)
+	m.snap.load(v, &m.facts)
 	m.runAuditors()
 	for _, q := range m.finals {
 		q.final(&m.snap, &m.facts, &m.rep)

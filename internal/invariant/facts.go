@@ -74,6 +74,14 @@ type txnFact struct {
 	psp        core.PSPState
 	// open is true while the transaction counts towards facts.unsettled.
 	open bool
+	// What the Prune events removed: the switch's record, and each bank
+	// side with the state it held and the bank that held it. Auditors read
+	// a pruned record as still holding that state (snapshot.fillPruned).
+	swPruned     bool
+	prunedDebit  core.DebitState
+	prunedCredit core.CreditState
+	debitAt      core.NodeID
+	creditAt     core.NodeID
 }
 
 // facts is the state that every incremental checker reads: a mirror of every
@@ -95,6 +103,8 @@ type facts struct {
 	// unsettled counts transactions not yet terminal at both the switch and
 	// the PSP with the same outcome.
 	unsettled int
+	// prunes counts Prune events of the switch and the banks.
+	prunes int
 	// seq and time stamp the last applied event.
 	seq  uint64
 	time core.Time
@@ -125,7 +135,32 @@ func (f *facts) apply(e *core.Event) {
 	}
 	if e.Kind == core.EvTransition {
 		f.applyTransition(e)
+		return
 	}
+	if e.Kind == core.EvPrune {
+		f.applyPrune(e)
+	}
+}
+
+// applyPrune records the state a pruned switch or bank record held. The
+// PSP's records are audited only as its view lists them, so its prunes
+// need no fact.
+func (f *facts) applyPrune(e *core.Event) {
+	switch {
+	case e.Node == core.NodeSwitch:
+		f.txns.at(uint64(e.Txn)).swPruned = true
+	case e.Node.IsBank():
+		t := f.txns.at(uint64(e.Txn))
+		if d := core.DebitState(e.StateFrom); d != core.DebitNone {
+			t.prunedDebit, t.debitAt = d, e.Node
+		}
+		if c := core.CreditState(e.StateTo); c != core.CreditNone {
+			t.prunedCredit, t.creditAt = c, e.Node
+		}
+	default:
+		return
+	}
+	f.prunes++
 }
 
 func (f *facts) applyPosting(e *core.Event) {
@@ -193,6 +228,7 @@ func (f *facts) applyTransition(e *core.Event) {
 			f.switchTxns++
 		}
 		t.sw = core.SwitchState(e.StateTo)
+		t.swPruned = false
 	} else {
 		t.psp = core.PSPState(e.StateTo)
 	}
