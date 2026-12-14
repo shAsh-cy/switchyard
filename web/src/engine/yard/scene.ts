@@ -125,6 +125,7 @@ export class YardScene {
       banks,
       plates: model.stations.map((s, i) => ({ node: s.node, name: s.name, role: s.role, signals: first?.stations[i]?.signals.length ?? 0 })),
       width,
+      manifestRows: manifestRows(model, banks),
     });
     this.fixed = fixedLabels(this.geometry, model.stations);
     this.frames = model.frames.map((fr) => place(this.geometry, model, fr));
@@ -329,6 +330,15 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFra
     overflow,
     description: describe(model, fr, carItems),
   };
+}
+
+/** The most ledger rows any bank's manifest lists in any frame of the payment, so a manifest is no taller than it needs. */
+function manifestRows(model: PaymentModel, banks: readonly number[]): number {
+  let most = 1;
+  for (const fr of model.frames) {
+    for (const b of banks) most = Math.max(most, fr.ledger?.filter((r) => accountBankOf(r, model) === b).length ?? 0);
+  }
+  return most;
 }
 
 function accountBankOf(r: PaymentLedgerRow, model: PaymentModel): number {
