@@ -57,6 +57,16 @@ describe("RecorderSession", () => {
     expect(s.focus.get()).toBe(run.decoder.causeSeq(v));
   });
 
+  it("selects an event picked in any view: the playhead moves to it and it is in focus", async () => {
+    const s = new RecorderSession(engine(), noFrames);
+    s.select(5);
+    expect(s.focus.get()).toBeNull();
+    await s.load({ seed: 1n, profile: "calm", mutations: [] }, { txn: 1n });
+    s.select(12);
+    expect(s.cursor.get().seq).toBe(12);
+    expect(s.focus.get()).toBe(12);
+  });
+
   it("computes state incrementally and after backward seeks", async () => {
     const s = new RecorderSession(engine(), noFrames);
     const timeout = story("timeout");

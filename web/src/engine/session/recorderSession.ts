@@ -58,7 +58,11 @@ export const DEFAULT_ZOOM = 18;
 export class RecorderSession {
   readonly status = new Store<RecorderStatus>({ kind: "empty" });
   readonly cursor = new Store<Cursor>({ seq: 0, playing: false, speed: 1, selectedTxn: null, frozenOn: null });
-  /** Event shown in the inspector; null follows the playhead. */
+  /**
+   * The selection: the event picked in any view of the run (the train graph, the yard, the departure board, a step
+   * list), shown in the inspector and marked in every view; null follows the playhead. A car or a message is
+   * selected by its send event. Change it with select or setFocus.
+   */
   readonly focus = new Store<number | null>(null);
   /** Whether the causal chain of the focused event is highlighted. */
   readonly chain = new Store<boolean>(false);
@@ -183,6 +187,17 @@ export class RecorderSession {
   /** The event the inspector should show. */
   inspected(): number {
     return this.focus.get() ?? this.cursor.get().seq;
+  }
+
+  /**
+   * Selects event `seq` from a view: the playhead moves to it, and the inspector and every view mark it. A view that
+   * lets the reader pick something (an arrow, a car, a row) calls this, so a pick in one is a pick in all.
+   */
+  select(seq: number): void {
+    const run = this.run;
+    if (run === null) return;
+    run.controller.seek(seq);
+    this.setFocus(seq);
   }
 
   setFocus(seq: number | null): void {
