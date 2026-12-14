@@ -12,6 +12,7 @@ export const profileDescriptions: Record<Profile, string> = {
   crashy: "Node crashes and restarts",
   clocks: "Clock skew, drift, and jumps",
   timeouts: "Tight protocol timeouts with message loss and partitions",
+  retention: "Nodes prune settled records while copies and retries are in flight",
 };
 
 export function isProfile(v: string): v is Profile {
