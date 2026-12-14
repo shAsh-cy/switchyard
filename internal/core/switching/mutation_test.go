@@ -125,23 +125,44 @@ func TestM11ReversalReportedFailed(t *testing.T) {
 }
 
 // TestM16NotifiesBeforeTerminalCommit shows that the notification leaves
-// even when the terminal commit then fails: the PSP holds COMPLETED while
-// the durable state, which the restarted switch reports, is CREDIT_POSTED.
+// even when the deciding commit then fails: the PSP holds COMPLETED while
+// the durable state, which the restarted switch reports, is DEBIT_RESERVED.
 func TestM16NotifiesBeforeTerminalCommit(t *testing.T) {
 	f := mutated(t, mutation.M16)
-	f.drive(core.SwitchCreditPosted)
+	f.drive(core.SwitchDebitReserved)
 	f.rig.Store.CrashNext(coretest.CrashBeforeApply)
-	m := inCommitted.msg
+	m := inCredited.msg
 	if err := f.s.Handle(&m); !errors.Is(err, core.ErrCrashed) {
 		t.Fatalf("err = %v", err)
 	}
 	sent := f.rig.Net.Take()
 	if len(sent) != 1 {
-		t.Fatalf("failed terminal commit sent %+v, want the notification", sent)
+		t.Fatalf("failed deciding commit sent %+v, want the notification", sent)
 	}
-	checkNotification(t, sent[0], core.SwitchCompleted)
+	checkNotification(t, sent[0], core.SwitchCreditPosted)
 	f.restart()
-	if f.state() != core.SwitchCreditPosted {
-		t.Fatalf("state after restart %s, want CREDIT_POSTED", f.state())
+	if f.state() != core.SwitchDebitReserved {
+		t.Fatalf("state after restart %s, want DEBIT_RESERVED", f.state())
+	}
+}
+
+// TestM19ReportsCompletedFromCreditUncertain shows that the switch notifies
+// COMPLETED on entering CREDIT_UNCERTAIN and answers Status with it,
+// although a CANCELLED reply can still reverse the payment.
+func TestM19ReportsCompletedFromCreditUncertain(t *testing.T) {
+	f := mutated(t, mutation.M19)
+	f.drive(core.SwitchDebitReserved)
+	f.apply(inCredDL)
+	sent := f.rig.Net.Take()
+	if len(sent) != 2 || sent[0].ID != core.MsgIDFor(txn, core.StepNotify) || sent[0].Status != core.StatusCompleted {
+		t.Fatalf("CREDIT_UNCERTAIN sent %+v, want a COMPLETED notification first", sent)
+	}
+	f.apply(inStatus)
+	if sent := f.rig.Net.Take(); len(sent) != 1 || sent[0].Status != core.StatusCompleted {
+		t.Fatalf("Status answered %+v, want COMPLETED", sent)
+	}
+	f.apply(inCancelled)
+	if f.state() != core.SwitchReversalPending {
+		t.Fatalf("state %s after CANCELLED, want REVERSAL_PENDING", f.state())
 	}
 }

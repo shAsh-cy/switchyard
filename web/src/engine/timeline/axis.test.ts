@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { EventKind } from "../../gen/constants.ts";
+import { EventKind, MsgKind, SwitchState } from "../../gen/constants.ts";
 import { formatAxisPoint, formatAxisTime, formatSpan, niceStep, timeTicks } from "./axis.ts";
-import { wholeFit } from "./fit.ts";
+import { paymentFit, wholeFit } from "./fit.ts";
 import { LabelPlacer, clampInto, overlaps } from "./labels.ts";
 import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, seqRange, zoomStep } from "./viewport.ts";
 import { TimeWarp } from "./warp.ts";
@@ -232,6 +232,37 @@ describe("fitting a payment or a freeze-frame", () => {
     expect(v.x(fit.warp.u(10 * S + 3 * MS)) - v.x(fit.warp.u(10 * S))).toBeGreaterThan(50);
     expect(v.x(fit.warp.u(12 * S + 3 * MS)) - v.x(fit.warp.u(12 * S))).toBeGreaterThan(50);
     expect(wholeFit(source, [], 1000)).toBeNull();
+  });
+
+  it("leaves room after a window that ends as two messages leave one lane at once", () => {
+    // Groups 100 ms apart, each as the switch's exchange reads at CREDIT_POSTED: four messages 2 ms apart, then
+    // StatusReply and DebitCommit at one instant, and 0.1 ms later a state change whose chip the window has no room
+    // for, so the window around the second of the two sends ends with them.
+    const group = [0, 2, 4, 6, 8, 8, 8.1];
+    const kinds = [MsgKind.MsgCreditReply, MsgKind.MsgCancelReply, MsgKind.MsgCommitReply, MsgKind.MsgCreditCancel, MsgKind.MsgStatusReply, MsgKind.MsgDebitCommit];
+    const n = group.length * 8;
+    const at = (s: number) => Math.floor((s - 1) / group.length) * 100 * MS + (group[(s - 1) % group.length] ?? 0) * MS;
+    const slot = (s: number) => (s - 1) % group.length;
+    const source = {
+      decoder: {
+        kind: (s: number) => (slot(s) === group.length - 1 ? EventKind.EvTransition : EventKind.EvSend),
+        msg: (s: number) => kinds[slot(s)] ?? MsgKind.MsgNone,
+        stateTo: () => SwitchState.SwitchCreditUncertain,
+      },
+      timeOf: at,
+    };
+    const events = Array.from({ length: n }, (_, i) => i + 1);
+    const plot = 834;
+    const pair = 3 * group.length + 6;
+    const fit = paymentFit(source, events, plot, at(pair));
+    if (fit?.window === undefined) throw new Error("no window");
+    expect(fit.window.last).toBe(pair);
+    const v = new TimelineViewport(fit.warp.u(0), fit.warp.u(at(n)));
+    v.setWidth(plot);
+    v.fit(fit.from, fit.to);
+    // Each label starts at the instant both leave: "StatusReply" and "DebitCommit", 11 characters of 7 px and the
+    // pill around them, fit between it and the plot's right edge.
+    expect(plot - v.x(fit.warp.u(at(pair)))).toBeGreaterThanOrEqual(11 * 7 + 8);
   });
 
   it("keeps an evenly spread payment on a linear axis", () => {

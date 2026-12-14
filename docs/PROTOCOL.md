@@ -68,7 +68,7 @@ carries the `msg_id` of its request.
 | client to PSP | `ClientStatus` | | `ClientReply` | status |
 | PSP to switch | `Pay` | 1 | `StatusReply` | current status: terminal, or `PENDING` |
 | PSP to switch | `Status` | 7 | `StatusReply` | current status, `UNKNOWN` if never seen |
-| switch to PSP | (none) | 8 | `StatusReply` | terminal status, unsolicited (see below) |
+| switch to PSP | (none) | 8 | `StatusReply` | decided terminal status, unsolicited (see below) |
 | switch to remitter | `DebitReserve` | 2 | `ReserveReply` | `RESERVED`, `DECLINED` |
 | switch to beneficiary | `Credit` | 3 | `CreditReply` | `CREDITED`, `DECLINED` |
 | switch to remitter | `DebitCommit` | 4 | `CommitReply` | `COMMITTED` |
@@ -82,10 +82,13 @@ the inter-actor protocol and carry `Key` (idempotency key) and `Fingerprint`.
 
 ### Terminal notification
 
-When a transaction becomes terminal, the switch sends the PSP a
-`StatusReply` carrying the terminal status and `msg_id`
-`MsgIDFor(txn, StepNotify)`, after the commit that makes the terminal state
-durable (ADR 0016). It answers no request and nothing answers it. It has no
+When the switch's status for a transaction becomes terminal (§4: on entering
+`CREDIT_POSTED`, `FAILED`, or `REVERSED`), the switch sends the PSP a
+`StatusReply` carrying that status and `msg_id`
+`MsgIDFor(txn, StepNotify)`, after the commit that makes the state durable
+(ADR 0016, ADR 0024). The move from `CREDIT_POSTED` to `COMPLETED` reports
+the same status and sends nothing. The notification answers no request and
+nothing answers it. It has no
 outbox entry, is sent once, is never re-sent, and is not recovered after a
 restart. It is a hint that saves the PSP a poll interval: the PSP's
 `Status` polling (§6) still guarantees that the PSP learns the outcome.
@@ -128,9 +131,33 @@ CREDIT_POSTED     --COMMITTED-->                         COMPLETED
 REVERSAL_PENDING  --VOIDED-->                            REVERSED
 ```
 
-Terminal states: `COMPLETED`, `FAILED`, `REVERSED`. Every transition into a
-terminal state is followed, after its commit, by the terminal notification
-to the PSP (§3).
+Terminal states: `COMPLETED`, `FAILED`, `REVERSED`. A terminal state has
+no outbox entry and is never left.
+
+The status the switch reports (`StatusReply` to `Pay`, `Status`, and the
+notification) is decided one state earlier for a completed payment:
+
+| State | Reported status |
+|---|---|
+| INITIATED, DEBIT_RESERVED, CREDIT_UNCERTAIN, REVERSAL_PENDING | `PENDING` |
+| CREDIT_POSTED, COMPLETED | `COMPLETED` |
+| FAILED | `FAILED` |
+| REVERSED | `REVERSED` |
+
+`CREDIT_POSTED` has one exit, `COMPLETED` on `COMMITTED`: the credit is
+applied, and the payer bank holds the debit as a reservation that only
+`DebitVoid` releases, which the switch sends only from `REVERSAL_PENDING`, a
+state `CREDIT_POSTED` never reaches. The bank cannot refuse the commit of a
+reserved debit (§5). So the outcome is decided when `CREDIT_POSTED` is
+durable, and `DebitCommit` that follows moves the held money to settlement
+without changing it (ADR 0024). `CREDIT_UNCERTAIN` is not decided: a
+`CANCELLED` reply still reverses the payment.
+
+Every transition whose reported status becomes terminal is followed, after
+its commit, by the terminal notification to the PSP (§3). A switch record at
+`CREDIT_POSTED` is decided but not terminal: it keeps its outbox entry
+(`DebitCommit`) and its retry timer, and it is not pruned (§9) until it
+reaches `COMPLETED`.
 
 ### State table
 
@@ -276,6 +303,14 @@ every request, repeats included. The PSP's answer decides the response:
   changes.
 - `REJECTED` (`IDEMPOTENCY_MISMATCH`) is 422 `idempotency_key_mismatch`.
 
+The API takes a payment's status from the switch's first transition that
+reports a terminal status (`runtime.Trail.Settled`, and the read model's
+projector and repair), so a `POST` answers `COMPLETED` once `CREDIT_POSTED`
+is durable and the PSP holds the status. A replay, a `GET`, and the read
+model report the same status from then on. Only the payment's
+`transitions` may grow: the `COMPLETED` transition, and the payer's
+`commit` ledger entry that moves its held amount, follow the response.
+
 Requests with one key may run at the same time; the PSP handles their
 `ClientPay` one after another, so they all wait on the same transaction.
 A request only acts on messages that carry its own fingerprint, so a
@@ -312,7 +347,9 @@ payment cap is checked only for a key the PSP does not know
 - **PSP idempotency.** See §6.
 - **Terminal statuses are stable facts.** The PSP may act on a terminal
   status from any `StatusReply` of the switch for its transaction, asked
-  for or not, because the switch never leaves a terminal state.
+  for or not, because the switch reports a terminal status only once the
+  outcome is decided, and never moves to a state that reports another
+  status (§4).
 - **Retention bounds the tombstones' lifetime.** With a retention window
   (`Retention`, §8), each actor deletes a settled record once no message
   about it has arrived for the window (§9). Every rule above that relies on
@@ -389,12 +426,18 @@ sequenceDiagram
     R-->>S: RESERVED
     S->>B: Credit
     B-->>S: CREDITED
+    Note over S: commit CREDIT_POSTED
+    S-->>P: StatusReply(COMPLETED), unsolicited
+    P-->>C: ClientReply(COMPLETED)
     S->>R: DebitCommit
     R-->>S: COMMITTED
     Note over S: commit COMPLETED
-    S-->>P: StatusReply(COMPLETED), unsolicited
-    P-->>C: ClientReply(COMPLETED)
 ```
+
+The client hears `COMPLETED` after seven sequential durable commits:
+`PSP_SUBMITTED`, `INITIATED`, the reservation, `DEBIT_RESERVED`, the
+credit, `CREDIT_POSTED`, and `PSP_COMPLETED`. The debit's commit and
+`COMPLETED` run alongside the reply (ADR 0024).
 
 If the notification is lost, the PSP's next `Status` poll gets the same
 answer:
@@ -404,7 +447,7 @@ sequenceDiagram
     participant C as client
     participant P as PSP
     participant S as switch
-    Note over S: commit COMPLETED
+    Note over S: commit CREDIT_POSTED
     S--xP: StatusReply(COMPLETED), unsolicited (lost)
     P->>S: Status
     S-->>P: StatusReply(COMPLETED)
@@ -491,7 +534,7 @@ sequenceDiagram
     Note over S: credit deadline: CREDIT_UNCERTAIN
     S->>B: CreditCancel
     B-->>S: ALREADY_CREDITED
-    Note over S: CREDIT_POSTED
+    Note over S: CREDIT_POSTED, reports COMPLETED
     S->>R: DebitCommit
     R-->>S: COMMITTED
     Note over S: COMPLETED

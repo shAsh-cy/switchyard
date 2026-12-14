@@ -184,6 +184,14 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"reports; a late request that reaches the switch or a bank re-creates the record, which I5 " +
 			"or I2 reports.",
 	},
+	mutation.M19: {
+		title: "Completion reported before it is decided",
+		description: "The switch reports COMPLETED from CREDIT_UNCERTAIN, where a CANCELLED reply can still " +
+			"reverse the payment, instead of from CREDIT_POSTED.",
+		expected: []string{"I5"},
+		notes: "It needs a credit deadline, so a delayed or lost credit or credit reply. The PSP reports " +
+			"COMPLETED to its client while the switch is at CREDIT_UNCERTAIN, which I5 reports at once.",
+	},
 }
 
 // writeChanges documents the workload and fault-profile changes made to

@@ -149,6 +149,31 @@ func (c *e2eClient) settled(key string, p e2ePayment) e2ePayment {
 	return p
 }
 
+// finished returns the payment once the switch has reached a terminal
+// state, which for a completed payment follows the response by the debit's
+// commit (ADR 0024). It waits on the runtime's audit trail, which wakes on
+// each change.
+func (c *e2eClient) finished(key string, p e2ePayment) e2ePayment {
+	c.t.Helper()
+	txn, ok := api.ParsePayment(p.ID)
+	if !ok {
+		c.t.Fatalf("payment id %q", p.ID)
+	}
+	deadline := time.After(10 * time.Second)
+	for {
+		tr, changed := c.a.sandbox.Tracker.Watch(txn)
+		if tr.Finished() {
+			break
+		}
+		select {
+		case <-changed:
+		case <-deadline:
+			c.t.Fatalf("payment %s never reached a terminal switch state: %+v", p.ID, tr)
+		}
+	}
+	return decodeAs[e2ePayment](c.t, c.do(http.MethodGet, "/v1/payments/"+p.ID, "", authz(key)), http.StatusOK)
+}
+
 // scenarioPayments are one payment per scenario payee and one that
 // exceeds the payer's funds, with the switch states each goes through and,
 // where it matters, the result that caused one of them.
@@ -239,6 +264,11 @@ func checkScenarioPayments(t *testing.T, c *e2eClient, sb e2eSandbox) e2eRequest
 		req := e2eRequest{idem: "scenario-" + strconv.Itoa(i), body: paymentBody(payer, payee, sc.amount, sc.scenario)}
 		rec := c.do(http.MethodPost, "/v1/payments?wait=10", req.body, withIdem(sb.APIKey, req.idem))
 		p := c.settled(sb.APIKey, decodeAs[e2ePayment](t, rec, http.StatusOK))
+		if n := len(p.Transitions); p.Status != sc.status || n == 0 || !slices.Equal(p.states(), sc.states[:n]) {
+			t.Fatalf("%s %d: answered %s, states %v; want %s, a prefix of %v", sc.scenario, sc.amount, p.Status,
+				p.states(), sc.status, sc.states)
+		}
+		p = c.finished(sb.APIKey, p)
 		if p.Status != sc.status || !slices.Equal(p.states(), sc.states) {
 			t.Fatalf("%s %d: status %s, states %v; want %s, %v", sc.scenario, sc.amount, p.Status, p.states(), sc.status, sc.states)
 		}

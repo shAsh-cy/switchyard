@@ -115,22 +115,34 @@ commit and void move exactly the reserved amount out of holds, once.
 
 ## I5 Stable outcomes
 
-A terminal status never changes, and a terminal status reported by the PSP
-always matches the switch.
+A decided status never changes, and a terminal status reported by the PSP
+always equals the switch's decided status.
 
-Incremental check: an `EvTransition` out of a terminal state is a violation. A
-`ClientReply` with a terminal status for a txn that the switch has not reached,
-or that differs from the switch's terminal state, is a violation.
+The switch's status of a transaction is decided once the status it reports
+for its state (`core.SwitchState.Status`, docs/PROTOCOL.md section 4) is
+terminal: in a terminal state, and in `CREDIT_POSTED`, which reports
+`COMPLETED` (ADR 0024).
+
+Incremental check: an `EvTransition` of the switch out of a terminal state,
+or from a decided state to a state that reports another status (for
+example `CREDIT_POSTED` to `REVERSAL_PENDING`), is a violation. A
+`ClientReply` with a terminal status for a txn whose switch status is not
+decided at that moment, or that differs from the decided status, is a
+violation. Audit: a PSP record in a terminal state whose switch record is
+not decided, or is decided with another status, is a violation.
 
 Why: the switch state table has no outgoing transition from a terminal state,
-and the PSP only reports terminal statuses copied from a `StatusReply`. The
-switch puts a terminal status in a `StatusReply`, whether an answer to `Pay`
-or `Status` or its unsolicited notification (ADR 0016), only once the
-terminal state is durable: answers are built from the state that recovery
+and the only exit of `CREDIT_POSTED` is `COMPLETED`, which reports the same
+status. The PSP only reports terminal statuses copied from a `StatusReply`.
+The switch puts a terminal status in a `StatusReply`, whether an answer to
+`Pay` or `Status` or its unsolicited notification (ADR 0016), only once the
+deciding state is durable: answers are built from the state that recovery
 reads, and the notification is sent after the commit. So any copy, however
 late, duplicated, or reordered, carries the switch's final status, and the
 PSP may accept it whether or not it asked. Mutation M16 sends the
-notification before the commit, and this check catches it.
+notification before the commit, and M19 reports `COMPLETED` from
+`CREDIT_UNCERTAIN`, where a `CANCELLED` reply can still reverse the
+payment; this check catches both.
 
 ## I6 Idempotency
 
@@ -157,7 +169,9 @@ payment never held anything.
 
 ## I8 Terminality (quiescence)
 
-Every transaction is terminal at the switch, and the PSP agrees.
+Every transaction is terminal at the switch, and the PSP agrees. A switch at
+`CREDIT_POSTED` has decided `COMPLETED` but is not terminal, so a run does
+not drain while one is left: its `DebitCommit` is still outstanding.
 
 Why: every non-terminal switch state has exactly one outstanding request in
 the outbox, re-sent with backoff until it is answered or a deadline moves the
@@ -181,6 +195,11 @@ debit and credit states and the postings counted by I2.
 Why: follows from I2, I3, and the state tables. `COMPLETED` is entered only
 from `CREDIT_POSTED` on `COMMITTED`. `REVERSED` only on `VOIDED`, and a void
 is only sent when no credit was or will be applied.
+
+It is checked at quiescence, where a completed payment's switch has reached
+`COMPLETED`. A client may hear `COMPLETED` earlier, at `CREDIT_POSTED`
+(I5): there it means the credit is applied and the debit is reserved and
+will be committed, which is the state I9 then finds.
 
 ## I10 Tenant isolation
 

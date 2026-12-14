@@ -58,3 +58,35 @@ func TestSwitchPrunesTerminalRecords(t *testing.T) {
 		t.Fatalf("Status of a pruned txn answered %+v, want UNKNOWN", sent)
 	}
 }
+
+// TestSwitchKeepsDecidedRecordUntilTerminal checks that a transaction at
+// CREDIT_POSTED, which reports COMPLETED but still owes DebitCommit, is not
+// pruned however long it waits, also across a restart, and that it is
+// pruned only a window after it reaches COMPLETED.
+func TestSwitchKeepsDecidedRecordUntilTerminal(t *testing.T) {
+	f := newFixture(t)
+	f.rig.Env.Config.Retention = window
+	f.restart()
+	f.drive(core.SwitchCreditPosted)
+	f.at(100)
+	if p := f.prune(); len(p) != 0 || f.state() != core.SwitchCreditPosted {
+		t.Fatalf("pruned %+v at CREDIT_POSTED; txn %d is %s", p, txn, f.state())
+	}
+	f.restart()
+	f.at(200)
+	if p := f.prune(); len(p) != 0 || f.state() != core.SwitchCreditPosted {
+		t.Fatalf("pruned %+v at CREDIT_POSTED after a restart; txn %d is %s", p, txn, f.state())
+	}
+	f.apply(inCommitted)
+	if f.state() != core.SwitchCompleted {
+		t.Fatalf("state %s after COMMITTED", f.state())
+	}
+	f.at(205)
+	if p := f.prune(); len(p) != 0 {
+		t.Fatalf("pruned %+v 5 s after COMPLETED", p)
+	}
+	f.at(211)
+	if p := f.prune(); len(p) != 1 || core.SwitchState(p[0].StateTo) != core.SwitchCompleted {
+		t.Fatalf("prune events %+v a window after COMPLETED", p)
+	}
+}

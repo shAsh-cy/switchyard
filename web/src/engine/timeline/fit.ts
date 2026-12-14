@@ -431,9 +431,15 @@ export function paymentFit(model: FitSource, events: readonly number[], plotPx: 
   const a = model.timeOf(first);
   const b = atNs !== undefined && atNs >= a && atNs < until ? Math.max(model.timeOf(last), atNs) : model.timeOf(last);
   const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
-  const warp = warpFor(model, part, plotPx, { extra, weights: weightsOf(model, part), foldTimers: true, pad: PAYMENT_PAD });
-  // The room after the window's last event stops short of the next event of the payment, which is not drawn.
-  const end = Math.max(b, Math.min(roomAfter(model, part, warp, a, b, plotPx), until - 1));
+  // A window of timers alone (the deadlines after a payment's last message) keeps the stretches between them: folded,
+  // the window would be the playhead's instant and one break, with no round time on its ruler.
+  const busy = part.some((s) => !isQuiet(model.decoder.kind(s)));
+  const warp = warpFor(model, part, plotPx, { extra, weights: weightsOf(model, part), foldTimers: busy, pad: PAYMENT_PAD });
+  // The room after the window's last event, for the labels of the messages sent at its end, may reach past the next
+  // event of the payment, which is not drawn but counted in the edge note: a window that ends as the switch sends two
+  // messages at once (StatusReply and DebitCommit) would otherwise end a few pixels after them, with no room for
+  // either label.
+  const end = Math.max(b, roomAfter(model, part, warp, a, b, plotPx));
   return { ...rangeOf(warp, a, end, PAYMENT_PAD), window: { first, last, since, until } };
 }
 

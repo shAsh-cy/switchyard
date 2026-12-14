@@ -289,9 +289,11 @@ func TestTrailSettled(t *testing.T) {
 		want  core.PaymentStatus
 	}{
 		{"empty", runtime.Trail{}, core.StatusPending},
-		{"switch pending", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchCreditPosted}}}, core.StatusPending},
-		{"switch terminal", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchCreditPosted},
-			{State: core.SwitchCompleted}}}, core.StatusCompleted},
+		{"switch pending", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchDebitReserved},
+			{State: core.SwitchCreditUncertain}}}, core.StatusPending},
+		{"switch decided", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchCreditPosted}}}, core.StatusCompleted},
+		{"switch terminal", runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchReversalPending},
+			{State: core.SwitchReversed}}}, core.StatusReversed},
 		{"psp terminal", runtime.Trail{PSP: core.PSPReversed}, core.StatusReversed},
 	}
 	for _, tt := range tests {

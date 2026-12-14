@@ -30,10 +30,15 @@ func (s SwitchState) Terminal() bool {
 // Code returns the trace code of s.
 func (s SwitchState) Code() StateCode { return StateCode(s) }
 
-// Status maps a switch state to the status reported to the PSP.
+// Status maps a switch state to the status reported to the PSP. It is
+// terminal once the outcome is decided: in a terminal state, and in
+// CREDIT_POSTED, whose only exit is COMPLETED (the credit is applied and the
+// debit is reserved, so the commit cannot be refused). The switch reports
+// COMPLETED there, one bank commit and one switch commit before the
+// terminal state (docs/adr/0024-report-completion-at-credit-posted.md).
 func (s SwitchState) Status() PaymentStatus {
 	switch s {
-	case SwitchCompleted:
+	case SwitchCompleted, SwitchCreditPosted:
 		return StatusCompleted
 	case SwitchFailed:
 		return StatusFailed
@@ -41,7 +46,7 @@ func (s SwitchState) Status() PaymentStatus {
 		return StatusReversed
 	case SwitchNone:
 		return StatusUnknown
-	case SwitchInitiated, SwitchDebitReserved, SwitchCreditPosted, SwitchCreditUncertain, SwitchReversalPending:
+	case SwitchInitiated, SwitchDebitReserved, SwitchCreditUncertain, SwitchReversalPending:
 		return StatusPending
 	}
 	return StatusUnknown

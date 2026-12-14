@@ -16,7 +16,7 @@
       },
       "events": 49,
       "stateHash": "0x5b09e5dd28f42278",
-      "traceSha256": "2792241688138188142a653ed33a9ccb9cfffdf24b952d9452f67c31917068ff",
+      "traceSha256": "3c7d3ce7223c4e9a74d8cd19eff189e2ba420e1837c3f0ecda4c835256ed10fd",
       "violation": null
     },
     {
@@ -52,13 +52,13 @@
       },
       "events": 97,
       "stateHash": "0x9e6adad3b8b2db86",
-      "traceSha256": "085a5aed91178ecde0120bf00b3352c9546c143ba95a648a9655ab680e18e3b7",
+      "traceSha256": "be9c361cbf45ceff2e79e6334cb762d68f6462166ed7d4654f4813778ab34e7b",
       "violation": null
     },
     {
       "id": "recovery",
       "file": "recovery.bin",
-      "seed": "365",
+      "seed": "567",
       "profile": "crashy",
       "mutations": [],
       "focusTxn": "1",
@@ -68,9 +68,9 @@
         "banks": 2,
         "faultPhaseMs": 1000
       },
-      "events": 47,
-      "stateHash": "0xe8a37eb60b8f2bed",
-      "traceSha256": "a4fdff490da9299f70d0837c40282f2cbbea97e654a87e0607801cdcfce10bc4",
+      "events": 49,
+      "stateHash": "0x4de2b265cd73d4e1",
+      "traceSha256": "375a0ddbdc4375b51adb2d2557f78afd2837c9acde5356bd2e3fd180917d771c",
       "violation": null
     },
     {
@@ -90,7 +90,7 @@
       },
       "events": 273,
       "stateHash": "0xd55b2d11b9520324",
-      "traceSha256": "bb53aed9cbafcd7f8c7b89fa3e9301e793666bb75fdbf28805ee836f5c50c514",
+      "traceSha256": "1d568eb85f8b29f3d48c0744226f0c15eba69983f12ed107ca3158eef3365153",
       "violation": {
         "invariant": "I3 atomicity",
         "invariantId": 3,

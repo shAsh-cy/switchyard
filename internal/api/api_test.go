@@ -82,10 +82,11 @@ func checkPaymentOutcomes(t *testing.T, e *env) {
 		scenario string
 		amount   int64
 		want     string
+		decided  string // the switch state that decides want
 	}{
-		{"none", 100_00, "COMPLETED"},
-		{"none", int64(api.DefaultOpening) * 2, "FAILED"},
-		{"beneficiary_declines", 100_00, "REVERSED"},
+		{"none", 100_00, "COMPLETED", "CREDIT_POSTED"},
+		{"none", int64(api.DefaultOpening) * 2, "FAILED", "FAILED"},
+		{"beneficiary_declines", 100_00, "REVERSED", "REVERSED"},
 	}
 	for i, c := range cases {
 		rec := e.pay(sb.APIKey, "k"+string(rune('a'+i)), payBody(payer, payee, c.amount, c.scenario))
@@ -94,14 +95,21 @@ func checkPaymentOutcomes(t *testing.T, e *env) {
 		if p.Status != c.want || p.Scenario != c.scenario || len(p.Transitions) == 0 {
 			t.Fatalf("%s: payment = %+v", c.scenario, p)
 		}
-		if p.Transitions[0].State != "INITIATED" || p.Transitions[len(p.Transitions)-1].State != c.want {
+		// The response is built once the switch has decided the outcome
+		// (COMPLETED at CREDIT_POSTED) but leaves only once the PSP holds
+		// the same status.
+		if p.Transitions[0].State != "INITIATED" || p.Transitions[len(p.Transitions)-1].State != c.decided {
 			t.Fatalf("%s: transitions = %+v", c.scenario, p.Transitions)
 		}
-		// The response is built once the switch is terminal but leaves only
-		// once the PSP holds the same status.
 		txn, _ := api.ParsePayment(p.ID)
 		if tr, _ := e.d.Tracker.Watch(txn); tr.Status().String() != c.want {
 			t.Fatalf("%s: PSP status at response = %s", c.scenario, tr.Status())
+		}
+		// The switch ends in the terminal state with the same status.
+		e.d.Settle(t, txn)
+		got := e.do(request{method: http.MethodGet, path: "/v1/payments/" + p.ID, header: bearer(sb.APIKey)})
+		if g := decode[payment](t, got); g.Status != c.want || g.Transitions[len(g.Transitions)-1].State != c.want {
+			t.Fatalf("%s: settled payment = %+v", c.scenario, g)
 		}
 	}
 	a := e.account(sb.APIKey, payer, "")
@@ -272,7 +280,11 @@ func TestAccountPagination(t *testing.T) { checkAccountPagination(t, newEnv(t, a
 func checkAccountPagination(t *testing.T, e *env) {
 	sb := e.sandbox()
 	for i := range 3 {
-		expect(t, e.pay(sb.APIKey, "p"+string(rune('0'+i)), payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 10, "none")), http.StatusOK, "")
+		rec := e.pay(sb.APIKey, "p"+string(rune('0'+i)), payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 10, "none"))
+		expect(t, rec, http.StatusOK, "")
+		// The response leaves at CREDIT_POSTED; the commit follows.
+		txn, _ := api.ParsePayment(decode[payment](t, rec).ID)
+		e.d.Settle(t, txn)
 	}
 	// 1 opening + 3 * (reserve, commit) = 7 entries.
 	var seqs []int64

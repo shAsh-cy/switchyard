@@ -124,6 +124,17 @@ switch also sends the terminal status once, after the commit that makes it
 durable, without an outbox entry. Rejected: a reliable push, which would add
 a second outstanding request per transaction and another state to fence.
 
+### Completion is reported when it is decided
+
+See ADR 0024. The switch reports `COMPLETED` from `CREDIT_POSTED`, whose
+only exit is `COMPLETED`, so the client hears the outcome after seven
+sequential durable commits instead of nine; the debit's commit follows as
+cleanup. The API's trail, read model, and repair take the outcome from the
+same transition, so no reader sees a terminal status change. Rejected:
+reporting at `CREDIT_UNCERTAIN` (the credit may still be cancelled, mutation
+M19), and committing the debit before the credit (a declined credit would
+need a refund path).
+
 ### One idempotency layer, the one the simulator checks
 
 The HTTP API keeps no idempotency state. Every payment request, repeats
