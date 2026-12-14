@@ -44,12 +44,12 @@ const DefaultProjectorDelay = 100 * time.Millisecond
 // Projector's timeout.
 //
 // If a batch fails it is retried one change at a time, and a change that
-// still fails is logged and skipped; the read model is a
-// projection and the banks' ledgers remain authoritative. Observations still
-// queued when the process stops are lost, as are the events of a commit
-// whose outcome was unknown (ADR 0013): for those payments the read model
-// can miss balance changes, transitions, or the final status. The ledger
-// journal, which switchyard-server audit verifies, is the record of truth.
+// still fails is logged and skipped. Observations still queued when the
+// process stops are lost, as are the events of a commit whose outcome was
+// unknown (ADR 0013). The actors' storage is the record of truth: the
+// Reconciler replays what the read model lacks from it whenever an actor
+// recovers, at the next start or after the failure that made the outcome
+// unknown.
 type Projector struct {
 	model   ReadModel
 	log     *slog.Logger

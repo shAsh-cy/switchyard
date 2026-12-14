@@ -152,9 +152,11 @@ var hotStatements = []struct {
 	{"FROM api_payments p LEFT JOIN api_outcomes o", []string{"api_payments_pkey", "api_outcomes_pkey"}},
 	{"FROM api_transitions WHERE txn_id", []string{"api_transitions_txn"}},
 	{"FROM api_balances WHERE account_id", []string{"api_balances_pkey"}},
+	// One statement updates the balance and appends the entry, unless the
+	// entry exists. Listed before the read of entries, whose fragment it
+	// contains.
+	{"INSERT INTO api_balances", []string{"api_entries_posting"}},
 	{"FROM api_entries", []string{"api_entries_pkey"}},
-	// One statement updates the balance and appends the entry.
-	{"INSERT INTO api_balances", nil},
 	{"INSERT INTO api_transitions", nil},
 	{"INSERT INTO api_outcomes", nil},
 	{"SELECT payer FROM api_payments", []string{"api_payments_pkey"}},

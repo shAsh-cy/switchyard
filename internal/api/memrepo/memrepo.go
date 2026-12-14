@@ -19,6 +19,13 @@ import (
 type ledger struct {
 	bal     api.Balance
 	entries []api.Entry
+	// posted holds the transaction and step of every entry.
+	posted map[posting]struct{}
+}
+
+type posting struct {
+	txn  core.TxnID
+	step api.Step
 }
 
 // Repo implements every repository interface of package api. It is safe
@@ -33,6 +40,7 @@ type Repo struct {
 	counts      map[core.TenantID]int
 	transitions map[core.TxnID][]runtime.Transition
 	outcomes    map[core.TxnID]core.PaymentStatus
+	marks       map[core.NodeID]uint64
 }
 
 // New returns an empty Repo.
@@ -42,6 +50,7 @@ func New() *Repo {
 		accounts: map[core.AccountID]api.Account{}, ledgers: map[core.AccountID]*ledger{},
 		payments: map[core.TxnID]api.Payment{}, counts: map[core.TenantID]int{},
 		transitions: map[core.TxnID][]runtime.Transition{}, outcomes: map[core.TxnID]core.PaymentStatus{},
+		marks: map[core.NodeID]uint64{},
 	}
 }
 
@@ -184,6 +193,8 @@ func (r *Repo) Apply(_ context.Context, changes []api.Change) error {
 			r.transitions[c.Txn] = append(r.transitions[c.Txn], c.Transition)
 		case api.ChangeOutcome:
 			r.outcomes[c.Txn] = c.Status
+		case api.ChangeJournalMark:
+			r.marks[c.Bank] = c.Seq
 		default:
 			return fmt.Errorf("memrepo: unknown change kind %d", c.Kind)
 		}
@@ -191,14 +202,20 @@ func (r *Repo) Apply(_ context.Context, changes []api.Change) error {
 	return nil
 }
 
-// applyDelta updates a balance and appends its entry. The caller holds
-// r.mu.
+// applyDelta updates a balance and appends its entry, unless the account
+// already has an entry for the delta's transaction and step. The caller
+// holds r.mu.
 func (r *Repo) applyDelta(acct core.AccountID, d api.Delta) {
 	l, ok := r.ledgers[acct]
 	if !ok {
-		l = &ledger{}
+		l = &ledger{posted: map[posting]struct{}{}}
 		r.ledgers[acct] = l
 	}
+	key := posting{txn: d.Txn, step: d.Step}
+	if _, dup := l.posted[key]; dup {
+		return
+	}
+	l.posted[key] = struct{}{}
 	l.bal.Available += d.Available
 	l.bal.Held += d.Held
 	l.entries = append(l.entries, api.Entry{Seq: uint64(len(l.entries)) + 1, Txn: d.Txn, Step: d.Step,
@@ -229,6 +246,43 @@ func (r *Repo) PayerOf(_ context.Context, txn core.TxnID) (core.AccountID, error
 		return 0, api.ErrNotFound
 	}
 	return p.Payer, nil
+}
+
+// JournalMark implements api.RepairModel.
+func (r *Repo) JournalMark(_ context.Context, bank core.NodeID) (uint64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.marks[bank], nil
+}
+
+// KnownAccounts implements api.RepairModel.
+func (r *Repo) KnownAccounts(_ context.Context, ids []core.AccountID) ([]core.AccountID, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []core.AccountID
+	for _, id := range ids {
+		if _, ok := r.accounts[id]; ok {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// UnsettledPayments implements api.RepairModel.
+func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]core.SwitchState, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[core.TxnID]core.SwitchState{}
+	for id := range r.payments {
+		if _, done := r.outcomes[id]; done {
+			continue
+		}
+		out[id] = core.SwitchNone
+		if trail := r.transitions[id]; len(trail) > 0 {
+			out[id] = trail[len(trail)-1].State
+		}
+	}
+	return out, nil
 }
 
 // CreatePayment implements api.PaymentRepo.
