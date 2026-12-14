@@ -55,6 +55,8 @@ export interface SignalItem {
   readonly name: string;
 }
 
+export type Clamp = "none" | "open" | "locked";
+
 export interface PlateState {
   readonly down: boolean;
   readonly committing: boolean;
@@ -67,6 +69,11 @@ export interface LinkState {
   readonly blocked: boolean;
   /** A tombstone turned a car back at the buffer stop. */
   readonly refused: boolean;
+  /**
+   * The points at the down station's buffer stop: clamped and locked while a tombstone stands there, left open
+   * where the station answered a cancel without one, else none drawn.
+   */
+  readonly clamp: Clamp;
   /** The guarding signal of an armed deadline, at the end of the station that armed it, or null. */
   readonly guard: Point | null;
   /** The violation's route: drawn while everything else dims. */
@@ -90,6 +97,13 @@ export interface SceneFrame {
   readonly overflow: number;
   /** The text alternative: what is on every section, at every station, and on the panel. */
   readonly description: readonly string[];
+}
+
+/** A car or a station under the pointer. */
+export type YardHit = { readonly kind: "car"; readonly car: Car } | { readonly kind: "station"; readonly node: number };
+
+function inside(b: Box, x: number, y: number): boolean {
+  return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
 }
 
 /** The yard's width and the payment it shows. */
@@ -120,7 +134,22 @@ export class YardScene {
 
   /** The scene at event `seq`: the frame of the last event at or before it. Allocates nothing. */
   at(seq: number): SceneFrame {
-    return this.frames[Math.max(0, upperBound(this.seqs, seq) - 1)] ?? this.before;
+    return this.frames[this.indexAt(seq)] ?? this.before;
+  }
+
+  /** The index in all() of the frame at event `seq`. */
+  indexAt(seq: number): number {
+    return Math.max(0, upperBound(this.seqs, seq) - 1);
+  }
+
+  /** What is drawn at (x, y) in a frame, in CSS pixels: a car over a station's nameplate, or null. */
+  hit(frame: SceneFrame, x: number, y: number): YardHit | null {
+    for (let i = frame.cars.length - 1; i >= 0; i--) {
+      const c = frame.cars[i];
+      if (c !== undefined && inside(c.box, x, y)) return { kind: "car", car: c.car };
+    }
+    const p = this.geometry.plates.find((pg) => inside(pg.box, x, y));
+    return p === undefined ? null : { kind: "station", node: p.node };
   }
 
   /** Every frame, for the layout tests. */
@@ -253,7 +282,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFra
     }
     return { down: st.down, committing: st.committing };
   });
-  const links = g.links.map((lg) => {
+  const links = g.links.map((lg): LinkState => {
     const notes: string[] = [];
     let guard: Point | null = null;
     for (const da of fr.deadlines) {
@@ -267,7 +296,9 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFra
     overflow += notes.length - packed.length;
     if (packed.length > 0) texts.push({ kind: "note", box: lg.note, lines: packed, tone: block !== undefined ? "danger" : "caution", lift: false });
     const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
+    const down = fr.stations.find((s) => s.station.node === lg.down);
     return {
+      clamp: down?.tombstone === true ? "locked" : down?.cancelledWithoutTombstone === true ? "open" : "none",
       requestLit: here.some((c) => c.car.kind === "request"),
       replyLit: here.some((c) => c.car.kind === "reply"),
       blocked: block !== undefined,
@@ -315,6 +346,7 @@ function tagOf(st: StationAt): { text: string; tone: Tone } | null {
   if (st.restarted) return { text: "restarted", tone: "caution" };
   if (st.clockJumpNs !== 0) return { text: `clock ${st.clockJumpNs > 0 ? "+" : ""}${formatTimeNs(st.clockJumpNs)}`, tone: "caution" };
   if (st.tombstone) return { text: "TOMBSTONED", tone: "reversed" };
+  if (st.cancelledWithoutTombstone) return { text: "CANCELLED, no tombstone", tone: "danger" };
   if (st.committing) return { text: "committed", tone: "muted" };
   return null;
 }
@@ -375,7 +407,13 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
   fr.stations.forEach((st) => {
     const sig = st.signals.map((s) => s.name).join(" and ");
     const role = st.station.role === "" ? "" : ` (${st.station.role})`;
-    const flags = [st.down ? "down" : "", st.restarted ? "restarted" : "", st.committing ? "commit lock closed" : "", st.tombstone ? "tombstone" : ""].filter((x) => x !== "");
+    const flags = [
+      st.down ? "down" : "",
+      st.restarted ? "restarted" : "",
+      st.committing ? "commit lock closed" : "",
+      st.tombstone ? "tombstone, points clamped and locked" : "",
+      st.cancelledWithoutTombstone ? "answered CANCELLED without a tombstone, points open" : "",
+    ].filter((x) => x !== "");
     out.push(`${st.station.name}${role}: ${sig === "" ? "no state" : sig}${flags.length > 0 ? `, ${flags.join(", ")}` : ""}.`);
   });
   for (const da of fr.deadlines) {

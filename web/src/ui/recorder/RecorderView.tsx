@@ -245,7 +245,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     run.controller.setPace(m);
     return m;
   });
-  const [yard] = useState(() => new YardStage(run.controller, models));
+  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, decoder: run.decoder }));
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));

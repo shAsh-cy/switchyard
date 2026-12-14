@@ -198,7 +198,7 @@ export async function runYardBench(host: HTMLElement): Promise<YardBenchResult[]
   r.setPalette(palette);
   r.resize(WIDTH, scene.geometry.height, window.devicePixelRatio || 1);
   const onCanvas = await time("canvas", frames, (f) => {
-    r.render(f.seq);
+    r.render(f, null, 1);
     // Reading a pixel forces the canvas to finish drawing this frame.
     ctx.getImageData(0, 0, 1, 1);
   });

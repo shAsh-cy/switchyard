@@ -19,6 +19,7 @@ export function readYardPalette(el: Element = document.documentElement): YardPal
     car: v("--yard-car", "#dde3ea"),
     carText: v("--yard-car-text", "#0c1015"),
     dim: v("--yard-dim", "rgba(12, 16, 21, 0.72)"),
+    select: v("--focus", "#7cc4ff"),
     font: v("--font-code", "ui-monospace, monospace"),
   };
 }
