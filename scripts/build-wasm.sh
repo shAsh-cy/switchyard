@@ -34,7 +34,9 @@ if [[ -z "${support}" ]]; then
   echo "build-wasm: wasm_exec.js not found under ${goroot}/lib/wasm or ${goroot}/misc/wasm" >&2
   exit 1
 fi
-cp "${support}" "${out}/wasm_exec.js"
+# The module-cache toolchain ships its files read-only; install writes a
+# file the next build can overwrite.
+install -m 0644 "${support}" "${out}/wasm_exec.js"
 
 raw="$(wc -c <"${out}/sim.wasm" | tr -d ' ')"
 if command -v brotli >/dev/null 2>&1; then
