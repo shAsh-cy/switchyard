@@ -27,8 +27,8 @@ const DefaultProjectorDelay = 100 * time.Millisecond
 
 // Projector is the runtime Sink that keeps the API's read model: account
 // balances and ledger entries from postings, switch transitions, and the
-// terminal status of each payment, taken from the switch's terminal
-// transition.
+// terminal status of each payment, taken from the switch's first
+// transition that decides it.
 //
 // Record only queues the observation, so a slow read-model store does not
 // stall the actors' loops. One writer goroutine, Run, collects queued
@@ -272,12 +272,16 @@ func (p *Projector) appendChanges(ctx context.Context, o *runtime.Observation, c
 	return changes, nil
 }
 
-// appendTransition appends a switch transition and, for a terminal state,
-// the payment's outcome. The outcome is taken from the switch rather than
-// from the PSP's terminal transition, which follows one PSP commit later
-// with the same status (runtime.Trail.Settled), so that the read model
-// holds the outcome as soon as the switch's terminal transition is durable
-// and both arrive in one write.
+// appendTransition appends a switch transition and, for a state that has
+// decided the outcome (core.SwitchState.Status is terminal: a terminal
+// state, or CREDIT_POSTED, which reports COMPLETED), the payment's
+// outcome. A decided status never changes (I5), so the outcome written at
+// CREDIT_POSTED is the one written again at COMPLETED. The outcome is
+// taken from the switch rather than from the PSP's terminal transition,
+// which follows one PSP commit later with the same status
+// (runtime.Trail.Settled), so that the read model holds the outcome as
+// soon as the deciding transition is durable and both arrive in one
+// write.
 func appendTransition(o *runtime.Observation, changes []Change) []Change {
 	e := &o.Event
 	if e.Node != core.NodeSwitch {
@@ -285,7 +289,7 @@ func appendTransition(o *runtime.Observation, changes []Change) []Change {
 	}
 	st := core.SwitchState(e.StateTo)
 	changes = append(changes, TransitionChange(e.Txn, runtime.Transition{State: st, At: o.At, Cause: o.Cause.String()}))
-	if st.Terminal() {
+	if st.Status().Terminal() {
 		changes = append(changes, OutcomeChange(e.Txn, st.Status()))
 	}
 	return changes

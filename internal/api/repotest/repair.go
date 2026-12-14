@@ -66,13 +66,15 @@ func testKnownAccounts(t *testing.T, r Repo) {
 	}
 }
 
-// testUnsettledPayments maps payments without an outcome to the state of
-// their last transition.
+// testUnsettledPayments maps payments without an outcome, and payments
+// whose outcome is decided but whose last transition is not terminal, to
+// the state of their last transition.
 func testUnsettledPayments(t *testing.T, r Repo) {
 	ctx := context.Background()
 	seed(t, r)
 	fresh, moving, settled := payment(smallTxn, tenantA), payment(bigTxn, tenantA), payment(payTxn, tenantA)
-	for _, p := range []api.Payment{fresh, moving, settled} {
+	decided := payment(earlyTxn, tenantA)
+	for _, p := range []api.Payment{fresh, moving, settled, decided} {
 		must(t, r.CreatePayment(ctx, p))
 	}
 	at := func(st core.SwitchState) runtime.Transition { return runtime.Transition{State: st, At: t0} }
@@ -81,13 +83,17 @@ func testUnsettledPayments(t *testing.T, r Repo) {
 		api.TransitionChange(moving.ID, at(core.SwitchDebitReserved)),
 		api.TransitionChange(settled.ID, at(core.SwitchFailed)),
 		api.OutcomeChange(settled.ID, core.StatusFailed),
+		api.TransitionChange(decided.ID, at(core.SwitchCreditPosted)),
+		api.OutcomeChange(decided.ID, core.StatusCompleted),
 		// A payment the API never stored is not one of its payments.
 		api.TransitionChange(noTxn, at(core.SwitchInitiated)),
 	}))
 	got, err := r.UnsettledPayments(ctx)
 	must(t, err)
-	want := map[core.TxnID]core.SwitchState{fresh.ID: core.SwitchNone, moving.ID: core.SwitchDebitReserved}
-	if len(got) != len(want) || got[fresh.ID] != want[fresh.ID] || got[moving.ID] != want[moving.ID] {
+	want := map[core.TxnID]core.SwitchState{fresh.ID: core.SwitchNone, moving.ID: core.SwitchDebitReserved,
+		decided.ID: core.SwitchCreditPosted}
+	if len(got) != len(want) || got[fresh.ID] != want[fresh.ID] || got[moving.ID] != want[moving.ID] ||
+		got[decided.ID] != want[decided.ID] {
 		t.Fatalf("unsettled = %v, want %v", got, want)
 	}
 }

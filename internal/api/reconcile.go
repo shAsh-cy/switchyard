@@ -24,10 +24,13 @@ import (
 //     the Projector would have applied its posting; the read model skips a
 //     posting it already holds, and the mark moves to the last record with
 //     the last write;
-//   - for the switch, the current state of every stored payment that has
-//     no outcome, appended as a transition with cause "recover" when it is
-//     not already the payment's last one, with the outcome if it is
-//     terminal.
+//   - for the switch, the current state of every stored payment whose
+//     trail may still grow (RepairModel.UnsettledPayments), appended as a
+//     transition with cause "recover" when it is not already the
+//     payment's last one, with the outcome once the state has decided it
+//     (core.SwitchState.Status is terminal, as at CREDIT_POSTED). The
+//     outcome is the one the Projector recorded, if it recorded one: a
+//     decided status never changes (I5).
 //
 // It first waits for the Projector to apply everything observed before
 // the recovery, so that replayed postings follow the observed ones of the
@@ -157,8 +160,8 @@ func (j *journalReplay) flush(ctx context.Context) error {
 	return j.r.apply(ctx, keep)
 }
 
-// repairOutcomes brings every stored payment without an outcome to the
-// switch's state.
+// repairOutcomes brings every stored payment whose trail may still grow
+// to the switch's state.
 func (r *Reconciler) repairOutcomes(ctx context.Context, view core.SwitchView) error {
 	if err := r.proj.Sync(ctx); err != nil {
 		return err
@@ -177,7 +180,7 @@ func (r *Reconciler) repairOutcomes(ctx context.Context, view core.SwitchView) e
 			return
 		}
 		changes = append(changes, TransitionChange(txn, runtime.Transition{State: st, At: at, Cause: cause}))
-		if st.Terminal() {
+		if st.Status().Terminal() {
 			changes = append(changes, OutcomeChange(txn, st.Status()))
 		}
 	})
