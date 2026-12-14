@@ -1,0 +1,402 @@
+import { phaseNames } from "../../gen/constants.ts";
+import { nodeName } from "../model/ids.ts";
+import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
+import { remainingNs, type PaymentModel } from "../payment/model.ts";
+import { aspectOf } from "../payment/parts.ts";
+import type { Aspect, Car, CarAt, CarPhase, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
+import type { PaymentLedgerRow } from "../state/ledgerView.ts";
+import { upperBound } from "../state/traceIndex.ts";
+import type { Box } from "../timeline/labels.ts";
+import { ADVANCE_PX, CAR_CHARS, CAR_LINES, LINE_PX, layoutYard, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
+
+/**
+ * What the yard draws at each frame of a payment, worked out once per
+ * payment and size: the frames of the payment model placed on the yard's
+ * geometry, with every label's text and box. The renderer only draws a
+ * scene frame; the layout tests read the same boxes; the text alternative
+ * is part of it. Nothing here interprets the trace: it reads PaymentModel.
+ */
+
+/** The colour role of a text: plain, secondary, or a signal aspect. */
+export type Tone = "text" | "muted" | Aspect;
+
+export type LabelKind = "plate" | "route" | "car" | "signal" | "tag" | "note" | "manifest" | "weighbridge" | "alarm" | "phase";
+
+/** A drawn text: its lines, written from the top left of its box. */
+export interface TextItem {
+  readonly kind: LabelKind;
+  /** Drawn over the veil of a violation: the alarm, the weighbridge, and the manifest where it happened. */
+  readonly lift: boolean;
+  readonly box: Box;
+  readonly lines: readonly string[];
+  readonly tone: Tone;
+}
+
+export interface CarItem {
+  readonly car: Car;
+  readonly phase: CarPhase;
+  readonly box: Box;
+  /** The message name, then its outcome or load, then what else is true of it. */
+  readonly lines: readonly string[];
+  readonly onLoop: boolean;
+  /** The direction of travel on screen, -1, 0, or 1 on each axis. */
+  readonly dx: number;
+  readonly dy: number;
+  /** The car whose delivery broke an invariant. */
+  readonly offending: boolean;
+}
+
+export interface SignalItem {
+  /** Drawn over the veil of a violation: the signal of the station where it happened. */
+  readonly lift: boolean;
+  readonly box: Box;
+  readonly aspect: Aspect;
+  /** The state's name, written after the lamp. */
+  readonly name: string;
+}
+
+export interface PlateState {
+  readonly down: boolean;
+  readonly committing: boolean;
+}
+
+export interface LinkState {
+  /** A car runs on the request section, or on the reply section: the section is lit. */
+  readonly requestLit: boolean;
+  readonly replyLit: boolean;
+  readonly blocked: boolean;
+  /** A tombstone turned a car back at the buffer stop. */
+  readonly refused: boolean;
+  /** The guarding signal of an armed deadline, at the end of the station that armed it, or null. */
+  readonly guard: Point | null;
+  /** The violation's route: drawn while everything else dims. */
+  readonly isolated: boolean;
+}
+
+export interface SceneFrame {
+  readonly seq: number;
+  readonly cars: readonly CarItem[];
+  readonly signals: readonly SignalItem[];
+  /** Tags, notes, manifests, the weighbridge, the alarm, and the phase. */
+  readonly texts: readonly TextItem[];
+  /** In the order of the geometry's plates. */
+  readonly plates: readonly PlateState[];
+  /** In the order of the geometry's links. */
+  readonly links: readonly LinkState[];
+  readonly route: { readonly state: number; readonly aspect: Aspect; readonly lit: readonly boolean[] };
+  /** A violation is shown: everything but the offending car and its route dims. */
+  readonly alarm: boolean;
+  /** Cars with no free place, and car words with no room on their car: zero in a legible frame. */
+  readonly overflow: number;
+  /** The text alternative: what is on every section, at every station, and on the panel. */
+  readonly description: readonly string[];
+}
+
+/** The yard's width and the payment it shows. */
+export class YardScene {
+  readonly geometry: YardGeometry;
+  readonly model: PaymentModel;
+  /** Labels that never change: nameplates and the switch's route. */
+  readonly fixed: readonly TextItem[];
+  private readonly frames: readonly SceneFrame[];
+  private readonly seqs: Int32Array;
+  private readonly before: SceneFrame;
+
+  constructor(model: PaymentModel, width: number) {
+    this.model = model;
+    const f = model.facts;
+    const banks = f === null ? [] : f.remitter === f.beneficiary ? [f.remitter] : [f.remitter, f.beneficiary];
+    const first = model.frames[0];
+    this.geometry = layoutYard({
+      banks,
+      plates: model.stations.map((s, i) => ({ node: s.node, name: s.name, role: s.role, signals: first?.stations[i]?.signals.length ?? 0 })),
+      width,
+    });
+    this.fixed = fixedLabels(this.geometry, model.stations);
+    this.frames = model.frames.map((fr) => place(this.geometry, model, fr));
+    this.seqs = Int32Array.from(this.frames, (fr) => fr.seq);
+    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0));
+  }
+
+  /** The scene at event `seq`: the frame of the last event at or before it. Allocates nothing. */
+  at(seq: number): SceneFrame {
+    return this.frames[Math.max(0, upperBound(this.seqs, seq) - 1)] ?? this.before;
+  }
+
+  /** Every frame, for the layout tests. */
+  all(): readonly SceneFrame[] {
+    return this.frames;
+  }
+}
+
+function fixedLabels(g: YardGeometry, stations: readonly Station[]): TextItem[] {
+  const out: TextItem[] = [];
+  for (const p of g.plates) {
+    const s = stations.find((x) => x.node === p.node);
+    if (s === undefined) continue;
+    out.push({ kind: "plate", box: p.box, lines: s.role === "" ? [s.name] : [s.name, s.role], tone: "text", lift: false });
+  }
+  for (const n of g.junction.nodes) out.push({ kind: "route", box: n.box, lines: n.lines, tone: "muted", lift: false });
+  return out;
+}
+
+/** Packs words into lines of at most `chars`, joined by ", "; returns the lines and how many words found no room. */
+export function pack(words: readonly string[], chars: number, lines: number): { lines: string[]; left: number } {
+  const out: string[] = [];
+  let left = 0;
+  for (const w of words) {
+    const last = out.at(-1);
+    if (last !== undefined && last.length + 2 + w.length <= chars) out[out.length - 1] = `${last}, ${w}`;
+    else if (out.length < lines && w.length <= chars) out.push(w);
+    else left++;
+  }
+  return { lines: out, left };
+}
+
+/** The words on a car after its name: outcome or load first, then what else holds. */
+function carWords(c: CarAt): string[] {
+  const car = c.car;
+  const words: string[] = [];
+  if (car.outcome !== null) words.push(car.outcome);
+  else if (car.load !== null) words.push(`${formatPaise(car.load)} INR`);
+  if (car.reason !== null) words.push(car.reason);
+  if (car.trip > 1) words.push(`trip ${String(car.trip)}`);
+  if (car.duplicate) words.push("duplicate");
+  if (c.phase === "lost") words.push("lost");
+  else if (c.phase === "held") words.push(car.reordered ? "overtaken" : "held");
+  if (car.redispatched) words.push("from outbox");
+  if (car.notification) words.push("notification");
+  if (c.phase === "arrived" && car.ignored) words.push("ignored");
+  return words;
+}
+
+/** Where along a link a car wants to be, 0 at the up end and 1 at the down end. */
+function target(c: CarAt): number {
+  const toDown = c.car.kind === "request";
+  if (c.phase === "arrived") return toDown ? 1 : 0;
+  return 0.5;
+}
+
+/**
+ * Places a link's cars: held cars on the passing loop, the rest along the
+ * link in order of where they want to be (a request's older copies further
+ * down, a reply's further up), each in its own place.
+ */
+function placeLink(lg: LinkGeo, cars: readonly CarAt[], out: { car: CarAt; box: Box; onLoop: boolean }[]): number {
+  const rest: CarAt[] = [];
+  let loopFree = lg.loop !== null;
+  for (const c of cars) {
+    if (c.phase === "held" && loopFree && lg.loop !== null) {
+      out.push({ car: c, box: lg.loop, onLoop: true });
+      loopFree = false;
+    } else rest.push(c);
+  }
+  rest.sort((a, b) => target(a) - target(b) || (a.car.kind === "request" ? b.car.send - a.car.send : a.car.send - b.car.send));
+  const n = lg.slots.length;
+  const k = Math.min(rest.length, n);
+  let next = 0;
+  for (let i = 0; i < k; i++) {
+    const c = rest[i];
+    // As near its place as the cars before it allow, leaving a place for each car after it.
+    const idx = c === undefined ? next : Math.min(Math.max(Math.round(target(c) * (n - 1)), next), n - (k - i));
+    const slot = lg.slots[idx];
+    if (c !== undefined && slot !== undefined) out.push({ car: c, box: slot, onLoop: false });
+    next = idx + 1;
+  }
+  return rest.length - k;
+}
+
+function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFrame {
+  const v = fr.violation;
+  const alarm = v !== null;
+  let cars: CarAt[] = [...fr.cars];
+  if (v?.car != null && !cars.some((c) => c.car === v.car)) cars.push({ car: v.car, phase: "arrived" });
+  if (alarm) cars = cars.filter((c) => c.car === v.car || c.car.link === v.car?.link);
+  let overflow = 0;
+  const placed: { car: CarAt; box: Box; onLoop: boolean }[] = [];
+  for (const lg of g.links) overflow += placeLink(lg, cars.filter((c) => c.car.link === lg.link), placed);
+  const carItems: CarItem[] = placed.map((p) => {
+    const words = pack(carWords(p.car), CAR_CHARS, CAR_LINES - 1);
+    overflow += words.left;
+    const track = g.links[p.car.car.link]?.track ?? [];
+    const a = track[0] ?? { x: 0, y: 0 };
+    const b = track[track.length - 1] ?? a;
+    const sign = p.car.car.kind === "request" ? 1 : -1;
+    const vertical = Math.abs(b.y - a.y) > Math.abs(b.x - a.x);
+    return {
+      car: p.car.car,
+      phase: p.car.phase,
+      box: p.box,
+      lines: [p.car.car.name, ...words.lines],
+      onLoop: p.onLoop,
+      dx: vertical ? 0 : sign * Math.sign(b.x - a.x),
+      dy: vertical ? sign * Math.sign(b.y - a.y) : 0,
+      offending: p.car.car === v?.car,
+    };
+  });
+  const signals: SignalItem[] = [];
+  const texts: TextItem[] = [];
+  const plates = g.plates.map((pg) => {
+    const i = model.stations.findIndex((s) => s.node === pg.node);
+    const st = fr.stations[i];
+    if (st === undefined) return { down: false, committing: false };
+    const lift = v?.node === pg.node;
+    st.signals.forEach((sig, j) => {
+      const b = pg.signals[j];
+      if (b !== undefined) signals.push({ box: b, aspect: st.down ? "dark" : sig.aspect, name: sig.name, lift });
+    });
+    const tag = tagOf(st);
+    if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift });
+    if (pg.manifest !== null && fr.ledger !== null) {
+      const rows = fr.ledger.filter((r) => accountBankOf(r, model) === pg.node);
+      texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...rows.map(manifestLine)], tone: "text", lift });
+    }
+    return { down: st.down, committing: st.committing };
+  });
+  const links = g.links.map((lg) => {
+    const notes: string[] = [];
+    let guard: Point | null = null;
+    for (const da of fr.deadlines) {
+      if (da.deadline.link !== lg.link) continue;
+      guard = da.deadline.node === lg.down ? lg.downEnd : lg.upEnd;
+      notes.push(da.deadline.name, da.fired ? (da.deadline.stale ? "fires, stale" : "fires now") : `${formatTimeNs(remainingNs(da.deadline, fr.timeNs))} left`);
+    }
+    const block = fr.blocked.find((b) => b.link === lg.link);
+    if (block !== undefined) notes.push(block.oneWay ? `partition ${nodeName(block.from)}>${nodeName(block.to)}` : "partitioned");
+    const packed = notes.slice(0, 2);
+    overflow += notes.length - packed.length;
+    if (packed.length > 0) texts.push({ kind: "note", box: lg.note, lines: packed, tone: block !== undefined ? "danger" : "caution", lift: false });
+    const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
+    return {
+      requestLit: here.some((c) => c.car.kind === "request"),
+      replyLit: here.some((c) => c.car.kind === "reply"),
+      blocked: block !== undefined,
+      refused: fr.cars.some((c) => c.car.link === lg.link && c.car.refused && c.phase === "arrived"),
+      guard,
+      isolated: alarm && v.car?.link === lg.link,
+    };
+  });
+  texts.push({
+    kind: "weighbridge",
+    box: g.weighbridge,
+    lines: [`conservation ${fr.conservation}`, `drift ${formatDelta(fr.drift)} INR`],
+    tone: fr.conservation === "unbalanced" ? "danger" : "text",
+    lift: true,
+  });
+  if (fr.phase !== 0) texts.push({ kind: "phase", box: g.phase, lines: [`phase ${phaseNames[fr.phase] ?? String(fr.phase)}`], tone: "muted", lift: false });
+  if (v !== null) texts.push({ kind: "alarm", box: g.alarm, lines: [`${v.name} broken`, `at ${nodeName(v.node)}, event ${String(v.seq)}`], tone: "danger", lift: true });
+  const lit = g.junction.edges.map((_, i) => fr.route.taken.includes(i));
+  return {
+    seq: fr.seq,
+    cars: carItems,
+    signals,
+    texts,
+    plates,
+    links,
+    route: { state: fr.route.state, aspect: aspectOf(fr.route.state), lit },
+    alarm,
+    overflow,
+    description: describe(model, fr, carItems),
+  };
+}
+
+function accountBankOf(r: PaymentLedgerRow, model: PaymentModel): number {
+  const f = model.facts;
+  if (f === null) return -1;
+  return r.role === "receivable" || r.role === "payee" ? f.beneficiary : f.remitter;
+}
+
+function manifestLine(r: PaymentLedgerRow): string {
+  return `${r.role.padEnd(10)} ${formatDelta(r.change)}`;
+}
+
+function tagOf(st: StationAt): { text: string; tone: Tone } | null {
+  if (st.down) return { text: "DOWN", tone: "danger" };
+  if (st.restarted) return { text: "restarted", tone: "caution" };
+  if (st.clockJumpNs !== 0) return { text: `clock ${st.clockJumpNs > 0 ? "+" : ""}${formatTimeNs(st.clockJumpNs)}`, tone: "caution" };
+  if (st.tombstone) return { text: "TOMBSTONED", tone: "reversed" };
+  if (st.committing) return { text: "committed", tone: "muted" };
+  return null;
+}
+
+function carText(c: CarItem): string {
+  const words = [c.car.label];
+  if (c.car.load !== null) words.push(`carrying ${formatPaise(c.car.load)} INR`);
+  if (c.car.reason !== null) words.push(`reason ${c.car.reason}`);
+  if (c.car.trip > 1) words.push(`trip ${String(c.car.trip)}`);
+  if (c.car.duplicate) words.push("duplicate");
+  if (c.car.redispatched) words.push("re-sent from the outbox after a restart");
+  if (c.car.notification) words.push("unsolicited notification");
+  const where: Record<CarPhase, string> = {
+    running: `on its way to ${nodeName(c.car.to)}`,
+    held: `held on the passing loop${c.car.reordered ? " while later cars overtake" : ""}`,
+    arrived: `arrived at ${nodeName(c.car.to)}${c.car.ignored ? ", ignored" : ""}${c.car.refused ? ", refused by a tombstone" : ""}`,
+    lost: "lost",
+  };
+  words.push(where[c.phase]);
+  if (c.offending) words.push("its delivery broke the invariant");
+  return words.join(", ");
+}
+
+/**
+ * The element of the yard that shows each part of the picture an event
+ * changes. Every event kind has a part (EVENT_PARTS), so every kind has an
+ * element; the text alternative names it first.
+ */
+export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
+  none: "nothing",
+  signal: "signals and the switch's route",
+  ledger: "manifests and the weighbridge",
+  fence: "cars: a car is fenced off at its station",
+  car: "cars on the sections",
+  timer: "deadline signals",
+  power: "station plates: a station loses or regains power",
+  block: "sections: a partition closes or opens them",
+  clock: "station tags: a clock jumps",
+  phase: "phase board",
+  alarm: "alarm: the yard stops",
+  end: "nothing: the run ends",
+};
+
+/** The text alternative of a frame: what the event changed, every section, every station, and the panel. */
+function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[]): string[] {
+  const out: string[] = [];
+  if (fr.seq > 0) out.push(`Event ${String(fr.seq)} changes the ${YARD_ELEMENTS[fr.part]}.`);
+  const name = (node: number) => model.station(node)?.name ?? nodeName(node);
+  for (const l of model.links) {
+    for (const [from, to] of sections(l)) {
+      const here = cars.filter((c) => c.car.from === from && c.car.to === to);
+      const blocked = fr.blocked.some((b) => b.link === l.id && (!b.oneWay || (b.from === from && b.to === to)));
+      const what = here.length === 0 ? "empty" : here.map(carText).join("; ");
+      out.push(`${name(from)} to ${name(to)}: ${what}${blocked ? "; partitioned" : ""}.`);
+    }
+  }
+  fr.stations.forEach((st) => {
+    const sig = st.signals.map((s) => s.name).join(" and ");
+    const role = st.station.role === "" ? "" : ` (${st.station.role})`;
+    const flags = [st.down ? "down" : "", st.restarted ? "restarted" : "", st.committing ? "commit lock closed" : "", st.tombstone ? "tombstone" : ""].filter((x) => x !== "");
+    out.push(`${st.station.name}${role}: ${sig === "" ? "no state" : sig}${flags.length > 0 ? `, ${flags.join(", ")}` : ""}.`);
+  });
+  for (const da of fr.deadlines) {
+    const dl = da.deadline;
+    out.push(`${dl.name} of ${name(dl.node)}: ${da.fired ? "fires now" : `${formatTimeNs(remainingNs(dl, fr.timeNs))} left`}.`);
+  }
+  if (fr.ledger !== null) out.push(`Ledger: ${fr.ledger.map((r) => `${r.role} ${formatDelta(r.change)} INR`).join(", ")}.`);
+  out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR.`);
+  if (fr.violation !== null) out.push(`Alarm: ${fr.violation.name} broken at ${name(fr.violation.node)}; the yard is stopped.`);
+  return out;
+}
+
+function sections(l: Link): [number, number][] {
+  return [
+    [l.up, l.down],
+    [l.down, l.up],
+  ];
+}
+
+/** The width of a label's widest line, for overlap checks. */
+export function labelWidth(lines: readonly string[]): number {
+  return Math.max(0, ...lines.map((l) => l.length)) * ADVANCE_PX;
+}
+
+export { LINE_PX };
