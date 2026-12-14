@@ -5,9 +5,11 @@ import { Store } from "../../engine/session/store.ts";
 import { captionIndexAt, type Caption } from "../../engine/narration/narrate.ts";
 import { freezeSteps } from "../../engine/narration/steps.ts";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
-import type { StoryInfo, Workload } from "../../fixtures/catalog.ts";
+import type { StoryInfo } from "../../fixtures/catalog.ts";
+import { mutationTable } from "../../engine/model/mutationTable.ts";
+import { withoutBugs } from "../../engine/url/runs.ts";
 import { MsgKind } from "../../gen/constants.ts";
-import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
+import { useMediaQuery, useReducedMotion, useStore, useWasmFailed } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { EventTable } from "./EventTable.tsx";
 import { EvidenceStrip } from "./EvidenceStrip.tsx";
@@ -16,7 +18,7 @@ import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
 import { RunControls } from "./RunControls.tsx";
 import { Scrubber } from "./Scrubber.tsx";
-import { StoryPicker } from "./StoryPicker.tsx";
+import { StoryPairLine, StoryPicker, type StoryPair } from "./StoryPicker.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
@@ -80,6 +82,7 @@ export function RecorderView() {
   const [share, setShare] = useState<{ link: string; copied: boolean } | null>(null);
   const narrow = useMediaQuery("(max-width: 640px)");
   const [runOpen, setRunOpen] = useState(false);
+  const wasmFailed = useWasmFailed(svc.engine);
 
   const request = status.kind === "empty" ? null : status.kind === "ready" ? status.run.request : status.request;
   const stories = svc.engine.stories();
@@ -87,8 +90,9 @@ export function RecorderView() {
   // The story whose recorded run ends in a caught bug, read from the fixture data.
   const bugStory = stories.find((s) => s.recorded.violation !== null) ?? null;
 
-  /** Loads a run. A story passes its recorded workload so links to it replay the same trace. */
-  const run = (req: ReplayRequest, autoplay: boolean, workload: Workload | null = null, opening: number | null = null) => {
+  /** Loads a run. A request with a workload (a story's) carries it in the link, so the link replays the same trace. */
+  const run = (req: ReplayRequest, opts: RunOptions) => {
+    const w = req.workload;
     setShare(null);
     recorder.zoom.set(DEFAULT_ZOOM);
     nav.go(
@@ -98,22 +102,41 @@ export function RecorderView() {
         profile: req.profile,
         mutations: req.mutations,
         at: null,
-        txn: null,
-        payments: workload?.payments ?? null,
-        accounts: workload?.accounts ?? null,
-        banks: workload?.banks ?? null,
-        faultPhaseMs: workload?.faultPhaseMs ?? null,
+        txn: opts.txn ?? null,
+        payments: w?.payments ?? null,
+        accounts: w?.accounts ?? null,
+        banks: w?.banks ?? null,
+        faultPhaseMs: w?.faultPhaseMs ?? null,
       },
       "push",
     );
     // A story with an opening step opens paused on it, so its title and the step it is about read first.
+    const opening = opts.opening ?? null;
     if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
-    else void recorder.load(req, { autoplay: autoplay && !reduced, atEnd: reduced });
+    else void recorder.load(req, { autoplay: opts.autoplay && !reduced, atEnd: reduced, txn: opts.txn ?? undefined });
   };
 
   const pickStory = (s: StoryInfo) => {
-    run(s, true, s.workload, STORY_OPENING[s.id] ?? null);
+    run(s, { autoplay: true, opening: STORY_OPENING[s.id] ?? null });
   };
+
+  // A story with an injected bug and the same run without it are one click apart, each way.
+  const pairStory = request === null ? undefined : stories.find((s) => s.mutations.length > 0 && (sameRequest(s, request) || isWithoutBugs(s, request)));
+  const pair: StoryPair | null =
+    pairStory === undefined || request === null
+      ? null
+      : {
+          withBug: sameRequest(pairStory, request),
+          bug: bugName(pairStory),
+          onSwitch: sameRequest(pairStory, request)
+            ? () => {
+                run(withoutBugs(pairStory), { autoplay: true, txn: pairStory.focusTxn });
+              }
+            : () => {
+                pickStory(pairStory);
+              },
+          unavailable: sameRequest(pairStory, request) && wasmFailed ? WITHOUT_BUG_UNAVAILABLE : null,
+        };
 
   const dismiss = () => {
     svc.prefs.setFirstRunDone();
@@ -170,7 +193,7 @@ export function RecorderView() {
               initial={request}
               busy={status.kind === "loading"}
               onRun={(r) => {
-                run(r, true);
+                run(r, { autoplay: true });
               }}
               onShare={() => void shareLink()}
               shareLink={share?.link ?? null}
@@ -186,6 +209,7 @@ export function RecorderView() {
           summary={summaryOf(stories.find((s) => s.id === currentStory))}
           onShareLink={shareLink}
           copied={share?.copied ?? false}
+          pair={pair}
         />
       ) : status.kind === "error" ? (
         <Card pad="lg" edge="warning" className="flex min-h-[420px] flex-col items-start justify-center gap-2" role="alert" data-testid="run-error">
@@ -209,6 +233,28 @@ export function RecorderView() {
   );
 }
 
+interface RunOptions {
+  readonly autoplay: boolean;
+  /** Opens paused on the payment's first send of this message kind (STORY_OPENING). */
+  readonly opening?: number | null;
+  /** The payment to follow; the run's focus payment when absent. */
+  readonly txn?: bigint | null;
+}
+
+const WITHOUT_BUG_UNAVAILABLE = "The simulator did not load, so only the recorded stories can be shown.";
+
+/** Whether `req` is `story`'s run with every bug off, workload and all: the story's counterpart. */
+function isWithoutBugs(story: StoryInfo, req: ReplayRequest): boolean {
+  return req.mutations.length === 0 && req.workload !== undefined && sameRequest(withoutBugs(story), req);
+}
+
+/** "M05, cancel without tombstone": a story's injected bug by id and title. */
+function bugName(story: StoryInfo): string {
+  const id = story.mutations[0];
+  const title = mutationTable.mutations.find((m) => m.id === id)?.title;
+  return title === undefined ? story.mutations.join(", ") : `${story.mutations.join(", ")}, ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
+}
+
 /** A story's summary with its amounts grouped like every other amount in the recorder. */
 function summaryOf(story: StoryInfo | undefined): string | null {
   return story === undefined ? null : formatAmountsIn(story.summary);
@@ -225,9 +271,11 @@ interface ReadyProps {
   readonly summary: string | null;
   readonly onShareLink: () => Promise<void>;
   readonly copied: boolean;
+  /** The bug story and its run without the bug, one click apart, with the story's steps and its freeze-frame. */
+  readonly pair: StoryPair | null;
 }
 
-function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
+function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) {
   const svc = useServices();
   const { recorder, nav } = svc;
   const cursor = useStore(recorder.cursor);
@@ -245,7 +293,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     run.controller.setPace(m);
     return m;
   });
-  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, decoder: run.decoder }));
+  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, select: (seq) => { recorder.select(seq); }, decoder: run.decoder }));
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
@@ -419,13 +467,14 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         balance={balance}
         meter={frozenState === null ? null : <ConservationMeter state={frozenState} selectedTxn={run.decoder.txn(frozen.seq)} compact />}
         tight={wide}
+        onWithoutBug={pair?.withBug === true && pair.unavailable === null ? pair.onSwitch : null}
       />
     );
   // The inspector is beside the timeline (xl) or beside the events, the same in every state.
   // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector).
   const [inspectorBelow, setInspectorBelow] = useState(false);
   const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
-  const label = `Timeline of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = `Train graph of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption, and the legend's room, under it.
   const below = BELOW_TIMELINE + LEGEND_LINE;
@@ -439,14 +488,15 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
       </h2>
       {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
+      {pair !== null && <StoryPairLine pair={pair} />}
       <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />
     </Card>
   );
 
   return (
     <>
-      {/* On a phone the ordered step list is the primary view of the payment, directly under the story strip; the
-          timeline under it is a compact overview that labels the narrated step alone. */}
+      {/* On a phone the compact yard and the ordered step list under it are the primary view of the payment, under
+          the story strip; the timeline further down is a compact overview that labels the narrated step alone. */}
       {/* A caught violation is named first, above the steps, with a link to the card that explains it further down. */}
       {narrow && frozen !== null && (
         <Card pad="sm">
@@ -465,21 +515,24 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
           </p>
         </Card>
       )}
-      {narrow && (
-        <section id={STEPS_ID} aria-label="Steps of the payment" className="flex flex-col" data-testid="story-steps">
-          {storyCard}
-        </section>
-      )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
-        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Yard and timeline">
+        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Yard and train graph">
           {/* The yard leads: the selected payment on the railway panel, with the caption and the transport directly
               under it. The timeline follows, at the height it takes as the first view under the story picker, so its
               canvas keeps the sizes its layout tests draw (canvasSizes.ts). */}
           <div ref={topRef}>
             <Yard stage={yard} theme={svc.theme.theme} />
           </div>
-          {/* The caption of the step at the playhead sits directly under the yard, with the step counter, the
-              buttons that step through the story, and (beside the timeline) the button that opens every step. */}
+          {/* On a phone the ordered step list follows the yard directly: the picture of the step, then every step
+              to tap, the current one marked. The list is how a phone moves through a payment, so it comes before the
+              caption row (the step counter and the buttons that step) and the transport, which scrub. */}
+          {narrow && (
+            <section id={STEPS_ID} aria-label="Steps of the payment" className="flex flex-col" data-testid="story-steps">
+              {storyCard}
+            </section>
+          )}
+          {/* The caption of the step at the playhead, with the step counter, the buttons that step through the story,
+              and (beside the timeline) the button that opens every step: directly under the yard on a wider screen. */}
           <CaptionBar
             captions={captions}
             current={current}
@@ -493,10 +546,10 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
           />
           {!narrow && stepsOpen && (
             <section id={STEPS_ID} ref={stepsRef} tabIndex={-1} aria-label="Steps of the payment" className="flex max-h-72 flex-col rounded-sm border border-border p-1 focus-visible:outline-2 focus-visible:outline-accent" data-testid="story-steps">
+              {pair !== null && <div className="px-1 pb-1"><StoryPairLine pair={pair} /></div>}
               <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} />
             </section>
           )}
-          {!narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
           <Transport
             run={run}
             cursor={cursor}
@@ -510,7 +563,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
               fitStore.update((n) => n + 1);
             }}
           />
-          {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
+          {/* The scrubber follows the transport: at 1366 x 768 the yard, its caption, and the transport fit above the fold. */}
+          <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />
           <Timeline
             model={run.model}
             index={run.index}
@@ -577,7 +631,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
         {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
-          <h2 id="events-title" className="text-sm font-semibold">Events</h2>
+          <h2 id="events-title" className="text-sm font-semibold">Departures</h2>
           <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} payments={models} height={narrow ? 360 : 500} stacked={narrow} />
 
         </section>

@@ -18,6 +18,8 @@ export interface YardView {
 export interface YardSources {
   /** The event the recorder inspects, shared with the train graph (RecorderSession.focus): the yard's selection. */
   readonly focus: Store<number | null>;
+  /** Selects an event for every view of the recorder (RecorderSession.select): moves the playhead to it and focuses it. */
+  readonly select: (seq: number) => void;
   readonly decoder: TraceDecoder;
 }
 
@@ -94,13 +96,13 @@ export class YardStage {
   }
 
   /**
-   * Selects what is at (x, y) on the yard, in CSS pixels, by focusing the
-   * recorder on its event: a car's send, or a station's latest event of the
-   * payment at the playhead. Empty track selects nothing.
+   * Selects what is at (x, y) on the yard, in CSS pixels, through the
+   * recorder's shared selection: a car's send, or a station's latest event of
+   * the payment at the playhead. Empty track selects nothing.
    */
   select(x: number, y: number): void {
     const seq = this.pick(x, y);
-    if (seq !== null) this.src.focus.set(seq);
+    if (seq !== null) this.src.select(seq);
   }
 
   private pick(x: number, y: number): number | null {

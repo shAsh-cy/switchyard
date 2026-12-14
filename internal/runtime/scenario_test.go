@@ -301,6 +301,17 @@ func TestTrailSettled(t *testing.T) {
 	}
 }
 
+func TestTrailFinished(t *testing.T) {
+	open := runtime.Trail{PSP: core.PSPCompleted, Transitions: []runtime.Transition{{State: core.SwitchCreditPosted}}}
+	if open.Finished() || (&runtime.Trail{}).Finished() {
+		t.Fatal("finished before the switch's terminal state")
+	}
+	done := runtime.Trail{Transitions: []runtime.Transition{{State: core.SwitchCreditPosted}, {State: core.SwitchCompleted}}}
+	if !done.Finished() {
+		t.Fatal("not finished at COMPLETED")
+	}
+}
+
 func TestTrackerAwaitReturnsOnContextEnd(t *testing.T) {
 	tr := runtime.NewTracker(8)
 	ctx, cancel := context.WithCancel(context.Background())

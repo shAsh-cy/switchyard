@@ -191,7 +191,7 @@ export class YardLegend {
 
   private draw(): void {
     const m = this.moments[this.current];
-    if (m !== undefined) this.renderer?.render(m.seq);
+    if (m !== undefined && this.scene !== null) this.renderer?.render(this.scene.at(m.seq), null, 1);
   }
 
   private publish(): void {

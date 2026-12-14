@@ -36,9 +36,12 @@ type node struct {
 	parts []drainStage
 	// sent are the transactions of the messages the current drain sent, for
 	// stage timings; empty when Deps.Timings is nil.
-	sent   []core.TxnID
-	ready  atomic.Bool
-	starts int
+	sent []core.TxnID
+	// decided are the transactions whose outcome the current drain
+	// decides, for stage timings; empty when Deps.Timings is nil.
+	decided []core.TxnID
+	ready   atomic.Bool
+	starts  int
 }
 
 func newNode(rt *Runtime, spec NodeSpec) *node {
@@ -189,6 +192,7 @@ func (n *node) commit() error {
 	err := n.group.Commit(n)
 	n.parts = n.parts[:0]
 	n.sent = n.sent[:0]
+	n.decided = n.decided[:0]
 	if err != nil {
 		return fmt.Errorf("runtime: %s commit: %w", n.spec.ID, err)
 	}
@@ -204,7 +208,7 @@ func (n *node) recordStages(commit time.Duration, end time.Time) {
 	}
 	role := RoleOf(n.spec.ID)
 	t.recordQueue(role, n.parts)
-	t.recordCommit(role, n.parts, commit, end)
+	t.recordCommit(role, n.parts, commit, end, n.decided)
 }
 
 // postTimer queues a fired timer, counting it as queued before it becomes
@@ -228,6 +232,7 @@ func (n *node) fail(err error) {
 	n.ready.Store(false)
 	n.parts = n.parts[:0]
 	n.sent = n.sent[:0]
+	n.decided = n.decided[:0]
 	n.group.Abort()
 	n.actor = nil
 	n.discardTimers()

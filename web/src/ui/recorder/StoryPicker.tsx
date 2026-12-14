@@ -10,6 +10,17 @@ export interface StoryPickerProps {
   readonly onDismiss: () => void;
 }
 
+/** A story with an injected bug and its run without the bug, one click apart. */
+export interface StoryPair {
+  /** Whether the run shown is the story's, with its bug. */
+  readonly withBug: boolean;
+  /** "M05, cancel without tombstone". */
+  readonly bug: string;
+  readonly onSwitch: () => void;
+  /** Why the other run cannot be shown now (the simulator failed to load), or null. */
+  readonly unavailable: string | null;
+}
+
 /** Where the stories scroll in one row (below Tailwind's sm breakpoint). */
 const PHONE_ROW = "(max-width: 639.98px)";
 
@@ -106,5 +117,22 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
         </p>
       ) : null}
     </nav>
+  );
+}
+
+/**
+ * The run shown and the same run with its bug turned the other way, one
+ * click apart: on the caught bug's story, the run without the bug; on that
+ * run, the way back.
+ */
+export function StoryPairLine({ pair }: { readonly pair: StoryPair }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-testid="story-pair">
+      <span>{pair.withBug ? `This run injects ${pair.bug}.` : `The caught bug's seed, faults, and workload, with no bug injected (${pair.bug} off).`}</span>
+      <Button size="sm" icon={pair.withBug ? "play" : "step-back"} disabled={pair.unavailable !== null} onClick={pair.onSwitch} data-testid="story-pair-switch">
+        {pair.withBug ? "Same run without the bug" : "Back to the bug"}
+      </Button>
+      {pair.unavailable !== null && <span>{pair.unavailable}</span>}
+    </p>
   );
 }

@@ -18,8 +18,9 @@ type Transition struct {
 
 // Trail is the audit trail of one payment: the switch's transitions and the
 // PSP's state. Status is the PSP's view, which never holds a terminal
-// status it has not received from the switch; Settled is the switch's
-// durable terminal status, which the PSP's view reaches one commit later.
+// status it has not received from the switch; Settled is the status the
+// switch has durably decided, which the PSP's view reaches one commit
+// later.
 type Trail struct {
 	Transitions []Transition
 	PSP         core.PSPState
@@ -40,21 +41,33 @@ func (t *Trail) Status() core.PaymentStatus {
 }
 
 // Settled returns the terminal status of the payment once the switch has
-// made one durable or the PSP holds one, and PENDING before that. It runs
-// ahead of Status by the PSP's commit of the switch's notification. The
-// switch's transitions are observed only with the commit that made them
-// durable (ADR 0013), and a terminal state never changes (I5), so the PSP
-// reports the same status once it learns it (ADR 0016).
+// durably decided one or the PSP holds one, and PENDING before that. The
+// switch decides the status at its first transition whose
+// core.SwitchState.Status is terminal: a terminal state, or CREDIT_POSTED,
+// which reports COMPLETED (docs/adr/0024-report-completion-at-credit-posted.md).
+// It runs ahead of Status by the PSP's commit of the switch's
+// notification. The switch's transitions are observed only with the commit
+// that made them durable (ADR 0013), and a decided status never changes
+// (I5), so the PSP reports the same status once it learns it (ADR 0016).
 func (t *Trail) Settled() core.PaymentStatus {
 	if st := t.Status(); st.Terminal() {
 		return st
 	}
 	for _, tr := range t.Transitions {
-		if tr.State.Terminal() {
-			return tr.State.Status()
+		if st := tr.State.Status(); st.Terminal() {
+			return st
 		}
 	}
 	return core.StatusPending
+}
+
+// Finished reports whether the switch has reached a terminal state, after
+// which it commits nothing more for the payment. A completed payment is
+// settled at CREDIT_POSTED and finished one bank commit and one switch
+// commit later, at COMPLETED.
+func (t *Trail) Finished() bool {
+	n := len(t.Transitions)
+	return n > 0 && t.Transitions[n-1].State.Terminal()
 }
 
 // Tracker is a Sink that keeps the audit trail of recent payments in memory
@@ -134,7 +147,7 @@ func (t *Tracker) Await(ctx context.Context, txn core.TxnID) Trail {
 }
 
 // AwaitSettled is Await with Settled in place of Status: it returns as
-// soon as the switch's terminal transition is observed, usually one PSP
+// soon as the switch's deciding transition is observed, usually one PSP
 // commit before Await would.
 func (t *Tracker) AwaitSettled(ctx context.Context, txn core.TxnID) Trail {
 	return t.await(ctx, txn, (*Trail).Settled)

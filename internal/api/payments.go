@@ -401,14 +401,15 @@ func (s *Server) waitContext(ctx context.Context, wait time.Duration) (context.C
 // transition of p; the read model receives each observation before the
 // trail does, and the caller waits for it to apply them before answering.
 //
-// The body is final once the switch's terminal commit is durable, one PSP
+// The body is final once the switch's commit that decides the outcome is
+// durable (CREDIT_POSTED for a completed payment), one PSP
 // commit before the PSP holds the status. If the PSP does not hold it yet,
 // awaitTrail also returns confirm, which waits until it does or until the
 // same wait ends. The caller stores the response and updates the read
 // model while confirm runs, so those writes overlap the PSP's commit
 // instead of following it. If the PSP has not learned the status when the
 // wait ends, which takes a lost notification and its next poll, the
-// response still reports the switch's durable terminal status, the status
+// response still reports the switch's durably decided status, the status
 // the PSP will report (ADR 0016).
 func (s *Server) awaitTrail(ctx context.Context, p Payment, wait time.Duration) (body []byte, confirm func(), err error) {
 	wctx, cancel := s.waitContext(ctx, wait)

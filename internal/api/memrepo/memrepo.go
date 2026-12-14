@@ -274,13 +274,14 @@ func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]core.SwitchSta
 	defer r.mu.Unlock()
 	out := map[core.TxnID]core.SwitchState{}
 	for id := range r.payments {
-		if _, done := r.outcomes[id]; done {
+		last := core.SwitchNone
+		if trail := r.transitions[id]; len(trail) > 0 {
+			last = trail[len(trail)-1].State
+		}
+		if _, done := r.outcomes[id]; done && last.Terminal() {
 			continue
 		}
-		out[id] = core.SwitchNone
-		if trail := r.transitions[id]; len(trail) > 0 {
-			out[id] = trail[len(trail)-1].State
-		}
+		out[id] = last
 	}
 	return out, nil
 }

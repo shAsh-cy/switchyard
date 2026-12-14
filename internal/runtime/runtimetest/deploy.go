@@ -209,13 +209,16 @@ func (d *Deployment) Pay(t testing.TB, m core.Message) core.TxnID {
 	}
 }
 
-// Settle drives the deployment until txn is terminal and returns its trail.
+// Settle drives the deployment until the PSP holds txn's terminal status
+// and the switch has reached a terminal state, and returns its trail. The
+// PSP may hold COMPLETED while the switch is still at CREDIT_POSTED
+// (runtime.Trail.Finished).
 func (d *Deployment) Settle(t testing.TB, txn core.TxnID) runtime.Trail {
 	t.Helper()
 	var tr runtime.Trail
 	d.Drive(t, func() bool {
 		tr, _ = d.Tracker.Watch(txn)
-		return tr.Status().Terminal()
+		return tr.Status().Terminal() && tr.Finished()
 	})
 	return tr
 }

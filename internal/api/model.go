@@ -207,8 +207,11 @@ type RepairModel interface {
 	// KnownAccounts returns those of ids that are accounts of a sandbox
 	// that has not expired.
 	KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error)
-	// UnsettledPayments maps every stored payment without an outcome to
-	// the state of its last transition, core.SwitchNone if it has none.
+	// UnsettledPayments maps every stored payment whose trail may still
+	// grow to the state of its last transition, core.SwitchNone if it has
+	// none: a payment without an outcome, and one whose outcome is decided
+	// but whose last transition is not a terminal state (a completed
+	// payment at CREDIT_POSTED).
 	UnsettledPayments(ctx context.Context) (map[core.TxnID]core.SwitchState, error)
 }
 
