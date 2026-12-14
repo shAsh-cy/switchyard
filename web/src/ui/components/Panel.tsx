@@ -1,0 +1,79 @@
+import type { HTMLAttributes, ReactNode } from "react";
+
+type PlateElement = "h1" | "h2" | "h3" | "p" | "span";
+
+export interface NameplateProps extends HTMLAttributes<HTMLElement> {
+  readonly as?: PlateElement;
+  /** sm for a row's name, md for a card heading, lg for a page title. */
+  readonly size?: "sm" | "md" | "lg";
+  readonly children: ReactNode;
+}
+
+/**
+ * A name on a plate, as a station's name is on the yard's panel: page
+ * titles, section headings, and the product's name. The words stay as
+ * written in the document; the plate only sets them in capitals.
+ */
+export function Nameplate({ as: Tag = "span", size = "md", className, children, ...rest }: NameplateProps) {
+  return (
+    <Tag className={`ui-plate ui-plate-${size}${className === undefined ? "" : ` ${className}`}`} {...rest}>
+      {children}
+    </Tag>
+  );
+}
+
+/**
+ * The yard's signal aspects: clear completed, caution in progress or
+ * uncertain, danger failed or a violation, reversed money put back, dark
+ * not lit (nothing yet).
+ */
+export type Aspect = "clear" | "caution" | "danger" | "reversed" | "dark";
+
+export interface LampProps {
+  readonly aspect: Aspect;
+  /** The word the lamp stands for; a lamp is never the only sign. Omit it only where the word sits next to the lamp already. */
+  readonly children?: ReactNode;
+  readonly title?: string;
+}
+
+/** A colour-light signal: a lamp in its housing, then its word. */
+export function Lamp({ aspect, children, title }: LampProps) {
+  return (
+    <span className="ui-lamp" data-aspect={aspect} title={title}>
+      <span className="ui-lamp-glass" aria-hidden="true" />
+      {children}
+    </span>
+  );
+}
+
+/** A figure on a split-flap board: one flap per character, read as the plain text it shows. */
+export function Flap({ value }: { readonly value: string }) {
+  return (
+    <span className="ui-flap">
+      {Array.from(value, (ch, i) => (
+        <span key={i} className={ch === " " ? "ui-flap-gap" : "ui-flap-cell"}>
+          {ch}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A view's code on its way: the view's nameplate and a row of lamps that
+ * light in turn, as signals clear ahead of a train. Under reduced motion
+ * the lamps stay unlit and the word carries the state.
+ */
+export function Loading({ name }: { readonly name: string }) {
+  return (
+    <div className="ui-loading" role="status" data-testid="view-loading">
+      <Nameplate size="md">{name}</Nameplate>
+      <span className="ui-loading-lamps" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </span>
+      <span className="text-sm text-muted">Loading</span>
+    </div>
+  );
+}

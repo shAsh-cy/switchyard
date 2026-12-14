@@ -451,6 +451,18 @@
   }
 
   /* Navigation ------------------------------------------------------------- */
+  /* The header and the footer are the panel the yard is drawn on, edged with unlit track. */
+  .ui-masthead {
+    border-bottom: 1px solid var(--yard-track-off);
+    background: var(--yard-panel);
+  }
+  .ui-masthead-foot {
+    border-top: 1px solid var(--yard-track-off);
+    border-bottom: 0;
+  }
+  .ui-brand {
+    font-weight: 700;
+  }
   .ui-navlink {
     display: inline-flex;
     align-items: center;
@@ -466,9 +478,9 @@
       color var(--dur-fast) var(--ease-out),
       background-color var(--dur-fast) var(--ease-out);
   }
-  /* One look for the current view: an accent tint and an accent underline.
-     Hover and focus on the other links only brighten the text and add a
-     neutral underline, so they never read as a second current view. */
+  /* One look for the current view: its name on a plate over a lit track.
+     Hover and focus on the other links only brighten the text and add an
+     unlit track, so they never read as a second current view. */
   .ui-navlink:hover:not([aria-current="page"]) {
     color: var(--text);
     box-shadow: inset 0 -2px 0 var(--control-border);
@@ -484,8 +496,10 @@
   }
   .ui-navlink[aria-current="page"] {
     color: var(--text);
-    background: var(--accent-bg);
-    box-shadow: inset 0 -2px 0 var(--accent);
+    background: var(--yard-plate);
+    box-shadow:
+      inset 0 0 0 1px var(--yard-track-off),
+      inset 0 -3px 0 var(--yard-track-on);
   }
   .ui-nav-list {
     display: flex;
@@ -501,8 +515,8 @@
       right: 0;
       bottom: 0;
       padding-bottom: env(safe-area-inset-bottom);
-      border-top: 1px solid var(--border);
-      background: var(--surface);
+      border-top: 1px solid var(--yard-track-off);
+      background: var(--yard-panel);
       box-shadow: var(--elev-2);
     }
     .ui-bottom-nav .ui-nav-list {
@@ -522,8 +536,8 @@
       line-height: 1rem;
     }
     .ui-bottom-nav .ui-navlink[aria-current="page"] {
-      background: var(--accent-bg);
-      box-shadow: inset 0 2px 0 var(--accent);
+      background: var(--yard-plate);
+      box-shadow: inset 0 3px 0 var(--yard-track-on);
     }
     .ui-has-bottom-nav {
       padding-bottom: calc(56px + env(safe-area-inset-bottom));
@@ -624,6 +638,134 @@
     display: none;
   }
 
+  /* Railway panel: nameplates, lamps, split flaps --------------------------- */
+  /* The yard's own colours (tokens.css, "Yard"), so a plate or a lamp outside
+     the yard reads as the same object as on its panel. */
+  .ui-plate {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    max-width: 100%;
+    padding: 2px var(--space-2);
+    border: 1px solid var(--yard-track-off);
+    border-radius: 2px;
+    background: var(--yard-plate);
+    /* The plate's rim: a thin unlit line inside its edge. */
+    box-shadow:
+      inset 0 0 0 2px var(--yard-plate),
+      inset 0 0 0 3px var(--yard-lamp-off);
+    color: var(--text);
+    font-family: var(--font-code);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    overflow-wrap: anywhere;
+  }
+  .ui-plate-sm {
+    padding: 1px 6px;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  .ui-plate-md {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+  .ui-plate-lg {
+    padding: var(--space-1) var(--space-3);
+    font-size: 1.125rem;
+    line-height: 1.75rem;
+  }
+  .ui-lamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  /* The lamp sits in a housing of the panel's colour, where its aspect is checked for contrast. */
+  .ui-lamp-glass {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--yard-lamp-off);
+    box-shadow: 0 0 0 2px var(--yard-panel);
+  }
+  .ui-lamp[data-aspect="clear"] .ui-lamp-glass {
+    background: var(--yard-clear);
+  }
+  .ui-lamp[data-aspect="caution"] .ui-lamp-glass {
+    background: var(--yard-caution);
+  }
+  .ui-lamp[data-aspect="danger"] .ui-lamp-glass {
+    background: var(--yard-danger);
+  }
+  .ui-lamp[data-aspect="reversed"] .ui-lamp-glass {
+    background: var(--yard-reversed);
+  }
+  .ui-flap {
+    display: inline-flex;
+    gap: 2px;
+    font-family: var(--font-code);
+    font-variant-numeric: tabular-nums slashed-zero;
+    font-weight: 600;
+  }
+  /* A flap: the panel's colour with the split across its middle, behind the character. */
+  .ui-flap-cell {
+    display: inline-block;
+    min-width: 1.15em;
+    padding: 0 2px;
+    border-radius: 2px;
+    background: linear-gradient(
+      to bottom,
+      var(--yard-panel) calc(50% - 0.5px),
+      var(--yard-plate) calc(50% - 0.5px),
+      var(--yard-plate) calc(50% + 0.5px),
+      var(--yard-panel) calc(50% + 0.5px)
+    );
+    color: var(--text);
+    text-align: center;
+  }
+  .ui-flap-gap {
+    display: inline-block;
+    width: 0.35em;
+  }
+  /* A view's code loading: lamps that light in turn (the one loop besides the skeleton; reduced motion stops it). */
+  .ui-loading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-4);
+  }
+  .ui-loading-lamps {
+    display: inline-flex;
+    gap: 8px;
+  }
+  .ui-loading-lamps > span {
+    position: relative;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--yard-lamp-off);
+    box-shadow: 0 0 0 2px var(--yard-panel);
+  }
+  .ui-loading-lamps > span::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--yard-caution);
+    opacity: 0;
+    animation: ui-lamp-step 1.2s steps(1) infinite;
+  }
+  .ui-loading-lamps > span:nth-child(2)::after {
+    animation-delay: 0.4s;
+  }
+  .ui-loading-lamps > span:nth-child(3)::after {
+    animation-delay: 0.8s;
+  }
+
   /* Misc ------------------------------------------------------------------- */
 
   .skeleton {
@@ -691,6 +833,15 @@
   }
   to {
     background-position: -200% 0;
+  }
+}
+
+@keyframes ui-lamp-step {
+  0% {
+    opacity: 1;
+  }
+  33% {
+    opacity: 0;
   }
 }
 

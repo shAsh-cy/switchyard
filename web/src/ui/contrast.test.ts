@@ -90,6 +90,9 @@ const PAIRS: readonly Pair[] = [
   // signal colours on the lanes, and the lane accents on the nameplates in its gutter.
   ...each(["yard-track-off", ...YARD_ASPECTS], TL_SURFACES, UI, "train graph mark"),
   ...each(LANES, ["yard-plate"], UI, "lane accent on a nameplate"),
+  // The header, footer, and phone tab bar are the yard's panel; the current view is a plate over a lit track.
+  ...each(["focus", "control-border"], YARD_SURFACES, UI, "focus ring and hovered link on the panel"),
+  { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */
