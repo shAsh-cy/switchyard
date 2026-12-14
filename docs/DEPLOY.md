@@ -273,7 +273,7 @@ Dependabot proposes updates. Each workflow grants `contents: read` only.
 | `nightly` | 01:17 UTC daily, by hand | `scripts/soak.sh` for 3 hours; by hand with a duration, a first seed, and injected bugs (`mutations`, for example `M09`) |
 | `deploy-demo` | `check` succeeded on `main`, by hand | Cloudflare Pages deployment (section 3) |
 
-Shared setup is the composite action `.github/actions/setup`: Go 1.27.4,
+Shared setup is the composite action `.github/actions/setup`: Go 1.27.5,
 Node.js 26.14.0, the pinned Go tools (`make tools`, cached in
 `~/.cache/switchyard/bin`), and `npm ci`, each optional.
 
