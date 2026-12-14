@@ -1,4 +1,4 @@
-import { EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, Reason, TimerKind } from "../../gen/constants.ts";
+import { EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, Reason, Result, TimerKind } from "../../gen/constants.ts";
 import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
 import { postingStep } from "../model/ids.ts";
 import { diagramEdges } from "../model/stateDiagram.ts";
@@ -11,7 +11,9 @@ import type { Band, TimelineModel } from "../timeline/model.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { paymentFacts, type PaymentFacts } from "./facts.ts";
 import { aspectOf, isTombstone, partOf } from "./parts.ts";
+import { storyPace } from "./pace.ts";
 import { SendTrips } from "./trips.ts";
+import type { Pace } from "../playback/controller.ts";
 import type {
   Blockage,
   Car,
@@ -59,6 +61,8 @@ export class PaymentModel {
   readonly captions: readonly Caption[];
   /** The event of each story step, in order. */
   readonly steps: readonly number[];
+  /** How story playback walks the steps (storyPace): a stop at each, timed so the story fits its budget. */
+  readonly pace: Pace;
   /** frames[0] is the picture before the payment (seq 0); then one per event that changes it, in order. */
   readonly frames: readonly PaymentFrame[];
   private readonly frameSeqs: Int32Array;
@@ -76,6 +80,7 @@ export class PaymentModel {
     this.deadlines = b.deadlines;
     this.captions = narrate(src.decoder, src.index, txn);
     this.steps = this.captions.map((c) => c.seq);
+    this.pace = storyPace(this.captions);
     this.frames = b.frames(this.captions);
     this.before = this.frames[0] ?? b.frame(0, null, this.captions);
     this.frameSeqs = Int32Array.from(this.frames, (f) => f.seq);
@@ -115,6 +120,8 @@ class Builder {
   private readonly txn: bigint;
   private readonly events: readonly number[];
   private readonly nodes: Set<number>;
+  /** The first CancelReply CANCELLED each station sent for the payment, by node. */
+  private readonly cancels = new Map<number, number>();
 
   constructor(src: PaymentSources, txn: bigint) {
     this.src = src;
@@ -135,6 +142,11 @@ class Builder {
     this.links = this.stations.slice(1).map((s, id) => ({ id, up: upstream(s.node), down: s.node }));
     this.cars = this.buildCars();
     this.deadlines = this.buildDeadlines();
+    for (const s of this.events) {
+      const n = this.d.node(s);
+      if (this.cancels.has(n) || this.d.kind(s) !== EventKind.EvSend || this.d.msg(s) !== MsgKind.MsgCancelReply) continue;
+      if (this.d.result(s) === Result.ResultCancelled) this.cancels.set(n, s);
+    }
   }
 
   linkOf(a: number, b: number): number {
@@ -313,6 +325,7 @@ class Builder {
     const here = seq >= 1 && d.node(seq) === node;
     const kind = seq >= 1 ? d.kind(seq) : EventKind.EvNone;
     const signals = this.signals(node, t);
+    const answered = this.cancels.get(node);
     return {
       station,
       signals,
@@ -320,6 +333,7 @@ class Builder {
       restarted: here && kind === EventKind.EvRestart,
       committing: here && this.committing(node, seq),
       tombstone: signals.some((s) => isTombstone(s.state)),
+      cancelledWithoutTombstone: answered !== undefined && answered <= seq && signals.some((s) => s.side === "credit" && s.state === 0),
       clockJumpNs: here && kind === EventKind.EvClockJump ? Number(d.amount(seq)) : 0,
     };
   }

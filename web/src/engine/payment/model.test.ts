@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
 import { EventKind, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, TimerKind } from "../../gen/constants.ts";
 import { msgName } from "../model/describe.ts";
-import { narrate } from "../narration/narrate.ts";
+import { narrate, type Caption } from "../narration/narrate.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { conservation, paymentLedger } from "../state/ledgerView.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
@@ -12,6 +12,7 @@ import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { PaymentModel, remainingNs, type PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
+import { OUTCOME_WEIGHT, REPEAT_WEIGHT, STEP_MS, STORY_BUDGET_MS, captionForm, storyPace } from "./pace.ts";
 import { aspectOf } from "./parts.ts";
 
 // The payment model of every bundled story agrees with the trace and with
@@ -104,6 +105,15 @@ describe.each(runs)("the payment model of $id", ({ story, src, m }) => {
     expect(m.steps).toEqual(m.captions.map((c) => c.seq));
   });
 
+  it("paces story playback through every step, in order, within the story budget", () => {
+    expect(m.pace.seqs).toEqual(m.steps);
+    for (let i = 1; i < m.pace.seqs.length; i++) expect(m.pace.seqs[i]).toBeGreaterThan(m.pace.seqs[i - 1] ?? 0);
+    expect(m.pace.dwellMs).toHaveLength(m.steps.length);
+    const waited = m.pace.dwellMs.slice(0, -1).reduce((a, b) => a + b, 0);
+    expect(waited).toBeLessThanOrEqual(STORY_BUDGET_MS + 1e-6);
+    for (const ms of m.pace.dwellMs) expect(ms).toBeGreaterThan(0);
+  });
+
   it("starts with the picture before the payment and keeps one frame per change, in event order", () => {
     const f0 = m.frames[0];
     expect(f0?.seq).toBe(0);
@@ -191,5 +201,43 @@ describe("PaymentModels", () => {
     expect(models.of(null)).toBeNull();
     expect(models.of(999_999n)).toBeNull();
     expect(models.of(999_999n)).toBeNull();
+  });
+
+  it("gives story playback each payment's pace, and none without a model", () => {
+    expect(models.paceOf(run.story.focusTxn)).toBe(models.of(run.story.focusTxn)?.pace);
+    expect(models.paceOf(999_999n)).toBeNull();
+  });
+});
+
+describe("storyPace", () => {
+  const caption = (seq: number, text: string, tone: Caption["tone"] = "info"): Caption => ({ seq, text, tone });
+
+  it("reads a caption without its numbers", () => {
+    expect(captionForm("The switch sends the Credit to bank2 for the 2nd time.")).toBe(captionForm("The switch sends the Credit to bank2 for the 10th time."));
+    expect(captionForm("bank1 posts 105,312.23 INR")).toBe("bank# posts # INR");
+  });
+
+  it("gives a repeated step less time and an outcome more, each relative to a new step", () => {
+    const p = storyPace([
+      caption(1, "The switch sends the Credit for the 2nd time."),
+      caption(2, "The switch sends the Credit for the 3rd time."),
+      caption(3, "The PSP records PSP_COMPLETED.", "outcome"),
+      caption(4, "The end."),
+    ]);
+    const [first, repeat, outcome] = p.dwellMs;
+    expect(repeat).toBeCloseTo((first ?? 0) * REPEAT_WEIGHT);
+    expect(outcome).toBeCloseTo((first ?? 0) * OUTCOME_WEIGHT);
+    expect(first).toBe(STEP_MS);
+  });
+
+  it("scales a long story into the budget", () => {
+    const long = Array.from({ length: 200 }, (_, i) => caption(i + 1, `step ${"x".repeat(i)}`));
+    const p = storyPace(long);
+    expect(p.dwellMs.slice(0, -1).reduce((a, b) => a + b, 0)).toBeCloseTo(STORY_BUDGET_MS);
+  });
+
+  it("waits a full step on a story of one step", () => {
+    expect(storyPace([caption(5, "only")])).toEqual({ seqs: [5], dwellMs: [STEP_MS] });
+    expect(storyPace([])).toEqual({ seqs: [], dwellMs: [] });
   });
 });

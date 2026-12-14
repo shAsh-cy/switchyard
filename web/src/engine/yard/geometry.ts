@@ -25,6 +25,8 @@ export interface YardSpec {
   /** The station names and roles, by node, for the nameplates' widths. */
   readonly plates: readonly { readonly node: number; readonly name: string; readonly role: string; readonly signals: number }[];
   readonly width: number;
+  /** The most ledger rows a bank's manifest lists in any frame; MANIFEST_ROWS when absent. */
+  readonly manifestRows?: number;
 }
 
 export interface PlateGeo {
@@ -119,8 +121,7 @@ const NOTE_H = NOTE_LINES * LINE_PX + 4;
 const TAG_H = SIGNAL_H;
 /** A bank's column: nameplate, signals, tag, and the manifest of up to MANIFEST_ROWS accounts under a heading. */
 const BANK_W = 144;
-const MANIFEST_ROWS = 5;
-const MANIFEST_H = (MANIFEST_ROWS + 1) * LINE_PX + 8;
+export const MANIFEST_ROWS = 5;
 const TRACK_OFFSET = 5;
 const ALARM_W = 272;
 const ALARM_H = 2 * LINE_PX + 8;
@@ -133,7 +134,14 @@ const MAX_SLOTS = 3;
 export const WIDE_MIN = 880;
 const WIDE_HEIGHT = 340;
 const ROUTE_ROW_WIDE = 30;
-const ROUTE_ROW_TALL = 36;
+const ROUTE_ROW_TALL = 30;
+/** The gap between a note and the plate it stands beside. */
+const NOTE_GAP = 2;
+
+/** A manifest's height: a heading and up to `rows` ledger rows. */
+function manifestH(rows: number): number {
+  return (Math.min(rows, MANIFEST_ROWS) + 1) * LINE_PX + 8;
+}
 
 /** The width of a text of n characters in the yard's face. */
 export function textWidth(n: number): number {
@@ -198,12 +206,14 @@ interface LinkParts {
   readonly track: readonly Point[];
   /** The straight run the car places sit on. */
   readonly run: readonly [Point, Point];
+  /** Car places of their own instead of places along the run. */
+  readonly slots?: readonly Box[];
   readonly loop: Box | null;
   readonly note: Box;
 }
 
 function linkGeo(p: LinkParts): LinkGeo {
-  const slots = slotsAlong(p.run[0], p.run[1]);
+  const slots = p.slots ?? slotsAlong(p.run[0], p.run[1]);
   const loop = p.loop;
   const [a, b] = p.run;
   const horizontal = a.y === b.y;
@@ -234,8 +244,13 @@ function linkGeo(p: LinkParts): LinkGeo {
   };
 }
 
+/** Two car places side by side at height y, either side of a vertical track at x: a compact link one car long. */
+function slotsAcross(x: number, y: number): Box[] {
+  return [box(x - GAP / 2 - CAR_W, y, CAR_W, CAR_H), box(x + GAP / 2, y, CAR_W, CAR_H)];
+}
+
 /** A station's column of signals and tag under a box, and its manifest under them when it is a bank. */
-function plateGeo(node: number, plate: Box, signals: number, x: number, w: number, top: number): PlateGeo {
+function plateGeo(node: number, plate: Box, signals: number, x: number, w: number, top: number, rows: number): PlateGeo {
   const boxes: Box[] = [];
   for (let i = 0; i < signals; i++) boxes.push(box(x, top + i * (SIGNAL_H + 2), Math.min(w, SIGNAL_W), SIGNAL_H));
   const tagY = top + signals * (SIGNAL_H + 2);
@@ -244,7 +259,7 @@ function plateGeo(node: number, plate: Box, signals: number, x: number, w: numbe
     box: plate,
     signals: boxes,
     tag: box(x, tagY, w, TAG_H),
-    manifest: node >= NodeID.FirstBank ? box(x, tagY + TAG_H + 4, w, MANIFEST_H) : null,
+    manifest: node >= NodeID.FirstBank ? box(x, tagY + TAG_H + 4, w, manifestH(rows)) : null,
     lock: { x: plate.x + plate.w, y: plate.y },
   };
 }
@@ -331,7 +346,7 @@ function wide(spec: YardSpec): YardGeometry {
     const side = sides[i] ?? 1;
     const colX = side < 0 ? M : W - M - BANK_W;
     const plate = box(colX, sw.y, BANK_W, PLATE_H);
-    plates.push(plateGeo(node, plate, signalCount(spec, node), colX, BANK_W, sw.y + PLATE_H + 4));
+    plates.push(plateGeo(node, plate, signalCount(spec, node), colX, BANK_W, sw.y + PLATE_H + 4, spec.manifestRows ?? MANIFEST_ROWS));
     const inner = side < 0 ? sw.x : sw.x + sw.w;
     const outer = side < 0 ? colX + BANK_W : colX;
     const loop = box(side < 0 ? outer + GAP : outer - GAP - CAR_W, mid + CAR_H / 2 + 4, CAR_W, CAR_H);
@@ -363,48 +378,56 @@ function wide(spec: YardSpec): YardGeometry {
   };
 }
 
+/**
+ * The compact yard for a phone or a tablet: one spine from the client
+ * through the PSP to the switch, each spine link one car long with its two
+ * car places either side of the track and its note beside the plate it
+ * leaves; the banks side by side under the switch, their notes beside the
+ * switch; the switch's route at the foot, the weighbridge in its empty
+ * corner.
+ */
 function tall(spec: YardSpec): YardGeometry {
   const W = spec.width;
   const cx = Math.round(W / 2);
-  const alarm = box(M, M, W - 2 * M, ALARM_H);
-  const phase = box(M, alarm.y + ALARM_H + 2, PHASE_W, LINE_PX + 2);
-  const weighbridge = box(W - M - Math.min(WEIGH_W, W / 2), phase.y, Math.min(WEIGH_W, W / 2), WEIGH_H);
-  let y = weighbridge.y + WEIGH_H + GAP;
+  const half = Math.floor((W - 2 * M - GAP) / 2);
+  const alarm = box(W - M - half, M, half, ALARM_H);
+  const phase = box(M, M, Math.min(PHASE_W, half), LINE_PX + 2);
   const plates: PlateGeo[] = [];
   const links: LinkGeo[] = [];
-  const noteW = Math.min(NOTE_W, W - M - (cx + CAR_W / 2 + GAP));
-  /** A vertical link down the spine from the plate above to the next plate, two car places long, its note beside it. */
+  /** A note left of a plate, as wide as the room there. */
+  const beside = (plate: Box): Box => box(M, plate.y + (PLATE_H - NOTE_H) / 2, Math.min(NOTE_W, plate.x - NOTE_GAP - M), NOTE_H);
+  /** A vertical link down the spine from the plate above to the next plate, one car long. */
   const spine = (link: number, up: number, down: number, above: Box): Box => {
     const run0 = above.y + PLATE_H + GAP;
-    const run1 = run0 + 2 * CAR_H + 3 * GAP;
     const pw = plateWidth(spec, down);
-    const next = box(cx - pw / 2, run1 + GAP, pw, PLATE_H);
+    const next = box(cx - pw / 2, run0 + CAR_H + GAP, pw, PLATE_H);
     links.push(
       linkGeo({
         link,
         up,
         down,
         track: [{ x: cx, y: above.y + PLATE_H }, { x: cx, y: next.y }],
-        run: [{ x: cx, y: run0 }, { x: cx, y: run1 }],
+        run: [{ x: cx, y: run0 }, { x: cx, y: run0 + CAR_H }],
+        slots: slotsAcross(cx, run0),
         loop: null,
-        note: box(cx + CAR_W / 2 + GAP, run0, noteW, NOTE_H),
+        note: beside(above),
       }),
     );
     return next;
   };
   const clientW = plateWidth(spec, NodeID.NodeClient);
-  const client = box(cx - clientW / 2, y, clientW, PLATE_H);
+  const client = box(cx - clientW / 2, alarm.y + ALARM_H + GAP, clientW, PLATE_H);
   const psp = spine(0, NodeID.NodeClient, NodeID.NodePSP, client);
   const sw = spine(1, NodeID.NodePSP, NodeID.NodeSwitch, psp);
   plates.push(sidePlate(NodeID.NodeClient, client, 0));
   plates.push(sidePlate(NodeID.NodePSP, psp, signalCount(spec, NodeID.NodePSP)));
-  plates.push({ node: NodeID.NodeSwitch, box: sw, signals: [], tag: box(cx + sw.w / 2 + GAP, sw.y + (PLATE_H - TAG_H) / 2, noteW, TAG_H), manifest: null, lock: { x: sw.x + sw.w, y: sw.y } });
-  y = sw.y + PLATE_H;
+  // The switch's tag sits under its plate, between the tracks that leave its corners for the banks.
+  const swTag = box(sw.x, sw.y + PLATE_H + 2, Math.min(SIGNAL_W, W - M - sw.x), TAG_H);
+  plates.push({ node: NodeID.NodeSwitch, box: sw, signals: [], tag: swTag, manifest: null, lock: { x: sw.x + sw.w, y: sw.y } });
   const colW = (W - 2 * M - GAP) / 2;
-  const runTop = y + 16;
+  const runTop = swTag.y + TAG_H + 8;
   const runBottom = runTop + 2 * CAR_H + 3 * GAP;
-  // Each bank's note sits under its link, above its plate: beside the spine there is no room for one.
-  const noteTop = runBottom + GAP;
+  const rows = spec.manifestRows ?? MANIFEST_ROWS;
   const banks = spec.banks.slice(0, 2);
   const sides = banks.length === 1 ? [1] : [0, 1];
   let below = runBottom;
@@ -412,24 +435,30 @@ function tall(spec: YardSpec): YardGeometry {
     const col = sides[i] ?? 1;
     const colX = M + col * (colW + GAP);
     const x = colX + colW / 2;
-    const plate = box(colX, noteTop + NOTE_H + GAP, colW, PLATE_H);
-    const pg = plateGeo(node, plate, signalCount(spec, node), colX, colW, plate.y + PLATE_H + 4);
+    const plate = box(colX, runBottom + GAP, colW, PLATE_H);
+    const pg = plateGeo(node, plate, signalCount(spec, node), colX, colW, plate.y + PLATE_H + 4, rows);
     plates.push(pg);
-    below = Math.max(below, (pg.manifest?.y ?? 0) + MANIFEST_H);
+    below = Math.max(below, (pg.manifest?.y ?? 0) + manifestH(rows));
+    // Each bank's note stands beside the switch, on the bank's side.
+    const right = sw.x + sw.w + NOTE_GAP;
+    const note = col === 0 ? beside(sw) : box(right, sw.y + (PLATE_H - NOTE_H) / 2, Math.min(NOTE_W, W - M - right), NOTE_H);
+    const corner = col === 0 ? sw.x : sw.x + sw.w;
     links.push(
       linkGeo({
         link: links.length,
         up: NodeID.NodeSwitch,
         down: node,
-        track: [{ x: cx, y }, { x, y: runTop - 8 }, { x, y: plate.y }],
+        track: [{ x: corner, y: sw.y + PLATE_H }, { x, y: runTop - 8 }, { x, y: plate.y }],
         run: [{ x, y: runTop }, { x, y: runBottom }],
         loop: null,
-        note: box(colX, noteTop, colW, NOTE_H),
+        note,
       }),
     );
   });
   const colWidth = (W - 2 * M) / (1 + Math.max(...diagramNodes.map((n) => n.col)));
   const route = junction(cx, below + 8, colWidth, ROUTE_ROW_TALL, true);
+  // The route's first row holds only its last states, on the right: the weighbridge takes the corner on the left.
+  const weighbridge = box(M, route.box.y + 2, Math.min(WEIGH_W, 2 * colWidth - GAP), WEIGH_H);
   return {
     orientation: "tall",
     width: W,

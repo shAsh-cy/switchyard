@@ -1,10 +1,12 @@
+import type { Pace, PaceSource } from "../playback/controller.ts";
 import { PaymentModel, type PaymentSources } from "./model.ts";
 
 /**
  * The payment models of one run, each built the first time a view asks for
- * it. Every view of the run reads the same model of a payment.
+ * it. Every view of the run reads the same model of a payment, and story
+ * playback walks a payment at its model's pace.
  */
-export class PaymentModels {
+export class PaymentModels implements PaceSource {
   private readonly src: PaymentSources;
   private readonly built = new Map<bigint, PaymentModel | null>();
 
@@ -21,5 +23,9 @@ export class PaymentModels {
       this.built.set(txn, m);
     }
     return m;
+  }
+
+  paceOf(txn: bigint): Pace | null {
+    return this.of(txn)?.pace ?? null;
   }
 }

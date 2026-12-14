@@ -463,6 +463,14 @@
   .ui-brand {
     font-weight: 700;
   }
+  /* On a phone the plate is tighter, so the header keeps one line at 360 px. */
+  @media (max-width: 639.98px) {
+    .ui-brand {
+      padding: 1px 6px;
+      font-size: 0.75rem;
+      letter-spacing: 0.04em;
+    }
+  }
   .ui-navlink {
     display: inline-flex;
     align-items: center;
@@ -712,9 +720,18 @@
   .ui-lamp[data-aspect="lit"] .ui-lamp-glass {
     background: var(--yard-track-on);
   }
+  /* A row of small lamps, one per item of a set, on a board. */
+  .ui-lamp-row {
+    gap: 3px;
+  }
+  .ui-lamp-row .ui-lamp-glass {
+    width: 6px;
+    height: 6px;
+    box-shadow: none;
+  }
   .ui-flap {
     display: inline-flex;
-    gap: 2px;
+    gap: 1px;
     font-family: var(--font-code);
     font-variant-numeric: tabular-nums slashed-zero;
     font-weight: 600;
@@ -722,8 +739,8 @@
   /* A flap: the panel's colour with the split across its middle, behind the character. */
   .ui-flap-cell {
     display: inline-block;
-    min-width: 1.15em;
-    padding: 0 2px;
+    min-width: 1em;
+    padding: 0 1px;
     border-radius: 2px;
     background: linear-gradient(
       to bottom,
@@ -738,6 +755,20 @@
   .ui-flap-gap {
     display: inline-block;
     width: 0.35em;
+  }
+  /* A control over part of a canvas drawing: clear until pointed at, focused, or chosen. */
+  .ui-hotspot {
+    position: absolute;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    cursor: help;
+  }
+  .ui-hotspot:hover,
+  .ui-hotspot[data-selected="true"] {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
   }
   /* A view's code loading: lamps that light in turn (the one loop besides the skeleton; reduced motion stops it). */
   .ui-loading {

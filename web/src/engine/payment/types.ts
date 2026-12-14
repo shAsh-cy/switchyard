@@ -110,6 +110,11 @@ export interface StationAt {
   readonly committing: boolean;
   /** A tombstone stands here for the payment (DEBIT_TOMBSTONE or CREDIT_CANCELLED). */
   readonly tombstone: boolean;
+  /**
+   * This station has answered a CreditCancel with CANCELLED and keeps no credit record of the payment: no
+   * tombstone stands to refuse a late Credit (docs/PROTOCOL.md, tombstones).
+   */
+  readonly cancelledWithoutTombstone: boolean;
   /** How far this station's clock jumped at the frame's event, in ns, else 0. */
   readonly clockJumpNs: number;
 }

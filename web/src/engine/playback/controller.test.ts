@@ -189,6 +189,82 @@ describe("TracePlaybackController", () => {
     expect(c.frame.position).toBeCloseTo(BASE_RATE / 4, 6);
   });
 
+  it("with a pace, stops on its events only, for each stop's time", () => {
+    const { c, sched } = setup(m05Index);
+    const events = m05Index.eventsOf(1n);
+    const seqs = [events[1] ?? 0, events[4] ?? 0, events[9] ?? 0];
+    c.setPace({ paceOf: (txn) => (txn === 1n ? { seqs, dwellMs: [200, 400, 100] } : null) });
+    c.selectTxn(1n);
+    c.setPaymentPlayback(true);
+    c.play();
+    expect(c.frame.seq).toBe(seqs[0]);
+    sched.advance(16);
+    expect(c.dwellMs()).toBe(200);
+    sched.advance(100);
+    expect(c.frame.seq).toBe(seqs[0]);
+    expect(c.frame.position).toBeCloseTo((seqs[0] ?? 0) + ((seqs[1] ?? 0) - (seqs[0] ?? 0)) / 2, 6);
+    sched.advance(100);
+    expect(c.frame.seq).toBe(seqs[1]);
+    expect(c.dwellMs()).toBe(400);
+    c.setSpeed(2);
+    expect(c.dwellMs()).toBe(200);
+    sched.advance(200);
+    expect(c.frame).toMatchObject({ seq: seqs[2], playing: false });
+    expect(c.dwellMs()).toBe(0);
+  });
+
+  it("walks a payment's events when its pace has no stops", () => {
+    const { c, sched } = setup(m05Index);
+    c.setPace({ paceOf: () => ({ seqs: [], dwellMs: [] }) });
+    c.selectTxn(1n);
+    c.setPaymentPlayback(true);
+    c.play();
+    expect(c.frame.seq).toBe(m05Index.eventsOf(1n)[0]);
+    sched.advance(16);
+    expect(c.dwellMs()).toBeCloseTo(1000 / PAYMENT_RATE);
+    c.setPaymentPlayback(false);
+    expect(c.dwellMs()).toBeCloseTo(1000 / BASE_RATE);
+  });
+
+  it("runs animators from its own frame loop until they are done, playing or not", () => {
+    const { c, sched } = setup();
+    let left = 3;
+    const seen: number[] = [];
+    const off = c.animate((now) => {
+      seen.push(now);
+      return --left > 0;
+    });
+    c.wake();
+    c.wake();
+    expect(sched.queued).toBe(1);
+    for (let i = 0; i < 5; i++) sched.advance(10);
+    expect(seen).toEqual([10, 20, 30]);
+    expect(sched.queued).toBe(0);
+    // A step stops the playback loop but lets an animation it starts run on.
+    left = 1;
+    c.step(1);
+    expect(sched.queued).toBe(1);
+    sched.advance(10);
+    expect(seen).toHaveLength(4);
+    off();
+    off();
+    c.step(1);
+    expect(sched.queued).toBe(0);
+    // While playing, one frame both advances the playhead and runs the animators.
+    const calls: number[] = [];
+    c.animate(() => {
+      calls.push(c.frame.seq);
+      return false;
+    });
+    c.play();
+    sched.advance(16);
+    sched.advance(250);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toBe(c.frame.seq);
+    c.dispose();
+    expect(sched.queued).toBe(0);
+  });
+
   it("restores an initial frame for deep links", () => {
     const c = new TracePlaybackController(m05Index, new ManualScheduler(), { seq: 40, txn: 1n, speed: 4 });
     expect(c.frame).toMatchObject({ seq: 40, selectedTxn: 1n, speed: 4 });

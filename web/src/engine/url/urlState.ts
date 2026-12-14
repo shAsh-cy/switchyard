@@ -22,8 +22,8 @@ export interface UrlState {
   /**
    * Workload of the run: payments, accounts per bank, banks, and the length
    * of the fault phase in milliseconds. Null means the simulator's default.
-   * A bundled story replays only with its own workload. Carried in links;
-   * not yet passed to the engine.
+   * A bundled story replays only with its own workload. Carried in links,
+   * and passed to the engine when a link carries all four (requestOf).
    */
   readonly payments: number | null;
   readonly accounts: number | null;

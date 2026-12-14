@@ -117,6 +117,7 @@ sheets.
 | `Nameplate` | A name on a plate, as on the yard's panel: the product's name, page titles (`as="h1" size="lg"`), card headings, worker rows (`size="sm"`). Capitals by CSS only. |
 | `Lamp` | A colour-light signal in its housing, then its word: `aspect` clear (completed, detected), caution (in progress, partly), danger (failed, violation, not detected), reversed (money put back), lit (happening now, white as a lit track), dark (not run). Never without a word nearby. |
 | `Flap` | A figure on a split-flap board, one flap per character; reads as plain text. For the evidence figures. |
+| `Hotspot` | A control over one part of a canvas drawing, clear until pointed at, focused, or chosen; `onShow` on pointer, focus, and tap. The How it works legend lays one over each element of the yard. |
 | `Loading` | A view's code on its way: its nameplate and lamps lighting in turn; `role="status"`. The fallback of every view loaded on demand. |
 
 The plates, lamps, and flaps use the yard's tokens (`--yard-*`), so they

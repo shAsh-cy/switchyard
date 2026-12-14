@@ -239,8 +239,13 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   // Beside the timeline (xl) the caption strip is the one narration; the column beside it holds the inspector.
   const wide = useMediaQuery("(min-width: 1280px)");
   // The run's payment models, which every view of a payment reads, and the yard that draws the selected one.
-  const [models] = useState(() => new PaymentModels(run));
-  const [yard] = useState(() => new YardStage(run.controller, models));
+  // Story playback walks the selected payment at its model's pace.
+  const [models] = useState(() => {
+    const m = new PaymentModels(run);
+    run.controller.setPace(m);
+    return m;
+  });
+  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, decoder: run.decoder }));
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));

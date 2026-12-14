@@ -10,8 +10,10 @@ import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { CanvasYardRenderer, aspectColour, type Layer, type YardPalette, type YardRenderer } from "./renderer.ts";
-import { YardScene } from "./scene.ts";
+import { Store } from "../session/store.ts";
+import { MAX_MOTION_FRAMES, MOTION_MS } from "./motion.ts";
+import { CanvasYardRenderer, NO_SELECTION, aspectColour, type Layer, type YardPalette, type YardRenderer, type YardSelection } from "./renderer.ts";
+import { YardScene, type SceneFrame } from "./scene.ts";
 import { YardStage } from "./stage.ts";
 
 // The canvas renderer writes every label of every frame of every bundled
@@ -33,6 +35,7 @@ const PALETTE: YardPalette = {
   car: "car",
   carText: "carText",
   dim: "dim",
+  select: "select",
   font: "mono",
 };
 
@@ -96,7 +99,7 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
     r.resize(890, scene.geometry.height, 2);
     for (const f of scene.all()) {
       main.texts.length = 0;
-      r.render(f.seq);
+      r.render(f, null, 1);
       const want = [
         ...f.texts.flatMap((t) => t.lines),
         ...f.signals.map((s) => s.name),
@@ -124,20 +127,20 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
     const fixed = recording();
     const r = new CanvasYardRenderer(main.ctx, layerOf(fixed));
     r.setScene(scene);
-    r.render(1);
+    r.render(scene.at(1), null, 1);
     expect(main.calls.size).toBe(0);
     r.resize(890, scene.geometry.height, 1);
     r.resize(890, scene.geometry.height, 1);
     r.setPalette(PALETTE);
     const frames = scene.all();
-    for (const f of frames) r.render(f.seq);
+    for (const f of frames) r.render(f, null, 1);
     expect(fixed.calls.get("fillRect")).toBeGreaterThan(0);
     const once = fixed.calls.get("fillRect");
-    for (const f of frames) r.render(f.seq);
+    for (const f of frames) r.render(f, null, 1);
     expect(fixed.calls.get("fillRect")).toBe(once);
     expect(main.calls.get("drawImage")).toBe(2 * frames.length);
     r.setPalette(PALETTE);
-    r.render(1);
+    r.render(scene.at(1), null, 1);
     expect(fixed.calls.get("fillRect")).toBeGreaterThan(once ?? 0);
   });
 
@@ -148,7 +151,7 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
     r.setPalette(PALETTE);
     r.resize(300, 100, 1);
     r.setScene(null);
-    r.render(1);
+    r.render(scene.at(1), null, 1);
     expect(main.texts).toHaveLength(0);
     expect(fixed.calls.get("fillRect")).toBe(1);
   });
@@ -160,9 +163,34 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
     r.setPalette(PALETTE);
     r.resize(890, 0, 1);
     r.setScene(null);
-    r.render(1);
+    r.render(scene.at(1), null, 1);
     expect(main.calls.get("drawImage")).toBeUndefined();
     expect(fixed.calls.size).toBe(0);
+  });
+});
+
+describe.each(runs)("moving between the frames of $id", ({ story, src }) => {
+  const scene = new YardScene(new PaymentModel(src, story.focusTxn), 890);
+
+  it("writes every car of both frames partway through every move, and lifts the cars of the new frame", () => {
+    const main = recording();
+    const r = new CanvasYardRenderer(main.ctx, layerOf(recording()));
+    r.setScene(scene);
+    r.setPalette(PALETTE);
+    r.resize(890, scene.geometry.height, 1);
+    const frames = scene.all();
+    for (let i = 1; i < frames.length; i++) {
+      const a = frames[i - 1];
+      const b = frames[i];
+      if (a === undefined || b === undefined) continue;
+      for (const t of [0, 0.3, 0.7, 1]) {
+        main.texts.length = 0;
+        r.render(b, a, t);
+        const gone = a.cars.filter((c) => !b.cars.some((x) => x.car.id === c.car.id));
+        const want = [...b.cars.filter((c) => t > 0 || a.cars.some((x) => x.car.id === c.car.id)), ...(t < 1 ? gone : [])];
+        for (const c of want) for (const l of c.lines) expect(main.texts, `event ${String(b.seq)} at ${String(t)}`).toContain(l);
+      }
+    }
   });
 });
 
@@ -176,7 +204,9 @@ describe("aspect colours", () => {
 class Spy implements YardRenderer {
   readonly sizes: [number, number, number][] = [];
   readonly scenes: (YardScene | null)[] = [];
-  readonly renders: number[] = [];
+  /** Each render: the target frame's event, the frame moved from (null at rest), and the progress. */
+  readonly renders: { to: number; from: number | null; t: number }[] = [];
+  readonly selections: YardSelection[] = [];
   palettes = 0;
   resize(w: number, h: number, dpr: number): void {
     this.sizes.push([w, h, dpr]);
@@ -187,12 +217,36 @@ class Spy implements YardRenderer {
   setPalette(): void {
     this.palettes++;
   }
-  render(seq: number): void {
-    this.renders.push(seq);
+  setSelection(s: YardSelection): void {
+    this.selections.push(s);
+  }
+  render(to: SceneFrame, from: SceneFrame | null, t: number): void {
+    this.renders.push({ to: to.seq, from: from?.seq ?? null, t });
   }
 }
 
-const idle: FrameScheduler = { request: () => 1, cancel: () => undefined };
+class ManualScheduler implements FrameScheduler {
+  private next = 1;
+  private readonly pending = new Map<number, (now: number) => void>();
+  now = 0;
+  request(cb: (now: number) => void): number {
+    const h = this.next++;
+    this.pending.set(h, cb);
+    return h;
+  }
+  cancel(h: number): void {
+    this.pending.delete(h);
+  }
+  get queued(): number {
+    return this.pending.size;
+  }
+  advance(ms: number): void {
+    this.now += ms;
+    const due = [...this.pending.values()];
+    this.pending.clear();
+    for (const cb of due) cb(this.now);
+  }
+}
 
 describe("the yard stage", () => {
   const run = runs.find((r) => r.id === "bug") ?? runs[0];
@@ -200,21 +254,29 @@ describe("the yard stage", () => {
   const { src, story } = run;
 
   function setup() {
-    const controller = new TracePlaybackController(src.index, idle, { seq: 0, txn: story.focusTxn });
-    const stage = new YardStage(controller, new PaymentModels(src));
+    const sched = new ManualScheduler();
+    const controller = new TracePlaybackController(src.index, sched, { seq: 0, txn: story.focusTxn });
+    const focus = new Store<number | null>(null);
+    const stage = new YardStage(controller, new PaymentModels(src), { focus, decoder: src.decoder });
     const spy = new Spy();
-    return { controller, stage, spy };
+    return { controller, stage, spy, sched, focus };
+  }
+
+  /** The scene the stage built, and the event of its frame `i`. */
+  function frameSeq(spy: Spy, i: number): number {
+    return spy.scenes.at(-1)?.all()[i]?.seq ?? 0;
   }
 
   it("draws nothing until it has a width", () => {
     const { stage, spy } = setup();
     stage.attach(spy);
     expect(spy.scenes).toEqual([null]);
+    expect(spy.renders).toHaveLength(0);
     expect(stage.view.get().description).toHaveLength(0);
     expect(stage.view.get().txn).toBe(story.focusTxn);
   });
 
-  it("builds the selected payment's scene for its width and draws the playhead's frame", () => {
+  it("builds the selected payment's scene for its width and draws the playhead's frame at rest after a seek", () => {
     const { controller, stage, spy } = setup();
     stage.attach(spy);
     stage.resize(890.6, 2);
@@ -225,14 +287,75 @@ describe("the yard stage", () => {
     const steps = scene === null || scene === undefined ? [] : scene.all();
     const target = steps[Math.floor(steps.length / 2)]?.seq ?? 1;
     controller.seek(target);
-    expect(spy.renders.at(-1)).toBe(target);
+    expect(spy.renders.at(-1)).toEqual({ to: target, from: null, t: 1 });
     expect(stage.view.get().description).toBe(scene?.at(target).description);
+  });
+
+  it("moves to the next frame from the controller's frame loop, then rests on it", () => {
+    const { controller, stage, spy, sched } = setup();
+    stage.attach(spy);
+    stage.resize(890, 1);
+    const a = frameSeq(spy, 3);
+    const b = frameSeq(spy, 4);
+    controller.seek(a);
+    const drawn = spy.renders.length;
+    controller.seek(b);
+    // The new frame's text alternative is published at once; the move is drawn on the loop's frames.
+    expect(stage.view.get().description).toBe(spy.scenes.at(-1)?.at(b).description);
+    expect(spy.renders).toHaveLength(drawn);
+    sched.advance(16);
+    expect(spy.renders.at(-1)).toEqual({ to: b, from: a, t: 0 });
+    sched.advance(MOTION_MS / 2);
+    expect(spy.renders.at(-1)?.t).toBeCloseTo(0.5);
+    sched.advance(MOTION_MS);
+    expect(spy.renders.at(-1)).toEqual({ to: b, from: null, t: 1 });
+    expect(sched.queued).toBe(0);
+  });
+
+  it("steps without travel under reduced motion, on a seek back, and on a long jump", () => {
+    const { controller, stage, spy, sched } = setup();
+    stage.attach(spy);
+    stage.resize(890, 1);
+    stage.setMotion(false);
+    controller.seek(frameSeq(spy, 3));
+    controller.seek(frameSeq(spy, 4));
+    expect(spy.renders.at(-1)).toEqual({ to: frameSeq(spy, 4), from: null, t: 1 });
+    const drawn = spy.renders.length;
+    // The loop runs a frame for the stage and stops: nothing moves.
+    sched.advance(16);
+    expect(sched.queued).toBe(0);
+    expect(spy.renders).toHaveLength(drawn);
+    stage.setMotion(true);
+    controller.seek(frameSeq(spy, 2));
+    expect(spy.renders.at(-1)).toEqual({ to: frameSeq(spy, 2), from: null, t: 1 });
+    controller.seek(frameSeq(spy, 2 + MAX_MOTION_FRAMES + 1));
+    expect(spy.renders.at(-1)).toEqual({ to: frameSeq(spy, 2 + MAX_MOTION_FRAMES + 1), from: null, t: 1 });
+    sched.advance(16);
+    expect(spy.renders.every((r) => r.from === null)).toBe(true);
+    // Turning motion off halfway through a move ends it on the new frame.
+    controller.seek(frameSeq(spy, 2 + MAX_MOTION_FRAMES + 2));
+    sched.advance(16);
+    stage.setMotion(false);
+    expect(spy.renders.at(-1)).toEqual({ to: frameSeq(spy, 2 + MAX_MOTION_FRAMES + 2), from: null, t: 1 });
+  });
+
+  it("starts the next move where the one in progress was going", () => {
+    const { controller, stage, spy, sched } = setup();
+    stage.attach(spy);
+    stage.resize(890, 1);
+    controller.seek(frameSeq(spy, 3));
+    controller.seek(frameSeq(spy, 4));
+    sched.advance(16);
+    controller.seek(frameSeq(spy, 5));
+    sched.advance(16);
+    expect(spy.renders.at(-1)).toEqual({ to: frameSeq(spy, 5), from: frameSeq(spy, 4), t: 0 });
   });
 
   it("does not draw again while the frame on screen stays the same", () => {
     const { controller, stage, spy } = setup();
     stage.attach(spy);
     stage.resize(890, 1);
+    stage.setMotion(false);
     const scene = spy.scenes.at(-1);
     const frames = scene?.all() ?? [];
     const a = frames[1]?.seq ?? 1;
@@ -253,12 +376,13 @@ describe("the yard stage", () => {
     controller.selectTxn(null);
     expect(spy.scenes.at(-1)).toBeNull();
     expect(stage.view.get()).toEqual({ txn: null, description: [] });
+    stage.select(10, 10);
     controller.selectTxn(story.focusTxn);
     expect(spy.scenes.at(-1)).not.toBeNull();
   });
 
   it("redraws on a new palette, and stops drawing once detached", () => {
-    const { controller, stage, spy } = setup();
+    const { controller, stage, spy, sched } = setup();
     stage.attach(spy);
     stage.resize(890, 1);
     const before = spy.renders.length;
@@ -267,6 +391,49 @@ describe("the yard stage", () => {
     expect(spy.renders.length).toBe(before + 1);
     stage.detach();
     controller.seek(controller.frame.seq + 5);
+    sched.advance(16);
     expect(spy.renders.length).toBe(before + 1);
+  });
+
+  it("selects the car or the station of the recorder's focus, and focuses what is clicked", () => {
+    const { controller, stage, spy, focus } = setup();
+    stage.attach(spy);
+    stage.resize(890, 1);
+    const scene = spy.scenes.at(-1);
+    if (scene === null || scene === undefined) throw new Error("no scene");
+    const car = scene.model.cars.find((c) => c.end <= src.decoder.length);
+    if (car === undefined) throw new Error("no car");
+    focus.set(car.send);
+    expect(spy.selections.at(-1)).toEqual({ car: car.id, node: null });
+    focus.set(car.end);
+    expect(spy.selections.at(-1)).toEqual({ car: car.id, node: null });
+    // An event that is no car's send or delivery selects its station.
+    const other = scene.all().find((f) => f.seq > 0 && !scene.model.cars.some((c) => c.send === f.seq || c.end === f.seq));
+    if (other === undefined) throw new Error("no station event");
+    focus.set(other.seq);
+    expect(spy.selections.at(-1)).toEqual({ car: null, node: src.decoder.node(other.seq) });
+    focus.set(null);
+    expect(spy.selections.at(-1)).toEqual(NO_SELECTION);
+
+    // A click on a car focuses its send; on a station, the station's latest event at the playhead.
+    const mid = scene.all().find((f) => f.cars.length > 0);
+    if (mid === undefined) throw new Error("no frame with a car");
+    controller.seek(mid.seq);
+    const item = mid.cars[0];
+    if (item === undefined) throw new Error("no car item");
+    stage.select(item.box.x + 1, item.box.y + 1);
+    expect(focus.get()).toBe(item.car.send);
+    const plate = scene.geometry.plates.find((p) => scene.all().some((f) => f.seq > 0 && f.seq <= mid.seq && src.decoder.node(f.seq) === p.node));
+    if (plate === undefined) throw new Error("no plate");
+    stage.select(plate.box.x + 1, plate.box.y + 1);
+    expect(src.decoder.node(focus.get() ?? 0)).toBe(plate.node);
+    expect(focus.get()).toBeLessThanOrEqual(mid.seq);
+    // Empty track, or a station with no event yet, selects nothing.
+    focus.set(null);
+    stage.select(-5, -5);
+    controller.seek(0);
+    const first = scene.geometry.plates.find((p) => p.node >= 3);
+    if (first !== undefined) stage.select(first.box.x + 1, first.box.y + 1);
+    expect(focus.get()).toBeNull();
   });
 });

@@ -726,6 +726,39 @@ describe("views", () => {
     }
   });
 
+  it("how it works explains every part of the yard, and offers to show the parts its stories draw", async () => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const engine = new FixtureSimEngine({ source: diskFixtures });
+    const el = render(<HowItWorks />, { ...services(), engine });
+    const legend = () => el.querySelector("[data-testid='yard-legend']");
+    for (let i = 0; i < 100 && el.querySelector("#legend-moment") === null; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    }
+    // The stories drawn are named by their titles.
+    const options = [...el.querySelectorAll<HTMLOptionElement>("#legend-moment option")].map((o) => o.textContent);
+    expect(options).toEqual(["clean", "timeout", "bug"].map((id) => STORIES.find((s) => s.id === id)?.title));
+    // Every part has its words once, by id, for the controls over the drawing to point at.
+    const glossary = legend()?.querySelector("[data-testid='legend-glossary']");
+    expect(glossary?.querySelectorAll("dd[id^='legend-text-']")).toHaveLength(15);
+    expect(glossary?.querySelector("#legend-text-points")?.textContent).toContain("state machine");
+    // A part the stories draw is a button that shows it; the alarm is in the bug's story.
+    expect(glossary?.querySelector("[data-testid='legend-find-alarm']")).not.toBeNull();
+    expect(legend()?.querySelector("[data-testid='legend-detail']")?.textContent).toContain("Nothing chosen yet");
+  });
+
+  it("how it works says why the yard could not be drawn", async () => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const el = render(<HowItWorks />);
+    for (let i = 0; i < 40 && !el.textContent.includes("could not be drawn"); i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 25));
+      });
+    }
+    expect(el.querySelector("[data-testid='yard-legend']")?.textContent).toContain("The yard could not be drawn no fixtures in this test");
+  });
+
   it("shows the run form, the Hunt tab, and the gallery's Hunt buttons disabled with the reason when WebAssembly failed", () => {
     window.history.replaceState(null, "", "/?view=bugs");
     const svc = services();

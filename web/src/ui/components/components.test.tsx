@@ -2,7 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { Board, BottomSheet, Button, Card, Checkbox, Chip, Flap, Icon, ICON_NAMES, IconButton, Lamp, Loading, Nameplate, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
+import { Board, BottomSheet, Button, Card, Checkbox, Chip, Flap, Hotspot, Icon, ICON_NAMES, IconButton, Lamp, Loading, Nameplate, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
 import { hasMoreBelow } from "./ScrollFade.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -479,6 +479,24 @@ describe("railway panel parts", () => {
     const b = q(el, "figure");
     expect(b.className).toBe("ui-board p-3");
     expect(b.getAttribute("aria-label")).toBe("Evidence");
+  });
+
+  it("lays a hotspot over its box and shows it on pointer, focus, and tap", () => {
+    const shown: string[] = [];
+    const el = render(
+      <Hotspot box={{ x: 10, y: 20, w: 30, h: 40 }} label="Station: switch" describedBy="d" selected layer={2} onShow={() => shown.push("x")} data-testid="spot" />,
+    );
+    const b = q(el, "[data-testid='spot']", HTMLButtonElement);
+    expect(b.type).toBe("button");
+    expect(b.getAttribute("aria-label")).toBe("Station: switch");
+    expect(b.getAttribute("aria-describedby")).toBe("d");
+    expect(b.dataset.selected).toBe("true");
+    expect([b.style.left, b.style.top, b.style.width, b.style.height, b.style.zIndex]).toEqual(["10px", "20px", "30px", "40px", "3"]);
+    act(() => {
+      b.focus();
+      b.click();
+    });
+    expect(shown.length).toBeGreaterThanOrEqual(2);
   });
 
   it("writes a lamp's word beside its aspect", () => {

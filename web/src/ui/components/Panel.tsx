@@ -76,6 +76,43 @@ export function Flap({ value }: { readonly value: string }) {
   );
 }
 
+export interface HotspotProps {
+  /** Where it lies over the drawing, in CSS pixels from the drawing's top left. */
+  readonly box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  /** The accessible name: what the reader points at. */
+  readonly label: string;
+  /** The id of the text that explains it. */
+  readonly describedBy?: string;
+  readonly selected: boolean;
+  /** Higher lies over lower where two overlap. */
+  readonly layer: number;
+  /** Called when the spot is pointed at, focused, or tapped. */
+  readonly onShow: () => void;
+  readonly "data-testid"?: string;
+}
+
+/**
+ * A control over one part of a canvas drawing: invisible until pointed at
+ * or focused, then outlined, so a drawing can be explored by pointer, touch,
+ * and keyboard alike.
+ */
+export function Hotspot({ box, label, describedBy, selected, layer, onShow, "data-testid": testId }: HotspotProps) {
+  return (
+    <button
+      type="button"
+      className="ui-hotspot"
+      style={{ left: box.x, top: box.y, width: box.w, height: box.h, zIndex: layer + 1 }}
+      aria-label={label}
+      aria-describedby={describedBy}
+      data-selected={selected ? "true" : undefined}
+      onFocus={onShow}
+      onPointerEnter={onShow}
+      onClick={onShow}
+      data-testid={testId}
+    />
+  );
+}
+
 /**
  * A view's code on its way: the view's nameplate and a row of lamps that
  * light in turn, as signals clear ahead of a train. Under reduced motion
