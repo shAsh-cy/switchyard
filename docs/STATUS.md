@@ -97,6 +97,7 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 |---|---|---|
 | Lighthouse, production build served locally on the runner | performance 100, accessibility 100 in each of 5 runs | `quality` workflow, `lighthouse` artifact |
 | Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow, `determinism` jobs |
+| Live demo, https://switchyard-2td.pages.dev | Lighthouse mobile profile: performance 100, accessibility 100, best practices 100 in each of 5 runs; headers, compressed WebAssembly, first frame and caught-bug deep link checked | `deploy-demo` workflow at `64bbdb2`, `lighthouse-live` artifact |
 | Docker image with PostgreSQL | one payment per scenario reached its expected outcome; audit passed | `docker` workflow |
 
 ## Known limitations

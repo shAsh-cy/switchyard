@@ -1,16 +1,19 @@
 name: deploy-demo
 
-# Deploys the web app (static files and sim.wasm, no sandbox API) to
-# Cloudflare Pages by Direct Upload with Wrangler, after the check workflow
-# succeeds for a push to main, or by hand from main. docs/DEPLOY.md, section
-# 3, describes the setup.
+# Deploys the web app (static files and sim.wasm) to Cloudflare Pages by
+# Direct Upload with Wrangler, after the check workflow succeeds for a push
+# to main, or by hand from main. docs/DEPLOY.md, section 3, describes the
+# setup.
 #
 # Configuration (Settings > Secrets and variables > Actions):
 #   secret   CLOUDFLARE_API_TOKEN     token with Account > Cloudflare Pages > Edit
 #   secret   CLOUDFLARE_ACCOUNT_ID    the account that owns the Pages project
 #   variable CLOUDFLARE_PROJECT_NAME  the Pages project, created if missing
-# If any of them is missing, the job ends successfully with a notice naming
-# what to set, so forks and fresh clones stay green.
+#   variable SANDBOX_API_URL          optional: the sandbox API's https origin,
+#                                     for example https://switchyard-server.onrender.com
+# If any of the first three is missing, the job ends successfully with a
+# notice naming what to set, so forks and fresh clones stay green. Without
+# SANDBOX_API_URL the site has no sandbox API and connect-src is 'self' only.
 on:
   workflow_run:
     workflows: [check]
@@ -56,6 +59,7 @@ jobs:
           HAVE_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
           HAVE_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
           PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+          SANDBOX_API_URL: ${{ vars.SANDBOX_API_URL }}
         run: |
           missing=()
           [[ "${HAVE_TOKEN}" == "true" ]] || missing+=("secret CLOUDFLARE_API_TOKEN")
@@ -70,6 +74,21 @@ jobs:
           # Pages project names: lowercase letters, digits, and dashes.
           if [[ ! "${PROJECT}" =~ ^[a-z0-9][a-z0-9-]{0,57}$ ]]; then
             echo "::error::CLOUDFLARE_PROJECT_NAME must be lowercase letters, digits, and dashes (got ${PROJECT})"
+            exit 1
+          fi
+          # The sandbox API: an https origin (scheme, host, optional port; a
+          # trailing slash is dropped), or unset for a site without it. The
+          # same value becomes VITE_API_URL and the connect-src origin.
+          api="${SANDBOX_API_URL%/}"
+          if [[ -z "${api}" ]]; then
+            echo "api_url=" >>"${GITHUB_OUTPUT}"
+            echo "api_origin=none" >>"${GITHUB_OUTPUT}"
+          elif [[ "${api}" =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$ ]]; then
+            echo "::notice title=sandbox API::${api}"
+            echo "api_url=${api}" >>"${GITHUB_OUTPUT}"
+            echo "api_origin=${api}" >>"${GITHUB_OUTPUT}"
+          else
+            echo "::error::SANDBOX_API_URL must be an https origin in lowercase, such as https://switchyard-server.onrender.com, with no path (got ${SANDBOX_API_URL})"
             exit 1
           fi
           echo "ready=true" >>"${GITHUB_OUTPUT}"
@@ -89,18 +108,26 @@ jobs:
       - name: build the web app
         if: steps.config.outputs.ready == 'true'
         working-directory: web
-        # No VITE_API_URL: the demo runs the simulator in the browser and
-        # has no sandbox API. make web-install (setup) already ran npm ci.
+        # VITE_API_URL is SANDBOX_API_URL, or empty: then the sandbox view
+        # says no server is configured and the simulator views run alone.
+        # make web-install (setup) already ran npm ci.
+        env:
+          VITE_API_URL: ${{ steps.config.outputs.api_url }}
         run: npm run build && npm run size
       - name: write _headers
         if: steps.config.outputs.ready == 'true'
-        # Without an API, connect-src is 'self' only.
+        # connect-src is 'self' plus the API origin, or 'self' only without one.
         env:
-          SWITCHYARD_API_ORIGIN: none
+          SWITCHYARD_API_ORIGIN: ${{ steps.config.outputs.api_origin }}
+          API_URL: ${{ steps.config.outputs.api_url }}
         run: |
           ./scripts/prepare-pages.sh
           test -s web/dist/_headers
           ls web/dist/assets/*.wasm
+          # The build carries the API URL only when one is set.
+          if [[ -n "${API_URL}" ]]; then
+            grep -rqF "${API_URL}" web/dist/assets/ || { echo "::error::the build does not contain ${API_URL}"; exit 1; }
+          fi
 
       - name: create the Pages project if missing
         if: steps.config.outputs.ready == 'true'
@@ -146,9 +173,23 @@ jobs:
       - name: wait for the new version to be served
         if: steps.config.outputs.ready == 'true'
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
         run: |
-          live="https://${PROJECT}.pages.dev"
+          # The site's address is the project's subdomain as Cloudflare
+          # assigned it: when <project>.pages.dev is taken, Cloudflare adds
+          # a suffix (switchyard-2td.pages.dev), so it is read, not assumed.
+          umask 077
+          auth="${RUNNER_TEMP}/cf-auth"
+          printf 'Authorization: Bearer %s\n' "${CLOUDFLARE_API_TOKEN}" >"${auth}"
+          subdomain="$(curl -fsS -H @"${auth}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${PROJECT}" |
+            jq -r '.result.subdomain')"
+          rm -f -- "${auth}"
+          [[ "${subdomain}" =~ ^[a-z0-9-]+\.pages\.dev$ ]] || { echo "::error::unexpected Pages subdomain '${subdomain}'"; exit 1; }
+          live="https://${subdomain}"
+          echo "::notice title=live site::${live}"
           echo "LIVE_URL=${live}" >>"${GITHUB_ENV}"
           # The entry script's content hash names this build.
           want="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' web/dist/index.html | head -n1)"
@@ -168,7 +209,36 @@ jobs:
       - name: live smoke test
         if: steps.config.outputs.ready == 'true'
         working-directory: web
+        # The expected connect-src follows the same origin as the build.
+        env:
+          LIVE_API_ORIGIN: ${{ steps.config.outputs.api_origin }}
         run: npx --no-install playwright test -c playwright.live.config.ts
+      - name: sandbox API allows the live site
+        if: steps.config.outputs.ready == 'true' && steps.config.outputs.api_url != ''
+        env:
+          API_URL: ${{ steps.config.outputs.api_url }}
+        run: |
+          # The server's CORS policy allows exactly SWITCHYARD_WEB_ORIGIN.
+          # A free Render instance may be asleep: about a minute to start,
+          # so this tries for up to 3 minutes.
+          hdr="${RUNNER_TEMP}/api-headers"
+          for _ in $(seq 18); do
+            : >"${hdr}"
+            code="$(curl -sS -m 60 -o /dev/null -D "${hdr}" -w '%{http_code}' \
+              -H "Origin: ${LIVE_URL}" "${API_URL}/healthz")" || code=000
+            allow="$(tr -d '\r' <"${hdr}" | awk 'tolower($1) == "access-control-allow-origin:" { print $2 }')"
+            if [[ "${code}" == "200" ]]; then
+              if [[ "${allow}" == "${LIVE_URL}" ]]; then
+                echo "${API_URL} allows ${LIVE_URL}"
+                exit 0
+              fi
+              echo "::error::${API_URL} answers but does not allow ${LIVE_URL} (Access-Control-Allow-Origin '${allow}'). Set SWITCHYARD_WEB_ORIGIN on Render to ${LIVE_URL} exactly, with no trailing slash (docs/DEPLOY.md)."
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "::error::${API_URL}/healthz did not answer 200 within 3 minutes"
+          exit 1
       - name: Lighthouse on the live site
         if: steps.config.outputs.ready == 'true'
         env:

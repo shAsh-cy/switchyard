@@ -17,7 +17,7 @@ import {
   sentence,
   type CurlEntry,
 } from "../../engine/model/sandboxView.ts";
-import { isSoftError, kindOf, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
+import { isSoftError, kindOf, type Connection, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
@@ -91,14 +91,14 @@ export function SandboxPage() {
           <ConnectionLine base={base} />
         </p>
       </Card>
-      {s.connection.kind === "waking" && <Waking />}
+      {s.connection.kind === "waking" && <Waking connection={s.connection} />}
       {s.error !== null && <ErrorCard error={s.error} />}
       {s.sandbox === null ? (
         <CreateCard state={s} wait={wait} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
           <SandboxCard state={s} wait={wait} />
-          <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} latest={s.payment} />
+          <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} online={s.connection.kind === "online"} latest={s.payment} />
         </div>
       )}
       {s.payment !== null && <PaymentResult payment={s.payment} accounts={s.accounts} polling={s.busy === "polling"} />}
@@ -131,13 +131,30 @@ function ConnectionLine({ base }: { readonly base: string }) {
   }
 }
 
+/** Seconds since a time on the Date.now clock, counted each second. */
+function useSecondsSince(since: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+    }, SECOND_MS);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, []);
+  return Math.max(0, Math.floor((now - since) / SECOND_MS));
+}
+
 /**
  * The server is starting. The steps carry the status shapes the page uses
  * elsewhere: a circle for done, the triangle of the heading for the step under
  * way; the step still to come has no shape, as it has no status yet. Beside
- * them, what the page will do once the server answers.
+ * them, what the page will do once the server answers, and how long it has
+ * waited of the time it keeps checking.
  */
-function Waking() {
+function Waking({ connection }: { readonly connection: Extract<Connection, { kind: "waking" }> }) {
+  const limit = Math.round(connection.windowMs / SECOND_MS);
+  const elapsed = Math.min(useSecondsSince(connection.startedAt), limit);
   return (
     <Card edge="warning" aria-labelledby="waking-title" data-testid="sandbox-waking">
       <div className="min-w-0">
@@ -151,6 +168,10 @@ function Waking() {
           <li aria-current="step"><Chip tone="warning" shape>Server starting</Chip></li>
           <li><Chip>Ready</Chip></li>
         </ol>
+        <p className="mt-2 text-sm text-muted" data-testid="waking-progress">
+          <span className="num">{elapsed}</span> s of up to <span className="num">{limit}</span> s, health check{" "}
+          <span className="num">{connection.attempt}</span>.
+        </p>
       </div>
       {/* What comes next is said once, by the create card below. */}
     </Card>
@@ -299,11 +320,13 @@ function SandboxCard({ state, wait }: { readonly state: SandboxState; readonly w
 interface PaymentFormProps {
   readonly accounts: readonly AccountSummary[];
   readonly busy: SandboxState["busy"];
+  /** Whether the server answers; a payment is not sent while it is starting. */
+  readonly online: boolean;
   /** The latest payment, summarised under the form so its result shows where Send was pressed. */
   readonly latest: Payment | null;
 }
 
-function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
+function PaymentForm({ accounts, busy, online, latest }: PaymentFormProps) {
   const svc = useServices();
   const [payer, setPayer] = useState(accounts[0]?.id ?? "");
   const [payee, setPayee] = useState(defaultPayee(accounts, accounts[0]?.id ?? ""));
@@ -321,7 +344,7 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
 
   const submit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (paise === null || paise < 1) return;
+    if (paise === null || paise < 1 || !online) return;
     void svc.sandbox.sendPayment({ payer, payee, amount: paise, scenario });
   };
 
@@ -365,7 +388,7 @@ function PaymentForm({ accounts, busy, latest }: PaymentFormProps) {
         </Select>
         <p id="scenario-help" className="text-sm text-muted sm:col-span-2">{scenarioHelp[scenario]}</p>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || busy !== null} data-testid="send-payment">
+          <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || busy !== null || !online} data-testid="send-payment">
             {/* The demo sends an amount the server refuses on purpose, to show its 422; the button says so. */}
             {busy === "paying" || busy === "polling" ? "Sending" : invalid === null || paise === null || paise < 1 ? "Send" : "Send anyway (the server will refuse it)"}
           </Button>

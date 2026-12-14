@@ -16,8 +16,12 @@ export type Connection =
   | { readonly kind: "unconfigured" }
   | { readonly kind: "idle" }
   | { readonly kind: "checking" }
-  /** The health check is slow: a free-tier host is starting the server. */
-  | { readonly kind: "waking" }
+  /**
+   * The health check is slow or failing: a free-tier host is starting the
+   * server. startedAt is when the check began (RetryClock.now), attempt the
+   * number of the health check under way, windowMs how long it is retried.
+   */
+  | { readonly kind: "waking"; readonly startedAt: number; readonly attempt: number; readonly windowMs: number }
   | { readonly kind: "online" }
   | { readonly kind: "offline"; readonly message: string };
 
@@ -60,6 +64,12 @@ export const WAKE_WINDOW_MS = 75_000;
 /** The first retry delay; each later delay doubles, up to MAX_RETRY_MS. */
 export const FIRST_RETRY_MS = 2000;
 export const MAX_RETRY_MS = 15_000;
+/**
+ * How long one health check may go unanswered before it is abandoned and
+ * retried. A host that holds requests while it starts the server answers
+ * within this; one that never answers still lets the window run out.
+ */
+export const ATTEMPT_TIMEOUT_MS = 20_000;
 
 /** Time source for health check retries, replaceable in tests. */
 export interface RetryClock {
@@ -78,7 +88,14 @@ export interface SandboxSessionOptions {
   readonly newKey?: () => string;
   readonly wakingAfterMs?: number;
   readonly wakeWindowMs?: number;
+  readonly attemptTimeoutMs?: number;
   readonly clock?: RetryClock;
+}
+
+/** A payment request sent without a definite answer, with the Idempotency-Key it was sent with. */
+interface Unanswered {
+  readonly key: string;
+  readonly body: string;
 }
 
 /**
@@ -91,8 +108,16 @@ export class SandboxSession {
   private readonly newKey: () => string;
   private readonly wakingAfterMs: number;
   private readonly wakeWindowMs: number;
+  private readonly attemptTimeoutMs: number;
   private readonly clock: RetryClock;
   private abort: AbortController | null = null;
+  /**
+   * The last payment request, while no definite answer to it has come (no
+   * answer, a gateway error, a timeout, a cancel). Sending the same request
+   * again reuses its key, so the server returns the payment it may already
+   * have made instead of making a second one.
+   */
+  private unanswered: Unanswered | null = null;
 
   constructor(opts: SandboxSessionOptions) {
     const base = opts.baseUrl?.trim() ?? "";
@@ -109,6 +134,7 @@ export class SandboxSession {
     this.newKey = opts.newKey ?? (() => crypto.randomUUID());
     this.wakingAfterMs = opts.wakingAfterMs ?? WAKING_AFTER_MS;
     this.wakeWindowMs = opts.wakeWindowMs ?? WAKE_WINDOW_MS;
+    this.attemptTimeoutMs = opts.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS;
     this.clock = opts.clock ?? realClock;
     this.state = new Store<SandboxState>({
       connection: this.api === null ? { kind: "unconfigured" } : { kind: "idle" },
@@ -137,32 +163,55 @@ export class SandboxSession {
   /**
    * Checks /healthz until it answers, retrying failures with doubling delays
    * for at most the wake window, during which the connection is "waking".
-   * Safe to call repeatedly; only one check runs. Call it again after
-   * "offline" to retry.
+   * Each check is abandoned after the attempt timeout. Only health checks
+   * are retried; no other request is ever sent twice by the session. Safe to
+   * call repeatedly; only one check runs. Call it again after "offline" to
+   * retry.
    */
   async connect(): Promise<void> {
     const api = this.api;
     const c = this.state.get().connection.kind;
     if (api === null || c === "checking" || c === "waking" || c === "online") return;
     this.patch({ connection: { kind: "checking" } });
-    const timer = setTimeout(() => {
-      if (this.state.get().connection.kind === "checking") this.patch({ connection: { kind: "waking" } });
-    }, this.wakingAfterMs);
     const start = this.clock.now();
+    let attempt = 1;
+    const waking = () => {
+      this.patch({ connection: { kind: "waking", startedAt: start, attempt, windowMs: this.wakeWindowMs } });
+    };
+    const timer = setTimeout(() => {
+      if (this.state.get().connection.kind === "checking") waking();
+    }, this.wakingAfterMs);
     let delay = FIRST_RETRY_MS;
-    let ok = await api.health();
+    let ok = await api.health(undefined, this.attemptTimeoutMs);
     while (!ok && this.clock.now() - start + delay <= this.wakeWindowMs) {
-      this.patch({ connection: { kind: "waking" } });
+      waking();
       await this.clock.wait(delay);
       delay = Math.min(delay * 2, MAX_RETRY_MS);
+      attempt++;
       // Another request (creating a sandbox) may have reached the server meanwhile.
-      ok = this.state.get().connection.kind === "online" || (await api.health());
+      if (this.state.get().connection.kind === "online") {
+        ok = true;
+        break;
+      }
+      waking();
+      ok = await api.health(undefined, this.attemptTimeoutMs);
     }
     clearTimeout(timer);
     const waited = Math.round((this.clock.now() - start) / 1000);
     this.patch({
       connection: ok ? { kind: "online" } : { kind: "offline", message: `No answer from ${api.baseUrl}/healthz after ${String(waited)} s.` },
     });
+  }
+
+  /**
+   * After a request got no answer from the server, or a gateway error in
+   * place of one, the host may have stopped the server while the page was
+   * open: check it again, showing "waking" while it starts.
+   */
+  private recheck(e: unknown): void {
+    if (!noAnswer(e) || this.state.get().connection.kind !== "online") return;
+    this.patch({ connection: { kind: "idle" } });
+    void this.connect();
   }
 
   private async run<T>(busy: SandboxState["busy"], fn: (api: SandboxApi, signal: AbortSignal) => Promise<T>): Promise<T | null> {
@@ -175,7 +224,10 @@ export class SandboxSession {
     try {
       return await fn(api, abort.signal);
     } catch (e) {
-      if (!abort.signal.aborted) this.patch({ error: describeError(e) });
+      if (!abort.signal.aborted) {
+        this.patch({ error: describeError(e) });
+        this.recheck(e);
+      }
       return null;
     } finally {
       if (this.abort === abort) {
@@ -206,12 +258,28 @@ export class SandboxSession {
     }
   }
 
+  /**
+   * Sends one payment request. A request equal to the last one, sent again
+   * after that one got no definite answer, carries the same Idempotency-Key;
+   * any other gets a new key.
+   */
   async sendPayment(req: PaymentRequest): Promise<void> {
     const sb = this.state.get().sandbox;
     if (sb === null) return;
+    const body = JSON.stringify({ sandbox: sb.sandbox_id, req });
+    const last = this.unanswered;
+    const sent: Unanswered = last !== null && last.body === body ? last : { key: this.newKey(), body };
+    this.unanswered = sent;
     this.patch({ payment: null });
     const final = await this.run("paying", async (api, signal) => {
-      let p = await api.createPayment(sb.api_key, this.newKey(), req, signal);
+      let p: Payment;
+      try {
+        p = await api.createPayment(sb.api_key, sent.key, req, signal);
+        this.settle(sent);
+      } catch (e) {
+        if (e instanceof ApiError && e.status < 500) this.settle(sent);
+        throw e;
+      }
       this.patch({ payment: p });
       if (!isTerminal(p)) {
         this.patch({ busy: "polling" });
@@ -223,6 +291,11 @@ export class SandboxSession {
       this.patch({ payment: final });
       await this.refreshAccounts();
     }
+  }
+
+  /** The server answered the request: a repeat of it is a new payment. */
+  private settle(sent: Unanswered): void {
+    if (this.unanswered === sent) this.unanswered = null;
   }
 
   cancel(): void {
@@ -257,8 +330,35 @@ export function isSoftError(kind: SandboxError["kind"]): boolean {
   return kind === "rate-limited" || kind === "busy";
 }
 
+/**
+ * Whether a request failed without an answer from the server itself: no
+ * response, a response that is not the API's JSON (a host's loading or
+ * error page), or a gateway error (502, 503, 504) without problem details.
+ * The API's own errors always carry problem details.
+ */
+export function noAnswer(e: unknown): boolean {
+  if (e instanceof ApiError) return e.problem === null && (e.status === 502 || e.status === 503 || e.status === 504);
+  return e instanceof TypeError || e instanceof SyntaxError;
+}
+
+/** What happens after a request that got no answer, for the error's detail. */
+const AGAIN = "The page checks the server again. Sending the same payment again reuses its Idempotency-Key, so the server does not make it twice.";
+
 /** Describes a failed request: its HTTP status, problem code, and Retry-After, if any. */
 export function describeError(e: unknown): SandboxError {
+  if (e instanceof ApiError && noAnswer(e)) {
+    return {
+      kind: "network",
+      title: titles.network,
+      detail: `The host answered HTTP ${String(e.status)} in place of the server, which may be starting or restarting. ${AGAIN}`,
+      status: e.status,
+      code: null,
+      retryAfter: e.retryAfter,
+    };
+  }
+  if (e instanceof SyntaxError) {
+    return { kind: "network", title: titles.network, detail: `The answer was not the API's JSON, so it did not come from the server. ${AGAIN}`, status: null, code: null, retryAfter: null };
+  }
   if (e instanceof ApiError) {
     const kind = kindOf(e.status);
     return { kind, title: titles[kind], detail: e.message, status: e.status, code: e.problem?.code ?? null, retryAfter: e.retryAfter };
@@ -267,7 +367,7 @@ export function describeError(e: unknown): SandboxError {
     return {
       kind: "network",
       title: titles.network,
-      detail: `Network error: ${e.message}. Is the server running and is CORS allowing this origin?`,
+      detail: `Network error: ${e.message}. Is the server running and is CORS allowing this origin? ${AGAIN}`,
       status: null,
       code: null,
       retryAfter: null,

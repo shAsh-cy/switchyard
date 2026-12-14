@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { STORIES, storyUrl, type StoryId, type StoryInfo } from "../../fixtures/catalog.ts";
 import { SwitchState } from "../../gen/constants.ts";
 import type { FrameScheduler } from "../playback/controller.ts";
 import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
-import type { FetchFn, Payment } from "../api/sandbox.ts";
+import type { FetchFn, Payment, PaymentRequest } from "../api/sandbox.ts";
 import { HuntSession } from "./huntSession.ts";
 import { RecorderSession } from "./recorderSession.ts";
 import { SandboxSession } from "./sandboxSession.ts";
@@ -174,6 +174,141 @@ describe("SandboxSession", () => {
     up = true;
     await s.connect();
     expect(seen).toEqual(["checking", "waking", "offline", "checking", "online"]);
+  });
+
+  /** A host starting the server: every request before `upAt` on the clock gets `asleep`, later ones the server. */
+  function coldHost(clock: { now(): number }, upAt: number, asleep: () => Promise<Response>) {
+    const calls: string[] = [];
+    const fetchFn: FetchFn = (url, init) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      return clock.now() < upAt ? asleep() : ok();
+    };
+    return { calls, fetchFn };
+  }
+
+  for (const [name, asleep] of [
+    ["502", () => Promise.resolve(new Response("<html>Bad Gateway</html>", { status: 502 }))],
+    ["503", () => Promise.resolve(new Response("<html>Service Unavailable</html>", { status: 503 }))],
+    ["refused", refused],
+  ] as const) {
+    it(`waits out a cold start answered with ${name} for 45 s, counting attempts, with health checks only`, async () => {
+      const { clock, waits } = fakeClock();
+      const host = coldHost(clock, 45_000, asleep);
+      const s = new SandboxSession({ baseUrl: "http://x", fetch: host.fetchFn, clock });
+      const attempts: number[] = [];
+      s.state.subscribe(() => {
+        const c = s.state.get().connection;
+        if (c.kind === "waking" && attempts.at(-1) !== c.attempt) attempts.push(c.attempt);
+      });
+      const seen = kinds(s);
+      await s.connect();
+      expect(seen).toEqual(["checking", "waking", "online"]);
+      expect(waits).toEqual([2000, 4000, 8000, 15_000, 15_000, 15_000]);
+      expect(attempts).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(host.calls).toEqual(Array<string>(7).fill("GET http://x/healthz"));
+    });
+  }
+
+  it("abandons a health check the host holds past the attempt timeout, and retries", async () => {
+    let held = 2;
+    const calls: string[] = [];
+    const fetchFn: FetchFn = (url, init) => {
+      calls.push(url);
+      if (held-- <= 0) return ok();
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      });
+    };
+    const { clock } = fakeClock();
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, clock, attemptTimeoutMs: 5 });
+    const seen = kinds(s);
+    await s.connect();
+    expect(seen).toEqual(["checking", "waking", "online"]);
+    expect(calls).toHaveLength(3);
+  });
+
+  const sandboxBody = { sandbox_id: "sb", api_key: "sk_sbx_1_2", expires_at: "2026-01-02T00:00:00Z", accounts: [{ id: "acc_a", bank: "bank1", label: "Asha", available: 1000 }] };
+  const completed: Payment = {
+    id: "txn_0000000000000001", status: "COMPLETED", payer: "acc_a", payee: "acc_b", amount: 100,
+    created_at: "2026-01-01T00:00:00Z", transitions: [{ state: "COMPLETED", at: "2026-01-01T00:00:00Z" }],
+  };
+  const account = { id: "acc_a", bank: "bank1", label: "Asha", available: 900, held: 0, entries: [] };
+  const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+
+  it("sends one request per action, and repeats a payment that got no answer with the same Idempotency-Key", async () => {
+    const posts: string[] = [];
+    let host: "up" | "asleep" = "up";
+    const fetchFn: FetchFn = (url, init) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (init?.method === "POST" && url.includes("/v1/payments")) posts.push(headers["Idempotency-Key"] ?? "");
+      if (url.endsWith("/healthz")) return ok();
+      if (url.endsWith("/v1/sandboxes")) return json(sandboxBody, 201);
+      if (url.includes("/v1/accounts/")) return json(account);
+      return host === "asleep" ? Promise.resolve(new Response("<html>Bad Gateway</html>", { status: 502 })) : json(completed);
+    };
+    let n = 0;
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, newKey: () => `k${String(++n)}` });
+    await s.connect();
+    await s.createSandbox();
+    const req: PaymentRequest = { payer: "acc_a", payee: "acc_b", amount: 100, scenario: "none" };
+
+    // The server was stopped while the page was open: the host answers 502 in its place.
+    host = "asleep";
+    await s.sendPayment(req);
+    expect(posts).toEqual(["k1"]);
+    const err = s.state.get().error;
+    expect(err?.kind).toBe("network");
+    expect(err?.status).toBe(502);
+    expect(err?.detail).toContain("reuses its Idempotency-Key");
+    // The session checks the server again instead of reporting it connected.
+    await vi.waitFor(() => {
+      expect(s.state.get().connection.kind).toBe("online");
+    });
+
+    // The same payment again carries the same key, so the server cannot make it twice.
+    host = "up";
+    await s.sendPayment(req);
+    expect(posts).toEqual(["k1", "k1"]);
+    expect(s.state.get().payment?.status).toBe("COMPLETED");
+    expect(s.state.get().error).toBeNull();
+
+    // Once answered, the same request is a new payment with a new key, as is a different one.
+    await s.sendPayment(req);
+    await s.sendPayment({ ...req, amount: 200 });
+    expect(posts).toEqual(["k1", "k1", "k2", "k3"]);
+  });
+
+  it("gives a payment the server refused a new key when sent again", async () => {
+    const posts: string[] = [];
+    const problem = { type: "about:blank", title: "Unprocessable", status: 422, code: "validation_failed", detail: "amount must be at most 10000000000" };
+    const fetchFn: FetchFn = (url, init) => {
+      if (url.endsWith("/v1/sandboxes")) return json(sandboxBody, 201);
+      posts.push(((init?.headers ?? {}) as Record<string, string>)["Idempotency-Key"] ?? "");
+      return json(problem, 422);
+    };
+    let n = 0;
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, newKey: () => `k${String(++n)}` });
+    await s.createSandbox();
+    const req: PaymentRequest = { payer: "acc_a", payee: "acc_b", amount: 1e12, scenario: "none" };
+    await s.sendPayment(req);
+    await s.sendPayment(req);
+    expect(posts).toEqual(["k1", "k2"]);
+  });
+
+  it("does not retry creating a sandbox the host refused", async () => {
+    const calls: string[] = [];
+    const fetchFn: FetchFn = (url) => {
+      calls.push(url);
+      return Promise.resolve(new Response("<html>Service Unavailable</html>", { status: 503 }));
+    };
+    const { clock } = fakeClock();
+    const s = new SandboxSession({ baseUrl: "http://x", fetch: fetchFn, clock, wakeWindowMs: 0 });
+    await s.createSandbox();
+    expect(calls).toEqual(["http://x/v1/sandboxes"]);
+    expect(s.state.get().error?.kind).toBe("network");
+    expect(s.state.get().sandbox).toBeNull();
   });
 
   it("creates a sandbox, pays, long-polls to terminal, and logs every call", async () => {

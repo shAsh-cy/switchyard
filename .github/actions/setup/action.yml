@@ -19,7 +19,7 @@ runs:
         # minimum language version (1.26.0), not the toolchain the gates and
         # docs/BENCHMARKS.md use. Keep in step with docs/STATUS.md and the
         # golang image in deploy/Dockerfile.
-        go-version: "1.27.4"
+        go-version: "1.27.5"
         cache-dependency-path: go.sum
     - if: inputs.node == 'true'
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -37,7 +37,7 @@ runs:
         # The tool versions are pinned in the Makefile, so its hash keys the
         # cache; the Go version is part of the key because the binaries are
         # built with it.
-        key: switchyard-tools-${{ runner.os }}-${{ runner.arch }}-go1.27.4-${{ hashFiles('Makefile') }}
+        key: switchyard-tools-${{ runner.os }}-${{ runner.arch }}-go1.27.5-${{ hashFiles('Makefile') }}
     - if: inputs.tools == 'true' && steps.tools-cache.outputs.cache-hit != 'true'
       shell: bash
       run: make tools

@@ -5,13 +5,24 @@ import { freezeFrameUrl, story } from "./stories.ts";
 /**
  * Smoke test of the deployed demo (playwright.live.config.ts, LIVE_URL). It checks what the host serves, not the
  * app's behaviour, which the other specs cover: the headers of deploy/cloudflare/_headers as scripts/prepare-pages.sh
- * writes them for a site without the sandbox API, the WebAssembly module served compressed with its content type,
+ * writes them for the API origin in LIVE_API_ORIGIN (as SWITCHYARD_API_ORIGIN; unset or "none" for a site without the
+ * sandbox API), the WebAssembly module served compressed with its content type,
  * the first playing frame, and the caught-bug story's freeze-frame from a deep link.
  */
 
-/** The headers the `/*` rule of deploy/cloudflare/_headers sets, with connect-src 'self' only (SWITCHYARD_API_ORIGIN=none). */
+/** The API origin the site was built with, as playwright.live.config.ts checked it; "none" without one. */
+const apiOriginEnv = process.env.LIVE_API_ORIGIN ?? "";
+const apiOrigin = apiOriginEnv === "" ? "none" : apiOriginEnv;
+
+/**
+ * The headers the `/*` rule of deploy/cloudflare/_headers sets, with connect-src 'self' plus the API origin, or 'self'
+ * only without one, as scripts/prepare-pages.sh fills in the placeholder.
+ */
 function expectedHeaders(): Map<string, string> {
-  const text = readFileSync(new URL("../../deploy/cloudflare/_headers", import.meta.url), "utf8").replaceAll(" __API_ORIGIN__", "");
+  const text = readFileSync(new URL("../../deploy/cloudflare/_headers", import.meta.url), "utf8").replaceAll(
+    " __API_ORIGIN__",
+    apiOrigin === "none" ? "" : ` ${apiOrigin}`,
+  );
   const out = new Map<string, string>();
   let inAll = false;
   for (const line of text.split("\n")) {
