@@ -1,6 +1,6 @@
 {
   "file": "all_kinds.bin",
-  "sha256": "3bafd49128c397a0ec6584029eba9aa6bfa457b65576326d9ddbba77b603b190",
+  "sha256": "79f213092eaebf6a5b734f0e47b93286b8f14919a609e3811aa63b570c4d00ba",
   "header": {
     "seed": "42",
     "mutations": "18",
@@ -8,7 +8,7 @@
     "nodes": 5,
     "banks": 2
   },
-  "records": 19,
+  "records": 20,
   "events": [
     {
       "seq": "1",
@@ -355,6 +355,25 @@
     {
       "seq": "19",
       "time": "13000000",
+      "cause": "0",
+      "txn": "7",
+      "msgId": "0",
+      "amount": "0",
+      "account": "0",
+      "account2": "0",
+      "kind": 4,
+      "kindName": "Prune",
+      "node": 3,
+      "peer": 0,
+      "msg": 0,
+      "stateFrom": 18,
+      "stateTo": 0,
+      "result": 0,
+      "flags": 0
+    },
+    {
+      "seq": "20",
+      "time": "14000000",
       "cause": "0",
       "txn": "0",
       "msgId": "0",

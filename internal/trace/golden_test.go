@@ -60,7 +60,9 @@ func allKindsEvents() []core.Event {
 			StateFrom: core.SwitchReversalPending.Code(), StateTo: core.SwitchDebitReserved.Code(), Cause: 11},
 		{Seq: 18, Time: core.Time(12 * ms), Cause: 17, Kind: core.EvViolation, Node: core.NodeSwitch, Txn: 7,
 			Amount: 50000, Result: core.Result(core.InvI5)},
-		{Seq: 19, Time: core.Time(13 * ms), Kind: core.EvEnd, Account: 0x8badf00d12345678},
+		{Seq: 19, Time: core.Time(13 * ms), Kind: core.EvPrune, Node: bank1, Txn: 7,
+			StateFrom: core.DebitCommitted.Code()},
+		{Seq: 20, Time: core.Time(14 * ms), Kind: core.EvEnd, Account: 0x8badf00d12345678},
 	}
 }
 

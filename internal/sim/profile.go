@@ -70,6 +70,14 @@ type Profile struct {
 	// waits a delay drawn from [0, GroupWindow] for others to join it.
 	GroupMax    int64
 	GroupWindow core.Duration
+	// Prune, when set, gives every protocol node a retention window
+	// (core.Config.Retention), so that the nodes prune settled records
+	// during the run (docs/adr/0021-prune-settled-records.md). The window
+	// is derived from the profile and the protocol timeouts; see
+	// RetentionWindow. A profile prunes only when no fault can make a
+	// message's lifetime unbounded: it loses no messages, has no
+	// partitions, and its clocks do not jump.
+	Prune bool
 }
 
 // Profile names accepted by Config.Profile.
@@ -81,6 +89,7 @@ const (
 	ProfileCrashy     = "crashy"
 	ProfileClocks     = "clocks"
 	ProfileTimeouts   = "timeouts"
+	ProfileRetention  = "retention"
 )
 
 // Fault intensity bounds. Swarm profiles draw within them; named profiles
@@ -154,6 +163,7 @@ func NewProfile(name string, r, group *Rand) (Profile, error) {
 		if group.Chance(familyOnPPM) {
 			p.DrawGroup(group)
 		}
+		p.Prune = p.boundsLifetime()
 	case ProfileCalm:
 	case ProfileLossy:
 		p.drawLossy(r)
@@ -168,6 +178,13 @@ func NewProfile(name string, r, group *Rand) (Profile, error) {
 		p.drawLossy(r)
 		p.drawPartitions(r)
 		p.drawTimeouts(r)
+	case ProfileRetention:
+		// Delays, duplicates, reordering, and crashes, but no loss, so
+		// that nodes prune while late copies and retries are in flight.
+		p.drawLossy(r)
+		p.LossPPM = 0
+		p.drawCrashy(r)
+		p.Prune = true
 	default:
 		return Profile{}, fmt.Errorf("%q: %w", name, ErrProfile)
 	}
@@ -244,6 +261,50 @@ func (p *Profile) Timeouts(c core.Config) core.Config {
 	}
 }
 
+// boundsLifetime reports whether the profile bounds how long a node can go
+// without a message about a payment it still has a part in, which pruning
+// relies on. Lost messages and partitions leave a sender retrying into
+// silence for as long as they last, and a clock jump moves a node's
+// retention timer by up to JumpMax. Production clocks do not jump
+// (runtime.SteadyTime is monotonic).
+func (p *Profile) boundsLifetime() bool {
+	return p.LossPPM == 0 && p.PartitionEvery == 0 && p.JumpEvery == 0
+}
+
+// Retention window bounds. retentionSlack covers the time an input waits
+// in a group and a timer fires late; driftHeadroomPPM covers clock drift,
+// which is at most driftHi.
+const (
+	retentionSlack   = 1 * core.Second
+	driftHeadroomPPM = PPM(10_000)
+)
+
+// RetentionWindow returns the retention window of a pruning profile run
+// with protocol timeouts c, or zero when p does not prune.
+//
+// The window must exceed the longest time between two messages about a
+// payment that reach a node once its record there is settled. A sender
+// still waiting for an answer sends again within its longest retry or
+// poll interval (c.RetryCap, c.PollCap) or the client's retry interval
+// (4 s); a crash adds the sender's downtime, up to DowntimeMax, and two
+// crashes in a row twice that. A message spends at most the longest
+// latency, jitter, spike, and reordering hold in flight; a duplicate copy
+// arrives within that of the original. The window is
+//
+//	2 * (max(client retry, max(RetryCap, PollCap) + DowntimeMax) + in flight) + 1 s
+//
+// scaled up by 1% for drift. Doubling covers two crashes of the sender
+// and a delayed message behind a prompt one.
+func (p *Profile) RetentionWindow(c core.Config) core.Duration {
+	if !p.Prune {
+		return 0
+	}
+	silence := max(clientRetryAfter, max(c.RetryCap, c.PollCap)+p.DowntimeMax)
+	flight := p.LatencyMax + p.Jitter + p.SpikeMax + p.ReorderMax + p.GroupWindow
+	w := 2*(silence+flight) + retentionSlack
+	return w + w*core.Duration(driftHeadroomPPM)/core.Duration(Million)
+}
+
 // DrawGroup turns grouping on with parameters drawn from r.
 func (p *Profile) DrawGroup(r *Rand) {
 	p.GroupMax = r.Range(groupMaxLo, groupMaxHi)
@@ -289,10 +350,12 @@ func (p *Profile) drawClocks(r *Rand) {
 // Encoding versions, the first byte of an encoded profile. A profile that
 // groups is encoded as version 4, which appends the group fields; one that
 // does not keeps version 3, so its digest is what it was before grouping
-// existed.
+// existed. A profile that prunes adds profileVersionPrune to its version
+// and appends a 1, so the digest of one that does not is unchanged.
 const (
 	profileVersion        = 3
 	profileVersionGrouped = 4
+	profileVersionPrune   = 2
 )
 
 // fields lists the profile values in encoding order.
@@ -311,13 +374,18 @@ func (p *Profile) fields() []int64 {
 
 // AppendBinary appends the encoding of p: a version byte, then every field
 // as a little-endian int64 in declaration order. The group fields are
-// written only by version 4, for a profile that groups.
+// written only by version 4, for a profile that groups; a profile that
+// prunes is encoded as version 5 or 6 and ends with a 1.
 func (p *Profile) AppendBinary(dst []byte) []byte {
 	fields := p.fields()
 	version := byte(profileVersion)
 	if p.Grouped() {
 		version = profileVersionGrouped
 		fields = append(fields, p.GroupMax, int64(p.GroupWindow))
+	}
+	if p.Prune {
+		version += profileVersionPrune
+		fields = append(fields, 1)
 	}
 	dst = append(dst, version)
 	for _, v := range fields {
@@ -370,6 +438,10 @@ func (p *Profile) Summary() string {
 	if p.Grouped() {
 		parts = append(parts, "groups of up to "+strconv.FormatInt(p.GroupMax, 10)+
 			" inputs within "+dur(p.GroupWindow))
+	}
+	if p.Prune {
+		parts = append(parts, "prunes settled records after "+dur(p.RetentionWindow(core.DefaultConfig()))+
+			" without messages")
 	}
 	return strings.Join(parts, "; ")
 }

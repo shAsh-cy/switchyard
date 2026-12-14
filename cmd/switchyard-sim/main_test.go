@@ -116,7 +116,7 @@ func TestReplayTxnFilterJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Records != 19 || len(r.Events) != 9 || r.Violation == nil || r.Violation.InvariantID != 5 {
+	if r.Records != 20 || len(r.Events) != 10 || r.Violation == nil || r.Violation.InvariantID != 5 {
 		t.Fatalf("records %d events %d violation %+v", r.Records, len(r.Events), r.Violation)
 	}
 	for _, e := range r.Events {

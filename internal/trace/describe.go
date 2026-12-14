@@ -78,6 +78,7 @@ var describers = [256]func(e *core.Event) string{
 		}
 		return messagePart(e, "from") + resultPart(e)
 	},
+	core.EvPrune:   describePrune,
 	core.EvSend:    describeSend,
 	core.EvDeliver: func(e *core.Event) string { return messagePart(e, "from") + flagsPart(e.Flags) },
 	core.EvDrop:    func(e *core.Event) string { return messagePart(e, "from") },
@@ -95,6 +96,19 @@ var describers = [256]func(e *core.Event) string{
 	core.EvEnd: func(e *core.Event) string {
 		return "state hash 0x" + strconv.FormatUint(uint64(e.Account), 16)
 	},
+}
+
+// describePrune names the pruned transaction and the states its record
+// held: one state for the switch or the PSP, and the debit side, the
+// credit side, or both for a bank.
+func describePrune(e *core.Event) string {
+	var held []string
+	for _, st := range [...]core.StateCode{e.StateFrom, e.StateTo} {
+		if st != 0 {
+			held = append(held, st.String())
+		}
+	}
+	return txnPart(e) + ", held " + strings.Join(held, " and ")
 }
 
 func txnPart(e *core.Event) string { return "txn " + strconv.FormatUint(uint64(e.Txn), 10) }
