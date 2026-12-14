@@ -405,15 +405,7 @@ func (p *PSP) replyClient(id core.MsgID, key core.IdemKey, fp core.Fingerprint, 
 }
 
 func (p *PSP) ignore(m *core.Message) {
-	p.ev = core.Event{
-		Kind:   core.EvIgnored,
-		Node:   p.env.Node,
-		Peer:   m.From,
-		Txn:    m.Txn,
-		MsgID:  m.ID,
-		Msg:    m.Kind,
-		Result: m.Result,
-	}
+	p.ev = core.IgnoredMessage(p.env.Node, m)
 	p.env.Observer.Observe(&p.ev)
 }
 

@@ -436,15 +436,7 @@ func (s *Switch) replyStatus(m *core.Message) {
 }
 
 func (s *Switch) ignore(m *core.Message) {
-	s.ev = core.Event{
-		Kind:   core.EvIgnored,
-		Node:   s.env.Node,
-		Peer:   m.From,
-		Txn:    m.Txn,
-		MsgID:  m.ID,
-		Msg:    m.Kind,
-		Result: m.Result,
-	}
+	s.ev = core.IgnoredMessage(s.env.Node, m)
 	s.env.Observer.Observe(&s.ev)
 }
 

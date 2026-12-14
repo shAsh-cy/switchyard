@@ -476,15 +476,7 @@ func (b *Bank) stageTransition(txn core.TxnID, from, to core.StateCode) {
 }
 
 func (b *Bank) ignore(m *core.Message) {
-	b.ev = core.Event{
-		Kind:   core.EvIgnored,
-		Node:   b.env.Node,
-		Peer:   m.From,
-		Txn:    m.Txn,
-		MsgID:  m.ID,
-		Msg:    m.Kind,
-		Result: m.Result,
-	}
+	b.ev = core.IgnoredMessage(b.env.Node, m)
 	b.env.Observer.Observe(&b.ev)
 }
 
