@@ -1,7 +1,7 @@
 # Switchyard
 
-**Live demo:** _not deployed yet_. The demo runs entirely in your browser;
-the sandbox API is not hosted.
+**Live demo: <https://switchyard-2td.pages.dev>**. It runs entirely in your
+browser; the sandbox API is not hosted.
 
 Switchyard is a real-time payment switch in the style of UPI (India's Unified
 Payments Interface), with fake money, whose correctness is shown by
