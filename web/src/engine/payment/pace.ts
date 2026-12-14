@@ -2,7 +2,7 @@ import type { Caption } from "../narration/narrate.ts";
 import type { Pace } from "../playback/controller.ts";
 
 /** A whole story plays in at most this long at speed 1, from its first step to its last. */
-export const STORY_BUDGET_MS = 18_000;
+export const STORY_BUDGET_MS = 15_000;
 /** The longest a step is shown at speed 1, for a short story the budget leaves room in. */
 export const STEP_MS = 1_200;
 /** A step whose caption repeats an earlier one but for its numbers (a retry, another loss) passes faster. */
