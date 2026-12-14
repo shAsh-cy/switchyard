@@ -66,8 +66,8 @@ yard down one spine, the banks side by side under the switch, its height
 computed. Every label has a box sized from a fixed monospace advance
 (6 px a character, 12 px a line), each link has up to three car places
 and a passing loop where there is room. The widths the recorder lays out
-are listed in `yard/sizes.ts`: 890 and 964 px (desktop, wide), 702 and
-338 px (tablet and phone, tall).
+are listed in `yard/sizes.ts`: 892 and 966 px (desktop, wide), 710 and
+340 px (tablet and phone, tall), as measured in Chromium.
 
 `YardScene` (`yard/scene.ts`) places every frame of the model in the
 geometry once, when the payment or the width changes: car boxes and
