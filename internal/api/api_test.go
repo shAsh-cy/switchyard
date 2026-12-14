@@ -97,8 +97,11 @@ func checkPaymentOutcomes(t *testing.T, e *env) {
 		}
 		// The response is built once the switch has decided the outcome
 		// (COMPLETED at CREDIT_POSTED) but leaves only once the PSP holds
-		// the same status.
-		if p.Transitions[0].State != "INITIATED" || p.Transitions[len(p.Transitions)-1].State != c.decided {
+		// the same status. The switch may reach its terminal state before
+		// the response is built, so the last transition is the deciding
+		// state or the terminal state after it.
+		last := p.Transitions[len(p.Transitions)-1].State
+		if p.Transitions[0].State != "INITIATED" || !hasState(p.Transitions, c.decided) || (last != c.decided && last != c.want) {
 			t.Fatalf("%s: transitions = %+v", c.scenario, p.Transitions)
 		}
 		txn, _ := api.ParsePayment(p.ID)

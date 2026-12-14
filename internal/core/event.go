@@ -84,20 +84,16 @@ type Observer interface {
 	Observe(e *Event)
 }
 
+// IgnoredMessage returns the Ignored event of an actor at node for a
+// message m that it does not act on: Peer is the sender, and the event
+// carries m's transaction, msg_id, kind, and result.
+func IgnoredMessage(node NodeID, m *Message) Event {
+	return Event{Kind: EvIgnored, Node: node, Peer: m.From, Txn: m.Txn, MsgID: m.ID, Msg: m.Kind, Result: m.Result}
+}
+
 // IgnoredTimer returns the Ignored event of an actor at node for a deadline
 // timer that no longer applies. Msg is MsgNone, Peer is the node itself, and
 // Result carries the TimerKind, as in a Timer event.
 func IgnoredTimer(node NodeID, t Timer) Event {
 	return Event{Kind: EvIgnored, Node: node, Peer: node, Txn: t.Txn, Result: Result(t.Kind)}
-}
-
-// Fanout is an Observer that forwards each event to several observers in
-// order.
-type Fanout []Observer
-
-// Observe forwards e to every observer.
-func (f Fanout) Observe(e *Event) {
-	for _, o := range f {
-		o.Observe(e)
-	}
 }

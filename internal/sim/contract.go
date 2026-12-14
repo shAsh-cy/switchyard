@@ -16,7 +16,7 @@ type Monitor interface {
 	// Settled reports whether every submitted payment is terminal at the
 	// switch and the PSP agrees. The simulator ends the quiesce phase once
 	// it returns true and no message to a protocol node, timer, client
-	// retry, or restart is still queued.
+	// retry, restart, late write, or group commit is still queued.
 	Settled() bool
 	// Audit runs the full-scan auditors against the live actors' views.
 	Audit(v Views)

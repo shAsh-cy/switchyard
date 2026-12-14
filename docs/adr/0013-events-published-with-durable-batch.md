@@ -13,8 +13,11 @@ fault test in `internal/core` found this.
 Decision: actors stage events in the `core.Batch` with `Batch.Emit`. Events
 are published if and only if the batch became durable. The simulator's WAL
 store knows the true outcome of a crashed write and publishes the events
-itself. Other environments wrap their store with `core.Publishing`, which
-publishes when `Update` returns nil. Messages are still sent only after a
+itself. The production runtime runs every actor through group commit
+(`internal/groupcommit`, ADR 0018): the group stages the events with the
+step's other observations and releases them only after the group's write
+returns nil. `core.Publishing`, which publishes when `Update` returns nil,
+serves an environment that does neither; only tests use it. Messages are still sent only after a
 successful `Update`; after a durable-but-crashed commit the outbox (switch)
 and the inbox (banks) repair delivery on restart.
 

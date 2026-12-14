@@ -233,7 +233,8 @@ func (p *Profile) drawTimeouts(r *Rand) {
 
 // Timeouts returns c with its deadlines, client deadline, and first retry
 // and poll intervals scaled by TimeoutScalePPM, or c unchanged when the
-// family is off.
+// family is off. Every other field of c, the retention window included, is
+// kept.
 //
 // The retry and poll caps keep their configured values. Scaling them too
 // made every payment that cannot settle (the point of several mutations)
@@ -250,15 +251,13 @@ func (p *Profile) Timeouts(c core.Config) core.Config {
 	scale := func(d core.Duration) core.Duration {
 		return max(d*core.Duration(p.TimeoutScalePPM)/core.Duration(Million), minScaledTimeout)
 	}
-	return core.Config{
-		ReserveDeadline: scale(c.ReserveDeadline),
-		CreditDeadline:  scale(c.CreditDeadline),
-		RetryBase:       scale(c.RetryBase),
-		RetryCap:        c.RetryCap,
-		ClientDeadline:  scale(c.ClientDeadline),
-		PollBase:        scale(c.PollBase),
-		PollCap:         c.PollCap,
-	}
+	out := c
+	out.ReserveDeadline = scale(c.ReserveDeadline)
+	out.CreditDeadline = scale(c.CreditDeadline)
+	out.RetryBase = scale(c.RetryBase)
+	out.ClientDeadline = scale(c.ClientDeadline)
+	out.PollBase = scale(c.PollBase)
+	return out
 }
 
 // boundsLifetime reports whether the profile bounds how long a node can go

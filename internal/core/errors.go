@@ -10,8 +10,6 @@ var (
 	ErrInsufficientFunds = errors.New("core: insufficient funds")
 	// ErrUnknownAccount reports an account that does not exist at the bank.
 	ErrUnknownAccount = errors.New("core: unknown account")
-	// ErrUnbalanced reports a ledger posting set whose amounts do not sum to zero.
-	ErrUnbalanced = errors.New("core: unbalanced posting")
 	// ErrCodec reports a malformed binary message or record.
 	ErrCodec = errors.New("core: malformed encoding")
 	// ErrAuth reports a message whose authentication tag does not verify.
@@ -23,7 +21,4 @@ var (
 	// ErrCorrupt reports storage contents that fail validation on recovery,
 	// other than a torn final record, which recovery discards silently.
 	ErrCorrupt = errors.New("core: storage corrupt")
-	// ErrIdemMismatch reports reuse of an idempotency key with a different
-	// request fingerprint.
-	ErrIdemMismatch = errors.New("core: idempotency key reused with a different request")
 )

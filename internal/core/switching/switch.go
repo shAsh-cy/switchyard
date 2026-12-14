@@ -30,7 +30,7 @@
 //
 // With a retention window (core.Config.Retention), the switch deletes the
 // record of a terminal transaction once no message about it has arrived for
-// the window (docs/adr/0021).
+// the window (docs/adr/0023).
 package switching
 
 import (
@@ -436,15 +436,7 @@ func (s *Switch) replyStatus(m *core.Message) {
 }
 
 func (s *Switch) ignore(m *core.Message) {
-	s.ev = core.Event{
-		Kind:   core.EvIgnored,
-		Node:   s.env.Node,
-		Peer:   m.From,
-		Txn:    m.Txn,
-		MsgID:  m.ID,
-		Msg:    m.Kind,
-		Result: m.Result,
-	}
+	s.ev = core.IgnoredMessage(s.env.Node, m)
 	s.env.Observer.Observe(&s.ev)
 }
 

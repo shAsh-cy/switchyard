@@ -30,7 +30,7 @@
 //
 // With a retention window (core.Config.Retention), the PSP deletes a
 // terminal record once no message about it has arrived for the window
-// (docs/adr/0021). The idempotency key is then forgotten: a ClientPay with
+// (docs/adr/0023). The idempotency key is then forgotten: a ClientPay with
 // it starts a new payment, so the window is also the shortest time for
 // which a key is honoured.
 package psp
@@ -405,15 +405,7 @@ func (p *PSP) replyClient(id core.MsgID, key core.IdemKey, fp core.Fingerprint, 
 }
 
 func (p *PSP) ignore(m *core.Message) {
-	p.ev = core.Event{
-		Kind:   core.EvIgnored,
-		Node:   p.env.Node,
-		Peer:   m.From,
-		Txn:    m.Txn,
-		MsgID:  m.ID,
-		Msg:    m.Kind,
-		Result: m.Result,
-	}
+	p.ev = core.IgnoredMessage(p.env.Node, m)
 	p.env.Observer.Observe(&p.ev)
 }
 

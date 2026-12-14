@@ -250,6 +250,8 @@ const SPAN_SLACK_PX = 12;
 const OBSTACLE_COLUMN_PX = 32;
 /** How far from an arrow's ends its leader may meet it. */
 const LEADER_END_PX = 6;
+/** How far a label set off its arrow may reach past the edge of its lane, into the next (leaderSpots). */
+const LANE_OVERHANG_PX = 3;
 /** The shortest part of an arrow before its first break that its label keeps to. */
 const NEAR_PART_PX = 48;
 /** The longest part of an arrow, from its sender (or the window's edge), that its label keeps to (rule 2). */
@@ -2058,19 +2060,24 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     this.spotMemos = [kept, ...this.spotMemos.filter((e) => e !== kept)].slice(0, SPOT_MEMOS);
     const memo = kept.memo;
     this.chipSpots = kept.chips;
+    // The payment's state changes at the playhead's instant, which the reader sees happen there: their chips go with
+    // the narrated step's arrow, before the other arrows' labels take the room beside their dots.
+    const now = labelled && mode !== "chain" ? events.filter((q) => m.decoder.kind(q) === EventKind.EvTransition && m.timeOf(q) === v.playheadNs) : [];
+    const later = now.length === 0 ? events : events.filter((q) => !now.includes(q));
     // One layout of the labels; `first` are arrows whose labels go before the state chips.
     const layout = (first: ReadonlySet<number>) => {
       const o: Placing = { placer: placer.clone(), avoid, missed: [], mode, which: "states", memo, later: [], rowNotes: [], noted: new Set(), head: headBox };
       if (headBox !== null) o.placer.block(headBox);
-      const pass = (which: Placing["which"]) => (labelled ? this.placeEventTexts(g, v, m, events, { ...o, which }) : []);
+      const pass = (which: Placing["which"], list: readonly number[] = events) => (labelled ? this.placeEventTexts(g, v, m, list, { ...o, which }) : []);
       // The narrated step's arrow and the payment's messages in flight first, then a note for
       // every arrow cut by the window's edge: beside its broken end, else in the row under the lanes.
       const top = this.placeArrowLabels(g, v, arrows, o, (a) => priority.has(a.send), []);
       const notes = labelled ? arrows.filter((a) => a.pieces.length > 0).flatMap((a) => this.placeEndNotes(v, a, o)) : [];
       const bandTexts = labelled ? this.placeBandLabels(g, v, m, o.placer, avoid) : { texts: [], missed: [] };
       const violation = pass("violation");
+      const current = pass("states", now);
       const pre = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && first.has(a.send), top.texts);
-      const states = [...violation, ...pass("states")];
+      const states = [...violation, ...current, ...pass("states", later)];
       // Deadline labels sit on their timer's dot with few places to go, so they go before the other arrows.
       const deadlines = pass("timers");
       const rest = this.placeArrowLabels(g, v, arrows, o, (a) => !priority.has(a.send) && !first.has(a.send), [...top.texts, ...pre.texts]);
@@ -3056,20 +3063,26 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const yHi = Math.max(inner.y0, inner.y1);
     // The x of the arrow at a height, clamped to its ends.
     const xAt = (y: number) => (inner.y1 === inner.y0 ? inner.x0 : inner.x0 + ((inner.x1 - inner.x0) * (Math.max(yLo, Math.min(yHi, y)) - inner.y0)) / (inner.y1 - inner.y0));
-    for (const band of a.bands) {
-      for (let y = band.top + 2; y + LABEL_H <= band.bottom - 2; y += 4) {
-        // Only boxes whose rows come within a leader's reach of the arrow, and only along the part of it they can reach.
-        if (y > yHi + LEADER_MAX_PX || y + LABEL_H < yLo - LEADER_MAX_PX) continue;
-        const reachA = xAt(y - LEADER_MAX_PX);
-        const reachB = xAt(y + LABEL_H + LEADER_MAX_PX);
-        const lo = Math.min(reachA, reachB) - w - LEADER_MAX_PX;
-        const hi = Math.max(reachA, reachB) + LEADER_MAX_PX;
-        for (let x = lo; x <= hi; x += 6) {
-          const box = { x, y, w, h: LABEL_H };
-          const length = boxToSegmentLength(box, inner);
-          if (length > 4 && length <= LEADER_MAX_PX) far.push({ box, length });
-        }
+    const row = (y: number) => {
+      // Only boxes whose rows come within a leader's reach of the arrow, and only along the part of it they can reach.
+      if (y > yHi + LEADER_MAX_PX || y + LABEL_H < yLo - LEADER_MAX_PX) return;
+      const reachA = xAt(y - LEADER_MAX_PX);
+      const reachB = xAt(y + LABEL_H + LEADER_MAX_PX);
+      const lo = Math.min(reachA, reachB) - w - LEADER_MAX_PX;
+      const hi = Math.max(reachA, reachB) + LEADER_MAX_PX;
+      for (let x = lo; x <= hi; x += 6) {
+        const box = { x, y, w, h: LABEL_H };
+        const length = boxToSegmentLength(box, inner);
+        if (length > 4 && length <= LEADER_MAX_PX) far.push({ box, length });
       }
+    };
+    for (const band of a.bands) {
+      for (let y = band.top + 2; y + LABEL_H <= band.bottom - 2; y += 4) row(y);
+      // And the rows that reach LANE_OVERHANG_PX past the lane's edges, the label's middle still in its lane: in a
+      // short lane, a dot on the lane's line leaves less than a label's height above and below it, and two arrows
+      // that meet a lane close together (a reply sent as the request arrives) leave no row between their dots.
+      row(band.top - LANE_OVERHANG_PX);
+      row(band.bottom + LANE_OVERHANG_PX - LABEL_H);
     }
     far.sort((p, q) => p.length - q.length);
     // A place is kept when it is not blocked and its leader crosses no other arrow: tested only when it is read.

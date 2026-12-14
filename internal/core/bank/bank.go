@@ -33,7 +33,7 @@
 // With a retention window (core.Config.Retention), a transaction record
 // whose debit side is not RESERVED can no longer change its ledger effect.
 // Once no switch request about it has arrived for the window, the bank
-// deletes it together with its inbox records (docs/adr/0021). Accounts,
+// deletes it together with its inbox records (docs/adr/0023). Accounts,
 // balances, and the journal are never pruned.
 package bank
 
@@ -476,15 +476,7 @@ func (b *Bank) stageTransition(txn core.TxnID, from, to core.StateCode) {
 }
 
 func (b *Bank) ignore(m *core.Message) {
-	b.ev = core.Event{
-		Kind:   core.EvIgnored,
-		Node:   b.env.Node,
-		Peer:   m.From,
-		Txn:    m.Txn,
-		MsgID:  m.ID,
-		Msg:    m.Kind,
-		Result: m.Result,
-	}
+	b.ev = core.IgnoredMessage(b.env.Node, m)
 	b.env.Observer.Observe(&b.ev)
 }
 

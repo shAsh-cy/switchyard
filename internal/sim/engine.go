@@ -162,8 +162,6 @@ func newEngine(cfg *Config) (*engine, error) {
 	s.protocol = cfg.Protocol
 	if !cfg.protocolExplicit {
 		s.protocol = prof.Timeouts(cfg.Protocol)
-	}
-	if s.protocol.Retention == 0 {
 		s.protocol.Retention = prof.RetentionWindow(s.protocol)
 	}
 	s.result.ProfileDigest = prof.Digest()
