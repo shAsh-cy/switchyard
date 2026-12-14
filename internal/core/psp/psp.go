@@ -30,7 +30,7 @@
 //
 // With a retention window (core.Config.Retention), the PSP deletes a
 // terminal record once no message about it has arrived for the window
-// (docs/adr/0021). The idempotency key is then forgotten: a ClientPay with
+// (docs/adr/0023). The idempotency key is then forgotten: a ClientPay with
 // it starts a new payment, so the window is also the shortest time for
 // which a key is honoured.
 package psp

@@ -30,7 +30,7 @@
 //
 // With a retention window (core.Config.Retention), the switch deletes the
 // record of a terminal transaction once no message about it has arrived for
-// the window (docs/adr/0021).
+// the window (docs/adr/0023).
 package switching
 
 import (

@@ -33,7 +33,7 @@
 // With a retention window (core.Config.Retention), a transaction record
 // whose debit side is not RESERVED can no longer change its ledger effect.
 // Once no switch request about it has arrived for the window, the bank
-// deletes it together with its inbox records (docs/adr/0021). Accounts,
+// deletes it together with its inbox records (docs/adr/0023). Accounts,
 // balances, and the journal are never pruned.
 package bank
 
