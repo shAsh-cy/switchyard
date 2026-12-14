@@ -1,0 +1,121 @@
+import { describe, expect, it } from "vitest";
+import { NodeID } from "../../gen/constants.ts";
+import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
+import { overlaps, type Box } from "../timeline/labels.ts";
+import { ADVANCE_PX, CAR_H, CAR_W, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
+import { YARD_SIZES } from "./sizes.ts";
+
+const BANK1 = NodeID.FirstBank;
+const BANK2 = NodeID.FirstBank + 1;
+
+function spec(width: number, banks: readonly number[]): YardSpec {
+  return {
+    banks,
+    plates: [
+      { node: NodeID.NodeClient, name: "client", role: "", signals: 0 },
+      { node: NodeID.NodePSP, name: "psp", role: "payer PSP", signals: 1 },
+      { node: NodeID.NodeSwitch, name: "switch", role: "", signals: 0 },
+      ...banks.map((b, i) => ({
+        node: b,
+        name: `bank${String(b - NodeID.FirstBank + 1)}`,
+        role: banks.length === 1 ? "payer and payee bank" : i === 0 ? "payer bank" : "payee bank",
+        signals: banks.length === 1 ? 2 : 1,
+      })),
+    ],
+    width,
+  };
+}
+
+const inside = (g: YardGeometry, b: Box) => b.x >= 0 && b.y >= 0 && b.x + b.w <= g.width && b.y + b.h <= g.height;
+const near = (p: Point, b: Box) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y >= b.y - 1 && p.y <= b.y + b.h + 1;
+
+const cases = YARD_SIZES.flatMap((s) => [
+  { name: `${s.name} px, two banks`, width: s.width, banks: [BANK1, BANK2] },
+  { name: `${s.name} px, one bank`, width: s.width, banks: [BANK1] },
+]);
+
+describe.each(cases)("the yard at $name", ({ width, banks }) => {
+  const s = spec(width, banks);
+  const g = layoutYard(s);
+
+  it("is wide from WIDE_MIN and tall below it, as wide as asked", () => {
+    expect(g.orientation).toBe(width >= WIDE_MIN ? "wide" : "tall");
+    expect(g.width).toBe(width);
+    if (g.orientation === "wide") expect(g.height).toBe(340);
+  });
+
+  it("places one plate per station, in the spec's order, apart and inside the canvas", () => {
+    expect(g.plates.map((p) => p.node)).toEqual(s.plates.map((p) => p.node));
+    const boxes: Box[] = [];
+    for (const [i, p] of g.plates.entries()) {
+      expect(p.signals).toHaveLength(s.plates[i]?.signals ?? 0);
+      expect(p.manifest !== null).toBe(banks.includes(p.node));
+      const own = [p.box, ...p.signals, p.tag, ...(p.manifest === null ? [] : [p.manifest])];
+      for (const b of own) expect(inside(g, b), `plate ${String(p.node)}`).toBe(true);
+      boxes.push(...own);
+    }
+    for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+  });
+
+  it("joins each station to the one before it on the way from the client, with room for cars", () => {
+    const plate = (n: number) => g.plates.find((p) => p.node === n)?.box;
+    expect(g.links.map((l) => l.down)).toEqual(s.plates.slice(1).map((p) => p.node));
+    for (const l of g.links) {
+      const up = plate(l.up);
+      const down = plate(l.down);
+      if (up === undefined || down === undefined) throw new Error(`link ${String(l.link)} has no plates`);
+      expect(near(l.upEnd, up), `link ${String(l.link)} up end`).toBe(true);
+      expect(near(l.downEnd, down), `link ${String(l.link)} down end`).toBe(true);
+      expect(l.request.length).toBe(l.track.length);
+      expect(l.reply.length).toBe(l.track.length);
+      expect(l.slots.length).toBeGreaterThanOrEqual(1);
+      const places = [...l.slots, ...(l.loop === null ? [] : [l.loop])];
+      for (const c of places) {
+        expect(c.w).toBe(CAR_W);
+        expect(c.h).toBe(CAR_H);
+        expect(inside(g, c)).toBe(true);
+        for (const p of g.plates) expect(overlaps(c, p.box)).toBe(false);
+      }
+      for (const [i, a] of places.entries()) for (const b of places.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+      expect(inside(g, l.note)).toBe(true);
+    }
+  });
+
+  it("puts the payer bank left of the payee bank in a wide yard", () => {
+    if (g.orientation !== "wide" || banks.length < 2) return;
+    const x = (n: number) => g.plates.find((p) => p.node === n)?.box.x ?? 0;
+    expect(x(BANK1)).toBeLessThan(x(NodeID.NodeSwitch));
+    expect(x(BANK2)).toBeGreaterThan(x(NodeID.NodeSwitch));
+  });
+
+  it("draws the switch's route with one place per state and one line per transition", () => {
+    const j = g.junction;
+    expect(j.nodes.map((n) => n.state)).toEqual(diagramNodes.map((n) => n.state));
+    expect(j.edges).toHaveLength(diagramEdges.length);
+    expect(inside(g, j.box)).toBe(true);
+    for (const n of j.nodes) {
+      expect(inside(g, n.box)).toBe(true);
+      expect(Math.max(...n.lines.map((l) => l.length)) * ADVANCE_PX).toBeLessThanOrEqual(n.box.w);
+    }
+    for (const [i, a] of j.nodes.entries()) for (const b of j.nodes.slice(i + 1)) expect(overlaps(a.box, b.box)).toBe(false);
+  });
+
+  it("keeps the panel's boards apart and inside the canvas", () => {
+    const boards = [g.alarm, g.phase, g.weighbridge];
+    for (const b of boards) expect(inside(g, b)).toBe(true);
+    for (const [i, a] of boards.entries()) for (const b of boards.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+  });
+});
+
+describe("textWidth", () => {
+  it("advances a fixed width per character", () => {
+    expect(textWidth(0)).toBe(0);
+    expect(textWidth(18)).toBe(18 * ADVANCE_PX);
+  });
+});
+
+describe("the tall yard", () => {
+  it("grows with the stations it stacks", () => {
+    expect(layoutYard(spec(338, [BANK1, BANK2])).height).toBeGreaterThan(340);
+  });
+});
