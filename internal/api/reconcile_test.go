@@ -20,6 +20,7 @@ type journalStore struct{ records [][]byte }
 
 func (journalStore) Update(*core.Batch) error                { return nil }
 func (journalStore) Load(func(core.Key, []byte) error) error { return nil }
+func (journalStore) Prune() error                            { return nil }
 func (s journalStore) Journal(visit func(uint64, []byte) error) error {
 	for i, r := range s.records {
 		if err := visit(uint64(i+1), r); err != nil {
