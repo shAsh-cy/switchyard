@@ -1,4 +1,4 @@
-# 0021 Prune settled records after a retention window
+# 0023 Prune settled records after a retention window
 
 Status: accepted; implemented in `internal/core` (bank, switch, PSP), the
 storage contract, the simulator, and the server (`SWITCHYARD_RETENTION`).

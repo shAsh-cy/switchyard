@@ -132,7 +132,7 @@ type Config struct {
 	// message about it before pruning it. Zero keeps every record forever.
 	// Unlike every other field, it bounds safety, not only liveness: it
 	// must exceed the longest silence of a sender plus the longest time a
-	// message spends in flight (docs/adr/0021-prune-settled-records.md).
+	// message spends in flight (docs/adr/0023-prune-settled-records.md).
 	Retention Duration
 }
 

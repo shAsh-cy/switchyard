@@ -6,7 +6,7 @@
 # M10, and M16 examples stopped showing their invariant and were replaced
 # by seeds found with switchyard-sim search from the same series; the next
 # mutation table run chooses the examples again.
-# When swarm seeds that lose no messages started pruning (ADR 0021), the M02
+# When swarm seeds that lose no messages started pruning (ADR 0023), the M02
 # example stopped showing I8 and was replaced the same way.
 3000000045   swarm M02:I8  # state and outbox in separate commits
 10000000074  swarm M03:I7  # void without tombstone

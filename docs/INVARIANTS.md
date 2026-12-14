@@ -33,7 +33,7 @@ checks it; mutations M14 and M15 show it firing.
 
 ## Pruned records
 
-In a run whose profile prunes (ADR 0021), actors delete settled records
+In a run whose profile prunes (ADR 0023), actors delete settled records
 once no message about them has arrived for the retention window, so a view
 no longer lists them. The monitor records the state each `EvPrune` removed,
 and the auditors read a pruned switch or bank record as still holding that

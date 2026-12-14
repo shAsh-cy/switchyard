@@ -345,7 +345,7 @@ cancellable; an actor ignores a timer that no longer applies.
 ## 9. Retention
 
 With `Retention` set to a window `W`, actors prune settled records
-(ADR 0021). A record is settled when its state can no longer change:
+(ADR 0023). A record is settled when its state can no longer change:
 
 | Actor | Settled record | Deleted with it | Message that counts as activity |
 |---|---|---|---|

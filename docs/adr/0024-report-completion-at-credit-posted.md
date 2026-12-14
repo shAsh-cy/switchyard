@@ -1,4 +1,4 @@
-# 0022 Report completion at CREDIT_POSTED: evaluated, not adopted yet
+# 0024 Report completion at CREDIT_POSTED: evaluated, not adopted yet
 
 Status: proposed, not adopted. The core change is ready (see Evidence);
 it waits for the read model to take the outcome from the same state.

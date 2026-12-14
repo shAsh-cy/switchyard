@@ -70,7 +70,7 @@ physical attacks.
 
 Expiry removes a sandbox from the API's read model only. The actors prune
 their own state only when `SWITCHYARD_RETENTION` sets a retention window
-(ADR 0021, docs/PROTOCOL.md section 9); it is off by default. When it is
+(ADR 0023, docs/PROTOCOL.md section 9); it is off by default. When it is
 off, each bank keeps its accounts, ledger journal, per-transaction records,
 and inbox entries for ever; the PSP and the switch keep one record per
 payment and the PSP one per idempotency key. All of it is reloaded into
