@@ -26,7 +26,7 @@ function Item({ label, children, testId }: { readonly label: string; readonly ch
   return (
     <div className="flex min-w-0 flex-col-reverse justify-end sm:flex-row sm:items-baseline sm:gap-x-2 sm:whitespace-nowrap" data-testid={testId}>
       <dt className="ui-label mb-0 text-[0.625rem] leading-tight sm:text-xs">{label}</dt>
-      <dd className="num text-sm whitespace-nowrap sm:text-base">{children}</dd>
+      <dd className="num text-sm sm:whitespace-nowrap">{children}</dd>
     </div>
   );
 }
@@ -51,7 +51,7 @@ export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStri
   const soakMeasured = evidence.soakViolation || evidence.seedsClean.measured || evidence.events.measured;
   return (
     <Board
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-3 sm:flex sm:flex-wrap sm:gap-x-8"
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-3 sm:flex sm:flex-wrap sm:gap-x-6"
       aria-label="Evidence"
       data-testid="evidence"
     >
@@ -60,7 +60,7 @@ export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStri
           <Flap value={String(evidence.mutationsCaught)} />
           <span className="text-muted"> of {evidence.mutationsTotal}</span>
           {/* One lamp per mutation; the figure beside them says the same in words. */}
-          <span className="ml-2 hidden gap-1 align-middle sm:inline-flex" aria-hidden="true" data-testid="evidence-lamps">
+          <span className="ui-lamp-row ml-2 hidden align-middle xl:inline-flex" aria-hidden="true" data-testid="evidence-lamps">
             {evidence.mutations.map((m) => (
               <Lamp key={m.id} aspect={m.caught ? "clear" : "dark"} />
             ))}

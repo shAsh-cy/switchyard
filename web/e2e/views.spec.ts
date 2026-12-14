@@ -164,6 +164,8 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
 });
 
 test("how it works: state machine, sequence, invariants; a transition plays its story", async ({ page }) => {
+  // Two sets of captures, the page and its legend, at every size in both themes.
+  test.setTimeout(120_000);
   const errors = collectErrors(page);
   await page.goto("/?view=how");
   await expect(page.getByTestId("sm-coverage")).toContainText("transitions have a story", { timeout: 20_000 });
