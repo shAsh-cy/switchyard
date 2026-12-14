@@ -199,6 +199,12 @@ type harness struct {
 
 func newHarness(t *testing.T, cfg runtime.Config) *harness {
 	t.Helper()
+	return newHarnessWith(t, cfg, nil)
+}
+
+// newHarnessWith is newHarness with a recovery hook.
+func newHarnessWith(t *testing.T, cfg runtime.Config, hook runtime.RecoveryHook) *harness {
+	t.Helper()
 	auth, err := runtime.NewLinkAuth(testRoot)
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +215,8 @@ func newHarness(t *testing.T, cfg runtime.Config) *harness {
 		h.builds.Add(1)
 		return &echo{env: env}, nil
 	}
-	deps := runtime.Deps{Time: h.clock, Rand: runtime.CryptoRand{}, Auth: auth, Sink: h.rec, Client: h.rec}
+	deps := runtime.Deps{Time: h.clock, Rand: runtime.CryptoRand{}, Auth: auth, Sink: h.rec, Client: h.rec,
+		Recovery: hook}
 	h.rt, err = runtime.New(cfg, deps, []runtime.NodeSpec{{ID: core.NodePSP, Factory: factory, Store: h.store}})
 	if err != nil {
 		t.Fatal(err)
@@ -406,6 +413,65 @@ func TestAdmitRefusesWhenMailboxAtLimit(t *testing.T) {
 	}
 	if err := h.rt.Admit(&core.Message{To: 9}); !errors.Is(err, runtime.ErrNoRoute) {
 		t.Fatalf("Admit to a missing node = %v", err)
+	}
+}
+
+// hookLog is a recovery hook that logs each call and fails the first
+// failN of them.
+type hookLog struct {
+	mu    sync.Mutex
+	calls []string
+	failN int
+	store core.Storage
+}
+
+func (l *hookLog) Recovered(_ context.Context, node core.NodeID, store core.Storage, actor core.Actor) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if store != l.store || actor == nil {
+		return fmt.Errorf("hook called with store %v and actor %v", store, actor)
+	}
+	l.calls = append(l.calls, node.String())
+	if l.failN > 0 {
+		l.failN--
+		return errDisk
+	}
+	return nil
+}
+
+func (l *hookLog) count() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.calls)
+}
+
+// TestRecoveryHookRunsAfterEveryRecovery checks that the hook sees the
+// actor's storage after the first recovery and after a rebuild, that a
+// failing hook fails the recovery, which is retried, and that no input is
+// handled before the hook has succeeded.
+func TestRecoveryHookRunsAfterEveryRecovery(t *testing.T) {
+	hook := &hookLog{failN: 1}
+	h := newHarnessWith(t, runtime.Config{}, hook)
+	hook.store = h.store
+	h.admit(t, core.Message{ID: 1, Txn: 1, Kind: core.MsgClientPay})
+	h.start()
+	select {
+	case <-h.clock.Armed():
+	case <-time.After(testTimeout):
+		t.Fatal("no backoff after the failed hook")
+	}
+	if h.rec.count(core.EvTransition) != 0 {
+		t.Fatal("an input was handled before the hook succeeded")
+	}
+	h.clock.AdvanceToNext()
+	h.rec.await(t)
+	h.store.mu.Lock()
+	h.store.failN = 1
+	h.store.mu.Unlock()
+	h.admit(t, core.Message{ID: 2, Txn: 2, Kind: core.MsgClientPay})
+	h.rec.awaitRestart(t)
+	if got := hook.count(); got != 3 {
+		t.Fatalf("hook calls = %d, want 3: the failed one, the retry, and the rebuild", got)
 	}
 }
 

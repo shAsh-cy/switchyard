@@ -2,7 +2,7 @@ import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMem
 import { sameRequest, type ReplayRequest } from "../../engine/sim/engine.ts";
 import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
-import { captionIndexAt, narrate } from "../../engine/narration/narrate.ts";
+import { captionIndexAt, type Caption } from "../../engine/narration/narrate.ts";
 import { freezeSteps } from "../../engine/narration/steps.ts";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { StoryInfo, Workload } from "../../fixtures/catalog.ts";
@@ -28,6 +28,9 @@ import { conservation } from "../../engine/state/ledgerView.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
 import { plotWidthFor } from "../../engine/timeline/renderer.ts";
+import { PaymentModels } from "../../engine/payment/models.ts";
+import { YardStage } from "../../engine/yard/stage.ts";
+import { Yard } from "../yard/Yard.tsx";
 
 const TABLE_ID = "event-table";
 /**
@@ -65,6 +68,8 @@ const PHONE_INSET = 50;
  */
 const SHORT_PAYMENT = 40;
 const NARROW_PLOT = 400;
+const NO_CAPTIONS: readonly Caption[] = [];
+const NO_STEPS: readonly number[] = [];
 
 export function RecorderView() {
   const svc = useServices();
@@ -233,6 +238,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const narrow = useMediaQuery("(max-width: 640px)");
   // Beside the timeline (xl) the caption strip is the one narration; the column beside it holds the inspector.
   const wide = useMediaQuery("(min-width: 1280px)");
+  // The run's payment models, which every view of a payment reads, and the yard that draws the selected one.
+  const [models] = useState(() => new PaymentModels(run));
+  const [yard] = useState(() => new YardStage(run.controller, models));
   const [allTrafficStore] = useState(() => new Store(false));
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
@@ -250,9 +258,10 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
     [run, cursor.selectedTxn, allTraffic],
   );
   const txn = cursor.selectedTxn;
-  const captions = useMemo(() => (txn === null ? [] : narrate(run.decoder, run.index, txn)), [run, txn]);
+  const payment = models.of(txn);
+  const captions = payment?.captions ?? NO_CAPTIONS;
   const current = captionIndexAt(captions, cursor.seq);
-  const storySeqs = useMemo(() => captions.map((c) => c.seq), [captions]);
+  const storySeqs = payment?.steps ?? NO_STEPS;
 
   // With a payment selected and the rest hidden, playback steps through that payment's events.
   useEffect(() => {
@@ -272,9 +281,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
   const steps = useMemo(() => {
     if (frozen === null) return null;
     const vtxn = run.decoder.txn(frozen.seq);
-    const caps = vtxn === txn ? captions : narrate(run.decoder, run.index, vtxn);
+    const caps = models.of(vtxn)?.captions ?? NO_CAPTIONS;
     return freezeSteps(run.decoder, caps, run.index.causalChain(frozen.seq), frozen.text.cites);
-  }, [frozen, run, txn, captions]);
+  }, [frozen, run, models]);
   const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
   // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
   // With it, the meter in small, so the imbalance is on screen while the inspector is folded.
@@ -457,31 +466,14 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         </section>
       )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
-        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Timeline">
+        <Card pad="sm" className="min-w-0 space-y-2" aria-label="Yard and timeline">
+          {/* The yard leads: the selected payment on the railway panel, with the caption and the transport directly
+              under it. The timeline follows, at the height it takes as the first view under the story picker, so its
+              canvas keeps the sizes its layout tests draw (canvasSizes.ts). */}
           <div ref={topRef}>
-          <Timeline
-            model={run.model}
-            index={run.index}
-            controller={run.controller}
-            focus={recorder.focus}
-            chain={recorder.chain}
-            zoom={recorder.zoom}
-            theme={svc.theme.theme}
-            lanes={lanes}
-            label={label}
-            describedBy={TABLE_ID}
-            height={height}
-            allTraffic={allTrafficStore}
-            fit={fitStore}
-            steps={stepNumbers}
-            fitTo={chainRange}
-            visible={visibleStore}
-            animate={!reduced}
-            storySteps={storySeqs}
-            onPick={goTo}
-          />
+            <Yard stage={yard} theme={svc.theme.theme} />
           </div>
-          {/* The caption of the step at the playhead sits directly under the timeline, with the step counter, the
+          {/* The caption of the step at the playhead sits directly under the yard, with the step counter, the
               buttons that step through the story, and (beside the timeline) the button that opens every step. */}
           <CaptionBar
             captions={captions}
@@ -514,6 +506,27 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             }}
           />
           {narrow && <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />}
+          <Timeline
+            model={run.model}
+            index={run.index}
+            controller={run.controller}
+            focus={recorder.focus}
+            chain={recorder.chain}
+            zoom={recorder.zoom}
+            theme={svc.theme.theme}
+            lanes={lanes}
+            label={label}
+            describedBy={TABLE_ID}
+            height={height}
+            allTraffic={allTrafficStore}
+            fit={fitStore}
+            steps={stepNumbers}
+            fitTo={chainRange}
+            visible={visibleStore}
+            animate={!reduced}
+            storySteps={storySeqs}
+            onPick={goTo}
+          />
 
           {/* The legend is a disclosure, closed at first; while it is closed a one-line key beside its button names
               the glyphs met first. */}

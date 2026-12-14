@@ -239,7 +239,7 @@ func (n *node) fail(err error) {
 func (n *node) recoverUntilReady(ctx context.Context) bool {
 	wait := n.rt.cfg.RebuildBackoff
 	for {
-		err := n.rebuild()
+		err := n.rebuild(ctx)
 		if err == nil {
 			n.ready.Store(true)
 			return true
@@ -265,9 +265,9 @@ type Fencer interface {
 	Fence() error
 }
 
-// rebuild fences the node's storage, constructs a fresh actor, and runs
-// Recover as one drain.
-func (n *node) rebuild() error {
+// rebuild fences the node's storage, constructs a fresh actor, runs
+// Recover as one drain, and then calls the recovery hook.
+func (n *node) rebuild(ctx context.Context) error {
 	n.cause = Cause{Kind: CauseRecover}
 	var err error
 	if f, ok := n.spec.Store.(Fencer); ok {
@@ -282,6 +282,9 @@ func (n *node) rebuild() error {
 	}
 	if err == nil {
 		err = n.commit()
+	}
+	if h := n.rt.deps.Recovery; err == nil && h != nil {
+		err = h.Recovered(ctx, n.spec.ID, n.spec.Store, actor)
 	}
 	if err != nil {
 		n.group.Abort()

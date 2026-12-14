@@ -21,7 +21,7 @@ type Repo interface {
 	api.KeyRepo
 	api.AccountRepo
 	api.PaymentRepo
-	api.ReadModel
+	api.RepairModel
 	api.Pinger
 }
 
@@ -45,6 +45,10 @@ var cases = []struct {
 	{"ReadModelBeforePayment", testReadModelBeforePayment},
 	{"ConcurrentCreatePayment", testConcurrentCreatePayment},
 	{"DeleteExpiredCascades", testDeleteExpired},
+	{"ReplayedDeltaCountsOnce", testReplayedDelta},
+	{"JournalMarks", testJournalMarks},
+	{"KnownAccounts", testKnownAccounts},
+	{"UnsettledPayments", testUnsettledPayments},
 }
 
 var t0 = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)

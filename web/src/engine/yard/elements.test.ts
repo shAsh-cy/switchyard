@@ -1,0 +1,31 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { STORIES, storyUrl } from "../../fixtures/catalog.ts";
+import { EventKind } from "../../gen/constants.ts";
+import { PaymentModel } from "../payment/model.ts";
+import { partOf } from "../payment/parts.ts";
+import { CheckpointIndex } from "../state/checkpoints.ts";
+import { TraceIndex } from "../state/traceIndex.ts";
+import { TimelineModel } from "../timeline/model.ts";
+import { BinaryTraceDecoder } from "../trace/decoder.ts";
+import { YARD_ELEMENTS, YardScene } from "./scene.ts";
+
+describe("the yard's elements", () => {
+  // A kind added to the generated constants fails here until the yard names the element that shows it.
+  it.each(Object.entries(EventKind))("shows %s", (_, kind) => {
+    const element = YARD_ELEMENTS[partOf(kind)];
+    expect(element).toBeTruthy();
+    if (kind !== EventKind.EvNone && kind !== EventKind.EvEnd) expect(element).not.toMatch(/^nothing/);
+  });
+
+  it.each(STORIES.map((s) => [s.id, s] as const))("names the element each event of %s changes", (_, story) => {
+    const d = new BinaryTraceDecoder(new Uint8Array(readFileSync(fileURLToPath(storyUrl(story)))).buffer);
+    const m = new PaymentModel({ decoder: d, index: new TraceIndex(d), model: new TimelineModel(d), checkpoints: new CheckpointIndex(d) }, story.focusTxn);
+    const scene = new YardScene(m, 890);
+    for (const f of m.frames) {
+      if (f.seq === 0) continue;
+      expect(scene.at(f.seq).description[0]).toBe(`Event ${String(f.seq)} changes the ${YARD_ELEMENTS[f.part]}.`);
+    }
+  });
+});

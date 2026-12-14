@@ -81,6 +81,23 @@ type Deps struct {
 	// Timings, if set, receives the stage timings of every transaction:
 	// mailbox waits and durable commits per role. Optional.
 	Timings *Timings
+	// Recovery, if set, is told about every actor that has recovered from
+	// storage, before it handles any input. Optional.
+	Recovery RecoveryHook
+}
+
+// RecoveryHook is told when an actor has been rebuilt from its storage,
+// at start and after every failure. A read model fed by the Sink uses it
+// to catch up with commits whose observations it never received: those
+// still queued when the process stopped, and those of a commit whose
+// outcome was unknown (ADR 0013).
+type RecoveryHook interface {
+	// Recovered runs on the actor's goroutine after Recover has committed
+	// and before the actor handles any input, so the actor's storage does
+	// not change while it runs. store is the actor's storage and actor the
+	// recovered actor; neither may be retained. An error fails the
+	// recovery, which is retried with backoff like any other.
+	Recovered(ctx context.Context, node core.NodeID, store core.Storage, actor core.Actor) error
 }
 
 // Runtime runs a set of actors in one process.

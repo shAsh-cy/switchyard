@@ -89,6 +89,21 @@ operational: reset the deployment with a new database (see
 docs/DEPLOY.md). Accepted for a demonstration; a production system would
 need an archival protocol, which this one does not have.
 
+## The API's read model
+
+Balances, ledger entries, transitions, and outcomes served by the API are
+a projection of the actors' storage, written asynchronously. Observations
+queued when the process stops, and those of a commit whose outcome was
+unknown, never reach it. Whenever an actor recovers, at start and after a
+failed commit, the server replays what the read model lacks from the
+bank's journal and the switch's state before the actor handles any input
+([ADR 0021](adr/0021-repair-read-model-on-recovery.md)). Between such a
+loss and the next recovery of the actor concerned, the read model can lag
+the journal: a write the projector gives up on after its retry is repaired
+only then. Replayed entries and transitions carry the time of the
+recovery. The journal remains the record of truth, and
+`switchyard-server audit` verifies it.
+
 ## Residual risks
 
 - A determined attacker with many addresses can exhaust the free-tier

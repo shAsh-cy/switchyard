@@ -82,6 +82,28 @@ func (r *Repo) PendingScenarios(ctx context.Context, limit int) (map[core.TxnID]
 	return out, nil
 }
 
+// UnsettledPayments implements api.RepairModel.
+func (r *Repo) UnsettledPayments(ctx context.Context) (map[core.TxnID]core.SwitchState, error) {
+	rows, err := r.pool.Query(ctx, `SELECT p.id, COALESCE((SELECT t.state FROM api_transitions t
+			WHERE t.txn_id = p.id ORDER BY t.id DESC LIMIT 1), $1)
+		FROM api_payments p WHERE NOT EXISTS (SELECT 1 FROM api_outcomes o WHERE o.txn_id = p.id)`,
+		int16(core.SwitchNone))
+	if err != nil {
+		return nil, fmt.Errorf("pgrepo: unsettled payments: %w", err)
+	}
+	out := map[core.TxnID]core.SwitchState{}
+	var id int64
+	var state int16
+	_, err = pgx.ForEachRow(rows, []any{&id, &state}, func() error {
+		out[core.TxnID(id)] = core.SwitchState(state)
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("pgrepo: unsettled payments: %w", err)
+	}
+	return out, nil
+}
+
 // CountPayments implements api.PaymentRepo.
 func (r *Repo) CountPayments(ctx context.Context, sandbox core.TenantID) (int, error) {
 	var n int

@@ -46,6 +46,19 @@ func TestIdempotencyOnPostgreSQL(t *testing.T) {
 	t.Run("RequestLostAfterAccept", func(t *testing.T) { checkRequestLostAfterAccept(t, pgrepotest.Open(t)) })
 }
 
+// TestReadModelRepairedAfterRestartOnPostgreSQL is the crash test with
+// pgrepo and pgstore: the restarted deployment opens new stores on the
+// same tables.
+func TestReadModelRepairedAfterRestartOnPostgreSQL(t *testing.T) {
+	checkReadModelRepairedAfterRestart(t, pgrepotest.Open(t), runtimetest.PGStores(t))
+}
+
+// TestReadModelRepairedAfterUnknownOutcomeOnPostgreSQL commits durably and
+// reports failure on pgstore, with pgrepo as the read model.
+func TestReadModelRepairedAfterUnknownOutcomeOnPostgreSQL(t *testing.T) {
+	checkReadModelRepairedAfterUnknownOutcome(t, pgrepotest.Open(t), runtimetest.PGStores(t))
+}
+
 // TestScenarioPayeesOnPostgreSQL runs every scenario payee through the API
 // on the internal/core actors, with pgrepo and pgstore.
 func TestScenarioPayeesOnPostgreSQL(t *testing.T) {

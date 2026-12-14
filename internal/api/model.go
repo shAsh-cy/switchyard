@@ -142,10 +142,14 @@ const (
 	ChangeTransition
 	// ChangeOutcome sets the terminal Status of Txn.
 	ChangeOutcome
+	// ChangeJournalMark records that the read model reflects every
+	// journal record of Bank up to Seq (see Reconciler).
+	ChangeJournalMark
 )
 
-// Change is one update of the read model, derived from one observation.
-// Only the fields of its Kind are used.
+// Change is one update of the read model, derived from one observation or,
+// by the Reconciler, from the journal. Only the fields of its Kind are
+// used.
 type Change struct {
 	Kind       ChangeKind
 	Account    core.AccountID
@@ -153,6 +157,8 @@ type Change struct {
 	Txn        core.TxnID
 	Transition runtime.Transition
 	Status     core.PaymentStatus
+	Bank       core.NodeID
+	Seq        uint64
 }
 
 // DeltaChange returns the Change that applies d to acct.
@@ -170,16 +176,40 @@ func OutcomeChange(txn core.TxnID, st core.PaymentStatus) Change {
 	return Change{Kind: ChangeOutcome, Txn: txn, Status: st}
 }
 
+// JournalMarkChange returns the Change that records that the read model
+// reflects the journal of bank up to seq.
+func JournalMarkChange(bank core.NodeID, seq uint64) Change {
+	return Change{Kind: ChangeJournalMark, Bank: bank, Seq: seq}
+}
+
 // ReadModel is written by the Projector from runtime observations. Every
 // change is independent of the order in which the API creates the records
 // it refers to.
 type ReadModel interface {
 	// Apply applies changes in order, all or none. The Projector passes
 	// every change it has queued at once, so that one durable write covers
-	// many observations.
+	// many observations. A delta whose account already has an entry for
+	// the same transaction and step changes nothing, so a posting applied
+	// twice, once observed and once replayed from the journal, counts
+	// once.
 	Apply(ctx context.Context, changes []Change) error
 	// PayerOf returns the payer of a payment created through the API.
 	PayerOf(ctx context.Context, txn core.TxnID) (core.AccountID, error)
+}
+
+// RepairModel is the read model as the Reconciler sees it: what it needs
+// to compare the read model with the actors' storage.
+type RepairModel interface {
+	ReadModel
+	// JournalMark returns the journal sequence number of bank up to which
+	// the read model reflects the journal, 0 if none.
+	JournalMark(ctx context.Context, bank core.NodeID) (uint64, error)
+	// KnownAccounts returns those of ids that are accounts of a sandbox
+	// that has not expired.
+	KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error)
+	// UnsettledPayments maps every stored payment without an outcome to
+	// the state of its last transition, core.SwitchNone if it has none.
+	UnsettledPayments(ctx context.Context) (map[core.TxnID]core.SwitchState, error)
 }
 
 // Pinger checks that the database is reachable.

@@ -47,6 +47,14 @@ type Deployment struct {
 	Clock *ManualTime
 	// Stores is the storage of each actor.
 	Stores runtime.StoreFor
+	cancel context.CancelFunc
+}
+
+// Stop stops every actor and waits for them, as the end of the process
+// would. Another deployment may then run on the same storage.
+func (d *Deployment) Stop() {
+	d.cancel()
+	d.Wait()
 }
 
 // MemStores returns a store source that keeps one memstore per node, so an
@@ -77,6 +85,13 @@ func Deploy(t testing.TB, roles runtime.Roles, sink runtime.Sink) *Deployment {
 // DeployOn is Deploy on the given storage.
 func DeployOn(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runtime.StoreFor) *Deployment {
 	t.Helper()
+	return DeployWithHook(t, roles, sink, stores, nil)
+}
+
+// DeployWithHook is DeployOn with a recovery hook, which may be nil.
+func DeployWithHook(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runtime.StoreFor,
+	hook runtime.RecoveryHook) *Deployment {
+	t.Helper()
 	clock := NewManualTime(Start)
 	auth, err := runtime.NewLinkAuth(LinkKey)
 	if err != nil {
@@ -87,15 +102,16 @@ func DeployOn(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runti
 	if err != nil {
 		t.Fatal(err)
 	}
-	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth, Sink: sink}
+	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth, Sink: sink, Recovery: hook}
 	cfg := runtime.Config{Protocol: core.DefaultConfig(), Banks: Banks}
 	sb, err := runtime.NewSandbox(cfg, deps, roles, stores, runtime.SandboxLimits{Trails: sandboxLimit, Scenarios: sandboxLimit})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sb.Start(ctx)
-	t.Cleanup(func() { cancel(); sb.Wait() })
-	return &Deployment{Sandbox: sb, Clock: clock, Stores: stores}
+	d := &Deployment{Sandbox: sb, Clock: clock, Stores: stores, cancel: cancel}
+	t.Cleanup(d.Stop)
+	return d
 }
 
 // Drive runs the deployment until done reports true. Whenever no input is
@@ -119,6 +135,23 @@ func (d *Deployment) Drive(t testing.TB, done func() bool) {
 		if !d.Clock.AdvanceToNext() {
 			// Nothing queued and no timer armed: an asynchronous sink,
 			// such as the API's projector, may still be catching up.
+			goruntime.Gosched()
+		}
+	}
+}
+
+// AwaitReady waits until every actor has recovered. A recovery that failed
+// is retried after a backoff on the manual clock, during which Drive does
+// not advance it, so AwaitReady advances the clock until every actor is
+// ready. It fails the test if that takes longer than driveTimeout.
+func (d *Deployment) AwaitReady(t testing.TB) {
+	t.Helper()
+	deadline := time.Now().Add(driveTimeout)
+	for !d.Ready() {
+		if time.Now().After(deadline) {
+			t.Fatal("the actors did not recover in time")
+		}
+		if !d.Clock.AdvanceToNext() {
 			goruntime.Gosched()
 		}
 	}

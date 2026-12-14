@@ -114,11 +114,12 @@ func newEnvStores(t testing.TB, cfg api.Config, repo repotest.Repo, roles runtim
 	opts ...func(*api.Deps)) *env {
 	t.Helper()
 	proj := api.NewProjector(repo, nil, time.Second)
-	d := runtimetest.DeployOn(t, roles, proj, stores)
 	ctx, cancel := context.WithCancel(context.Background())
 	go proj.Run(ctx)
 	t.Cleanup(cancel)
 	c := &clock{now: runtimetest.Start}
+	d := runtimetest.DeployWithHook(t, roles, proj, stores, api.NewReconciler(repo, proj, c.Now, storeTimeout))
+	d.AwaitReady(t)
 	p := &protocol{Protocol: d}
 	if cfg.WebOrigin == "" {
 		cfg.WebOrigin = testOrigin

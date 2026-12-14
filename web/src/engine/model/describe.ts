@@ -98,18 +98,29 @@ export function isNotification(d: TraceDecoder, seq: number): boolean {
   return d.msg(seq) === MsgKind.MsgStatusReply && msgStep(d.msgId(seq)) === Step.StepNotify;
 }
 
-/** The result or status a message carries, for labels: "RESERVED", "PENDING". */
-export function messageOutcome(d: TraceDecoder, seq: number): string | null {
+/** What a message answers: its result or status ("RESERVED", "PENDING"), and the reason of a refusal, or nulls. */
+export interface MessageResult {
+  readonly outcome: string | null;
+  readonly reason: string | null;
+}
+
+/** The result or status a message carries, and its reason, read from the record of its send. */
+export function messageResult(d: TraceDecoder, seq: number): MessageResult {
   const msg = d.msg(seq);
   if (replyKinds.has(msg)) {
-    const r = resultNames[d.result(seq)] ?? null;
+    const outcome = resultNames[d.result(seq)] ?? null;
+    // A reply records its reason in the stateFrom byte (docs/TRACE_FORMAT.md).
     const reason = d.stateFrom(seq);
-    return reason !== 0 && r !== null ? `${r} (${reasonNames[reason] ?? reason})` : r;
+    return { outcome, reason: reason !== 0 && outcome !== null ? (reasonNames[reason] ?? String(reason)) : null };
   }
-  if (statusKinds.has(msg)) {
-    return statusNames[d.stateTo(seq)] ?? null;
-  }
-  return null;
+  if (statusKinds.has(msg)) return { outcome: statusNames[d.stateTo(seq)] ?? null, reason: null };
+  return { outcome: null, reason: null };
+}
+
+/** The result or status a message carries, for labels: "RESERVED", "PENDING", "DECLINED (INSUFFICIENT_FUNDS)". */
+export function messageOutcome(d: TraceDecoder, seq: number): string | null {
+  const r = messageResult(d, seq);
+  return r.reason !== null && r.outcome !== null ? `${r.outcome} (${r.reason})` : r.outcome;
 }
 
 function messageLabel(d: TraceDecoder, seq: number): string {

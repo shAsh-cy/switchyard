@@ -44,12 +44,12 @@ const DefaultProjectorDelay = 100 * time.Millisecond
 // Projector's timeout.
 //
 // If a batch fails it is retried one change at a time, and a change that
-// still fails is logged and skipped; the read model is a
-// projection and the banks' ledgers remain authoritative. Observations still
-// queued when the process stops are lost, as are the events of a commit
-// whose outcome was unknown (ADR 0013): for those payments the read model
-// can miss balance changes, transitions, or the final status. The ledger
-// journal, which switchyard-server audit verifies, is the record of truth.
+// still fails is logged and skipped. Observations still queued when the
+// process stops are lost, as are the events of a commit whose outcome was
+// unknown (ADR 0013). The actors' storage is the record of truth: the
+// Reconciler replays what the read model lacks from it whenever an actor
+// recovers, at the next start or after the failure that made the outcome
+// unknown.
 type Projector struct {
 	model   ReadModel
 	log     *slog.Logger
@@ -61,8 +61,7 @@ type Projector struct {
 	// writer that one started waiting.
 	syncing atomic.Int32
 	wake    chan struct{}
-	mu      sync.Mutex
-	payers  map[core.TxnID]core.AccountID
+	payers  *payerBook
 
 	// enq orders sends into queue with queued, the number sent so far.
 	enq    sync.Mutex
@@ -97,7 +96,7 @@ func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration, opts
 		queue:    make(chan runtime.Observation, DefaultProjectorBacklog),
 		stopped:  make(chan struct{}),
 		wake:     make(chan struct{}, 1),
-		payers:   map[core.TxnID]core.AccountID{},
+		payers:   newPayerBook(model),
 		progress: make(chan struct{}),
 	}
 	for _, o := range opts {
@@ -262,7 +261,7 @@ func (p *Projector) appendChanges(ctx context.Context, o *runtime.Observation, c
 	//exhaustive:ignore
 	switch e.Kind {
 	case core.EvPosting:
-		c, ok, err := p.posting(ctx, e, o.At)
+		c, ok, err := posting(ctx, p.payers, e, o.At)
 		if ok {
 			changes = append(changes, c)
 		}
@@ -294,8 +293,9 @@ func appendTransition(o *runtime.Observation, changes []Change) []Change {
 
 // posting turns a bank posting into a change of the customer account it
 // touches. A commit moves held money to settlement and touches no customer
-// account, so it is attributed to the payer remembered from the reserve.
-func (p *Projector) posting(ctx context.Context, e *core.Event, at time.Time) (Change, bool, error) {
+// account, so it is attributed to the payer that payers remembered from the
+// reserve.
+func posting(ctx context.Context, payers *payerBook, e *core.Event, at time.Time) (Change, bool, error) {
 	from, to, amt := e.Account, e.Account2, e.Amount
 	d := Delta{Txn: e.Txn, At: at}
 	acct := to
@@ -308,13 +308,13 @@ func (p *Projector) posting(ctx context.Context, e *core.Event, at time.Time) (C
 		d.Step, d.Available = StepCredit, amt
 	case core.MsgDebitReserve:
 		d.Step, d.Available, d.Held, acct = StepReserve, -amt, amt, from
-		p.remember(e.Txn, from)
+		payers.remember(e.Txn, from)
 	case core.MsgDebitVoid:
 		d.Step, d.Available, d.Held = StepVoid, amt, -amt
-		p.forget(e.Txn)
+		payers.forget(e.Txn)
 	case core.MsgDebitCommit:
 		d.Step, d.Held = StepCommit, -amt
-		payer, err := p.payer(ctx, e.Txn)
+		payer, err := payers.payer(ctx, e.Txn)
 		if err != nil {
 			return Change{}, false, err
 		}
@@ -328,27 +328,39 @@ func (p *Projector) posting(ctx context.Context, e *core.Event, at time.Time) (C
 	return DeltaChange(acct, d), true, nil
 }
 
-func (p *Projector) remember(txn core.TxnID, payer core.AccountID) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.payers[txn] = payer
+// payerBook remembers the payer of each reserved debit until its commit
+// or void. It is safe for concurrent use.
+type payerBook struct {
+	mu     sync.Mutex
+	payers map[core.TxnID]core.AccountID
+	model  ReadModel
 }
 
-func (p *Projector) forget(txn core.TxnID) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	delete(p.payers, txn)
+func newPayerBook(model ReadModel) *payerBook {
+	return &payerBook{payers: map[core.TxnID]core.AccountID{}, model: model}
+}
+
+func (b *payerBook) remember(txn core.TxnID, payer core.AccountID) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.payers[txn] = payer
+}
+
+func (b *payerBook) forget(txn core.TxnID) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.payers, txn)
 }
 
 // payer returns and forgets the payer of txn, falling back to the stored
-// payment after a restart.
-func (p *Projector) payer(ctx context.Context, txn core.TxnID) (core.AccountID, error) {
-	p.mu.Lock()
-	payer, ok := p.payers[txn]
-	delete(p.payers, txn)
-	p.mu.Unlock()
+// payment if the reserve was not seen, as after a restart.
+func (b *payerBook) payer(ctx context.Context, txn core.TxnID) (core.AccountID, error) {
+	b.mu.Lock()
+	payer, ok := b.payers[txn]
+	delete(b.payers, txn)
+	b.mu.Unlock()
 	if ok {
 		return payer, nil
 	}
-	return p.model.PayerOf(ctx, txn)
+	return b.model.PayerOf(ctx, txn)
 }
