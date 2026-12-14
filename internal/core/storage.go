@@ -152,8 +152,11 @@ func (b *Batch) add(kind OpKind, k Key, v []byte) {
 //
 // Events staged with Batch.Emit must reach the actor's Observer if and only
 // if the batch became durable. A store that knows the outcome of a crashed
-// commit (the simulator's) publishes them itself; any other store is wrapped
-// with Publishing, which publishes when Update returns nil.
+// commit (the simulator's) publishes them itself. The production runtime
+// runs every actor through group commit (internal/groupcommit), which
+// stages the events with the group's other observations and releases them
+// only after the group's write returns nil. An environment that does
+// neither wraps its store with Publishing.
 type Storage interface {
 	Update(b *Batch) error
 	Load(visit func(k Key, v []byte) error) error
@@ -162,8 +165,9 @@ type Storage interface {
 }
 
 // Publishing wraps s so that every batch's staged events are published to o
-// when Update returns nil. It is used by environments whose stores cannot
-// report that a failed commit became durable anyway.
+// when Update returns nil, for an environment whose store cannot report
+// that a failed commit became durable anyway and that does not use group
+// commit. Tests use it to drive group commit over a plain store.
 func Publishing(s Storage, o Observer) Storage { return publishing{Storage: s, obs: o} }
 
 type publishing struct {
