@@ -1,11 +1,56 @@
-/** The smallest share of the meter's half width a non-zero drift fills, so any imbalance is visible. */
+import { accountBank, nodeName } from "../../engine/model/ids.ts";
+import { formatDelta } from "../../engine/model/units.ts";
+import type { AccountRole, ConservationStatus } from "../../engine/state/ledgerView.ts";
+
+/** The smallest share of a full tip a non-zero drift gives the weighbridge, so any imbalance is visible. */
 const MIN_FILL = 0.06;
+/** How far the weighbridge's beam tips, in degrees, for a drift of a whole payment's amount. */
+const MAX_TILT = 12;
+
+/** The weighbridge's beam angle for a meter fraction (meterFraction): positive tips the customer money's pan down. */
+export function beamTilt(fraction: number): number {
+  return Math.max(-1, Math.min(1, fraction)) * MAX_TILT;
+}
+
+/** What the weighbridge reads, in words: level while money is conserved, else the amount created or destroyed. */
+export function weighbridgeText(drift: bigint, status: ConservationStatus): string {
+  const amount = `${withMinus(formatDelta(drift))}\u00a0INR`;
+  if (status !== "unbalanced") return drift === 0n ? "Level: money conserved" : `Level: ${amount} in flight, not an imbalance`;
+  if (drift === 0n) return "Tipped: the ledgers do not balance";
+  return `Tipped: ${amount} ${drift > 0n ? "created" : "destroyed"}`;
+}
+
+const DEBIT_ROLES = new Set<AccountRole>(["payer", "holds", "payable"]);
+
+/** A bank's manifest: the payment's accounts it holds, in the order the money flows, and the side of the payment it is on. */
+export interface Manifest<T> {
+  readonly bank: number;
+  /** "bank1". */
+  readonly name: string;
+  /** "debit side", "credit side", or "debit and credit sides" for a payment within one bank. */
+  readonly side: string;
+  readonly rows: readonly T[];
+}
+
+/** A payment's ledger rows as one manifest per bank, the payer's bank first, each with its customer's account first. */
+export function manifests<T extends { readonly account: bigint; readonly roles: readonly AccountRole[] }>(rows: readonly T[]): Manifest<T>[] {
+  const banks: number[] = [];
+  for (const r of rows) if (!banks.includes(accountBank(r.account))) banks.push(accountBank(r.account));
+  return banks.map((bank) => {
+    const mine = rows.filter((r) => accountBank(r.account) === bank);
+    const roles = mine.flatMap((r) => r.roles);
+    const debit = roles.some((x) => DEBIT_ROLES.has(x));
+    const credit = roles.some((x) => !DEBIT_ROLES.has(x));
+    const side = debit && credit ? "debit and credit sides" : debit ? "debit side" : "credit side";
+    return { bank, name: nodeName(bank), side, rows: customersFirst(mine) };
+  });
+}
 
 /**
- * Where the conservation meter's bar ends, from -1 (full left) to 1 (full
+ * How far the weighbridge tips, from -1 (fully to the left) to 1 (fully to the
  * right), for a drift measured against a reference amount (the largest
- * payment). A drift beyond the reference fills the side; a non-zero drift
- * never draws thinner than MIN_FILL; without a reference the drift is its own
+ * payment). A drift beyond the reference tips it fully; a non-zero drift
+ * never tips it less than MIN_FILL; without a reference the drift is its own
  * scale.
  */
 export function meterFraction(drift: bigint, reference: bigint): number {
