@@ -641,6 +641,12 @@
   /* Railway panel: nameplates, lamps, split flaps --------------------------- */
   /* The yard's own colours (tokens.css, "Yard"), so a plate or a lamp outside
      the yard reads as the same object as on its panel. */
+  .ui-board {
+    border: 1px solid var(--yard-track-off);
+    border-radius: var(--r-md);
+    background: var(--yard-panel);
+    color: var(--text);
+  }
   .ui-plate {
     display: inline-flex;
     align-items: center;

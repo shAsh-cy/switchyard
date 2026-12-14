@@ -5,7 +5,7 @@ export { Chip, type ChipTone } from "./Chip.tsx";
 export { Checkbox, Select, TextInput } from "./Field.tsx";
 export { Icon, ICON_NAMES, type IconName } from "./Icon.tsx";
 export { Kbd } from "./Kbd.tsx";
-export { Flap, Lamp, Loading, Nameplate, type Aspect } from "./Panel.tsx";
+export { Board, Flap, Lamp, Loading, Nameplate, type Aspect } from "./Panel.tsx";
 export { Stat } from "./Stat.tsx";
 export { ScrollFade } from "./ScrollFade.tsx";
 export { Segmented, type SegmentedOption } from "./Segmented.tsx";

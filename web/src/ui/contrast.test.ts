@@ -93,6 +93,7 @@ const PAIRS: readonly Pair[] = [
   // The header, footer, and phone tab bar are the yard's panel; the current view is a plate over a lit track.
   ...each(["focus", "control-border"], YARD_SURFACES, UI, "focus ring and hovered link on the panel"),
   { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
+  { fg: "accent", bg: "yard-panel", min: UI, what: "primary button on a board" },
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */

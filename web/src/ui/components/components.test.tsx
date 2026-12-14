@@ -2,7 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { BottomSheet, Button, Card, Checkbox, Chip, Flap, Icon, ICON_NAMES, IconButton, Lamp, Loading, Nameplate, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
+import { Board, BottomSheet, Button, Card, Checkbox, Chip, Flap, Icon, ICON_NAMES, IconButton, Lamp, Loading, Nameplate, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
 import { hasMoreBelow } from "./ScrollFade.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -472,6 +472,13 @@ describe("railway panel parts", () => {
     expect(h.textContent).toBe("Bug gallery");
     expect(h.className).toBe("ui-plate ui-plate-lg");
     expect(h.id).toBe("t");
+  });
+
+  it("draws a board as the element asked for, with its own attributes", () => {
+    const el = render(<Board as="figure" aria-label="Evidence" className="p-3">x</Board>);
+    const b = q(el, "figure");
+    expect(b.className).toBe("ui-board p-3");
+    expect(b.getAttribute("aria-label")).toBe("Evidence");
   });
 
   it("writes a lamp's word beside its aspect", () => {

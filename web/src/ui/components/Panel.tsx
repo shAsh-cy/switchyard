@@ -22,6 +22,23 @@ export function Nameplate({ as: Tag = "span", size = "md", className, children, 
   );
 }
 
+export interface BoardProps extends HTMLAttributes<HTMLElement> {
+  readonly as?: "section" | "div" | "figure";
+  readonly children: ReactNode;
+}
+
+/**
+ * The yard's panel as a surface: a dark board, edged with unlit track,
+ * that carries indicators, lamps, and flaps. className is for layout only.
+ */
+export function Board({ as: Tag = "section", className, children, ...rest }: BoardProps) {
+  return (
+    <Tag className={`ui-board${className === undefined ? "" : ` ${className}`}`} {...rest}>
+      {children}
+    </Tag>
+  );
+}
+
 /**
  * The yard's signal aspects: clear completed, caution in progress or
  * uncertain, danger failed or a violation, reversed money put back, dark

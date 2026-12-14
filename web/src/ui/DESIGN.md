@@ -113,6 +113,7 @@ sheets.
 | `BottomSheet` | Modal `<dialog>`: from the bottom edge below 640 px, centred above. Escape, the close button, or the scrim close it. |
 | `ViolationMarker` | Diamond button on a track (the scrubber). |
 | `Kbd` | A key. |
+| `Board` | The yard's panel as a surface (`--yard-panel`, edged with unlit track) for indicators, lamps, and flaps: the evidence figures, the hunt's seed board, the How it works legend. |
 | `Nameplate` | A name on a plate, as on the yard's panel: the product's name, page titles (`as="h1" size="lg"`), card headings, worker rows (`size="sm"`). Capitals by CSS only. |
 | `Lamp` | A colour-light signal in its housing, then its word: `aspect` clear (completed, detected), caution (in progress, partly), danger (failed, violation, not detected), reversed (money put back), dark (not run). Never without a word nearby. |
 | `Flap` | A figure on a split-flap board, one flap per character; reads as plain text. For the evidence figures. |
