@@ -92,6 +92,19 @@ func DeployOn(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runti
 func DeployWithHook(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runtime.StoreFor,
 	hook runtime.RecoveryHook) *Deployment {
 	t.Helper()
+	return deploy(t, roles, sink, stores, core.DefaultConfig(), hook)
+}
+
+// DeployWith is DeployOn with the given protocol configuration.
+func DeployWith(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runtime.StoreFor, protocol core.Config) *Deployment {
+	t.Helper()
+	return deploy(t, roles, sink, stores, protocol, nil)
+}
+
+// deploy starts the sandbox with a protocol configuration and an optional recovery hook.
+func deploy(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores runtime.StoreFor, protocol core.Config,
+	hook runtime.RecoveryHook) *Deployment {
+	t.Helper()
 	clock := NewManualTime(Start)
 	auth, err := runtime.NewLinkAuth(LinkKey)
 	if err != nil {
@@ -103,7 +116,7 @@ func DeployWithHook(t testing.TB, roles runtime.Roles, sink runtime.Sink, stores
 		t.Fatal(err)
 	}
 	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth, Sink: sink, Recovery: hook}
-	cfg := runtime.Config{Protocol: core.DefaultConfig(), Banks: Banks}
+	cfg := runtime.Config{Protocol: protocol, Banks: Banks}
 	sb, err := runtime.NewSandbox(cfg, deps, roles, stores, runtime.SandboxLimits{Trails: sandboxLimit, Scenarios: sandboxLimit})
 	if err != nil {
 		t.Fatal(err)

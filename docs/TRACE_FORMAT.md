@@ -64,6 +64,7 @@ The number of records is `(len - 64) / 64`. A file whose length is not
 | Posting | bank | | request kind, txn | amount | from account, to account | | | |
 | Ignored | actor | sender | message | | | | message result | |
 | Ignored (stale deadline) | actor | actor | msg `None`, txn | | | | `TimerKind` | |
+| Prune | actor | | txn | | | switch, PSP: to = state held; bank: from = debit state, to = credit state (0 for a side it did not hold) | | |
 | Send | sender | receiver | message | amount | payer, payee (client messages: key, fingerprint) | reason, status | message result | |
 | Deliver | receiver | sender | same as Send | | | | | duplicate, delayed, reordered |
 | Drop | intended receiver | sender | same as Send | | | | | |
@@ -84,6 +85,15 @@ waits for a group when its node crashes gets a `Drop`. The events of a step
 (transitions, postings, sends) keep the step's `Deliver` or `Timer` event as
 their cause, but follow every `Deliver` and `Timer` of the group, because
 they are released only after the group's single commit.
+
+A `Prune` record says that the actor deleted its settled record of the
+transaction after the retention window
+(docs/adr/0021-prune-settled-records.md). It is staged in the pruning batch,
+like a transition, so it appears only if the deletion is durable. The
+`Timer` event that causes it has txn 0 and `TimerKind` `Prune`. Prune
+records appear only in runs whose profile prunes (the `retention` profile,
+and swarm profiles that lose no messages, have no partitions, and whose
+clocks do not jump); the profile digest covers that choice.
 
 ## State hash
 

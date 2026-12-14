@@ -39,13 +39,16 @@ func orDash(s string) string {
 
 // fixedCases add mutated runs and the profiles the corpus does not cover.
 // M09 is the mutation implemented in internal/sim; seed 2 of the swarm
-// profile violates I4 with it.
+// profile violates I4 with it. Seed 1 of the retention profile violates I6
+// with M18.
 var fixedCases = []parityCase{
 	{seed: 2, profile: "swarm", mutations: "M09"},
 	{seed: 1, profile: "crashy", mutations: "M09"},
 	{seed: 42, profile: "lossy", mutations: "M09"},
 	{seed: 3, profile: "timeouts"},
 	{seed: 5, profile: "partitions", mutations: "M01,M05"},
+	{seed: 1, profile: "retention"},
+	{seed: 1, profile: "retention", mutations: "M18"},
 }
 
 func parityCases(t *testing.T) []parityCase {

@@ -152,6 +152,18 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
     expect(main.texts).toHaveLength(0);
     expect(fixed.calls.get("fillRect")).toBe(1);
   });
+
+  it("draws nothing on an empty canvas, which has no layer to copy", () => {
+    const main = recording();
+    const fixed = recording();
+    const r = new CanvasYardRenderer(main.ctx, layerOf(fixed));
+    r.setPalette(PALETTE);
+    r.resize(890, 0, 1);
+    r.setScene(null);
+    r.render(1);
+    expect(main.calls.get("drawImage")).toBeUndefined();
+    expect(fixed.calls.size).toBe(0);
+  });
 });
 
 describe("aspect colours", () => {

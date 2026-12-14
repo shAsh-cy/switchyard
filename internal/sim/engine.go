@@ -163,6 +163,9 @@ func newEngine(cfg *Config) (*engine, error) {
 	if !cfg.protocolExplicit {
 		s.protocol = prof.Timeouts(cfg.Protocol)
 	}
+	if s.protocol.Retention == 0 {
+		s.protocol.Retention = prof.RetentionWindow(s.protocol)
+	}
 	s.result.ProfileDigest = prof.Digest()
 	s.result.ProfileSummary = prof.Summary()
 	if cfg.Mode == ModeRecord {
@@ -172,6 +175,9 @@ func newEngine(cfg *Config) (*engine, error) {
 	s.nextAudit = cfg.AuditEvery
 	s.storage = storageFaults{r: &s.rng.Storage, p: &s.prof}
 	s.wl = workload{env: s, r: &s.rng.Workload, banks: cfg.Banks, perBank: cfg.AccountsPerBank, limit: cfg.Payments}
+	if s.protocol.Retention > 0 {
+		s.wl.horizon = clientRetryAfter
+	}
 	s.genesis = s.wl.genesis()
 	s.views.Banks = make([]core.BankView, cfg.Banks)
 	s.stores = make([]core.Storage, s.nNodes)

@@ -30,9 +30,11 @@ const (
 	// The remainder are intra-bank transfers.
 )
 
-// request is one client call: a ClientPay and whether any reply arrived.
+// request is one client call: a ClientPay, when it was issued, and whether
+// any reply arrived.
 type request struct {
 	msg     core.Message
+	at      core.Time
 	sends   int
 	replied bool
 }
@@ -69,6 +71,11 @@ type workload struct {
 	lastKey core.IdemKey
 	active  bool
 	t       tenantState
+	// horizon, when nonzero, limits duplicate and keyReuse to requests
+	// issued within it. Nodes that prune forget a key once no message
+	// about it has arrived for the retention window, and a key is only
+	// honoured that long (docs/adr/0021-prune-settled-records.md).
+	horizon core.Duration
 }
 
 // genesis draws the opening balance of every customer account.
@@ -183,24 +190,52 @@ func (w *workload) intraBank() {
 	w.pay(payer.ID, payee, w.amount(normalAmountMax), 0)
 }
 
+// recent returns the index of the first request issued within the
+// horizon, or 0 when there is none.
+func (w *workload) recent() int {
+	if w.horizon == 0 {
+		return 0
+	}
+	since := w.env.now().Add(-w.horizon)
+	lo, hi := 0, len(w.reqs)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if w.reqs[mid].at < since {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+// earlier picks an earlier request issued within the horizon.
+func (w *workload) earlier() (core.Message, bool) {
+	lo := w.recent()
+	if lo == len(w.reqs) {
+		return core.Message{}, false
+	}
+	return w.reqs[lo+int(w.r.Below(uint64(len(w.reqs)-lo)))].msg, true
+}
+
 // duplicate repeats an earlier request: same key, same payload.
 func (w *workload) duplicate() {
-	if len(w.reqs) == 0 {
+	prev, ok := w.earlier()
+	if !ok {
 		w.normal()
 		return
 	}
-	prev := w.reqs[w.r.Below(uint64(len(w.reqs)))].msg
 	w.issue(&prev)
 }
 
 // keyReuse reuses an earlier key with a different amount, which the PSP must
 // reject.
 func (w *workload) keyReuse() {
-	if len(w.reqs) == 0 {
+	prev, ok := w.earlier()
+	if !ok {
 		w.normal()
 		return
 	}
-	prev := w.reqs[w.r.Below(uint64(len(w.reqs)))].msg
 	if prev.Amount < core.MaxPaymentAmount {
 		prev.Amount++
 	} else {
@@ -235,7 +270,7 @@ func (w *workload) issue(m *core.Message) {
 		return
 	}
 	m.ID = core.MsgID(len(w.reqs) + 1)
-	w.reqs = append(w.reqs, request{msg: *m})
+	w.reqs = append(w.reqs, request{msg: *m, at: w.env.now()})
 	w.send(len(w.reqs) - 1)
 }
 
@@ -267,6 +302,9 @@ func (w *workload) receive(m *core.Message) {
 	}
 	if i := int(m.ID) - 1; i >= 0 && i < len(w.reqs) {
 		w.reqs[i].replied = true
+	}
+	if w.horizon > 0 {
+		w.checkTenantReply(m)
 	}
 }
 

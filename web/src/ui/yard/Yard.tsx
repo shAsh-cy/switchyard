@@ -51,16 +51,9 @@ export function Yard({ stage, theme }: YardProps) {
   const name = view.txn === null ? "No payment selected" : `Yard of payment ${view.txn.toString()}`;
   return (
     <figure className="m-0" data-testid="yard">
-      <div ref={wrapRef} className="w-full overflow-hidden rounded-sm">
-        <canvas
-          ref={canvasRef}
-          // Assistive technology meets an image, described by the list under it; the canvas takes no input.
-          // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
-          role="img"
-          aria-label={name}
-          aria-describedby={DESCRIPTION_ID}
-          className="block"
-        />
+      {/* Assistive technology meets an image, described by the list under it; the canvas inside takes no input. */}
+      <div ref={wrapRef} role="img" aria-label={name} aria-describedby={DESCRIPTION_ID} className="w-full overflow-hidden rounded-sm">
+        <canvas ref={canvasRef} aria-hidden="true" className="block" />
       </div>
       {view.txn === null && <p className="text-sm text-muted">Select a payment to see it in the yard.</p>}
       <ul id={DESCRIPTION_ID} className="sr-only" data-testid="yard-description">

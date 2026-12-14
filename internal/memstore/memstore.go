@@ -67,3 +67,23 @@ func (s *Store) Journal(visit func(seq uint64, rec []byte) error) error {
 	}
 	return nil
 }
+
+// Prune rebuilds every key space's map from its live keys. A Go map keeps
+// the memory of deleted entries, so without this a store whose actor
+// prunes settled records would hold the memory of every record it ever
+// had. The rebuilt maps hold the same keys and values.
+func (s *Store) Prune() error {
+	for _, space := range ordered.Keys(s.kv) {
+		old := s.kv[space]
+		if len(old) == 0 {
+			delete(s.kv, space)
+			continue
+		}
+		m := make(map[uint64][]byte, len(old))
+		for _, id := range ordered.Keys(old) {
+			m[id] = old[id]
+		}
+		s.kv[space] = m
+	}
+	return nil
+}

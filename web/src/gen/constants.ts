@@ -23,9 +23,10 @@ export const MutationID = {
   M15: 15,
   M16: 16,
   M17: 17,
+  M18: 18,
 } as const;
 export type MutationID = (typeof MutationID)[keyof typeof MutationID];
-export const MutationCount = 17;
+export const MutationCount = 18;
 
 // ---- package core ----
 
@@ -77,6 +78,7 @@ export const EventKind = {
   EvTransition: 1,
   EvPosting: 2,
   EvIgnored: 3,
+  EvPrune: 4,
   EvSend: 10,
   EvDeliver: 11,
   EvDrop: 12,
@@ -245,6 +247,7 @@ export const TimerKind = {
   TimerCreditDeadline: 3,
   TimerClientDeadline: 4,
   TimerStatusPoll: 5,
+  TimerPrune: 6,
 } as const;
 export type TimerKind = (typeof TimerKind)[keyof typeof TimerKind];
 export const AcctFunding = 1;
@@ -270,6 +273,7 @@ export const eventKindNames: Readonly<Record<number, string>> = {
   1: "Transition",
   2: "Posting",
   3: "Ignored",
+  4: "Prune",
   10: "Send",
   11: "Deliver",
   12: "Drop",
@@ -395,6 +399,7 @@ export const timerNames: Readonly<Record<number, string>> = {
   3: "CreditDeadline",
   4: "ClientDeadline",
   5: "StatusPoll",
+  6: "Prune",
 };
 
 // ---- package trace ----
@@ -446,4 +451,5 @@ export const SimProfiles = [
   "crashy",
   "clocks",
   "timeouts",
+  "retention",
 ] as const;

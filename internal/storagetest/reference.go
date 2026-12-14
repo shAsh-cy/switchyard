@@ -19,8 +19,8 @@ const referenceSeed = 20261202
 var referenceIDs = []uint64{0, 1, 2, 3, 255, 256, 1 << 40, math.MaxInt64, 1 << 63, math.MaxUint64}
 
 // testMatchesReference applies the same generated batches to the backend
-// and to memstore, reopening the backend along the way, and requires Load
-// and Journal output to be identical. The state hash in docs/TRACE_FORMAT.md
+// and to memstore, pruning and reopening the backend along the way, and
+// requires Load and Journal output to be identical. The state hash in docs/TRACE_FORMAT.md
 // is computed from exactly this output.
 func testMatchesReference(t *testing.T, b Backend) {
 	const batches = 120
@@ -33,6 +33,9 @@ func testMatchesReference(t *testing.T, b Backend) {
 		fillRandom(rng, &batch)
 		update(t, s, &batch)
 		update(t, ref, &batch)
+		if i%17 == 16 {
+			prune(t, s)
+		}
 		if i%30 == 29 {
 			s = b.Reopen(t, s)
 		}

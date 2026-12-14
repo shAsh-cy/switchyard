@@ -75,7 +75,7 @@ func (f *traceFacts) add(e *core.Event) {
 		}
 	case core.EvCrash, core.EvRestart, core.EvPartition, core.EvClockJump:
 		f.faulty = true
-	case core.EvNone, core.EvIgnored, core.EvTimer, core.EvHeal, core.EvPhase, core.EvViolation, core.EvEnd:
+	case core.EvNone, core.EvIgnored, core.EvPrune, core.EvTimer, core.EvHeal, core.EvPhase, core.EvViolation, core.EvEnd:
 	}
 }
 

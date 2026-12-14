@@ -45,7 +45,7 @@ func recordRun(t *testing.T, seed uint64, profile string) runDigest {
 }
 
 func TestDeterminismSameSeed(t *testing.T) {
-	for _, profile := range []string{ProfileSwarm, ProfileLossy, ProfileCrashy, ProfileClocks, ProfilePartitions} {
+	for _, profile := range []string{ProfileSwarm, ProfileLossy, ProfileCrashy, ProfileClocks, ProfilePartitions, ProfileRetention} {
 		for seed := uint64(1); seed <= 4; seed++ {
 			a := recordRun(t, seed, profile)
 			b := recordRun(t, seed, profile)

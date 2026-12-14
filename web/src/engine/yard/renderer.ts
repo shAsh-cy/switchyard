@@ -99,7 +99,8 @@ export class CanvasYardRenderer implements YardRenderer {
 
   render(seq: number): void {
     const p = this.palette;
-    if (p === null || this.width === 0) return;
+    // An empty canvas (no payment selected) has nothing to draw, and drawImage refuses an empty layer.
+    if (p === null || this.width === 0 || this.height === 0) return;
     const ctx = this.ctx;
     if (!this.fixedValid) {
       this.drawFixed(this.layer.ctx, p);

@@ -200,7 +200,7 @@ func (h *harness) audit() { h.m.Audit(h.views()) }
 func (h *harness) runAuditor(a auditor) *core.Violation {
 	var s snapshot
 	var r reporter
-	s.load(h.views())
+	s.load(h.views(), &h.m.facts)
 	a.audit(&s, &h.m.facts, &r)
 	return r.first
 }
@@ -209,7 +209,7 @@ func (h *harness) runAuditor(a auditor) *core.Violation {
 func (h *harness) runFinal(q quiescenceChecker) *core.Violation {
 	var s snapshot
 	var r reporter
-	s.load(h.views())
+	s.load(h.views(), &h.m.facts)
 	q.final(&s, &h.m.facts, &r)
 	return r.first
 }

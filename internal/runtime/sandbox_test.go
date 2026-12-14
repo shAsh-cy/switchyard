@@ -2,7 +2,9 @@ package runtime_test
 
 import (
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/ledger"
@@ -92,6 +94,60 @@ func runRealPaths(t *testing.T, stores runtime.StoreFor) {
 	d.OpenAccount(t, bob, opening, tenant)
 	for i, c := range paths {
 		t.Run(c.name, func(t *testing.T) { runPath(t, d, core.IdemKey(i+1), c) })
+	}
+	for i := range runtimetest.Banks {
+		s, err := stores(core.BankNode(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := ledger.VerifyJournal(s); err != nil {
+			t.Fatalf("bank %d: %v", i, err)
+		}
+	}
+}
+
+// pruneSink counts the Prune events the runtime releases.
+type pruneSink struct {
+	mu     sync.Mutex
+	prunes map[core.NodeID]int
+}
+
+func (s *pruneSink) Record(o *runtime.Observation) {
+	if o.Event.Kind != core.EvPrune {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.prunes[o.Event.Node]++
+}
+
+func (s *pruneSink) count(n core.NodeID) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.prunes[n]
+}
+
+// TestSandboxPrunesAfterTheRetentionWindow settles payments on the real
+// actors with a retention window and checks that the PSP, the switch, and
+// both banks prune their records once the window passes on the runtime's
+// clock, and that the banks' journals still verify.
+func TestSandboxPrunesAfterTheRetentionWindow(t *testing.T) {
+	sink := &pruneSink{prunes: map[core.NodeID]int{}}
+	protocol := core.DefaultConfig()
+	protocol.Retention = core.Duration(time.Minute)
+	stores := runtimetest.MemStores()
+	d := runtimetest.DeployWith(t, runtimetest.RealRoles(), sink, stores, protocol)
+	d.OpenAccount(t, alice, opening, tenant)
+	d.OpenAccount(t, bob, opening, tenant)
+	for i, c := range paths[:3] {
+		runPath(t, d, core.IdemKey(i+1), c)
+	}
+	d.Drive(t, func() bool {
+		return sink.count(core.NodePSP) == 3 && sink.count(core.NodeSwitch) == 3 &&
+			sink.count(core.BankNode(0)) == 3 && sink.count(core.BankNode(1)) == 2
+	})
+	if elapsed := d.Clock.Now().Sub(runtimetest.Start); elapsed < time.Minute {
+		t.Fatalf("pruned %v after the start, before the window", elapsed)
 	}
 	for i := range runtimetest.Banks {
 		s, err := stores(core.BankNode(i))

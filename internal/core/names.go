@@ -62,7 +62,7 @@ var statusNames = nameTable{
 }
 
 var eventKindNames = nameTable{
-	EvNone: "None", EvTransition: "Transition", EvPosting: "Posting", EvIgnored: "Ignored",
+	EvNone: "None", EvTransition: "Transition", EvPosting: "Posting", EvIgnored: "Ignored", EvPrune: "Prune",
 	EvSend: "Send", EvDeliver: "Deliver", EvDrop: "Drop", EvTimer: "Timer",
 	EvCrash: "Crash", EvRestart: "Restart", EvPartition: "Partition", EvHeal: "Heal",
 	EvClockJump: "ClockJump", EvPhase: "Phase", EvViolation: "Violation", EvEnd: "End",
@@ -79,7 +79,7 @@ var invariantNames = nameTable{
 var timerNames = nameTable{
 	TimerNone: "None", TimerRetry: "Retry", TimerReserveDeadline: "ReserveDeadline",
 	TimerCreditDeadline: "CreditDeadline", TimerClientDeadline: "ClientDeadline",
-	TimerStatusPoll: "StatusPoll",
+	TimerStatusPoll: "StatusPoll", TimerPrune: "Prune",
 }
 
 var phaseNames = nameTable{

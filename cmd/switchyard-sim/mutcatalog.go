@@ -172,6 +172,18 @@ var catalogue = [mutation.Count + 1]mutationInfo{
 			"seeds; --group on forces it). It needs a storage crash inside a group's commit, after " +
 			"which another node acts on a message whose cause was lost.",
 	},
+	mutation.M18: {
+		title: "Settled records pruned too early",
+		description: "Every actor prunes a settled record a tenth of the retention window after the last " +
+			"message about it, before the retries, polls, client retries, and late copies the window " +
+			"is sized for have stopped arriving.",
+		expected: []string{"I6", "I5", "I2"},
+		notes: "Only runs whose profile prunes can show it: the retention profile, and swarm seeds that " +
+			"lose no messages, have no partitions, and whose clocks do not jump. A client retry or " +
+			"duplicate that reaches the PSP after it forgot the key starts a second payment, which I6 " +
+			"reports; a late request that reaches the switch or a bank re-creates the record, which I5 " +
+			"or I2 reports.",
+	},
 }
 
 // writeChanges documents the workload and fault-profile changes made to

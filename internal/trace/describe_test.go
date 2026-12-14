@@ -28,7 +28,8 @@ func TestDescribeEveryKind(t *testing.T) {
 		"#16 0.011000s switch Heal to bank2",
 		"#17 0.012000s switch Transition txn 7 REVERSAL_PENDING -> DEBIT_RESERVED",
 		"#18 0.012000s switch Violation I5 stable outcomes, txn 7, amount 500.00 INR",
-		"#19 0.013000s client End state hash 0x8badf00d12345678",
+		"#19 0.013000s bank1 Prune txn 7, held DEBIT_COMMITTED",
+		"#20 0.014000s client End state hash 0x8badf00d12345678",
 	}
 	events := allKindsEvents()
 	for i := range events {

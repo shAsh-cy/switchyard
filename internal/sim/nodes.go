@@ -317,6 +317,19 @@ func (p *pluggedStore) Load(visit func(k core.Key, v []byte) error) error {
 	return p.inner.Load(visit)
 }
 
+// Prune implements core.Storage. The simulator injects no fault into it.
+func (p *pluggedStore) Prune() error {
+	if p.state.dead {
+		return core.ErrCrashed
+	}
+	if err := p.inner.Prune(); err != nil {
+		p.err = err
+		p.state.dead = true
+		return core.ErrCrashed
+	}
+	return nil
+}
+
 // Journal implements core.Storage.
 func (p *pluggedStore) Journal(visit func(seq uint64, rec []byte) error) error {
 	return p.inner.Journal(visit)

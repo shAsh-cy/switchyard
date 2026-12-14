@@ -203,12 +203,64 @@ func (s *walStore) encode(b *core.Batch) {
 	s.log = binary.LittleEndian.AppendUint64(s.log, 0) // header, sealed below
 	for i := range b.Len() {
 		op := b.Op(i)
-		s.log = append(s.log, byte(op.Kind), byte(op.Key.Space))
-		s.log = binary.LittleEndian.AppendUint64(s.log, op.Key.ID)
-		s.log = binary.LittleEndian.AppendUint32(s.log, uint32(len(op.Value)))
-		s.log = append(s.log, op.Value...)
+		s.log = appendOp(s.log, op.Kind, op.Key, op.Value)
 	}
 	s.seal(start, len(s.log)-start-walHeaderSize)
+}
+
+// appendOp appends the encoding of one operation to dst.
+func appendOp(dst []byte, kind core.OpKind, k core.Key, v []byte) []byte {
+	dst = append(dst, byte(kind), byte(k.Space))
+	dst = binary.LittleEndian.AppendUint64(dst, k.ID)
+	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(v)))
+	return append(dst, v...)
+}
+
+// Prune implements core.Storage. It compacts the log into a single record
+// that puts every live key and appends every journal record in order, so
+// that deleted and overwritten values no longer take space and the next
+// recovery replays only the live state. Late writes still on their way
+// are held outside the log and are not affected. Prune is atomic: the
+// simulator injects no fault into it, as a real log would write the
+// compacted file beside the old one and switch to it in one rename.
+func (s *walStore) Prune() error {
+	if s.dead {
+		return core.ErrCrashed
+	}
+	s.compact()
+	old := s.log
+	s.log = make([]byte, 0, s.liveSize())
+	if len(s.keys) > 0 || len(s.journal) > 0 {
+		s.log = binary.LittleEndian.AppendUint64(s.log, 0)
+		for _, k := range s.keys {
+			e := s.index[k]
+			s.log = appendOp(s.log, core.OpPut, k, old[e.off:e.off+e.n])
+		}
+		for _, j := range s.journal {
+			s.log = appendOp(s.log, core.OpAppend, core.Key{}, old[j.off:j.off+j.n])
+		}
+		s.seal(0, len(s.log)-walHeaderSize)
+	}
+	clear(s.index)
+	s.keys = s.keys[:0]
+	s.sorted = true
+	s.journal = s.journal[:0]
+	if len(s.log) == 0 {
+		return nil
+	}
+	return s.apply(0)
+}
+
+// liveSize returns the size of the compacted log.
+func (s *walStore) liveSize() int {
+	n := walHeaderSize
+	for _, k := range s.keys {
+		n += walOpHeader + s.index[k].n
+	}
+	for _, j := range s.journal {
+		n += walOpHeader + j.n
+	}
+	return n
 }
 
 // seal writes the header of the record at start with an n-byte payload.

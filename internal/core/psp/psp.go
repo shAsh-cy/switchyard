@@ -25,6 +25,14 @@
 //	offset 40  uint64  payee account
 //	offset 48  uint64  tenant
 //	offset 56  uint64  MsgID of the client's original ClientPay
+//
+// # Retention
+//
+// With a retention window (core.Config.Retention), the PSP deletes a
+// terminal record once no message about it has arrived for the window
+// (docs/adr/0021). The idempotency key is then forgotten: a ClientPay with
+// it starts a new payment, so the window is also the shortest time for
+// which a key is honoured.
 package psp
 
 import (
@@ -72,12 +80,14 @@ type PSP struct {
 	byKey   map[core.IdemKey]*request
 	byTxn   map[core.TxnID]*request
 	backoff core.Backoff
+	ret     core.Retention[core.IdemKey]
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
-	batch core.Batch
-	buf   []byte
-	out   core.Message
-	ev    core.Event
+	batch  core.Batch
+	buf    []byte
+	out    core.Message
+	ev     core.Event
+	pruned []core.IdemKey
 }
 
 // New constructs a PSP for env. Call Recover before use.
@@ -100,12 +110,14 @@ func Factory(env core.Env) (core.Actor, error) { return New(env) }
 func (p *PSP) Recover() error {
 	p.byKey = make(map[core.IdemKey]*request)
 	p.byTxn = make(map[core.TxnID]*request)
+	p.ret = core.NewRetention[core.IdemKey](p.env.Config.Retention, p.env.Mut)
 	if err := p.env.Store.Load(p.restore); err != nil {
 		return fmt.Errorf("psp: recover: %w", err)
 	}
 	for _, k := range ordered.Keys(p.byKey) {
 		r := p.byKey[k]
 		if r.state.Terminal() {
+			p.ret.Settle(k, p.env.Clock)
 			continue
 		}
 		p.sendPay(r)
@@ -162,6 +174,9 @@ func (p *PSP) Handle(m *core.Message) error {
 
 // Fire implements core.Actor.
 func (p *PSP) Fire(t core.Timer) error {
+	if t.Kind == core.TimerPrune {
+		return p.prune()
+	}
 	r := p.byTxn[t.Txn]
 	if r == nil {
 		return nil
@@ -175,7 +190,7 @@ func (p *PSP) Fire(t core.Timer) error {
 		}
 		p.ev = core.IgnoredTimer(p.env.Node, t)
 		p.env.Observer.Observe(&p.ev)
-	case core.TimerNone, core.TimerRetry, core.TimerReserveDeadline, core.TimerCreditDeadline:
+	case core.TimerNone, core.TimerRetry, core.TimerReserveDeadline, core.TimerCreditDeadline, core.TimerPrune:
 	}
 	return nil
 }
@@ -191,6 +206,7 @@ func (p *PSP) Requests(visit func(core.IdemKey, core.Fingerprint, core.TxnID, co
 // clientPay handles a ClientPay. Mutation M07 skips the fingerprint
 // comparison here.
 func (p *PSP) clientPay(m *core.Message) error {
+	p.ret.Touch(m.Key, p.env.Clock)
 	r := p.byKey[m.Key]
 	if r == nil {
 		return p.submit(m)
@@ -236,6 +252,9 @@ func (p *PSP) submit(m *core.Message) error {
 // terminal is ignored.
 func (p *PSP) statusReply(m *core.Message) error {
 	r := p.byTxn[m.Txn]
+	if r != nil {
+		p.ret.Touch(r.key, p.env.Clock)
+	}
 	if r == nil || r.state.Terminal() || !answers(m) {
 		p.ignore(m)
 		return nil
@@ -278,6 +297,7 @@ func answers(m *core.Message) bool {
 // clientStatus answers a ClientStatus with the current status of the key,
 // UNKNOWN if the key was never used.
 func (p *PSP) clientStatus(m *core.Message) {
+	p.ret.Touch(m.Key, p.env.Clock)
 	r := p.byKey[m.Key]
 	if r == nil {
 		p.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusUnknown, core.ReasonNone)
@@ -299,10 +319,36 @@ func (p *PSP) move(r *request, next core.PSPState) error {
 		return fmt.Errorf("psp: txn %d to %s: %w", r.txn, next, err)
 	}
 	r.state = next
+	if next.Terminal() {
+		p.ret.Settle(r.key, p.env.Clock)
+	}
 	if next != core.PSPSubmitted {
 		p.replyClient(r.clientID, r.key, r.fp, r.txn, status(next), core.ReasonNone)
 	}
 	return nil
+}
+
+// prune deletes every terminal record whose retention window has passed,
+// in one commit, and then prunes the store.
+func (p *PSP) prune() error {
+	var err error
+	p.pruned, err = p.ret.Sweep(&p.env, &p.batch, p.pruned, p.stagePrune, p.forget)
+	if err != nil {
+		return fmt.Errorf("psp: prune: %w", err)
+	}
+	return nil
+}
+
+func (p *PSP) stagePrune(k core.IdemKey, b *core.Batch) {
+	r := p.byKey[k]
+	b.Delete(core.Key{Space: core.SpaceIdem, ID: uint64(k)})
+	p.ev = core.Event{Kind: core.EvPrune, Node: p.env.Node, Txn: r.txn, StateTo: r.state.Code()}
+	b.Emit(&p.ev)
+}
+
+func (p *PSP) forget(k core.IdemKey) {
+	delete(p.byTxn, p.byKey[k].txn)
+	delete(p.byKey, k)
 }
 
 // poll handles the retry or poll timer: Pay until acknowledged, then Status.

@@ -143,6 +143,12 @@ func (b *Batch) add(kind OpKind, k Key, v []byte) {
 //     (docs/adr/0015-fence-writes-across-recovery.md).
 //   - Load visits every live key in ascending (Space, ID) order.
 //   - Journal visits every appended record in append order, numbered from 1.
+//   - Prune changes nothing that Load or Journal visit. It gives back what
+//     the store still holds for keys that were deleted or overwritten, so
+//     that the store's size and the cost of the next Load depend only on
+//     the live keys and the journal. Journal records are never pruned.
+//     Actors call it after a batch that pruned settled records
+//     (docs/adr/0021-prune-settled-records.md).
 //
 // Events staged with Batch.Emit must reach the actor's Observer if and only
 // if the batch became durable. A store that knows the outcome of a crashed
@@ -152,6 +158,7 @@ type Storage interface {
 	Update(b *Batch) error
 	Load(visit func(k Key, v []byte) error) error
 	Journal(visit func(seq uint64, rec []byte) error) error
+	Prune() error
 }
 
 // Publishing wraps s so that every batch's staged events are published to o

@@ -4,7 +4,7 @@ package core
 // and are exported to TypeScript by tools/gents; do not renumber.
 type EventKind uint8
 
-// Event kinds. Core emits Transition, Posting, and Ignored. The environment
+// Event kinds. Core emits Transition, Posting, Ignored, and Prune. The environment
 // (simulator or runtime) emits the rest.
 const (
 	EvNone EventKind = 0
@@ -13,6 +13,7 @@ const (
 	EvTransition EventKind = 1 // Node changed Txn from StateFrom to StateTo
 	EvPosting    EventKind = 2 // Node posted Amount from Account to Account2 for Txn; Msg is the step's request kind
 	EvIgnored    EventKind = 3 // Node ignored a stale, fenced, or unauthenticated message (Msg and MsgID identify it) or a stale deadline (see IgnoredTimer)
+	EvPrune      EventKind = 4 // Node pruned its settled record of Txn, which held StateTo (a bank: debit state in StateFrom, credit state in StateTo)
 
 	// Emitted by the environment.
 	EvSend      EventKind = 10 // Node sent message MsgID of kind Msg to Peer

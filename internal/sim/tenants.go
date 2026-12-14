@@ -204,3 +204,13 @@ func (w *workload) auditTenants(psp core.PSPView) {
 		}
 	})
 }
+
+// checkTenantReply checks one reply for I10 as it arrives. A run whose
+// nodes prune needs it: the PSP may forget a payment issued across tenants
+// before the final audit reads its records.
+func (w *workload) checkTenantReply(m *core.Message) {
+	if w.t.cross[m.Key] && m.Status == core.StatusCompleted {
+		w.env.clientViolationTxn(m.Txn, fmt.Sprintf(
+			"Txn %d (key %d) names a tenant that does not own its payer or payee, but it completed", m.Txn, m.Key))
+	}
+}
