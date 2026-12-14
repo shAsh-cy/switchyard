@@ -79,8 +79,9 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 	// One steady clock for the actors and the API, so a payment's created_at and its transitions share a base that a
 	// step of the system's wall clock does not move.
 	clock := runtime.NewSteadyTime()
+	// Each actor that recovers first brings the read model up to date with its storage (ADR 0021).
 	deps := runtime.Deps{Time: clock, Rand: runtime.CryptoRand{}, IDs: ids, Auth: auth,
-		Sink: a.projector, Log: a.log}
+		Sink: a.projector, Log: a.log, Recovery: api.NewReconciler(repo, a.projector, clock.Now, statementTimeout)}
 	var stages api.StageSource
 	if cfg.StageTiming {
 		deps.Timings = runtime.NewTimings(trailLimit)

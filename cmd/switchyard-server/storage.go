@@ -79,7 +79,7 @@ type repository interface {
 	api.KeyRepo
 	api.AccountRepo
 	api.PaymentRepo
-	api.ReadModel
+	api.RepairModel
 	api.Pinger
 	runtime.EpochSource
 }
