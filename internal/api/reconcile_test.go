@@ -176,7 +176,7 @@ func TestReconcilerRepairsUnsettledPayments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := repo.AppendTransition(ctx, idle, runtime.Transition{State: core.SwitchInitiated}); err != nil {
+	if err := repo.Apply(ctx, []api.Change{api.TransitionChange(idle, runtime.Transition{State: core.SwitchInitiated})}); err != nil {
 		t.Fatal(err)
 	}
 	view := switchView{states: map[core.TxnID]core.SwitchState{

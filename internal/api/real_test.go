@@ -110,7 +110,7 @@ func TestRestoreScenarios(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := repo.SetOutcome(ctx, settled, core.StatusCompleted); err != nil {
+	if err := repo.Apply(ctx, []api.Change{api.OutcomeChange(settled, core.StatusCompleted)}); err != nil {
 		t.Fatal(err)
 	}
 	sc := runtime.NewScenarios(scenarioCapacity)

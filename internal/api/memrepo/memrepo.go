@@ -222,21 +222,6 @@ func (r *Repo) applyDelta(acct core.AccountID, d api.Delta) {
 		Amount: d.Available, BalanceAfter: l.bal.Available, At: d.At})
 }
 
-// ApplyDelta applies one delta, as Apply would.
-func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
-	return r.Apply(ctx, []api.Change{api.DeltaChange(acct, d)})
-}
-
-// AppendTransition appends one transition, as Apply would.
-func (r *Repo) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
-	return r.Apply(ctx, []api.Change{api.TransitionChange(txn, t)})
-}
-
-// SetOutcome sets one outcome, as Apply would.
-func (r *Repo) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, st)})
-}
-
 // PayerOf implements api.ReadModel.
 func (r *Repo) PayerOf(_ context.Context, txn core.TxnID) (core.AccountID, error) {
 	r.mu.Lock()

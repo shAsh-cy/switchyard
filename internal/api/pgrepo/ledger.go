@@ -10,7 +10,6 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/core"
-	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
 // Balance implements api.AccountRepo.
@@ -111,21 +110,6 @@ func queueChange(b *pgx.Batch, c *api.Change) error {
 		return fmt.Errorf("pgrepo: unknown change kind %d", c.Kind)
 	}
 	return nil
-}
-
-// ApplyDelta applies one delta, as Apply would.
-func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
-	return r.Apply(ctx, []api.Change{api.DeltaChange(acct, d)})
-}
-
-// AppendTransition appends one transition, as Apply would.
-func (r *Repo) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
-	return r.Apply(ctx, []api.Change{api.TransitionChange(txn, t)})
-}
-
-// SetOutcome sets one outcome, as Apply would.
-func (r *Repo) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, st)})
 }
 
 // PayerOf implements api.ReadModel.

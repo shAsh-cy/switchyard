@@ -180,12 +180,12 @@ func exerciseRepo(t *testing.T, r *Repo) {
 		func() error { _, err := r.Balance(ctx, acct); return err },
 		func() error { _, err := r.Entries(ctx, acct, 4, 20); return err },
 		func() error {
-			return r.ApplyDelta(ctx, fresh, api.Delta{Txn: txn, Step: api.StepReserve, Available: -1, Held: 1, At: now})
+			return r.Apply(ctx, []api.Change{api.DeltaChange(fresh, api.Delta{Txn: txn, Step: api.StepReserve, Available: -1, Held: 1, At: now})})
 		},
 		func() error {
-			return r.AppendTransition(ctx, txn, runtime.Transition{State: core.SwitchDebitReserved, At: now, Cause: "probe"})
+			return r.Apply(ctx, []api.Change{api.TransitionChange(txn, runtime.Transition{State: core.SwitchDebitReserved, At: now, Cause: "probe"})})
 		},
-		func() error { return r.SetOutcome(ctx, txn, core.StatusCompleted) },
+		func() error { return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, core.StatusCompleted)}) },
 		func() error { _, err := r.PayerOf(ctx, txn); return err },
 	}
 	for i, step := range steps {
