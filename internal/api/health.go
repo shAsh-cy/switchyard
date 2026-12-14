@@ -64,8 +64,9 @@ func (s *Server) ping(ctx context.Context) error {
 }
 
 // Cleanup deletes every expired sandbox with its key, accounts, payments,
-// and idempotency records, and returns how many it deleted. The banks keep
-// the expired accounts' ledgers; nothing can reach them without a key.
+// and their read-model rows, and returns how many it deleted. The API
+// keeps no idempotency records (ADR 0019). The banks keep the expired
+// accounts' ledgers; nothing can reach them without a key.
 func (s *Server) Cleanup(ctx context.Context) (int, error) {
 	ctx, cancel := s.storeCtx(ctx)
 	defer cancel()

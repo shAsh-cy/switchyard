@@ -26,7 +26,7 @@ const (
 	envRetention   = "SWITCHYARD_RETENTION"
 	defaultAddr    = ":8080"
 	// minRetention bounds SWITCHYARD_RETENTION from below: the window must
-	// outlast every retry, poll, and restart (docs/adr/0021).
+	// outlast every retry, poll, and restart (docs/adr/0023).
 	minRetention = time.Hour
 	// maxProxyHops bounds SWITCHYARD_TRUSTED_PROXY_HOPS; no deployment
 	// puts more reverse proxies in front of the server.
