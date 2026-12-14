@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
@@ -22,7 +23,11 @@ const (
 	envWebOrigin   = "SWITCHYARD_WEB_ORIGIN"
 	envProxyHops   = "SWITCHYARD_TRUSTED_PROXY_HOPS"
 	envStageTiming = "SWITCHYARD_STAGE_TIMING"
+	envRetention   = "SWITCHYARD_RETENTION"
 	defaultAddr    = ":8080"
+	// minRetention bounds SWITCHYARD_RETENTION from below: the window must
+	// outlast every retry, poll, and restart (docs/adr/0021).
+	minRetention = time.Hour
 	// maxProxyHops bounds SWITCHYARD_TRUSTED_PROXY_HOPS; no deployment
 	// puts more reverse proxies in front of the server.
 	maxProxyHops = 4
@@ -62,6 +67,10 @@ type config struct {
 	// header that breaks the request down by stage (switchyard-load sets
 	// it). Off unless SWITCHYARD_STAGE_TIMING is 1.
 	StageTiming bool
+	// Retention is core.Config.Retention: how long a settled payment's
+	// records are kept after the last message about it. Zero, the default,
+	// keeps them for ever.
+	Retention time.Duration
 	// Dev reports that the -dev flag was given, so missing secrets were
 	// generated for this process.
 	Dev bool
@@ -83,6 +92,9 @@ func loadConfig(getenv func(string) string, mode secretMode) (config, error) {
 	}
 	var err error
 	if c.ProxyHops, err = proxyHops(getenv(envProxyHops)); err != nil {
+		return c, err
+	}
+	if c.Retention, err = retention(getenv(envRetention)); err != nil {
 		return c, err
 	}
 	if c.Pepper, err = secret(getenv, envPepper, api.MinPepperSize, mode); err != nil {
@@ -107,6 +119,20 @@ func proxyHops(v string) (int, error) {
 		return 0, fmt.Errorf("%s: must be an integer from 0 to %d", envProxyHops, maxProxyHops)
 	}
 	return n, nil
+}
+
+// retention parses SWITCHYARD_RETENTION: empty or 0 turns pruning off;
+// otherwise a Go duration of at least minRetention.
+func retention(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	if v == "" || v == "0" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < minRetention {
+		return 0, fmt.Errorf("%s: must be 0 or a duration of at least %s", envRetention, minRetention)
+	}
+	return d, nil
 }
 
 func secret(getenv func(string) string, name string, minSize int, mode secretMode) ([]byte, error) {

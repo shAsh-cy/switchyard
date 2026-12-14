@@ -87,7 +87,9 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 		deps.Timings = runtime.NewTimings(trailLimit)
 		stages = deps.Timings
 	}
-	rcfg := runtime.Config{Protocol: core.DefaultConfig(), Banks: sandboxBanks}
+	protocol := core.DefaultConfig()
+	protocol.Retention = core.Duration(cfg.Retention)
+	rcfg := runtime.Config{Protocol: protocol, Banks: sandboxBanks}
 	a.sandbox, err = runtime.NewSandbox(rcfg, deps, roles, stores.storeFor,
 		runtime.SandboxLimits{Trails: trailLimit, Scenarios: scenarioLimit})
 	if err != nil {
