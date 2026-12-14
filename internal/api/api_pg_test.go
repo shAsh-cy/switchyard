@@ -73,3 +73,8 @@ func TestScenarioPayeesOnPostgreSQL(t *testing.T) {
 	stores := runtimetest.PGStores(t)
 	checkScenarioPayees(t, newEnvStores(t, api.Config{}, pgrepotest.Open(t), runtimetest.RealRoles(), stores))
 }
+
+// TestLostOutcomeRepairedOnPostgreSQL is TestLostOutcomeRepaired on pgrepo.
+func TestLostOutcomeRepairedOnPostgreSQL(t *testing.T) {
+	checkLostOutcomeRepaired(t, pgrepotest.Open(t))
+}

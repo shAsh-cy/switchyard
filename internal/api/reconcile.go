@@ -28,9 +28,11 @@ import (
 //     trail may still grow (RepairModel.UnsettledPayments), appended as a
 //     transition with cause "recover" when it is not already the
 //     payment's last one, with the outcome once the state has decided it
-//     (core.SwitchState.Status is terminal, as at CREDIT_POSTED). The
-//     outcome is the one the Projector recorded, if it recorded one: a
-//     decided status never changes (I5).
+//     (core.SwitchState.Status is terminal, as at CREDIT_POSTED); and the
+//     outcome alone when the last transition is already the switch's
+//     state but the outcome it decides is missing. The outcome is the one
+//     the Projector recorded, if it recorded one: a decided status never
+//     changes (I5).
 //
 // It first waits for the Projector to apply everything observed before
 // the recovery, so that replayed postings follow the observed ones of the
@@ -175,12 +177,12 @@ func (r *Reconciler) repairOutcomes(ctx context.Context, view core.SwitchView) e
 	at, cause := r.now(), runtime.Cause{Kind: runtime.CauseRecover}.String()
 	var changes []Change
 	view.Txns(func(txn core.TxnID, st core.SwitchState) {
-		last, ok := unsettled[txn]
-		if !ok || st == last || st == core.SwitchNone {
-			return
-		}
-		changes = append(changes, TransitionChange(txn, runtime.Transition{State: st, At: at, Cause: cause}))
-		if st.Status().Terminal() {
+		u, ok := unsettled[txn]
+		switch {
+		case !ok || st == core.SwitchNone:
+		case st != u.Last:
+			changes = appendSwitchState(changes, txn, runtime.Transition{State: st, At: at, Cause: cause})
+		case st.Status().Terminal() && !u.HasOutcome:
 			changes = append(changes, OutcomeChange(txn, st.Status()))
 		}
 	})

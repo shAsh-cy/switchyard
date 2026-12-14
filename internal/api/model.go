@@ -208,11 +208,20 @@ type RepairModel interface {
 	// that has not expired.
 	KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error)
 	// UnsettledPayments maps every stored payment whose trail may still
-	// grow to the state of its last transition, core.SwitchNone if it has
-	// none: a payment without an outcome, and one whose outcome is decided
-	// but whose last transition is not a terminal state (a completed
-	// payment at CREDIT_POSTED).
-	UnsettledPayments(ctx context.Context) (map[core.TxnID]core.SwitchState, error)
+	// grow to what the read model holds of it: a payment without an
+	// outcome, and one whose outcome is decided but whose last transition
+	// is not a terminal state (a completed payment at CREDIT_POSTED).
+	UnsettledPayments(ctx context.Context) (map[core.TxnID]Unsettled, error)
+}
+
+// Unsettled is what the read model holds of a payment whose trail may
+// still grow.
+type Unsettled struct {
+	// Last is the state of its last transition, core.SwitchNone if it has
+	// none.
+	Last core.SwitchState
+	// HasOutcome reports that the read model holds its outcome.
+	HasOutcome bool
 }
 
 // Pinger checks that the database is reachable.

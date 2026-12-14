@@ -269,19 +269,19 @@ func (r *Repo) KnownAccounts(_ context.Context, ids []core.AccountID) ([]core.Ac
 }
 
 // UnsettledPayments implements api.RepairModel.
-func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]core.SwitchState, error) {
+func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]api.Unsettled, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := map[core.TxnID]core.SwitchState{}
+	out := map[core.TxnID]api.Unsettled{}
 	for id := range r.payments {
-		last := core.SwitchNone
+		u := api.Unsettled{Last: core.SwitchNone}
 		if trail := r.transitions[id]; len(trail) > 0 {
-			last = trail[len(trail)-1].State
+			u.Last = trail[len(trail)-1].State
 		}
-		if _, done := r.outcomes[id]; done && last.Terminal() {
+		if _, u.HasOutcome = r.outcomes[id]; u.HasOutcome && u.Last.Terminal() {
 			continue
 		}
-		out[id] = last
+		out[id] = u
 	}
 	return out, nil
 }
