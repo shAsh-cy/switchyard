@@ -74,7 +74,7 @@ type workload struct {
 	// horizon, when nonzero, limits duplicate and keyReuse to requests
 	// issued within it. Nodes that prune forget a key once no message
 	// about it has arrived for the retention window, and a key is only
-	// honoured that long (docs/adr/0021-prune-settled-records.md).
+	// honoured that long (docs/adr/0023-prune-settled-records.md).
 	horizon core.Duration
 }
 

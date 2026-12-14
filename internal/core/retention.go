@@ -3,7 +3,7 @@ package core
 import "github.com/shAsh-cy/switchyard/internal/core/mutation"
 
 // Retention decides when an actor may prune a settled record
-// (docs/adr/0021-prune-settled-records.md). A record is settled once its
+// (docs/adr/0023-prune-settled-records.md). A record is settled once its
 // state can no longer change; the actor reports it with Settle and every
 // message about it with Touch. A settled record is due for pruning once no
 // message about it has arrived for the window, measured on the actor's own

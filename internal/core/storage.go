@@ -148,7 +148,7 @@ func (b *Batch) add(kind OpKind, k Key, v []byte) {
 //     that the store's size and the cost of the next Load depend only on
 //     the live keys and the journal. Journal records are never pruned.
 //     Actors call it after a batch that pruned settled records
-//     (docs/adr/0021-prune-settled-records.md).
+//     (docs/adr/0023-prune-settled-records.md).
 //
 // Events staged with Batch.Emit must reach the actor's Observer if and only
 // if the batch became durable. A store that knows the outcome of a crashed

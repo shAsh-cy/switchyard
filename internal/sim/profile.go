@@ -72,7 +72,7 @@ type Profile struct {
 	GroupWindow core.Duration
 	// Prune, when set, gives every protocol node a retention window
 	// (core.Config.Retention), so that the nodes prune settled records
-	// during the run (docs/adr/0021-prune-settled-records.md). The window
+	// during the run (docs/adr/0023-prune-settled-records.md). The window
 	// is derived from the profile and the protocol timeouts; see
 	// RetentionWindow. A profile prunes only when no fault can make a
 	// message's lifetime unbounded: it loses no messages, has no

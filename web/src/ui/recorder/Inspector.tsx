@@ -75,7 +75,7 @@ export function Inspector(props: InspectorProps) {
   useEffect(() => {
     onBelow?.(below);
   }, [below, onBelow]);
-  // Below the timeline the card is at least as tall as the event table beside it and grows with its panel, so the
+  // Below the timeline the card is at least as tall as the departure board beside it and grows with its panel, so the
   // payer, the payee and the other accounts' button never fall under its foot; beside the
   // timeline it fills the column and scrolls under a fade.
   const size = props.fill !== true ? "min-h-[360px] lg:min-h-[32.75rem]" : "min-h-0 flex-1";

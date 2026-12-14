@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { PaymentModels } from "../../engine/payment/models.ts";
+import { RunTraffic } from "../../engine/payment/traffic.ts";
 import type { PlaybackController } from "../../engine/playback/controller.ts";
 import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
@@ -21,6 +23,8 @@ export interface TimelineProps {
   /** Zoom level; the value when the view was last fitted means "fit". */
   readonly zoom: Store<number>;
   readonly theme: Store<Theme>;
+  /** The run's payment models: the selected payment's messages and events are named from its shared model. */
+  readonly payments: PaymentModels;
   readonly lanes: readonly Lane[];
   readonly label: string;
   /** Id of the element that offers the same content as text. */
@@ -73,7 +77,7 @@ const NO_STEPS: readonly number[] = [];
 type ProbeWindow = Window & { __switchyardLayoutProbe?: () => LayoutProbe };
 
 export function Timeline(props: TimelineProps) {
-  const { model, index, controller, focus, chain, zoom, theme, lanes, height, onPick, allTraffic, fit, steps = null, fitTo = null, visible, animate = true, storySteps = NO_STEPS } = props;
+  const { model, index, controller, focus, chain, zoom, theme, payments, lanes, height, onPick, allTraffic, fit, steps = null, fitTo = null, visible, animate = true, storySteps = NO_STEPS } = props;
   const rendererRef = useRef<CanvasTimelineRenderer | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -125,6 +129,9 @@ export function Timeline(props: TimelineProps) {
     // Read on the first draw, not here: reading the theme's tokens forces a style pass, which on mount would add to
     // the task that commits the page.
     let palette: TimelinePalette | null = null;
+    // The names of the traffic, rebuilt when another payment is selected.
+    let trafficTxn = controller.frame.selectedTxn;
+    let traffic = new RunTraffic(model, payments.of(trafficTxn));
     let pending = 0;
     let seen: { seq: number; playing: boolean; txn: bigint | null } = { seq: -1, playing: false, txn: null };
     let base = zoom.get();
@@ -181,6 +188,10 @@ export function Timeline(props: TimelineProps) {
       pending = 0;
       const f = controller.frame;
       if (f.selectedTxn !== fittedTxn) refit();
+      if (f.selectedTxn !== trafficTxn) {
+        trafficTxn = f.selectedTxn;
+        traffic = new RunTraffic(model, payments.of(trafficTxn));
+      }
       const events = paymentEvents(f.selectedTxn);
       // The picture changes only at events: playback between two events moves
       // nothing on the canvas, so the timeline is drawn at the event rate.
@@ -236,6 +247,7 @@ export function Timeline(props: TimelineProps) {
         steps: stepsRef.current,
         narrated,
         inFlight: animate,
+        traffic,
         palette: (palette ??= readPalette()),
       };
       askFont(v.palette.font);
@@ -441,7 +453,7 @@ export function Timeline(props: TimelineProps) {
       fitRef.current = null;
       refitRef.current = null;
     };
-  }, [model, index, controller, focus, chain, zoom, theme, allTraffic, fit, animate, visible]);
+  }, [model, index, controller, focus, chain, zoom, theme, payments, allTraffic, fit, animate, visible]);
 
   // Declared after the effect that builds the viewport, so on mount it fits the new one.
   const fitFrom = fitTo?.from ?? 0;
@@ -459,13 +471,13 @@ export function Timeline(props: TimelineProps) {
   return (
     <div ref={wrapRef} className="relative w-full overflow-hidden rounded-sm border border-border" style={{ height }}>
       {unsupported ? (
-        <p className="p-4 text-muted">This browser cannot draw the timeline. Use the event table below.</p>
+        <p className="p-4 text-muted">This browser cannot draw the train graph. Use the departure board below.</p>
       ) : (
-        // The canvas is a picture of the trace; the event table is its text alternative.
+        // The canvas is a picture of the trace; the departure board and the step list are its text alternative.
         <canvas
           ref={canvasRef}
           // Assistive technology meets an image. Clicks, drags, and the wheel are pointer shortcuts for picking an
-          // event and moving the window; the event table, the narration, and the zoom buttons give keyboard users
+          // event and moving the window; the departure board, the narration, and the zoom buttons give keyboard users
           // the same.
           // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
           role="img"

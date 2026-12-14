@@ -356,6 +356,7 @@ export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
   phase: "phase board",
   alarm: "alarm: the yard stops",
   end: "nothing: the run ends",
+  prune: "station records: a settled record is cleared after the retention window",
 };
 
 /** The text alternative of a frame: what the event changed, every section, every station, and the panel. */

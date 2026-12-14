@@ -8,4 +8,5 @@
 17 crashy group=on  # crashes and storage faults with actors run in groups
 11 lossy group=on   # loss and duplication with actors run in groups
 1000003 swarm    # a seed far from the small ones
+3 retention      # nodes prune settled records while copies and retries are in flight
 18446744073709551615  # the largest seed

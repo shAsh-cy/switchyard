@@ -1,5 +1,5 @@
-import { EventKind, FlagAsymmetric, NodeID, PSPState, SwitchState } from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
+import { EventKind, FlagAsymmetric, NodeID } from "../../gen/constants.ts";
+import type { TrafficText } from "../payment/traffic.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
 import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
@@ -88,6 +88,8 @@ export interface TimelineViewState {
    * payment's messages in flight.
    */
   readonly narrated?: number | null;
+  /** The names of the traffic drawn: the selected payment's from its shared model (RunTraffic). */
+  readonly traffic: TrafficText;
   readonly palette: TimelinePalette;
 }
 
@@ -640,14 +642,6 @@ const ARROW_PILL_PAD = 4;
 const CHIP_REACH_PX = 6;
 const CHIP_FONT = SMALL_FONT;
 
-const terminalStates = new Set<number>([
-  SwitchState.SwitchCompleted,
-  SwitchState.SwitchFailed,
-  SwitchState.SwitchReversed,
-  PSPState.PSPCompleted,
-  PSPState.PSPFailed,
-  PSPState.PSPReversed,
-]);
 
 
 const faultSuffix: Readonly<Record<FlightStatus, string>> = {
@@ -1885,7 +1879,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       flights.splice(0, flights.length, ...on);
     }
     // Retries are one arrow, and one timer marker, per burst; a freeze-frame or a causal chain shows every member.
-    const bursts = v.chain === null && v.steps === null ? this.retryBursts(g, m, flights, inWindow, v.position) : null;
+    const bursts = v.chain === null && v.steps === null ? this.retryBursts(g, v, m, flights, inWindow) : null;
     this.repeats = bursts?.counts ?? new Map();
     this.folded = bursts?.flights.size ?? 0;
     const shown = bursts === null ? flights : flights.filter((i) => !bursts.flights.has(i));
@@ -1920,7 +1914,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * label; the others (`flights`, `events`) are not drawn. Messages cut by
    * the window's edges are never folded.
    */
-  private retryBursts(g: Geometry, m: TimelineModel, flights: readonly number[], events: readonly number[], position: number): { flights: Set<number>; events: Set<number>; counts: Map<number, number> } {
+  private retryBursts(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[], events: readonly number[]): { flights: Set<number>; events: Set<number>; counts: Map<number, number> } {
     const d = m.decoder;
     const out = { flights: new Set<number>(), events: new Set<number>(), counts: new Map<number, number>() };
     const fold = (items: readonly { id: number; seq: number; key: string; x: number }[], hide: Set<number>) => {
@@ -1936,7 +1930,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       for (const list of runs.values()) {
         for (const run of list) {
           if (run.length < 2) continue;
-          const keep = [...run].reverse().find((it) => it.seq <= position) ?? run[0];
+          const keep = [...run].reverse().find((it) => it.seq <= v.position) ?? run[0];
           if (keep === undefined) continue;
           for (const it of run) if (it !== keep) hide.add(it.id);
           out.counts.set(keep.seq, run.length);
@@ -1950,7 +1944,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const x0 = this.x(g, m.timeOf(send));
       const x1 = this.x(g, end > m.length ? m.endNs : m.timeOf(end));
       if (x0 < g.gutter || x1 > g.right) continue;
-      const outcome = isReply(d.msg(send)) ? (messageOutcome(d, send) ?? "") : "";
+      const outcome = v.traffic.message(i).outcome ?? "";
       messages.push({ id: i, seq: send, key: `${String(d.node(send))}>${String(d.peer(send))}:${String(d.msg(send))}:${outcome}:${String(m.flightStatus[i] ?? 0)}`, x: x0 });
     }
     fold(messages, out.flights);
@@ -2359,7 +2353,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * Labels that found no room, summarised per cluster in the note row ("3
    * labels hidden, zoom in"), so a dense burst never reads as fewer messages
    * than it holds; its tooltip names them. A note that finds no room either
-   * is left out; the event table lists every event.
+   * is left out; the departure board and the step list carry the same content.
    */
   private placeSummaries(g: Geometry, p: TimelinePalette, missed: readonly Missed[], placer: LabelPlacer, tiny: boolean): PlacedText[] {
     const out: PlacedText[] = [];
@@ -2403,7 +2397,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const at = spots[i];
       const box = at === null || at === undefined ? null : placer.place([at.box]);
       if (box === null || at === null || at === undefined) return;
-      const tip = `No room here for ${c.n === 1 ? "this label" : `these ${String(c.n)} labels`}: ${c.names.join("; ")}. Zoom in to see them, or read the event table.`;
+      const tip = `No room here for ${c.n === 1 ? "this label" : `these ${String(c.n)} labels`}: ${c.names.join("; ")}. Zoom in to see them, or read the departure board and the step list.`;
       out.push({ box, text: at.text, color: p.textDim, dim: false, seq: 0, border: p.textDim, bold: false, size: CHIP_FONT, tip });
       this.summaryNotes.push({ box, names: c.names });
     });
@@ -2639,7 +2633,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const send = m.flightSend[i] ?? 0;
     const end = m.flightEnd[i] ?? 0;
     const status = (m.flightStatus[i] ?? 0) as FlightStatus;
-    const reply = isReply(d.msg(send));
+    const text = v.traffic.message(i);
+    const reply = text.reply;
     const onChain = v.chain !== null && v.chain.has(send) && (v.chain.has(end) || end > m.length);
     const color = onChain ? p.highlight : colorFor(p, status);
     const alpha = onChain ? 1 : this.alpha(v, send);
@@ -2769,13 +2764,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       mark(b.x, b.y, 6);
     }
     ctx.globalAlpha = 1;
-    const name = msgName(d.msg(send));
+    const name = text.name;
     // A burst of identical retries drawn as this one arrow (retryBursts).
     const repeated = this.repeats.get(send) ?? 1;
     const times = repeated > 1 ? ` ×${String(repeated)}` : "";
-    const outcome = reply ? messageOutcome(d, send) : null;
+    const outcome = text.outcome;
     // The switch's terminal push to the PSP is a StatusReply, as docs/PROTOCOL.md names it, with its result in full.
-    const notice = isNotification(d, send);
+    const notice = text.notification;
     // A message that passes a lane on its way, or is lost, names where it was going; so does one to the client.
     const peer = d.peer(send);
     const to = peer === NodeID.NodeClient ? " to client" : lost || span >= 2 ? ` to ${nodeName(peer)}` : "";
@@ -3137,23 +3132,21 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const t = m.timeOf(s);
       const x = this.x(g, t);
       if (lane < 0 || x < g.gutter || x > g.right || g.warp.breakAt(t) !== null) continue;
+      const named = v.traffic.event(s);
+      if (named === null) continue;
       const y = this.laneY(g, lane);
-      let text: string;
+      let text = named.text;
       let color = p.text;
       let border: string | null = null;
-      let bold = false;
+      const bold = named.terminal;
       if (kind === EventKind.EvTransition) {
-        text = stateName(d.stateTo(s));
         border = laneColor(p, v.lanes[lane]);
-        bold = terminalStates.has(d.stateTo(s));
       } else if (kind === EventKind.EvViolation) {
-        text = `${invariantName(d.result(s))} broken`;
         color = p.violation;
         border = p.violation;
-        bold = true;
       } else {
         const times = this.repeats.get(s) ?? 1;
-        text = times > 1 ? `${timerName(d.result(s))} ×${String(times)}` : timerName(d.result(s));
+        if (times > 1) text = `${named.text} ×${String(times)}`;
         color = p.textDim;
       }
       const timer = kind === EventKind.EvTimer;

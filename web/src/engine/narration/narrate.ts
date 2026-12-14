@@ -53,6 +53,7 @@ const timerPhrases: Readonly<Record<number, string>> = {
   [TimerKind.TimerCreditDeadline]: "credit deadline",
   [TimerKind.TimerClientDeadline]: "client deadline",
   [TimerKind.TimerStatusPoll]: "poll timer",
+  [TimerKind.TimerPrune]: "retention timer",
 };
 
 const deadlines = new Set<number>([TimerKind.TimerReserveDeadline, TimerKind.TimerCreditDeadline, TimerKind.TimerClientDeadline]);

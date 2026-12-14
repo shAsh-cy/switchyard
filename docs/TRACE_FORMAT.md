@@ -88,7 +88,7 @@ they are released only after the group's single commit.
 
 A `Prune` record says that the actor deleted its settled record of the
 transaction after the retention window
-(docs/adr/0021-prune-settled-records.md). It is staged in the pruning batch,
+(docs/adr/0023-prune-settled-records.md). It is staged in the pruning batch,
 like a transition, so it appears only if the deletion is durable. The
 `Timer` event that causes it has txn 0 and `TimerKind` `Prune`. Prune
 records appear only in runs whose profile prunes (the `retention` profile,

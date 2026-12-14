@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EventKind, MsgKind } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, benchmarkTrace, m05Story, timeoutStory } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
+import { RunTraffic } from "../payment/traffic.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { overlaps } from "./labels.ts";
 import { FlightStatus, TimelineModel } from "./model.ts";
@@ -125,6 +126,7 @@ describe("CanvasTimelineRenderer", () => {
     return vp;
   };
   const fitted = viewport(model.timeOf(events[0] ?? 1), model.timeOf(events.at(-1) ?? 1));
+  const traffic = new RunTraffic(model, null);
   const view = (over: Partial<TimelineViewState> = {}): TimelineViewState => ({
     position: model.length,
     playheadNs: model.endNs,
@@ -138,6 +140,7 @@ describe("CanvasTimelineRenderer", () => {
     chain: null,
     steps: null,
     inFlight: true,
+    traffic,
     palette,
     ...over,
   });
@@ -348,7 +351,7 @@ describe("CanvasTimelineRenderer", () => {
     r.setModel(tm);
     r.resize(WIDTH, 360, 1);
     const ix = new TraceIndex(tm.decoder);
-    r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx, lanes: tm.lanesFor(1n), paymentEvents: ix.eventsOf(1n) }));
+    r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx, lanes: tm.lanesFor(1n), paymentEvents: ix.eventsOf(1n), traffic: new RunTraffic(tm, null) }));
     expect(f.text).toContain("partition");
     const sends = ix.eventsOf(1n).filter((s) => tm.decoder.kind(s) === EventKind.EvSend && tm.decoder.msg(s) === MsgKind.MsgCreditCancel);
     expect(sends.length).toBeGreaterThan(0);
@@ -368,6 +371,7 @@ describe("CanvasTimelineRenderer", () => {
     const results: Record<string, number> = {};
     const meanGap = (big.endNs - big.startNs) / big.length;
     const paymentEvents = bigIndex.eventsOf(5n);
+    const traffic = new RunTraffic(big, null);
     // About 400 and about 4,000 events in view, all traffic drawn behind the payment.
     for (const [name, perPx] of [["near", 0.3], ["far", 3]] as const) {
       const nsPerPx = meanGap * perPx;
@@ -385,6 +389,7 @@ describe("CanvasTimelineRenderer", () => {
             selectedTxn: 5n,
             paymentEvents,
             allTraffic: true,
+            traffic,
           }),
         );
       }

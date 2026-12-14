@@ -60,7 +60,7 @@ func (s *snapshot) load(v sim.Views, f *facts) {
 // fillPruned reads every pruned record as still holding the state it was
 // pruned in, if the node that pruned it is up and its view does not list
 // the transaction again. Pruning forgets a settled record on purpose
-// (docs/adr/0021-prune-settled-records.md), so the auditors compare the
+// (docs/adr/0023-prune-settled-records.md), so the auditors compare the
 // rest of the run's state against what the record said. A record that
 // comes back after its prune is not filled in: its own state is audited.
 func (s *snapshot) fillPruned(f *facts) {

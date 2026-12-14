@@ -6,9 +6,9 @@
 # M10, and M16 examples stopped showing their invariant and were replaced
 # by seeds found with switchyard-sim search from the same series; the next
 # mutation table run chooses the examples again.
-# When swarm seeds that lose no messages started pruning (ADR 0021), the M02
+# When swarm seeds that lose no messages started pruning (ADR 0023), the M02
 # example stopped showing I8 and was replaced the same way.
-3000000006   swarm M02:I8  # state and outbox in separate commits
+3000000045   swarm M02:I8  # state and outbox in separate commits
 10000000074  swarm M03:I7  # void without tombstone
 19000000149  swarm M04:I3  # late RESERVED accepted
 2000000016   swarm M05:I3  # cancel without tombstone
@@ -25,4 +25,4 @@
 9000000092   swarm M16:I5  # terminal status pushed before durable commit
 2            swarm M17:I5 group=on  # group sends before its commit, with grouping forced on
 8000000064   swarm M17:I5  # group sends before its commit
-3            swarm M18:I6  # settled records pruned too early
+17000000122  swarm M18:I6  # settled records pruned too early

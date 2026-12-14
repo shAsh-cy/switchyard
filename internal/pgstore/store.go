@@ -161,5 +161,5 @@ func commitError(err error) error {
 // deletes a key removes its row in the same transaction, so Load never
 // reads it again, and PostgreSQL's autovacuum makes the dead row's space
 // reusable, as it does for the row versions every overwrite leaves. The
-// journal is never pruned (docs/adr/0021-prune-settled-records.md).
+// journal is never pruned (docs/adr/0023-prune-settled-records.md).
 func (*Store) Prune() error { return nil }
