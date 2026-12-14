@@ -112,10 +112,13 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 - **State is never pruned.** Settled bank, PSP and switch state is kept
   forever and reloaded at every start. Expired sandboxes remove only their
   API rows.
-- **The sandbox read model can miss observations.** It is written
-  asynchronously, so observations queued when the process stops can be
-  missing from it. The journal is the record of truth, and
-  `switchyard-server audit` verifies it.
+- **The sandbox read model is repaired, not written atomically.** It is
+  written asynchronously and can briefly lag the journal; when an actor
+  recovers (at every start and after a failed commit) the server replays
+  the journal into it before the actor takes input
+  ([ADR 0021](adr/0021-repair-read-model-on-recovery.md)). Replayed
+  entries carry the recovery time, and intermediate switch transitions
+  lost before a crash are not recreated.
 - **The sandbox API is not hosted.** The live demo is the static browser
   app; the sandbox runs locally (`make dev`).
 - **Forwarded client addresses behind a proxy** are trusted only for the
@@ -137,8 +140,7 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 1. Report a completed payment to the PSP as soon as the credit is posted,
    which removes two of the nine actor commits from the payment path.
 2. Prune settled state after a retention window, and simulate it.
-3. Make the sandbox read model durable together with the journal.
-4. A mutation that only the bank inbox can catch, or remove the inbox.
+3. A mutation that only the bank inbox can catch, or remove the inbox.
 
 ## detlint exceptions
 
