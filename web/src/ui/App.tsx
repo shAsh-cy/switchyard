@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { zoomStep } from "../engine/timeline/viewport.ts";
 import { formatUrlState, type View } from "../engine/url/urlState.ts";
-import { BugGallery } from "./bugs/BugGallery.tsx";
-import { HowItWorks, REPO } from "./how/HowItWorks.tsx";
-import { HuntView } from "./hunt/HuntView.tsx";
+import { REPO } from "./how/links.ts";
 import { HUNT_UNAVAILABLE, useEngineStatus, useStore, useWasmFailed } from "./hooks.ts";
 import { SEED_INPUT_ID } from "./recorder/RunControls.tsx";
 import { RecorderView } from "./recorder/RecorderView.tsx";
-import { SandboxView } from "./sandbox/SandboxView.tsx";
 import { useServices } from "./services.ts";
 import { SHORTCUTS, shortcutFor } from "./shortcuts.ts";
-import { BottomSheet, Chip, Icon, IconButton, Kbd, Shape, type IconName } from "./components/index.ts";
+import { BottomSheet, Chip, Icon, IconButton, Kbd, Lamp, Loading, Nameplate, type IconName } from "./components/index.ts";
+
+// Every view but the recorder loads on first use, so its code stays out of the initial bundle.
+const HuntPage = lazy(() => import("./hunt/HuntPage.tsx").then((m) => ({ default: m.HuntPage })));
+const BugGalleryPage = lazy(() => import("./bugs/BugGalleryPage.tsx").then((m) => ({ default: m.BugGalleryPage })));
+const SandboxPage = lazy(() => import("./sandbox/SandboxPage.tsx").then((m) => ({ default: m.SandboxPage })));
+const HowPage = lazy(() => import("./how/HowPage.tsx").then((m) => ({ default: m.HowPage })));
 
 /** Short labels below 1024 px; below 768 px the links become a bottom tab bar that fits one line from 360 px. */
 const NAV: readonly { view: View; label: string; short: string; icon: IconName }[] = [
@@ -86,11 +89,11 @@ export function App() {
   return (
     <div className="ui-has-bottom-nav flex min-h-screen flex-col">
       <a href="#main" className="sr-only-focusable ui-btn ui-btn-secondary absolute top-2 left-2 z-50">Skip to content</a>
-      <header className="border-b border-border bg-surface">
+      <header className="ui-masthead">
         <div className="mx-auto flex h-12 max-w-[1440px] items-center gap-4 px-4">
           <p className="flex min-w-0 items-center gap-2">
             <Logo />
-            <span className="text-md font-bold tracking-tight">Switchyard</span>
+            <Nameplate size="md" className="ui-brand">Switchyard</Nameplate>
             <span className="hidden truncate text-xs text-muted xl:inline">flight recorder for a payment switch</span>
           </p>
           <nav aria-label="Views" className="ui-bottom-nav md:flex-1">
@@ -145,12 +148,16 @@ export function App() {
           layout shift of 0.11 on a phone). */}
       <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto min-h-[100svh] w-full max-w-[1440px] flex-1 px-3 py-4 outline-none sm:px-4">
         {route.view === "recorder" && <RecorderView />}
-        {route.view === "hunt" && <HuntView preset={route.mutations[0] ?? null} />}
-        {route.view === "bugs" && <BugGallery />}
-        {route.view === "sandbox" && <SandboxView />}
-        {route.view === "how" && <HowItWorks />}
+        {route.view !== "recorder" && (
+          <Suspense fallback={<Loading name={NAV.find((n) => n.view === route.view)?.label ?? route.view} />}>
+            {route.view === "hunt" && <HuntPage preset={route.mutations[0] ?? null} />}
+            {route.view === "bugs" && <BugGalleryPage />}
+            {route.view === "sandbox" && <SandboxPage />}
+            {route.view === "how" && <HowPage />}
+          </Suspense>
+        )}
       </main>
-      <footer className="border-t border-border bg-surface">
+      <footer className="ui-masthead ui-masthead-foot">
         <div className="mx-auto flex max-w-[1440px] flex-wrap gap-x-4 gap-y-1 px-4 py-3 text-xs text-muted">
           <p data-testid="footer">All money is fake. Not NPCI-compliant and not affiliated with NPCI.</p>
           <p className="ml-auto"><a href={REPO}>Source and docs</a></p>
@@ -179,14 +186,14 @@ export function App() {
   );
 }
 
-/** The mark from the favicon: three lanes and a message crossing them. */
+/** The mark: three tracks, the points that cross them lit, and a signal at clear. */
 function Logo() {
   return (
     <svg width="24" height="24" viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
-      <rect width="32" height="32" rx="6" fill="var(--surface-3)" />
-      <path d="M5 10h22M5 16h22M5 22h22" stroke="var(--control-border)" strokeWidth="2" />
-      <path d="M8 10l8 6 8 6" stroke="var(--accent)" strokeWidth="2.5" fill="none" />
-      <circle cx="24" cy="22" r="3" fill="var(--focus)" />
+      <rect width="32" height="32" rx="4" fill="var(--yard-plate)" stroke="var(--yard-track-off)" />
+      <path d="M5 10h22M5 16h22M5 22h22" stroke="var(--yard-track-off)" strokeWidth="2" />
+      <path d="M8 10l8 6 8 6" stroke="var(--yard-track-on)" strokeWidth="2.5" fill="none" />
+      <circle cx="24" cy="22" r="3" fill="var(--yard-clear)" />
     </svg>
   );
 }
@@ -205,10 +212,11 @@ function EngineIndicator() {
   const detail = ready ? s.detail : "The bundled recorded traces play while the WebAssembly simulator loads.";
   return (
     <p className="flex items-center gap-1.5 px-2 text-xs text-muted" data-testid="engine-status" data-state={s.state} title={detail}>
-      <Shape tone={ready ? "ok" : "muted"} size={8} />
-      <span className="hidden sm:inline">{label}</span>
-      {/* A phone keeps a short word, so the state is not a bare dot. */}
-      <span className="sm:hidden">{ready ? "Ready" : "Loading"}</span>
+      <Lamp aspect={ready ? "clear" : "caution"}>
+        <span className="hidden sm:inline">{label}</span>
+        {/* A phone keeps a short word, so the state is not a bare lamp. */}
+        <span className="sm:hidden">{ready ? "Ready" : "Loading"}</span>
+      </Lamp>
       <span className="sr-only">. {detail}</span>
     </p>
   );
