@@ -12,6 +12,11 @@ export const animationFrameScheduler: FrameScheduler = {
   },
 };
 
+/**
+ * The playhead. The controller keeps one frame and updates it in place, so a
+ * frame of its loop allocates nothing: a listener reads it when called and
+ * copies what it keeps.
+ */
 export interface PlaybackFrame {
   /** Last applied event; 0 means before the first event. */
   readonly seq: number;
@@ -91,7 +96,7 @@ const MAX_TICK_MS = 250;
  * views that animate run from it (animate).
  */
 export class TracePlaybackController implements PlaybackController {
-  private state: PlaybackFrame;
+  private readonly state: { -readonly [K in keyof PlaybackFrame]: PlaybackFrame[K] };
   private readonly index: TraceIndex;
   private readonly scheduler: FrameScheduler;
   private readonly listeners = new Set<(f: PlaybackFrame) => void>();
@@ -140,18 +145,27 @@ export class TracePlaybackController implements PlaybackController {
     this.handle ??= this.scheduler.request(this.tick);
   }
 
-  private emit(next: Partial<PlaybackFrame>): void {
-    this.state = { ...this.state, ...next };
+  private emit(): void {
     for (const l of this.listeners) l(this.state);
+  }
+
+  /** Puts the playhead on `seq` at `position` and tells the listeners. */
+  private place(seq: number, position: number): void {
+    this.state.seq = seq;
+    this.state.position = position;
+    this.emit();
   }
 
   private violationAt(seq: number): number | null {
     return this.index.violations.includes(seq) ? seq : null;
   }
 
-  private moveTo(seq: number, extra: Partial<PlaybackFrame> = {}): void {
+  /** Pauses on event `seq`, frozen when it is a violation. */
+  private stopAt(seq: number): void {
     const s = clamp(Math.round(seq), 0, this.state.length);
-    this.emit({ seq: s, position: s, frozenOn: this.violationAt(s), ...extra });
+    this.state.playing = false;
+    this.state.frozenOn = this.violationAt(s);
+    this.place(s, s);
   }
 
   setPaymentPlayback(on: boolean): void {
@@ -209,16 +223,18 @@ export class TracePlaybackController implements PlaybackController {
     // stop's wait on the events before it.
     const first = stops?.[0];
     const start = first !== undefined && from < first ? first : from;
-    const restart = start !== this.state.seq ? { seq: start, position: start } : {};
     this.lastTick = null;
-    this.emit({ ...restart, playing: true, frozenOn: null });
+    this.state.playing = true;
+    this.state.frozenOn = null;
+    if (start !== this.state.seq) this.place(start, start);
+    else this.emit();
     this.wake();
   }
 
   pause(): void {
     if (!this.state.playing) return;
     this.cancel();
-    this.moveTo(this.state.seq, { playing: false });
+    this.stopAt(this.state.seq);
     this.keepAnimating();
   }
 
@@ -262,7 +278,7 @@ export class TracePlaybackController implements PlaybackController {
     // crawling through the events before it.
     const first = stops?.[0];
     if (first !== undefined && this.state.position < first) {
-      this.emit({ seq: first, position: first });
+      this.place(first, first);
       return;
     }
     const position =
@@ -275,35 +291,40 @@ export class TracePlaybackController implements PlaybackController {
     const seq = stops === null ? Math.floor(position) : Math.max(this.state.seq, stops[upperBound(stops, position) - 1] ?? 0);
     const violation = this.index.violationIn(this.state.seq, seq);
     if (violation !== null) {
-      this.emit({ seq: violation, position: violation, playing: false, frozenOn: violation });
+      this.state.playing = false;
+      this.state.frozenOn = violation;
+      this.place(violation, violation);
       return;
     }
     if (seq >= end) {
-      this.emit({ seq: end, position: end, playing: false });
+      this.state.playing = false;
+      this.place(end, end);
       return;
     }
-    this.emit({ seq, position });
+    this.place(seq, position);
   }
 
   step(delta: number): void {
     this.cancel();
-    this.moveTo(this.state.seq + delta, { playing: false });
+    this.stopAt(this.state.seq + delta);
     this.keepAnimating();
   }
 
   seek(seq: number): void {
     this.cancel();
-    this.moveTo(seq, { playing: false });
+    this.stopAt(seq);
     this.keepAnimating();
   }
 
   setSpeed(speed: number): void {
     if (!(speed > 0)) return;
-    this.emit({ speed });
+    this.state.speed = speed;
+    this.emit();
   }
 
   selectTxn(txn: bigint | null): void {
-    this.emit({ selectedTxn: txn });
+    this.state.selectedTxn = txn;
+    this.emit();
   }
 
   stepPayment(dir: 1 | -1): void {
