@@ -24,7 +24,7 @@ import { isMutationName } from "../../engine/sim/params.ts";
 import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
 import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
-import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
+import { Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, type Aspect } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
 import { NeverFiredChip, NotDetectedChip, firedText } from "./ChipKey.tsx";
 import { TableGuide } from "./TableGuide.tsx";
@@ -85,7 +85,7 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
       <Card className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
           <div className="min-w-0">
-            <h1 className="text-lg font-semibold">Bug gallery</h1>
+            <Nameplate as="h1" size="lg">Bug gallery</Nameplate>
             <p className="mt-1 max-w-prose text-muted">
               Each mutation is a deliberate bug built into a test copy of the simulator. A search runs seeds until an invariant
               breaks; the table shows which check caught each bug, and how quickly.
@@ -167,8 +167,8 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
 
       {missedShown.length > 0 && (
         <Card edge="violation" aria-labelledby="missed-title" data-testid="undetected">
-          <h2 id="missed-title" className="flex flex-wrap items-center gap-2 text-md font-semibold">
-            <Status tone="violation">{missedTitle(missedShown.length)}</Status>
+          <h2 id="missed-title" className="text-md font-semibold">
+            <Lamp aspect="danger">{missedTitle(missedShown.length)}</Lamp>
           </h2>
           {/* The row in the table below keeps its name, chip, and bar; the callout names it by a link and says why
               it was missed, so the mutation is not shown twice. */}
@@ -212,22 +212,29 @@ function missedTitle(n: number): string {
   return n === 1 ? "1 mutation went undetected" : `${String(n)} mutations went undetected`;
 }
 
+/** A row's signal: clear when every search detected the bug, caution when some did, danger when none did. */
+function detectionAspect(row: MutationRow): Aspect {
+  if (row.searches > 0 && row.detected === row.searches) return "clear";
+  return row.detected === 0 ? "danger" : "caution";
+}
+
 function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly measured: boolean }) {
   if (!measured) return <span className="text-sm text-muted">not yet measured</span>;
   const frac = row.searches === 0 ? 0 : row.detected / row.searches;
-  const tone = frac === 1 ? "ok" : frac === 0 ? "violation" : "warning";
-  // Every row has a bar, full, partial, or empty, so detection reads down the column at a glance.
+  const aspect = detectionAspect(row);
+  // Every row has a bar, full, partial, or empty, a lit section of track in the row's signal colour, so detection
+  // reads down the column at a glance.
   return (
-    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar="true">
+    <span className="flex items-center gap-2" data-testid={`detection-${row.id}`} data-bar="true" data-aspect={aspect}>
       <span
-        className="relative h-2 w-full max-w-[7rem] min-w-[3rem] overflow-hidden rounded-full bg-surface-3"
+        className="relative h-2 w-full max-w-[7rem] min-w-[3rem] overflow-hidden rounded-full"
         role="img"
         aria-label={`detected in ${String(row.detected)} of ${String(row.searches)} searches`}
-        style={frac === 0 ? { outline: "1px solid var(--violation)" } : undefined}
+        style={{ background: "var(--yard-panel)", outline: `1px solid var(--yard-${frac === 0 ? "danger" : "track-off"})` }}
       >
-        <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(frac * 100)}%`, background: `var(--${tone})` }} />
+        <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(frac * 100)}%`, background: `var(--yard-${aspect})` }} />
       </span>
-      <span className="num text-sm whitespace-nowrap" style={frac === 1 ? undefined : { color: `var(--${tone})` }}>
+      <span className="num text-sm whitespace-nowrap">
         {row.detected} of {row.searches}
       </span>
     </span>
@@ -297,7 +304,11 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
       <div className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 md:items-center ${COLUMNS}`} style={missed ? { background: "var(--violation-bg)" } : undefined}>
         <div className="col-span-2 min-w-0 md:col-span-1">
           <h2 className="flex items-baseline gap-2 font-semibold">
-            <span className="num shrink-0">{row.id}</span>
+            <span className="shrink-0 self-center">
+              {/* The row's signal; its words are the detection count and, for a miss, the chip under the title. */}
+              {table.measured && <Lamp aspect={detectionAspect(row)} title={`detected in ${String(row.detected)} of ${String(row.searches)} searches`} />}
+            </span>
+            <Nameplate size="sm" className="num shrink-0">{row.id}</Nameplate>
             <span className="min-w-0">{row.title}</span>
           </h2>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">

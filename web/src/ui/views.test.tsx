@@ -238,6 +238,8 @@ describe("views", () => {
     for (const m of mutationTable.mutations) {
       const cell = el.querySelector(`[data-testid='detection-${m.id}']`);
       expect(cell?.getAttribute("data-bar"), m.id).toBe("true");
+      // The signal colour: clear when every search detected the bug, danger when none did, caution between.
+      expect(cell?.getAttribute("data-aspect"), m.id).toBe(m.detected === m.searches ? "clear" : m.detected === 0 ? "danger" : "caution");
       const bar = cell?.querySelector("[role='img']");
       expect(bar?.getAttribute("aria-label"), m.id).toBe(`detected in ${String(m.detected)} of ${String(m.searches)} searches`);
       const fill = bar?.querySelector<HTMLElement>("span")?.style.width;

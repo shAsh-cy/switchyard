@@ -7,8 +7,9 @@ import { invariantName } from "../../engine/model/describe.ts";
 import { afterText, type StoryStep } from "../../engine/narration/position.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
 import { Button, Card, Status, type Tone } from "../components/index.ts";
-import { conservationNote, customersFirst, DRIFT_LINE, GAP_LINE, inFlightText, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
+import { conservationNote, DRIFT_LINE, GAP_LINE, inFlightText, manifests, mergeByAccount, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
 import { ConservationMeter } from "./ConservationMeter.tsx";
+import "./boards.css";
 
 export interface LedgerTabProps {
   readonly run: LoadedRun;
@@ -46,6 +47,12 @@ function customerRoles(roles: readonly AccountRole[]): string {
   return rolesText(roles.filter((r) => r === "payer" || r === "payee"), roleText);
 }
 
+/**
+ * The ledger as the yard's banks keep it: the weighbridge over all the
+ * money in the run, then a manifest for each bank the selected payment
+ * touches (its accounts there, their balances, and what the payment has
+ * moved so far), then the run's other accounts on request.
+ */
 export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerTabProps) {
   const [showAll, setShowAll] = useState(false);
   const payment = selectedTxn === null ? null : paymentLedger(state, run.decoder, run.index.eventsOf(selectedTxn), seq, selectedTxn);
@@ -58,35 +65,44 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
       <Conservation state={state} selectedTxn={selectedTxn} />
       {payment !== null && selectedTxn !== null && (
         // The Role column needs about 390 px with the 16 px padding kept on the right; in a narrower panel (beside
-        // the timeline, on a phone) the payer's and the payee's roles follow their accounts on one line, and the
+        // the train graph, on a phone) the payer's and the payee's roles follow their accounts on one line, and the
         // other rows' labels say their role, so each row is one line and a capped panel shows the payer, the payee,
         // and the other accounts' button.
-        <div className="@container">
+        <div className="board @container">
           <table className="num w-full text-sm" data-testid="payment-ledger">
-            <caption className="mb-1 text-left font-sans text-sm font-semibold">
-              Accounts of txn {selectedTxn.toString()} {afterText(seq, step)}
+            <caption className="board-caption">
+              Manifests of txn {selectedTxn.toString()} {afterText(seq, step)}
             </caption>
             <thead>
-              <tr className="text-left text-xs text-muted">
-                <th scope="col" className="py-1 font-semibold">Account</th>
-                <th scope="col" className="hidden py-1 font-semibold @md:table-cell">Role</th>
-                <th scope="col" className="py-1 text-right font-semibold">Balance</th>
-                <th scope="col" className="py-1 pr-2 pl-3 text-right font-semibold" title="Moved by this payment so far">Change</th>
+              <tr className="text-left text-xs">
+                <th scope="col">Bank</th>
+                <th scope="col">Account</th>
+                <th scope="col" className="hidden @md:table-cell">Role</th>
+                <th scope="col" className="text-right">Balance</th>
+                <th scope="col" className="text-right" title="Moved by this payment so far">Change</th>
               </tr>
             </thead>
-            <tbody>
-              {customersFirst(mergeByAccount(payment)).map((r) => (
-                <tr key={r.account.toString()} className={r.touched ? "bg-accent-bg" : ""} aria-current={r.touched ? "true" : undefined}>
-                  <th scope="row" className="py-0.5 pr-2 text-left font-normal">
-                    {r.label}
-                    {customerRoles(r.roles) !== "" && <span className="ml-2 font-sans text-xs text-muted @md:hidden">{customerRoles(r.roles)}</span>}
-                  </th>
-                  <td className="hidden py-0.5 pr-2 font-sans whitespace-nowrap text-muted @md:table-cell">{rolesText(r.roles, roleText)}</td>
-                  <td className="py-0.5 text-right">{withMinus(formatPaise(r.balance))}</td>
-                  <td className="py-0.5 pr-2 pl-3 text-right">{withMinus(formatDelta(r.change))}</td>
-                </tr>
-              ))}
-            </tbody>
+            {manifests(mergeByAccount(payment)).map((m) => (
+              <tbody key={m.bank}>
+                {m.rows.map((r, i) => (
+                  <tr key={r.account.toString()} aria-current={r.touched ? "true" : undefined}>
+                    {i === 0 && (
+                      <th scope="rowgroup" rowSpan={m.rows.length} className="board-plate">
+                        {m.name}
+                        <span className="block font-sans text-xs font-normal text-muted">{m.side}</span>
+                      </th>
+                    )}
+                    <th scope="row" className="text-left font-normal">
+                      {r.label}
+                      {customerRoles(r.roles) !== "" && <span className="ml-2 font-sans text-xs text-muted @md:hidden">{customerRoles(r.roles)}</span>}
+                    </th>
+                    <td className="hidden font-sans whitespace-nowrap text-muted @md:table-cell">{rolesText(r.roles, roleText)}</td>
+                    <td className="text-right">{withMinus(formatPaise(r.balance))}</td>
+                    <td className="text-right">{withMinus(formatDelta(r.change))}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
       )}
@@ -125,7 +141,7 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
   );
 }
 
-/** The conservation status and meter. An imbalance turns the whole block into a violation callout. */
+/** The weighbridge and the totals it weighs. An imbalance turns the whole block into a violation callout. */
 function Conservation({ state, selectedTxn }: { readonly state: ReplayState; readonly selectedTxn: bigint | null }) {
   const c = conservation(state);
   const s = c.summary;
@@ -135,12 +151,11 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
   const alarm = bad || broken !== undefined;
   const body = (
     <>
-      <h3 className="mb-1 text-sm font-semibold">Conservation</h3>
-      <p data-testid="conservation" className={bad ? "text-md" : ""}>
+      <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold" data-testid="conservation">
+        Conservation weighbridge
         <Status tone={tone}>{label}</Status>
-        {bad && <span className="num ml-2 font-semibold text-violation">{formatDelta(s.customerDrift)}{"\u00a0"}INR</span>}
-        {c.openPayments > 0 && <span className="ml-2 text-muted">{inFlightText(c.openPayments)}</span>}
-      </p>
+        {c.openPayments > 0 && <span className="text-xs font-normal text-muted">{inFlightText(c.openPayments)}</span>}
+      </h3>
       {broken !== undefined && (
         <p className="mt-1 text-sm font-semibold text-violation" data-testid="ledger-violation">
           The checker recorded {invariantName(broken.invariant)} broken at event <span className="num">{broken.seq}</span>

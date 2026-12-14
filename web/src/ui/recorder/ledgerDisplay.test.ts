@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { conservationNote, customersFirst, inFlightText, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, withMinus } from "./ledgerDisplay.ts";
+import { beamTilt, conservationNote, customersFirst, inFlightText, manifests, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, weighbridgeText, withMinus } from "./ledgerDisplay.ts";
+import { newAccountID } from "../../engine/model/ids.ts";
+import { NodeID } from "../../gen/constants.ts";
 import { bracketX } from "./Scrubber.tsx";
 
 describe("conservation meter", () => {
@@ -87,5 +89,43 @@ describe("customersFirst", () => {
     const rows = [["payer"], ["holds"], ["payable"], ["receivable"], ["payee"]].map((roles, i) => ({ i, roles }));
     expect(customersFirst(rows).map((r) => r.roles.join())).toEqual(["payer", "payee", "holds", "payable", "receivable"]);
     expect(customersFirst([{ roles: ["holds"] }, { roles: ["payer", "payee"] }]).map((r) => r.roles.join())).toEqual(["payer,payee", "holds"]);
+  });
+});
+
+describe("weighbridge", () => {
+  it("tips with the drift, toward the customer money's pan when money was created, at most a full tip", () => {
+    expect(beamTilt(0)).toBe(0);
+    expect(beamTilt(1)).toBe(12);
+    expect(beamTilt(-0.5)).toBe(-6);
+    expect(beamTilt(3)).toBe(12);
+  });
+
+  it("reads level while money is conserved, and names the amount created or destroyed when it is not", () => {
+    expect(weighbridgeText(0n, "balanced")).toBe("Level: money conserved");
+    expect(weighbridgeText(-500_00n, "in-flight")).toBe("Level: −500.00\u00a0INR in flight, not an imbalance");
+    expect(weighbridgeText(500_00n, "unbalanced")).toBe("Tipped: +500.00\u00a0INR created");
+    expect(weighbridgeText(-500_00n, "unbalanced")).toBe("Tipped: −500.00\u00a0INR destroyed");
+    expect(weighbridgeText(0n, "unbalanced")).toBe("Tipped: the ledgers do not balance");
+  });
+});
+
+describe("manifests", () => {
+  const bank1 = NodeID.FirstBank;
+  const bank2 = NodeID.FirstBank + 1;
+  const row = (bank: number, n: bigint, roles: ("payer" | "holds" | "payable" | "receivable" | "payee")[]) => ({ account: newAccountID(bank, n), roles });
+
+  it("gives each bank its manifest, the payer's first, each with its customer's account first", () => {
+    const m = manifests([row(bank1, 16n, ["payer"]), row(bank1, 1n, ["holds"]), row(bank1, 2n, ["payable"]), row(bank2, 3n, ["receivable"]), row(bank2, 17n, ["payee"])]);
+    expect(m.map((x) => [x.name, x.side])).toEqual([
+      ["bank1", "debit side"],
+      ["bank2", "credit side"],
+    ]);
+    expect(m[1]?.rows.map((r) => r.roles.join())).toEqual(["payee", "receivable"]);
+  });
+
+  it("keeps a payment within one bank on one manifest, on both sides", () => {
+    const m = manifests([row(bank1, 16n, ["payer", "payee"]), row(bank1, 1n, ["holds"]), row(bank1, 3n, ["receivable"])]);
+    expect(m).toHaveLength(1);
+    expect(m[0]?.side).toBe("debit and credit sides");
   });
 });

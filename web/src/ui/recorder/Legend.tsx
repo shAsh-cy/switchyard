@@ -11,7 +11,7 @@ export interface LegendProps {
 }
 
 /**
- * Key to the timeline glyphs. Each status has its own shape as well as
+ * Key to the train graph glyphs. Each status has its own shape as well as
  * colour. Both forms list only the glyphs the current view draws, in one
  * order (legendEntries); the one-line key is a prefix of the full one, and
  * an entry that does not fit its line wraps out of sight whole rather than
@@ -21,6 +21,8 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
   // What the full key adds after an entry's name.
   const more: Partial<Record<LegendKey, string>> = {
     faint: faint,
+    "state chip": "in its signal colour: green completed, amber in progress, red failed, blue money put back",
+    reply: "dashed; a delivered reply in the signal colour of its outcome",
     "axis break": "time cut out; the note under it says how much",
     crash: "the node went down",
     restart: "the node came back",
@@ -34,7 +36,7 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
     "duplicated": <><line x1="1" y1="7" x2="17" y2="7" stroke="var(--tl-duplicate)" strokeWidth="1.5" /><path d="M27 7 20 3V11ZM20 7 13 3V11Z" fill="var(--tl-duplicate)" /></>,
     "delayed": <><line x1="1" y1="7" x2="21" y2="7" stroke="var(--tl-delayed)" strokeWidth="1.5" /><circle cx="11" cy="7" r="4.5" fill="var(--tl-bg)" stroke="var(--tl-delayed)" strokeWidth="1.5" /><path d="M11 7V4M11 7h2.5" stroke="var(--tl-delayed)" strokeWidth="1.5" /><path d="M27 7 20 3V11Z" fill="var(--tl-delayed)" /></>,
     "in flight": <><circle cx="14" cy="7" r="4.5" fill="var(--tl-delivered)" stroke="var(--tl-bg)" strokeWidth="2" /></>,
-    "state chip": <rect x="2" y="1.5" width="24" height="11" rx="3" fill="color-mix(in srgb, var(--lane-switch) 14%, var(--tl-bg))" stroke="var(--lane-switch)" strokeWidth="1" />,
+    "state chip": <><rect x="2" y="1.5" width="24" height="11" rx="3" fill="var(--tl-bg)" stroke="var(--yard-clear)" strokeWidth="1" /><rect x="6" y="5" width="4" height="4" fill="var(--yard-caution)" /><rect x="12" y="5" width="4" height="4" fill="var(--yard-danger)" /><rect x="18" y="5" width="4" height="4" fill="var(--yard-reversed)" /></>,
     "posting": <circle cx="14" cy="7" r="5" fill="var(--text-muted)" />,
     "timer": <><circle cx="14" cy="7" r="5" fill="none" stroke="var(--text-muted)" strokeWidth="1.5" /><path d="M14 7V3.5M14 7h3" stroke="var(--text-muted)" strokeWidth="1.5" /></>,
     "violation": <path d="M14 0 21 7 14 14 7 7Z" fill="var(--tl-violation)" />,
@@ -55,7 +57,7 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
     <ul
       id={id}
       className={`flex gap-x-4 gap-y-1 text-xs text-muted flex-wrap ${compact ? "h-4 overflow-hidden" : ""}`}
-      aria-label={compact ? "Timeline key" : "Timeline legend"}
+      aria-label={compact ? "Train graph key" : "Train graph legend"}
       data-testid={compact ? "legend-compact" : "legend"}
     >
       {shown.map((key) => (

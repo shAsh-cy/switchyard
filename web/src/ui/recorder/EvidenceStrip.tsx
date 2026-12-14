@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import mutations from "../../gen/mutations.json";
 import soak from "../../gen/soak.json";
 import { compactCount, readEvidence, type Evidence, type Figure } from "../../engine/model/evidence.ts";
-import { Button, Card, Status } from "../components/index.ts";
+import { Board, Button, Flap, Lamp } from "../components/index.ts";
 
 const committed = readEvidence(soak, mutations);
 
@@ -11,7 +11,7 @@ function Value({ f }: { readonly f: Figure }) {
   const c = compactCount(f.value);
   return (
     <>
-      <span className="font-semibold">{c.value}</span>
+      <Flap value={c.value} />
       {c.unit !== "" && <span className="text-muted"> {c.unit}</span>}
     </>
   );
@@ -26,7 +26,7 @@ function Item({ label, children, testId }: { readonly label: string; readonly ch
   return (
     <div className="flex min-w-0 flex-col-reverse justify-end sm:flex-row sm:items-baseline sm:gap-x-2 sm:whitespace-nowrap" data-testid={testId}>
       <dt className="ui-label mb-0 text-[0.625rem] leading-tight sm:text-xs">{label}</dt>
-      <dd className="num whitespace-nowrap text-sm">{children}</dd>
+      <dd className="num text-sm whitespace-nowrap sm:text-base">{children}</dd>
     </div>
   );
 }
@@ -39,29 +39,36 @@ export interface EvidenceStripProps {
 }
 
 /**
- * What the simulator has shown, read from the generated soak and mutation
- * reports (src/gen), and the one main action of the page. Before the soak
- * has run, its two figures are one muted line rather than two empty stats.
- * On a phone the strip is two short rows: the three figures side by side,
- * then the action, named in full, across the card.
+ * What the simulator has shown, as an indicator board: each figure on split
+ * flaps, read from the generated soak and mutation reports (src/gen), with a
+ * lamp per mutation of the table, lit clear where a measured search caught
+ * it. Then the one main action of the page. Before the soak has run, its two
+ * figures are one muted line rather than two empty stats. On a phone the
+ * board is two short rows: the three figures side by side, then the action,
+ * named in full, across it.
  */
 export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStripProps) {
   const soakMeasured = evidence.soakViolation || evidence.seedsClean.measured || evidence.events.measured;
   return (
-    <Card
-      pad="sm"
-      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-6"
+    <Board
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-3 sm:flex sm:flex-wrap sm:gap-x-8"
       aria-label="Evidence"
       data-testid="evidence"
     >
       <dl className="col-span-2 grid min-w-0 grid-cols-3 gap-x-3 sm:col-span-1 sm:flex sm:flex-wrap sm:items-baseline sm:gap-x-6 sm:gap-y-1">
         <Item label="Mutations caught" testId="evidence-mutations">
-          <span className="font-semibold">{evidence.mutationsCaught}</span>
+          <Flap value={String(evidence.mutationsCaught)} />
           <span className="text-muted"> of {evidence.mutationsTotal}</span>
+          {/* One lamp per mutation; the figure beside them says the same in words. */}
+          <span className="ml-2 hidden gap-1 align-middle sm:inline-flex" aria-hidden="true" data-testid="evidence-lamps">
+            {evidence.mutations.map((m) => (
+              <Lamp key={m.id} aspect={m.caught ? "clear" : "dark"} />
+            ))}
+          </span>
         </Item>
         {!soakMeasured ? null : evidence.soakViolation ? (
           <Item label="Seeds searched" testId="evidence-seeds">
-            <Status tone="violation">soak found a violation</Status>
+            <Lamp aspect="danger">soak found a violation</Lamp>
           </Item>
         ) : (
           <Item label={evidence.seedsClean.measured ? "Seeds searched, no violation" : "Seeds searched"} testId="evidence-seeds">
@@ -84,6 +91,6 @@ export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStri
           <span>Watch a bug get caught</span>
         </Button>
       )}
-    </Card>
+    </Board>
   );
 }

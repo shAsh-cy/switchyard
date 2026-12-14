@@ -10,7 +10,7 @@ import { InvariantsTab } from "./InvariantsTab.tsx";
 type Tab = "ledger" | "transaction" | "event" | "invariants";
 
 const TABS: readonly TabItem<Tab>[] = [
-  { id: "ledger", label: "Ledger" },
+  { id: "ledger", label: "Manifests" },
   { id: "transaction", label: "Transaction" },
   { id: "event", label: "Event" },
   { id: "invariants", label: "Invariants" },
@@ -106,7 +106,7 @@ export function Inspector(props: InspectorProps) {
     <div ref={box} className="flex min-h-0 flex-1 basis-0 flex-col" data-below={below ? "true" : undefined}>
       {below ? (
         <a href={`#${BELOW_ID}`} className="text-sm text-accent underline-offset-2 hover:underline" data-testid="inspector-below-link">
-          Ledger and invariants below
+          Manifests and invariants below
         </a>
       ) : (
         card

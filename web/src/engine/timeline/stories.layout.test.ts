@@ -380,6 +380,8 @@ const palette: TimelinePalette = {
   bg: "#000", laneBg: "#111", laneBgAlt: "#121", grid: "#222", text: "#fff", textDim: "#aaa",
   lanes: ["#a00", "#0a0", "#00a", "#aa0"], delivered: "#fff", dropped: "#f00", duplicate: "#fa0",
   delayed: "#0af", violation: "#f0f", highlight: "#ff0", halo: "#010101", onHighlight: "#000", playhead: "#fff", partition: "#333", crash: "#311",
+  plate: "#141414", track: "#2a2a2a",
+  aspects: { clear: "#0f0", caution: "#fb0", danger: "#f44", reversed: "#48f", dark: "#555" },
   font: "monospace",
 };
 

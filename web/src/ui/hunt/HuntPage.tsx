@@ -11,7 +11,7 @@ import { NotDetectedChip } from "../bugs/ChipKey.tsx";
 import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useEngineStatus, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Button, Card, Chip, Select, Stat, Status } from "../components/index.ts";
+import { Button, Card, Chip, Nameplate, Select, Stat, Status } from "../components/index.ts";
 import { SeedGrid, idleLanes } from "./SeedGrid.tsx";
 import { Sparkline } from "./Sparkline.tsx";
 
@@ -98,7 +98,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           opens between them on a wide screen. */}
       <Card className="grid gap-6 lg:grid-cols-[minmax(0,40rem)_minmax(20rem,1fr)]">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold">Hunt a bug</h1>
+          <Nameplate as="h1" size="lg">Hunt a bug</Nameplate>
           <p className="mt-1 max-w-prose text-muted">
             Pick an injected bug. Every worker runs its own seeds through the simulator until an invariant breaks; the
             violating seed then opens in the recorder, frozen on the violation.
@@ -218,7 +218,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
       )}
       <Card aria-labelledby="hunt-progress-title">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 id="hunt-progress-title" className="text-md font-semibold">Search</h2>
+          <Nameplate as="h2" id="hunt-progress-title">Search</Nameplate>
           <StateChip status={status} />
         </div>
         <dl className="mt-3 grid grid-cols-2 items-end gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(0,9rem))_minmax(0,1fr)]" data-testid="hunt-progress">

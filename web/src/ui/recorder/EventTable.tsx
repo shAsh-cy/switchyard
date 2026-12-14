@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DepartureBoards, type BoardStatus, type DepartureBoard } from "../../engine/payment/board.ts";
 import type { PaymentModels } from "../../engine/payment/models.ts";
-import type { Aspect } from "../../engine/payment/types.ts";
+import { ASPECT_TEXT } from "./signals.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { TextButton } from "../components/index.ts";
@@ -22,15 +22,6 @@ export interface EventTableProps {
   /** For narrow screens: the stations go under the message, so a row needs three columns, not five. */
   readonly stacked?: boolean;
 }
-
-/** The text colour of an aspect on the board's plates: the yard's signal colours, plain text for no aspect. */
-const ASPECT_TEXT: Readonly<Record<Aspect, string>> = {
-  clear: "var(--yard-clear)",
-  caution: "var(--yard-caution)",
-  danger: "var(--yard-danger)",
-  reversed: "var(--yard-reversed)",
-  dark: "var(--text)",
-};
 
 /** Words on the board: monospace tiles, flapping once when their row changes at the playhead's event. */
 function Flap({ text, changed, color }: { readonly text: string; readonly changed: boolean; readonly color?: string }) {

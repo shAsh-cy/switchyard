@@ -86,6 +86,15 @@ const PAIRS: readonly Pair[] = [
   ...each(["yard-track-off", "yard-track-on", "yard-car", ...YARD_ASPECTS], ["yard-panel"], UI, "yard mark"),
   { fg: "yard-track-on", bg: "yard-track-off", min: UI, what: "lit track against unlit track" },
   { fg: "yard-car-text", bg: "yard-car", min: TEXT, what: "car label" },
+  // The train graph in the yard's palette: its lanes' track, its state chips and dots and delivered replies in their
+  // signal colours on the lanes, and the lane accents on the nameplates in its gutter.
+  ...each(["yard-track-off", ...YARD_ASPECTS], TL_SURFACES, UI, "train graph mark"),
+  ...each(LANES, ["yard-plate"], UI, "lane accent on a nameplate"),
+  // The header, footer, and phone tab bar are the yard's panel; the current view is a plate over a lit track.
+  ...each(["focus", "control-border"], YARD_SURFACES, UI, "focus ring and hovered link on the panel"),
+  { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
+  { fg: "accent", bg: "yard-panel", min: UI, what: "primary button on a board" },
+  ...each(YARD_ASPECTS, SURFACES, UI, "a lamp or a detection bar's edge on a card"),
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */

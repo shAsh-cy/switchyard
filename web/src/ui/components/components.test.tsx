@@ -2,7 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { BottomSheet, Button, Card, Checkbox, Chip, Icon, ICON_NAMES, IconButton, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
+import { Board, BottomSheet, Button, Card, Checkbox, Chip, Flap, Icon, ICON_NAMES, IconButton, Lamp, Loading, Nameplate, ScrollFade, Segmented, Select, Stat, Tabs, TextButton, TextInput, Tooltip, ViolationMarker } from "./index.ts";
 import { hasMoreBelow } from "./ScrollFade.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -462,5 +462,45 @@ describe("ScrollFade", () => {
     const el = render(<ScrollFade>short</ScrollFade>);
     expect(q(el, "[data-testid='more-below']").hidden).toBe(true);
     expect(el.textContent).toContain("short");
+  });
+});
+
+describe("railway panel parts", () => {
+  it("sets a nameplate on the element asked for, keeping its words as written", () => {
+    const el = render(<Nameplate as="h1" size="lg" id="t">Bug gallery</Nameplate>);
+    const h = q(el, "h1");
+    expect(h.textContent).toBe("Bug gallery");
+    expect(h.className).toBe("ui-plate ui-plate-lg");
+    expect(h.id).toBe("t");
+  });
+
+  it("draws a board as the element asked for, with its own attributes", () => {
+    const el = render(<Board as="figure" aria-label="Evidence" className="p-3">x</Board>);
+    const b = q(el, "figure");
+    expect(b.className).toBe("ui-board p-3");
+    expect(b.getAttribute("aria-label")).toBe("Evidence");
+  });
+
+  it("writes a lamp's word beside its aspect", () => {
+    const el = render(<Lamp aspect="danger" title="why">Not detected</Lamp>);
+    const lamp = q(el, ".ui-lamp");
+    expect(lamp.dataset.aspect).toBe("danger");
+    expect(lamp.title).toBe("why");
+    expect(lamp.textContent).toBe("Not detected");
+    expect(q(lamp, ".ui-lamp-glass").getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("puts each character of a figure on its own flap and reads as the figure", () => {
+    const el = render(<Flap value="16 of 17" />);
+    expect(el.textContent).toBe("16 of 17");
+    expect(el.querySelectorAll(".ui-flap-cell")).toHaveLength(6);
+    expect(el.querySelectorAll(".ui-flap-gap")).toHaveLength(2);
+  });
+
+  it("announces a view that is loading by name", () => {
+    const el = render(<Loading name="Hunt" />);
+    const s = q(el, "[role='status']");
+    expect(s.textContent).toBe("HuntLoading");
+    expect(q(s, ".ui-loading-lamps").getAttribute("aria-hidden")).toBe("true");
   });
 });

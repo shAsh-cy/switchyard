@@ -21,7 +21,7 @@ import { isSoftError, kindOf, type Connection, type SandboxError, type SandboxSt
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Button, Card, Chip, Select, Stat, Status, TextButton, TextInput, type ChipTone } from "../components/index.ts";
+import { Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, TextButton, TextInput, type Aspect, type ChipTone } from "../components/index.ts";
 import { PaymentSequence } from "./PaymentSequence.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
@@ -63,7 +63,8 @@ function useRetryWait(error: SandboxError | null): number {
   return active ? Math.ceil((until.at - now) / SECOND_MS) : 0;
 }
 
-const statusTone: Record<Payment["status"], ChipTone> = { COMPLETED: "ok", PENDING: "accent", FAILED: "warning", REVERSED: "warning" };
+/** A payment's status as the yard signals it: clear completed, caution pending, danger failed, reversed money put back. */
+const statusAspect: Record<Payment["status"], Aspect> = { COMPLETED: "clear", PENDING: "caution", FAILED: "danger", REVERSED: "reversed" };
 
 export function SandboxPage() {
   const svc = useServices();
@@ -81,7 +82,7 @@ export function SandboxPage() {
     <div className="space-y-4">
       <Card className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold">Sandbox API</h1>
+          <Nameplate as="h1" size="lg">Sandbox API</Nameplate>
           <p className="mt-1 max-w-prose text-muted">
             The same protocol code runs behind an HTTP API. Create a throwaway sandbox, send payments between its accounts,
             and pick a scenario to force a specific protocol path. Every request is shown as a curl command.
@@ -114,15 +115,15 @@ function ConnectionLine({ base }: { readonly base: string }) {
   switch (c.kind) {
     case "idle":
     case "checking":
-      return <Status tone="muted">Checking {base}</Status>;
+      return <Lamp aspect="dark">Checking {base}</Lamp>;
     case "waking":
-      return <Status tone="warning">Waking {base}</Status>;
+      return <Lamp aspect="caution">Waking {base}</Lamp>;
     case "online":
-      return <Status tone="ok">Connected to {base}</Status>;
+      return <Lamp aspect="clear">Connected to {base}</Lamp>;
     case "offline":
       return (
         <>
-          <Status tone="violation">Unreachable</Status> <span className="text-muted">{c.message}</span>{" "}
+          <Lamp aspect="danger">Unreachable</Lamp> <span className="text-muted">{c.message}</span>{" "}
           <Button size="sm" className="ml-1" onClick={() => void sandbox.connect()}>Retry</Button>
         </>
       );
@@ -158,7 +159,7 @@ function Waking({ connection }: { readonly connection: Extract<Connection, { kin
   return (
     <Card edge="warning" aria-labelledby="waking-title" data-testid="sandbox-waking">
       <div className="min-w-0">
-        <h2 id="waking-title" className="text-md font-semibold"><Status tone="warning">Waking the sandbox server</Status></h2>
+        <h2 id="waking-title" className="text-md font-semibold"><Lamp aspect="caution">Waking the sandbox server</Lamp></h2>
         <p className="mt-1 max-w-prose text-sm text-muted">
           The free-tier host stops the server when it is idle and takes up to a minute to start it again. This page checks
           again with increasing delays and continues on its own. The recorder, hunt, and bug gallery work meanwhile.
@@ -182,7 +183,7 @@ function Waking({ connection }: { readonly connection: Extract<Connection, { kin
 function SandboxPreview({ title, className = "" }: { readonly title: string; readonly className?: string }) {
   return (
     <div className={`max-w-prose min-w-0 ${className}`} data-testid="sandbox-preview">
-      <h2 className="text-md font-semibold">{title}</h2>
+      <Nameplate as="h2">{title}</Nameplate>
       <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-muted">
         <li>creates a throwaway sandbox: a tenant with two seeded accounts in each of three banks and an API key shown once;</li>
         <li>
@@ -231,7 +232,7 @@ function CreateCard({ state, wait }: { readonly state: SandboxState; readonly wa
   return (
     <Card className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-center" data-testid="sandbox-create">
       <div className="min-w-0">
-        <h2 className="text-md font-semibold">Create a sandbox</h2>
+        <Nameplate as="h2">Create a sandbox</Nameplate>
         <p className="mt-1 max-w-prose text-sm text-muted">
           A sandbox is a tenant of its own with two seeded accounts in each of three banks, an API key that is shown once,
           and an expiry. Each payment moves money between two of the banks, a payer bank and a payee bank, as in the
@@ -265,7 +266,7 @@ function SandboxCard({ state, wait }: { readonly state: SandboxState; readonly w
   return (
     <Card aria-labelledby="sandbox-title" className="min-w-0" data-testid="sandbox-card">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="sandbox-title" className="text-md font-semibold">Sandbox <span className="num">{sb.sandbox_id}</span></h2>
+        <Nameplate as="h2" id="sandbox-title">Sandbox <span className="num">{sb.sandbox_id}</span></Nameplate>
         <Button size="sm" disabled={state.busy !== null || wait > 0} onClick={() => void svc.sandbox.createSandbox()} data-testid="new-sandbox">
           {wait > 0 ? `New sandbox in ${String(wait)} s` : "New sandbox"}
         </Button>
@@ -352,7 +353,7 @@ function PaymentForm({ accounts, busy, online, latest }: PaymentFormProps) {
 
   return (
     <Card aria-labelledby="pay-title" className="min-w-0">
-      <h2 id="pay-title" className="text-md font-semibold">Send a payment</h2>
+      <Nameplate as="h2" id="pay-title">Send a payment</Nameplate>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={submit} data-testid="payment-form">
         <Select id="pay-payer" label="Payer" className="min-w-0" value={payer} onChange={(e) => { choosePayer(e.target.value); }}>{accounts.map(option)}</Select>
         <div className="min-w-0">
@@ -434,7 +435,7 @@ function LatestResult({ payment, accounts }: { readonly payment: Payment; readon
     <div className="mt-4 border-t border-border pt-3" aria-live="polite" data-testid="latest-result" data-status={payment.status}>
       <p className="ui-label">Latest result</p>
       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-        <Chip tone={statusTone[payment.status]} shape={payment.status !== "PENDING"}>{payment.status}</Chip>
+        <Lamp aspect={statusAspect[payment.status]}><span className="num font-semibold">{payment.status}</span></Lamp>
         <span><span className="num">{formatPaise(BigInt(payment.amount))}</span> INR from {name(payment.payer)} to {name(payment.payee)}</span>
         <Button
           size="sm"
@@ -458,8 +459,8 @@ function PaymentResult({ payment, accounts, polling }: { readonly payment: Payme
   return (
     <Card id={RESULT_ID} tabIndex={-1} aria-labelledby="payment-title" className="scroll-mt-4 space-y-4" data-testid="payment-result" data-status={payment.status}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 id="payment-title" className="text-md font-semibold">Payment <span className="num">{payment.id}</span></h2>
-        <Chip tone={statusTone[payment.status]} shape={payment.status !== "PENDING"}>{payment.status}</Chip>
+        <Nameplate as="h2" id="payment-title">Payment <span className="num">{payment.id}</span></Nameplate>
+        <Lamp aspect={statusAspect[payment.status]}><span className="num font-semibold">{payment.status}</span></Lamp>
         {polling && <span className="text-sm text-muted">waiting for a terminal status (long poll)</span>}
       </div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
@@ -522,7 +523,7 @@ function Calls({ state }: { readonly state: SandboxState }) {
   const shown = all ? log : log.slice(0, RECENT_CALLS);
   return (
     <Card aria-labelledby="curl-title" data-testid="curl">
-      <h2 id="curl-title" className="text-md font-semibold">Equivalent curl commands</h2>
+      <Nameplate as="h2" id="curl-title">Equivalent curl commands</Nameplate>
       <p className="mt-1 text-xs text-muted" data-testid="curl-intro">
         {state.sandbox !== null && (
           <>Set <code className="num">SWITCHYARD_API_KEY</code> to the sandbox key first. </>
@@ -618,14 +619,14 @@ function Unconfigured() {
     // Two columns on a wide screen: what the page would do and how to run it, then an example of the API.
     <Card className="grid gap-x-8 gap-y-4 lg:grid-cols-2" data-testid="sandbox-unconfigured">
       <div className="min-w-0 space-y-3">
-        <h1 className="text-lg font-semibold">Sandbox API</h1>
+        <Nameplate as="h1" size="lg">Sandbox API</Nameplate>
         <p className="max-w-prose" data-testid="sandbox-not-hosted">
           The sandbox API is not hosted on this demo, so this page cannot send payments. Everything else runs in your
           browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
         </p>
         <SandboxPreview title="With the API running, this page" />
         <div id="sandbox-setup" className="space-y-2">
-          <h2 className="text-md font-semibold">Run it on your machine</h2>
+          <Nameplate as="h2">Run it on your machine</Nameplate>
           <p className="max-w-prose text-sm text-muted">From the repository root, with Go and Node.js installed:</p>
           <ol className="space-y-2 text-sm" data-testid="sandbox-steps">
             {LOCAL_STEPS.map((step, i) => (
@@ -642,7 +643,7 @@ function Unconfigured() {
         </div>
       </div>
       <div className="min-w-0 space-y-2" data-testid="sandbox-example">
-        <h2 className="text-md font-semibold">What it does: one request</h2>
+        <Nameplate as="h2">What it does: one request</Nameplate>
         <p className="max-w-prose text-sm text-muted">
           A payment of 500.00 INR between accounts at two banks. Amounts are in paise. The API key and the account IDs come from{" "}
           <code className="num">POST /v1/sandboxes</code>, which the page calls when you create a sandbox.
