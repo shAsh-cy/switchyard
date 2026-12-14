@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // The yard's renderers on every frame of the bug story: the canvas renderer
-// the recorder uses, and an SVG drawing of the same items (ADR 0021).
+// the recorder uses, and an SVG drawing of the same items (ADR 0022).
 
 interface Result {
   readonly renderer: string;

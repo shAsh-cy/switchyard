@@ -1,4 +1,4 @@
-# 0021 The yard draws a payment as traffic on a signalling panel
+# 0022 The yard draws a payment as traffic on a signalling panel
 
 Status: accepted; implemented in the web recorder
 (`web/src/engine/payment/`, `web/src/engine/yard/`, `web/src/ui/yard/`).
