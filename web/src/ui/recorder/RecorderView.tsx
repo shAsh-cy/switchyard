@@ -573,7 +573,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
         {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Events</h2>
-          <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} height={narrow ? 360 : 500} stacked={narrow} />
+          <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} payments={models} height={narrow ? 360 : 500} stacked={narrow} />
 
         </section>
       </div>

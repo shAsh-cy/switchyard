@@ -2353,7 +2353,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * Labels that found no room, summarised per cluster in the note row ("3
    * labels hidden, zoom in"), so a dense burst never reads as fewer messages
    * than it holds; its tooltip names them. A note that finds no room either
-   * is left out; the event table lists every event.
+   * is left out; the departure board and the step list carry the same content.
    */
   private placeSummaries(g: Geometry, p: TimelinePalette, missed: readonly Missed[], placer: LabelPlacer, tiny: boolean): PlacedText[] {
     const out: PlacedText[] = [];
@@ -2397,7 +2397,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const at = spots[i];
       const box = at === null || at === undefined ? null : placer.place([at.box]);
       if (box === null || at === null || at === undefined) return;
-      const tip = `No room here for ${c.n === 1 ? "this label" : `these ${String(c.n)} labels`}: ${c.names.join("; ")}. Zoom in to see them, or read the event table.`;
+      const tip = `No room here for ${c.n === 1 ? "this label" : `these ${String(c.n)} labels`}: ${c.names.join("; ")}. Zoom in to see them, or read the departure board and the step list.`;
       out.push({ box, text: at.text, color: p.textDim, dim: false, seq: 0, border: p.textDim, bold: false, size: CHIP_FONT, tip });
       this.summaryNotes.push({ box, names: c.names });
     });

@@ -1,0 +1,119 @@
+import { upperBound } from "../state/traceIndex.ts";
+import type { PaymentModel } from "./model.ts";
+import type { PaymentModels } from "./models.ts";
+import { outcomeAspect } from "./traffic.ts";
+import type { Aspect, Car, CarPhase } from "./types.ts";
+
+/**
+ * The departure board of a payment: one row per car of its shared model, in
+ * send order, as a station's board lists trains. A row appears when its car
+ * leaves (PaymentModel.departed) and its status follows the car through the
+ * model's frames: on the line, held, then its arrival's outcome or its loss.
+ */
+
+/** A row's status: the words on the board and the signal aspect they are shown in. */
+export interface BoardStatus {
+  /** "on the line", "held", "lost", "CREDITED", "delivered". */
+  readonly text: string;
+  readonly aspect: Aspect;
+}
+
+/** What a row shows of its car that does not change while it travels. */
+export interface BoardRow {
+  readonly car: Car;
+  /** Station names: "psp", "switch", "bank2", "client". */
+  readonly from: string;
+  readonly to: string;
+  /** "Credit", or "Credit, send 2" for a re-send. */
+  readonly message: string;
+}
+
+const ON_THE_LINE: BoardStatus = { text: "on the line", aspect: "caution" };
+const HELD: BoardStatus = { text: "held", aspect: "caution" };
+
+/** A car's status once it has reached its end: lost, refused, ignored, or delivered with its outcome. */
+function arrival(c: Car): BoardStatus {
+  if (c.lost) return { text: "lost", aspect: "danger" };
+  if (c.refused) return { text: "refused, tombstone", aspect: "reversed" };
+  if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored", aspect: "dark" };
+  if (c.outcome !== null) return { text: c.reason === null ? c.outcome : `${c.outcome} (${c.reason})`, aspect: outcomeAspect(c.outcome) };
+  return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
+}
+
+function transit(phase: CarPhase): BoardStatus {
+  return phase === "held" ? HELD : ON_THE_LINE;
+}
+
+export class DepartureBoard {
+  readonly model: PaymentModel;
+  /** One per car of the model, in the same order. */
+  readonly rows: readonly BoardRow[];
+  private readonly arrivals: readonly BoardStatus[];
+  /** The board's moves in event order: each car's send and its end, as the event and the row. */
+  private readonly moveSeqs: Int32Array;
+  private readonly moveRows: Int32Array;
+
+  constructor(model: PaymentModel) {
+    this.model = model;
+    const name = (node: number) => model.station(node)?.name ?? String(node);
+    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: car.trip > 1 ? `${car.name}, send ${String(car.trip)}` : car.name }));
+    this.arrivals = model.cars.map(arrival);
+    const moves = model.cars.flatMap((c) => [
+      [c.send, c.id],
+      [c.end, c.id],
+    ]);
+    moves.sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0) || (a[1] ?? 0) - (b[1] ?? 0));
+    this.moveSeqs = Int32Array.from(moves, (m) => m[0] ?? 0);
+    this.moveRows = Int32Array.from(moves, (m) => m[1] ?? 0);
+  }
+
+  /** How many rows the board shows at event `seq`: the cars that have left by then. */
+  shown(seq: number): number {
+    return this.model.departed(seq);
+  }
+
+  /** Row `i`'s status at event `seq`, from the model's frame there. Allocates nothing. */
+  status(i: number, seq: number): BoardStatus {
+    const car = this.model.cars[i];
+    if (car === undefined) return ON_THE_LINE;
+    for (const at of this.model.frameAt(seq).cars) {
+      if (at.car !== car) continue;
+      return at.phase === "running" || at.phase === "held" ? transit(at.phase) : (this.arrivals[i] ?? ON_THE_LINE);
+    }
+    return seq >= car.end ? (this.arrivals[i] ?? ON_THE_LINE) : ON_THE_LINE;
+  }
+
+  /** The row of the board's last move at or before event `seq` (a car leaving or reaching its end), or -1 before any. */
+  current(seq: number): number {
+    const k = upperBound(this.moveSeqs, seq) - 1;
+    return k < 0 ? -1 : (this.moveRows[k] ?? -1);
+  }
+
+  /** Whether row `i` changes at event `seq`: its car leaves or reaches its end there. Only such a row flaps. */
+  changed(i: number, seq: number): boolean {
+    const car = this.model.cars[i];
+    return car !== undefined && (car.send === seq || car.end === seq);
+  }
+}
+
+/** The departure boards of a run's payments, each built the first time a view asks for it, from the shared model. */
+export class DepartureBoards {
+  private readonly models: Pick<PaymentModels, "of">;
+  private readonly built = new Map<bigint, DepartureBoard | null>();
+
+  constructor(models: Pick<PaymentModels, "of">) {
+    this.models = models;
+  }
+
+  /** The board of payment `txn`, or null without a payment or a model of it. */
+  of(txn: bigint | null): DepartureBoard | null {
+    if (txn === null) return null;
+    let b = this.built.get(txn);
+    if (b === undefined) {
+      const m = this.models.of(txn);
+      b = m === null ? null : new DepartureBoard(m);
+      this.built.set(txn, b);
+    }
+    return b;
+  }
+}

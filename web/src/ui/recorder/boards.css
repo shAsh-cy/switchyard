@@ -1,0 +1,92 @@
+/* The recorder's boards, in the yard's palette (src/ui/tokens.css): the
+   departure board (EventTable.tsx), and the banks' manifests and the
+   weighbridge (LedgerTab.tsx, ConservationMeter.tsx). Words sit on
+   nameplates in the yard's signal colours, which contrast.test.ts checks on
+   --yard-plate and --yard-panel. The flap is the one motion: it runs once on
+   a word whose row changed at the playhead's event, never on its own, and
+   not at all under prefers-reduced-motion. */
+
+.board {
+  background: var(--yard-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  color: var(--text);
+}
+
+.board table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.board-caption {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  text-align: left;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.board thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--space-1) var(--space-2);
+  background: var(--yard-panel);
+  border-bottom: 1px solid var(--yard-track-off);
+  font-family: var(--font-ui);
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.board tbody td {
+  padding: 3px var(--space-2);
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+.board tbody tr[aria-current="true"] td {
+  background: var(--yard-plate);
+  box-shadow: inset 0 1px 0 var(--yard-track-on), inset 0 -1px 0 var(--yard-track-on);
+}
+
+.board tbody tr[aria-current="true"] td:first-child {
+  box-shadow: inset 3px 0 0 var(--yard-track-on), inset 0 1px 0 var(--yard-track-on), inset 0 -1px 0 var(--yard-track-on);
+}
+
+/* A word as split-flap tiles: one plate a character wide per letter, split
+   across the middle. Wrapped words keep their tiles on every line. */
+.board-flap {
+  display: inline;
+  padding: 1px 0;
+  font-family: var(--font-code);
+  letter-spacing: 0.08ch;
+  background:
+    linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--yard-panel) calc(50% - 0.5px), var(--yard-panel) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
+    repeating-linear-gradient(to right, var(--yard-plate) 0 calc(1.08ch - 1px), transparent calc(1.08ch - 1px) 1.08ch);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.board-flap[data-changed="true"] {
+  display: inline-block;
+  transform-origin: 50% 50%;
+  animation: board-flap var(--dur-slow) var(--ease-out);
+}
+
+@keyframes board-flap {
+  from {
+    transform: scaleY(0);
+  }
+  50% {
+    transform: scaleY(0.5);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-flap[data-changed="true"] {
+    animation: none;
+  }
+}

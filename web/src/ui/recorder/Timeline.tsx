@@ -471,13 +471,13 @@ export function Timeline(props: TimelineProps) {
   return (
     <div ref={wrapRef} className="relative w-full overflow-hidden rounded-sm border border-border" style={{ height }}>
       {unsupported ? (
-        <p className="p-4 text-muted">This browser cannot draw the timeline. Use the event table below.</p>
+        <p className="p-4 text-muted">This browser cannot draw the train graph. Use the departure board below.</p>
       ) : (
-        // The canvas is a picture of the trace; the event table is its text alternative.
+        // The canvas is a picture of the trace; the departure board and the step list are its text alternative.
         <canvas
           ref={canvasRef}
           // Assistive technology meets an image. Clicks, drags, and the wheel are pointer shortcuts for picking an
-          // event and moving the window; the event table, the narration, and the zoom buttons give keyboard users
+          // event and moving the window; the departure board, the narration, and the zoom buttons give keyboard users
           // the same.
           // eslint-disable-next-line jsx-a11y/no-interactive-element-to-noninteractive-role
           role="img"

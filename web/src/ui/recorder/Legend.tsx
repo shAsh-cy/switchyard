@@ -24,7 +24,7 @@ export function Legend({ id, compact = false, present, faint = "not reached yet 
     "axis break": "time cut out; the note under it says how much",
     crash: "the node went down",
     restart: "the node came back",
-    "N labels hidden": "no room for them here; zoom in, or see the event table",
+    "N labels hidden": "no room for them here; zoom in, or see the departure board",
     overview: "payment's events, faults",
   };
   const glyphs: Record<LegendKey, React.ReactNode> = {
