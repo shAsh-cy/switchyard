@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
@@ -39,6 +40,9 @@ type app struct {
 	api       *api.Server
 	handler   http.Handler
 	closers   []func()
+	// tasks counts the read-model writer and the expiry cleanup, which use
+	// the database until they return.
+	tasks sync.WaitGroup
 }
 
 // newApp composes the server. ctx bounds the runtime's background work
@@ -115,13 +119,18 @@ func (a *app) compose(ctx context.Context, cfg config, roles runtime.Roles, repo
 // start launches the read-model writer, the actors, and the expiry
 // cleanup task until ctx ends.
 func (a *app) start(ctx context.Context) {
-	go a.projector.Run(ctx)
+	a.tasks.Go(func() { a.projector.Run(ctx) })
 	a.sandbox.Start(ctx)
-	go a.api.RunCleanup(ctx)
+	a.tasks.Go(func() { a.api.RunCleanup(ctx) })
 }
 
-// wait blocks until every actor goroutine has stopped.
-func (a *app) wait() { a.sandbox.Wait() }
+// wait blocks until every actor goroutine, the read-model writer, and the
+// cleanup task have stopped, so that close does not pull the pool from
+// under a write.
+func (a *app) wait() {
+	a.sandbox.Wait()
+	a.tasks.Wait()
+}
 
 func (a *app) close() {
 	for i := len(a.closers) - 1; i >= 0; i-- {

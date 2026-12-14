@@ -135,5 +135,9 @@ recovery. The journal remains the record of truth, and
   can execute code inside the server process.
 - The sandbox exposes timing of payment processing, which is not sensitive.
 - Truncating the idempotency key digest to 64 bits for the PSP admits
-  collisions in principle; the API keeps the full key and rejects a
-  truncation collision.
+  collisions in principle. The API keeps no idempotency state (ADR 0019,
+  migration `002_drop_idempotency.sql`), so only the PSP's record decides:
+  two requests collide only if both their 64-bit keys and their 64-bit
+  fingerprints match, about 2^-64 per pair of requests (see Double spend
+  through retries above). Keys are keyed hashes, so a client cannot choose
+  them to collide.

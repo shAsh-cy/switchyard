@@ -125,13 +125,3 @@ type versionInfo struct {
 func version() versionInfo {
 	return versionInfo{traceVersion: trace.Version, mutations: mutation.Enabled, goVersion: runtime.Version()}
 }
-
-// hex64 formats a hash as 0x followed by 16 hex digits, as the CLI does.
-func hex64(v uint64) string {
-	const width = 16
-	s := strconv.FormatUint(v, width)
-	for len(s) < width {
-		s = "0" + s
-	}
-	return "0x" + s
-}

@@ -44,7 +44,7 @@ func newRunSummary(opts world.Options, res sim.Result) runSummary {
 	return runSummary{
 		Seed: opts.Seed, Profile: opts.Profile, Mutations: world.MutationNames(opts.Mutations),
 		Events: res.Events, VirtualTimeNs: int64(res.End), Payments: res.Payments,
-		StateHash: hex64(res.StateHash), ProfileDigest: hex64(res.ProfileDigest),
+		StateHash: world.Hex64(res.StateHash), ProfileDigest: world.Hex64(res.ProfileDigest),
 		ProfileSummary: res.ProfileSummary,
 		Workload: workloadSummary{
 			Payments: opts.Payments, Accounts: opts.AccountsPerBank, Banks: opts.Banks,

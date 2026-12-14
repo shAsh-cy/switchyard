@@ -8,8 +8,8 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
 
-// Timebase is the wall-clock source of the runtime. Production uses
-// SystemTime; tests inject a manual implementation so that they never sleep.
+// Timebase is the wall-clock source of the runtime. The server uses
+// SteadyTime; tests inject a manual implementation so that they never sleep.
 type Timebase interface {
 	// Now returns the current wall-clock time.
 	Now() time.Time

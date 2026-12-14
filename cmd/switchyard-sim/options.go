@@ -100,6 +100,3 @@ func repro(opts world.Options) string {
 	}
 	return strings.Join(parts, " ")
 }
-
-// hex64 formats a 64-bit value as 0x followed by 16 hex digits.
-func hex64(v uint64) string { return fmt.Sprintf("0x%016x", v) }

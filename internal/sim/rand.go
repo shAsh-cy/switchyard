@@ -37,7 +37,7 @@ func (s *SplitMix64) Uint64() uint64 {
 }
 
 // Rand is the xoshiro256** generator by David Blackman and Sebastiano Vigna.
-// It implements core.Rand. The zero value is not usable; call NewRand.
+// It implements core.Rand. The zero value is not usable; call Seed.
 type Rand struct{ s [4]uint64 }
 
 // xoshiro256** constants from the reference implementation.
@@ -51,15 +51,8 @@ const (
 	ppmRangeLimit = uint64(Million)
 )
 
-// NewRand returns a generator whose state is the first four outputs of
-// SplitMix64 seeded with seed. The state is never all zero.
-func NewRand(seed uint64) *Rand {
-	r := &Rand{}
-	r.Seed(seed)
-	return r
-}
-
-// Seed resets the generator as NewRand does.
+// Seed sets the generator's state to the first four outputs of SplitMix64
+// seeded with seed. The state is never all zero.
 func (r *Rand) Seed(seed uint64) {
 	sm := NewSplitMix64(seed)
 	for i := range xoshiroLanes {

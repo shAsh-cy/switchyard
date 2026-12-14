@@ -190,9 +190,6 @@ func (l *Ledger) Opening(a core.AccountID) (core.Paise, bool) {
 	return acc.opening, ok && acc.opening != unknownOpening
 }
 
-// Seq returns the sequence number of the last journal record.
-func (l *Ledger) Seq() uint64 { return l.seq }
-
 // Balances visits every account in ascending AccountID order. It allocates
 // and belongs on audit paths.
 func (l *Ledger) Balances(visit func(a core.AccountID, balance core.Paise)) {

@@ -3,8 +3,7 @@ package core
 // FNV-1a 64 parameters.
 const (
 	fnvOffset64 uint64 = 14695981039346656037
-	// FNVPrime64 is the FNV-1a 64 prime.
-	FNVPrime64 uint64 = 1099511628211
+	fnvPrime64  uint64 = 1099511628211
 )
 
 // FNV1a is an incremental FNV-1a 64 hash that does not allocate. The trace
@@ -19,7 +18,7 @@ func NewFNV1a() FNV1a { return FNV1a{sum: fnvOffset64} }
 func (h *FNV1a) Write(b []byte) {
 	for _, c := range b {
 		h.sum ^= uint64(c)
-		h.sum *= FNVPrime64
+		h.sum *= fnvPrime64
 	}
 }
 

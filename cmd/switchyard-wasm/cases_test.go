@@ -80,7 +80,7 @@ func parityLines(t *testing.T) []string {
 		}
 		sum := trace.Hash(out.Trace)
 		lines = append(lines, fmt.Sprintf("%s replay %s %s %s", parityMarker, c.name(),
-			hex64(out.Result.StateHash), hex.EncodeToString(sum[:])))
+			world.Hex64(out.Result.StateHash), hex.EncodeToString(sum[:])))
 	}
 	huntCase.now = time.Now
 	r, err := hunt(huntCase)

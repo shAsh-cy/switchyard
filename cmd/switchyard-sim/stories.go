@@ -42,16 +42,6 @@ var stories = []story{
 		profiles: []string{"crashy", "swarm"}, detect: detectRecoveredSend},
 }
 
-// storyByName returns the story called name.
-func storyByName(name string) (*story, bool) {
-	for i := range stories {
-		if stories[i].name == name {
-			return &stories[i], true
-		}
-	}
-	return nil, false
-}
-
 // storySizes are the workload sizes searched, smallest first. Every run has
 // two banks and one genesis account per bank.
 var storySizes = []struct {

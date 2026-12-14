@@ -104,11 +104,3 @@ func TestVersion(t *testing.T) {
 		t.Fatalf("version = %+v", v)
 	}
 }
-
-func TestHex64(t *testing.T) {
-	for in, want := range map[uint64]string{0: "0x0000000000000000", 0xabc: "0x0000000000000abc", 1<<64 - 1: "0xffffffffffffffff"} {
-		if got := hex64(in); got != want {
-			t.Errorf("hex64(%#x) = %q, want %q", in, got, want)
-		}
-	}
-}

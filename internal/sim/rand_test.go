@@ -171,3 +171,10 @@ func TestStreamsDistinct(t *testing.T) {
 		t.Fatal("seeds 1 and 2 give the same network stream")
 	}
 }
+
+// NewRand returns a generator seeded with seed.
+func NewRand(seed uint64) *Rand {
+	r := &Rand{}
+	r.Seed(seed)
+	return r
+}

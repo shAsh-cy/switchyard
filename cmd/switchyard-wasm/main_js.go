@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"syscall/js"
 	"time"
+
+	"github.com/shAsh-cy/switchyard/cmd/internal/world"
 )
 
 // Argument counts of the exported functions, without the optional
@@ -72,7 +74,7 @@ func jsReplay(_ js.Value, args []js.Value) any {
 	js.CopyBytesToJS(buf, out.Trace)
 	return object(map[string]any{
 		"trace":     buf,
-		"stateHash": hex64(out.Result.StateHash),
+		"stateHash": world.Hex64(out.Result.StateHash),
 		"events":    float64(out.Result.Events),
 	})
 }

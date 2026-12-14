@@ -7,6 +7,7 @@ package world
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
@@ -203,6 +204,15 @@ func GroupName(m sim.GroupMode) string {
 	case sim.GroupProfile:
 	}
 	return GroupProfileName
+}
+
+// Hex64 formats a 64-bit hash as 0x followed by 16 lowercase hex digits,
+// as the CLI and the WebAssembly build print state hashes and profile
+// digests.
+func Hex64(v uint64) string {
+	const width, base = 16, 16
+	s := strconv.FormatUint(v, base)
+	return "0x" + strings.Repeat("0", width-len(s)) + s
 }
 
 // MutationNames formats s as a comma-separated list such as "M01,M04", or

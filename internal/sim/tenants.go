@@ -199,8 +199,7 @@ func (w *workload) auditTenants(psp core.PSPView) {
 	}
 	psp.Requests(func(k core.IdemKey, _ core.Fingerprint, t core.TxnID, st core.PSPState) {
 		if w.t.cross[k] && st == core.PSPCompleted {
-			w.env.clientViolationTxn(t, fmt.Sprintf(
-				"Txn %d (key %d) names a tenant that does not own its payer or payee, but it completed", t, k))
+			w.env.clientViolationTxn(t, crossTenantCompleted(t, k))
 		}
 	})
 }
@@ -210,7 +209,12 @@ func (w *workload) auditTenants(psp core.PSPView) {
 // before the final audit reads its records.
 func (w *workload) checkTenantReply(m *core.Message) {
 	if w.t.cross[m.Key] && m.Status == core.StatusCompleted {
-		w.env.clientViolationTxn(m.Txn, fmt.Sprintf(
-			"Txn %d (key %d) names a tenant that does not own its payer or payee, but it completed", m.Txn, m.Key))
+		w.env.clientViolationTxn(m.Txn, crossTenantCompleted(m.Txn, m.Key))
 	}
+}
+
+// crossTenantCompleted is the I10 detail of a payment issued across
+// tenants that completed.
+func crossTenantCompleted(t core.TxnID, k core.IdemKey) string {
+	return fmt.Sprintf("Txn %d (key %d) names a tenant that does not own its payer or payee, but it completed", t, k)
 }
