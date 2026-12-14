@@ -89,9 +89,10 @@ and captioned. The bug story plays in under 20 s at normal speed. The speed cont
 
 ### One selection
 
-The yard and the train graph share the recorder's `focus` store. A click
-on a car focuses the message it carries (its send); a click on a
-station focuses the station's latest event at or before the playhead.
+The yard and the train graph share the recorder's selection
+(`RecorderSession.select` and its `focus` store). A click on a car
+selects the message it carries (its send); a click on a station selects
+the station's latest event at or before the playhead.
 The yard rings the car whose send or arrival is focused, or else the
 station of the focused event, so a selection made in either view shows
 in both.
