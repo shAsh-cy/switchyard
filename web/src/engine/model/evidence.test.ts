@@ -23,6 +23,11 @@ describe("readEvidence", () => {
     expect(e.soakCommand).toBeNull();
     expect(e.mutationsCaught).toBe(2);
     expect(e.mutationsTotal).toBe(3);
+    expect(e.mutations).toEqual([
+      { id: "M01", caught: false },
+      { id: "M02", caught: true },
+      { id: "M03", caught: true },
+    ]);
   });
 
   it("reads seeds and events from a measured clean soak", () => {
@@ -40,7 +45,9 @@ describe("readEvidence", () => {
   });
 
   it("counts nothing caught from an unmeasured mutation table", () => {
-    expect(readEvidence({ measured: false, command: null, result: null }, { ...table, measured: false }).mutationsCaught).toBe(0);
+    const e = readEvidence({ measured: false, command: null, result: null }, { ...table, measured: false });
+    expect(e.mutationsCaught).toBe(0);
+    expect(e.mutations.every((m) => !m.caught)).toBe(true);
   });
 });
 

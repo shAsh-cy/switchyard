@@ -56,6 +56,15 @@ describe("EvidenceStrip", () => {
     expect(el.querySelectorAll("dt .sm\\:hidden")).toHaveLength(0);
   });
 
+  it("lights one lamp per mutation of the table, clear where a search caught it", () => {
+    const e = readEvidence({ measured: false, command: null, result: null }, mutations);
+    const el = render(<EvidenceStrip onWatchBug={null} evidence={e} />);
+    const lamps = [...el.querySelectorAll<HTMLElement>("[data-testid='evidence-lamps'] [data-aspect]")].map((l) => l.dataset.aspect);
+    expect(lamps).toEqual(["dark", "clear"]);
+    // The figure is on flaps and reads as the number.
+    expect(el.querySelector("[data-testid='evidence-mutations'] .ui-flap")?.textContent).toBe("1");
+  });
+
   it("names the main action in full for assistive technology at every width", () => {
     const e = readEvidence({ measured: false, command: null, result: null }, mutations);
     const el = render(<EvidenceStrip onWatchBug={() => undefined} evidence={e} />);

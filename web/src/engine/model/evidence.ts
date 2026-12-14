@@ -10,6 +10,8 @@ export interface Evidence {
   readonly soakViolation: boolean;
   readonly mutationsCaught: number;
   readonly mutationsTotal: number;
+  /** Every mutation of the table in its order, and whether a measured search caught it: one lamp each. */
+  readonly mutations: readonly { readonly id: string; readonly caught: boolean }[];
   /** Where the numbers come from, for the strip's footnote. */
   readonly soakCommand: string | null;
   readonly mutationsCommand: string | null;
@@ -44,13 +46,15 @@ function count(o: Record<string, unknown>, key: string): Figure {
 export function readEvidence(soak: SoakFile, mutations: MutationsFile): Evidence {
   const r = soak.measured && typeof soak.result === "object" && soak.result !== null ? (soak.result as Record<string, unknown>) : null;
   const violation = r?.violation !== null && r?.violation !== undefined;
-  const caught = mutations.measured ? mutations.mutations.filter((m) => m.detected > 0).length : 0;
+  const lamps = mutations.mutations.map((m) => ({ id: m.id, caught: mutations.measured && m.detected > 0 }));
+  const caught = lamps.filter((m) => m.caught).length;
   return {
     seedsClean: r === null || violation ? NOT_MEASURED : count(r, "seeds"),
     events: r === null ? NOT_MEASURED : count(r, "events"),
     soakViolation: violation,
     mutationsCaught: caught,
     mutationsTotal: mutations.mutations.length,
+    mutations: lamps,
     soakCommand: soak.measured ? soak.command : null,
     mutationsCommand: mutations.measured ? mutations.command : null,
   };
