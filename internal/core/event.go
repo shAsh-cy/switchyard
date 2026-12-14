@@ -90,14 +90,3 @@ type Observer interface {
 func IgnoredTimer(node NodeID, t Timer) Event {
 	return Event{Kind: EvIgnored, Node: node, Peer: node, Txn: t.Txn, Result: Result(t.Kind)}
 }
-
-// Fanout is an Observer that forwards each event to several observers in
-// order.
-type Fanout []Observer
-
-// Observe forwards e to every observer.
-func (f Fanout) Observe(e *Event) {
-	for _, o := range f {
-		o.Observe(e)
-	}
-}

@@ -97,9 +97,6 @@ func (b *Batch) Publish(o Observer) {
 	}
 }
 
-// NumEvents returns the number of staged events.
-func (b *Batch) NumEvents() int { return len(b.events) }
-
 // Put sets key k to a copy of v.
 func (b *Batch) Put(k Key, v []byte) { b.add(OpPut, k, v) }
 

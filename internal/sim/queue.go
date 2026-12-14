@@ -91,9 +91,6 @@ func newQueue(capacity int) queue {
 	return queue{items: make([]item, 0, capacity)}
 }
 
-// Len returns the number of pending items.
-func (q *queue) Len() int { return len(q.items) }
-
 // push schedules it, assigning its scheduling order.
 func (q *queue) push(it *item) {
 	q.next++

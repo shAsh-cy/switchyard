@@ -41,14 +41,6 @@ const (
 	MsgOpenReply   MsgKind = 41 // OPENED
 )
 
-// IsReply reports whether k is a reply kind.
-func (k MsgKind) IsReply() bool { return replyKinds[k] }
-
-var replyKinds = [256]bool{
-	MsgClientReply: true, MsgStatusReply: true, MsgReserveReply: true, MsgCommitReply: true,
-	MsgVoidReply: true, MsgCreditReply: true, MsgCancelReply: true, MsgOpenReply: true,
-}
-
 // Result is the outcome carried by a bank reply.
 type Result uint8
 
