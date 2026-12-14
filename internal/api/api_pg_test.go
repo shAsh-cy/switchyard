@@ -46,6 +46,14 @@ func TestIdempotencyOnPostgreSQL(t *testing.T) {
 	t.Run("RequestLostAfterAccept", func(t *testing.T) { checkRequestLostAfterAccept(t, pgrepotest.Open(t)) })
 }
 
+// TestStatusNeverChangesOnPostgreSQL runs concurrent payments, replays,
+// and reads on the internal/core actors with pgrepo and pgstore, and checks
+// that every answer reports the status the first one did.
+func TestStatusNeverChangesOnPostgreSQL(t *testing.T) {
+	stores := runtimetest.PGStores(t)
+	checkStatusNeverChanges(t, newEnvStores(t, decidedConfig, pgrepotest.Open(t), runtimetest.RealRoles(), stores))
+}
+
 // TestReadModelRepairedAfterRestartOnPostgreSQL is the crash test with
 // pgrepo and pgstore: the restarted deployment opens new stores on the
 // same tables.

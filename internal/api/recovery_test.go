@@ -52,9 +52,12 @@ var recoveryPayments = []struct {
 }
 
 // lossySink passes observations on to the read model's projector, except
-// every second posting and every terminal switch transition, which it
-// drops as if they had been queued when the process stopped or came from
-// a commit whose outcome was unknown.
+// every second posting and every switch transition into a terminal state,
+// which it drops as if they had been queued when the process stopped or
+// came from a commit whose outcome was unknown. A failed or reversed
+// payment so loses its outcome; a completed one keeps the outcome decided
+// at CREDIT_POSTED and loses only its COMPLETED transition, which the
+// repair must add too.
 type lossySink struct {
 	next     runtime.Sink
 	postings atomic.Int64
@@ -329,8 +332,11 @@ func matchesJournal(t *testing.T, repo repotest.Repo, stores runtime.StoreFor, o
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Settle waited for the switch's terminal state, so the trail ends
+		// there, not at CREDIT_POSTED.
 		n := len(p.Transitions)
-		if p.Status != status || n == 0 || p.Transitions[n-1].State.Status() != status {
+		if p.Status != status || n == 0 || !p.Transitions[n-1].State.Terminal() ||
+			p.Transitions[n-1].State.Status() != status {
 			return fmt.Sprintf("payment %x: status %s with %d transitions, switch %s", uint64(txn), p.Status, n, status)
 		}
 	}
