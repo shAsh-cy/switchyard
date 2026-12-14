@@ -313,11 +313,16 @@ payment cap is checked only for a key the PSP does not know
 - **Terminal statuses are stable facts.** The PSP may act on a terminal
   status from any `StatusReply` of the switch for its transaction, asked
   for or not, because the switch never leaves a terminal state.
+- **Retention bounds the tombstones' lifetime.** With a retention window
+  (`Retention`, §8), each actor deletes a settled record once no message
+  about it has arrived for the window (§9). Every rule above that relies on
+  a record existing then holds only for messages that arrive within the
+  window of the previous one.
 
 ## 8. Timeouts
 
 All timeouts are local-clock durations in `core.Config`. They affect liveness
-only.
+only, except `Retention`.
 
 | Name | Default | Meaning |
 |---|---|---|
@@ -328,6 +333,7 @@ only.
 | `ClientDeadline` | 3 s | PSP reports PENDING to the client after this |
 | `PollBase` | 100 ms | first PSP re-send or `Status` poll interval |
 | `PollCap` | 2 s | maximum PSP poll interval |
+| `Retention` | 0 (off) | prune a settled record after this long without a message about it (§9). Unlike the others it bounds safety, not liveness |
 
 Retry interval for attempt `n` (from 0): a uniformly random duration in
 `[0, min(cap, base * 2^n)]` drawn from the actor's `Rand` (full jitter), with a
@@ -336,7 +342,36 @@ floor of `base / 2` so that retries never spin.
 An actor keeps at most one pending retry timer per transaction. Timers are not
 cancellable; an actor ignores a timer that no longer applies.
 
-## 9. Sequence diagrams
+## 9. Retention
+
+With `Retention` set to a window `W`, actors prune settled records
+(ADR 0021). A record is settled when its state can no longer change:
+
+| Actor | Settled record | Deleted with it | Message that counts as activity |
+|---|---|---|---|
+| Bank | transaction record whose debit side is not `DEBIT_RESERVED` | its inbox records (`MsgIDFor(txn, step)`, steps 2 to 6) | any switch request for the transaction |
+| Switch | terminal transaction record (no outbox entry is left) | | any message with the TxnID |
+| PSP | terminal idempotency record | | `ClientPay` or `ClientStatus` with the key, `StatusReply` for the TxnID |
+
+Accounts, balances, and the ledger journal are never pruned.
+
+Each actor notes on its own clock when a message about a settled record last
+arrived (in memory; a restart counts as one) and arms one `Prune` timer
+(TxnID 0) while it holds settled records. When the timer fires, the actor
+deletes every record idle for `W` in one commit that stages a `Prune` event
+per record, forgets them, and calls `Storage.Prune` to give the space back.
+
+After a prune the actor treats the payment as unknown: the bank applies a
+request for it as new, the switch answers `Pay` or `Status` with `UNKNOWN`
+or starts it again, and the PSP answers `ClientStatus` with `UNKNOWN` and
+starts a new payment for a `ClientPay` with the key. This is safe only if no
+message about the payment arrives more than `W` after the previous one:
+`W` must exceed the longest silence of a sender that still awaits an answer
+(retry cap, poll cap, the client's retry interval, each plus a restart) plus
+the longest time a message spends in flight, the clocks must not jump, and a
+client must not reuse a key after `W`.
+
+## 10. Sequence diagrams
 
 ### Happy path
 

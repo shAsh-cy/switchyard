@@ -68,12 +68,13 @@ physical attacks.
 
 ## Retention of actor state
 
-Expiry removes a sandbox from the API's read model only. The protocol has
-no message that closes an account or forgets a payment, so the actors'
-state is never pruned: each bank keeps its accounts, ledger journal,
-per-transaction records, and inbox entries; the PSP and the switch keep
-one record per payment and the PSP one per idempotency key. All of it is
-reloaded into memory when the server starts (ADR 0004).
+Expiry removes a sandbox from the API's read model only. The actors prune
+their own state only when `SWITCHYARD_RETENTION` sets a retention window
+(ADR 0021, docs/PROTOCOL.md section 9); it is off by default. When it is
+off, each bank keeps its accounts, ledger journal, per-transaction records,
+and inbox entries for ever; the PSP and the switch keep one record per
+payment and the PSP one per idempotency key. All of it is reloaded into
+memory when the server starts (ADR 0004).
 
 The bound is per client address, not in total. A sandbox is recorded
 before its banks open any account, so a creation attempt that fails
@@ -82,12 +83,32 @@ afterwards still counts against the cap of 5 live sandboxes per address
 at most 5 sandboxes per 24 hours, each with 6 accounts and at most 1,000
 payments. Many addresses can add without limit.
 
-Consequence: memory use, database size, and start-up time grow with
-everything the deployment has ever processed, until the free-tier
+Consequence without a window: memory use, database size, and start-up time
+grow with everything the deployment has ever processed, until the free-tier
 instance runs out of memory or the database out of storage. The remedy is
 operational: reset the deployment with a new database (see
-docs/DEPLOY.md). Accepted for a demonstration; a production system would
-need an archival protocol, which this one does not have.
+docs/DEPLOY.md).
+
+With a window, the per-payment records of settled payments are deleted
+after the window without messages, so memory and start-up time are bounded
+by the payments of the last window. Accounts, balances, and the journal
+still grow: the journal is the audit trail and is never pruned. Pruning
+adds its own risks:
+
+- A late message after the window is taken as new. The window must exceed
+  every retry, poll, and restart; the server refuses a window under one
+  hour. A network or operator that holds a message back for longer than the
+  window (for example, a queue replayed after an outage) could make a bank
+  reserve a pruned debit again. The ledger stays double-entry, and
+  `switchyard-server audit` still verifies the journal, but the payer would
+  hold money that no transaction releases until an operator voids it.
+- An `Idempotency-Key` is honoured for the window only. A client that
+  retries a payment after the window, with the same key, starts a second
+  payment. Clients must not retry, or reuse a key, after the window.
+- A clock step forward prunes early. The server measures the window on a
+  monotonic clock (`runtime.SteadyTime`), so a wall-clock step does not
+  move it; a restart resets it to the time of recovery, which only delays
+  pruning.
 
 ## The API's read model
 

@@ -27,8 +27,26 @@ checks it; mutations M14 and M15 show it firing.
 |---|---|
 | `EvPosting` | bank, txn, from account, to account, amount, step (`Msg` = the request kind that caused it) |
 | `EvTransition` | node, txn, from state, to state |
+| `EvPrune` | node, txn, and the state of the record it deleted |
 | `EvSend` / `EvDeliver` of `ClientPay` | idempotency key, fingerprint |
 | `EvSend` of `ClientReply` | key, txn, status reported to the client |
+
+## Pruned records
+
+In a run whose profile prunes (ADR 0021), actors delete settled records
+once no message about them has arrived for the retention window, so a view
+no longer lists them. The monitor records the state each `EvPrune` removed,
+and the auditors read a pruned switch or bank record as still holding that
+state, as long as its node is up and its view does not list the
+transaction again. Every invariant therefore keeps its meaning: pruning
+deletes no fact the invariants are about, only an actor's copy of it. A
+pruned record that an actor re-creates (because a late message broke the
+retention assumption) is audited as listed, and the incremental checks
+report the re-creation itself: a second hold or credit posting (I2), a
+switch transition out of a terminal state (I5), or a second TxnID for a key
+(I6). I10's end-of-run check reads the PSP's records, which a pruning PSP
+may have deleted, so in pruning runs the client also checks every
+`ClientReply` as it arrives.
 
 ## I1 Double entry
 
@@ -176,7 +194,8 @@ name a tenant owning neither the payer nor the payee.
 
 Check, in the client: an `OpenReply` of `OPENED` for an account that a bank
 already answered `OPENED` with other terms is a violation. At the end of the
-run, a payment issued across tenants that is `PSP_COMPLETED` is a violation;
+run, a payment issued across tenants that is `PSP_COMPLETED` is a violation
+(in runs whose nodes prune, also a `COMPLETED` reply to such a payment);
 I7 and I9 then hold that the `FAILED` or `REVERSED` alternatives moved no
 money. That each account is opened at most once is I1 (a second opening
 posting).
