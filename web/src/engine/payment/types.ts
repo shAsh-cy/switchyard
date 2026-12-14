@@ -166,7 +166,7 @@ export interface Violation {
  * What one event changes in the payment's picture. Every event kind maps to
  * one (EVENT_PARTS), so a view that draws every part draws every kind.
  */
-export type PaymentPart = "none" | "signal" | "ledger" | "fence" | "car" | "timer" | "power" | "block" | "clock" | "phase" | "alarm" | "end";
+export type PaymentPart = "none" | "signal" | "ledger" | "fence" | "car" | "timer" | "power" | "block" | "clock" | "phase" | "alarm" | "end" | "prune";
 
 /** The payment after one event: what every view draws at that playhead. */
 export interface PaymentFrame {

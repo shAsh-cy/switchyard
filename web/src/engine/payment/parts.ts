@@ -9,6 +9,7 @@ import type { Aspect, PaymentPart } from "./types.ts";
 export const EVENT_PARTS: Readonly<Record<EventKind, PaymentPart>> = {
   [EventKind.EvNone]: "none",
   [EventKind.EvTransition]: "signal",
+  [EventKind.EvPrune]: "prune",
   [EventKind.EvPosting]: "ledger",
   [EventKind.EvIgnored]: "fence",
   [EventKind.EvSend]: "car",
