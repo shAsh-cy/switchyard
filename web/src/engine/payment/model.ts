@@ -11,7 +11,9 @@ import type { Band, TimelineModel } from "../timeline/model.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { paymentFacts, type PaymentFacts } from "./facts.ts";
 import { aspectOf, isTombstone, partOf } from "./parts.ts";
+import { storyPace } from "./pace.ts";
 import { SendTrips } from "./trips.ts";
+import type { Pace } from "../playback/controller.ts";
 import type {
   Blockage,
   Car,
@@ -59,6 +61,8 @@ export class PaymentModel {
   readonly captions: readonly Caption[];
   /** The event of each story step, in order. */
   readonly steps: readonly number[];
+  /** How story playback walks the steps (storyPace): a stop at each, timed so the story fits its budget. */
+  readonly pace: Pace;
   /** frames[0] is the picture before the payment (seq 0); then one per event that changes it, in order. */
   readonly frames: readonly PaymentFrame[];
   private readonly frameSeqs: Int32Array;
@@ -76,6 +80,7 @@ export class PaymentModel {
     this.deadlines = b.deadlines;
     this.captions = narrate(src.decoder, src.index, txn);
     this.steps = this.captions.map((c) => c.seq);
+    this.pace = storyPace(this.captions);
     this.frames = b.frames(this.captions);
     this.before = this.frames[0] ?? b.frame(0, null, this.captions);
     this.frameSeqs = Int32Array.from(this.frames, (f) => f.seq);
