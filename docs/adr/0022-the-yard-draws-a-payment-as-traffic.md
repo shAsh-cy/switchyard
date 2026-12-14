@@ -63,7 +63,7 @@ client and PSP across the top, the switch in the middle with the payer
 bank to its left and the payee bank to its right, the switch's route
 under it, a manifest under each bank. Below 880 px it lays out a tall
 yard down one spine, the banks side by side under the switch, its height
-computed. Every label has a box sized from a fixed monospace advance
+computed (compact since ADR 0025: 606 px high at 340 px). Every label has a box sized from a fixed monospace advance
 (6 px a character, 12 px a line), each link has up to three car places
 and a passing loop where there is room. The widths the recorder lays out
 are listed in `yard/sizes.ts`: 892 and 966 px (desktop, wide), 710 and
@@ -116,9 +116,8 @@ It rebuilds the scene when the selected payment or the width changes,
 and publishes the frame's text alternative in a store the view reads.
 The React view (`ui/yard/Yard.tsx`) only hosts the canvas, passes the
 width and the theme's palette, and lists the text alternative for
-assistive technology. Motion between frames will run from the same loop,
-reading `PlaybackFrame.position`; under prefers-reduced-motion the yard
-keeps stepping between frames as it does now.
+assistive technology. Motion between frames runs from the same loop
+(ADR 0025); under prefers-reduced-motion the yard steps between frames.
 
 ### Smaller decisions
 
