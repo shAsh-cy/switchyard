@@ -146,9 +146,23 @@ jobs:
       - name: wait for the new version to be served
         if: steps.config.outputs.ready == 'true'
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PROJECT: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
         run: |
-          live="https://${PROJECT}.pages.dev"
+          # The site's address is the project's subdomain as Cloudflare
+          # assigned it: when <project>.pages.dev is taken, Cloudflare adds
+          # a suffix (switchyard-2td.pages.dev), so it is read, not assumed.
+          umask 077
+          auth="${RUNNER_TEMP}/cf-auth"
+          printf 'Authorization: Bearer %s\n' "${CLOUDFLARE_API_TOKEN}" >"${auth}"
+          subdomain="$(curl -fsS -H @"${auth}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${PROJECT}" |
+            jq -r '.result.subdomain')"
+          rm -f -- "${auth}"
+          [[ "${subdomain}" =~ ^[a-z0-9-]+\.pages\.dev$ ]] || { echo "::error::unexpected Pages subdomain '${subdomain}'"; exit 1; }
+          live="https://${subdomain}"
+          echo "::notice title=live site::${live}"
           echo "LIVE_URL=${live}" >>"${GITHUB_ENV}"
           # The entry script's content hash names this build.
           want="$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' web/dist/index.html | head -n1)"

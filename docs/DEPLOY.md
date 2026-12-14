@@ -81,9 +81,9 @@ CU-hours and 1 GB) comes to about $15 per month.
      [Database roles](#database-roles));
    - `SWITCHYARD_KEY_PEPPER`, `SWITCHYARD_LINK_KEY`: the values from step 2.1;
    - `SWITCHYARD_WEB_ORIGIN`: the Pages origin from step 3, for example
-     `https://switchyard.pages.dev`. If the Pages project does not exist yet,
-     enter its expected `https://<project>.pages.dev` origin and correct it
-     later under the service's **Environment** settings.
+     `https://switchyard-2td.pages.dev`. Cloudflare adds a suffix when
+     `<project>.pages.dev` is taken, so use the address the deploy-demo run
+     prints (its "live site" notice), not the project name.
 5. The Blueprint sets `SWITCHYARD_TRUSTED_PROXY_HOPS=1`. The per-client
    rate limits and the per-client sandbox cap then key each request by the
    rightmost `X-Forwarded-For` entry (an IPv4 address, or the /64 of an
@@ -165,7 +165,8 @@ is `'self'` only), and uploads `web/dist` with
 `npx wrangler@4.173.0 pages deploy --branch main`.
 
 After the upload it checks the site as visitors get it, at
-`https://<name>.pages.dev`: it waits until the site serves the new build,
+the project's subdomain, which it reads from the Pages API because
+Cloudflare adds a suffix when `<name>.pages.dev` is taken: it waits until the site serves the new build,
 then runs `web/e2e/live.spec.ts` (`npx playwright test -c
 playwright.live.config.ts` with `LIVE_URL`), which checks the headers and
 Content-Security-Policy of `deploy/cloudflare/_headers`, that the `.wasm`
@@ -181,7 +182,7 @@ Set these under **Settings > Secrets and variables > Actions**:
 |---|---|---|
 | Secret | `CLOUDFLARE_API_TOKEN` | an API token with the single permission **Account > Cloudflare Pages > Edit**, limited to the account below |
 | Secret | `CLOUDFLARE_ACCOUNT_ID` | the account ID (dashboard, **Workers & Pages**, right-hand column) |
-| Variable | `CLOUDFLARE_PROJECT_NAME` | the Pages project name: lowercase letters, digits, and dashes; the site is `https://<name>.pages.dev` |
+| Variable | `CLOUDFLARE_PROJECT_NAME` | the Pages project name: lowercase letters, digits, and dashes; the site is `https://<name>.pages.dev`, or that name with a suffix Cloudflare adds when it is taken |
 
 Create the token under **My Profile > API Tokens > Create Token > Create
 Custom Token**: Permissions **Account**, **Cloudflare Pages**, **Edit**;
