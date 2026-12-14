@@ -54,6 +54,10 @@ export default defineConfig(({ mode }) => ({
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     environment: "node" as const,
+    // The layout and checkpoint tests sweep every step of every bundled story; on a loaded machine (load 25 to 35)
+    // single tests took 6 to 28 s and failed the 5 s default. The limit only stops a hung test: no assertion depends
+    // on it, and the frame-budget tests measure their own timings.
+    testTimeout: 30_000,
     // `npm run coverage` (make coverage): line coverage of the engines,
     // every source file under src/engine counted, gate in thresholds.
     coverage: {
