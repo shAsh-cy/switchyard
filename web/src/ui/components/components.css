@@ -709,6 +709,9 @@
   .ui-lamp[data-aspect="reversed"] .ui-lamp-glass {
     background: var(--yard-reversed);
   }
+  .ui-lamp[data-aspect="lit"] .ui-lamp-glass {
+    background: var(--yard-track-on);
+  }
   .ui-flap {
     display: inline-flex;
     gap: 2px;

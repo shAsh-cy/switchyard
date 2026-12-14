@@ -41,10 +41,10 @@ export function Board({ as: Tag = "section", className, children, ...rest }: Boa
 
 /**
  * The yard's signal aspects: clear completed, caution in progress or
- * uncertain, danger failed or a violation, reversed money put back, dark
- * not lit (nothing yet).
+ * uncertain, danger failed or a violation, reversed money put back, lit
+ * (white, as a lit track) happening now, dark not lit (nothing yet).
  */
-export type Aspect = "clear" | "caution" | "danger" | "reversed" | "dark";
+export type Aspect = "clear" | "caution" | "danger" | "reversed" | "lit" | "dark";
 
 export interface LampProps {
   readonly aspect: Aspect;

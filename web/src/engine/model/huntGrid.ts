@@ -16,8 +16,6 @@ export type Cell = (typeof Cell)[keyof typeof Cell];
 export interface GridRow {
   /** One value per cell, length `columns * lines`, line by line. */
   readonly cells: Uint8Array;
-  /** Fraction of the last explored cell that ran, 0 to 1, for a partial fill. */
-  readonly lastFill: number;
   readonly lane: HuntLane;
 }
 
@@ -69,8 +67,7 @@ export function huntGrid(lanes: readonly HuntLane[], previous: readonly HuntLane
       const c = Math.floor(lane.foundIndex / per);
       if (c < total) cells[c] = Cell.Found;
     }
-    const rest = lane.explored % per;
-    return { cells, lastFill: rest === 0 ? 1 : rest / per, lane };
+    return { cells, lane };
   });
   return { rows, columns: cols, lines, seedsPerCell: per };
 }
