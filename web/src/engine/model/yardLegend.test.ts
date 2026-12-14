@@ -10,7 +10,7 @@ import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import type { YardPalette, YardRenderer } from "../yard/renderer.ts";
-import { YardScene } from "../yard/scene.ts";
+import { type SceneFrame, YardScene } from "../yard/scene.ts";
 import { YARD_SIZES } from "../yard/sizes.ts";
 import { ELEMENT_TEXT, MIN_HIT, YARD_ELEMENTS, elementsAt, legendSpots, type LegendSpot } from "./yardLegend.ts";
 import { YardLegend, type LegendView } from "./yardLegendStage.ts";
@@ -41,8 +41,11 @@ class Recorder implements YardRenderer {
   setPalette(): void {
     this.calls.push("palette");
   }
-  render(seq: number): void {
-    this.calls.push(`render ${String(seq)}`);
+  setSelection(): void {
+    this.calls.push("selection");
+  }
+  render(to: SceneFrame): void {
+    this.calls.push(`render ${String(to.seq)}`);
   }
 }
 
