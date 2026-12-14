@@ -137,26 +137,43 @@ export class SandboxApi {
     }
     this.onResult(call, res.status);
     const text = await res.text();
-    const json: unknown = text === "" ? null : JSON.parse(text);
     if (!res.ok) {
+      // An error from a gateway in front of the server need not be JSON.
+      const json = parseOrNull(text);
       const problem = isProblem(json) ? json : null;
       throw new ApiError(res.status, problem, problem?.detail ?? problem?.title ?? `HTTP ${res.status}`, retryAfterSeconds(res.headers.get("Retry-After")));
     }
-    return json as T;
+    // A success that is not JSON did not come from the API: a SyntaxError.
+    return (text === "" ? null : JSON.parse(text)) as T;
   }
 
   private auth(apiKey: string): Record<string, string> {
     return { Authorization: `Bearer ${apiKey}` };
   }
 
-  /** Liveness probe. Resolves false instead of throwing on network errors. */
-  async health(signal?: AbortSignal): Promise<boolean> {
+  /**
+   * Liveness probe. Resolves false instead of throwing when the server
+   * refuses, answers with an error or with something other than JSON (a
+   * host's loading page), or does not answer within timeoutMs. Throws only
+   * when the caller's signal aborts it.
+   */
+  async health(signal?: AbortSignal, timeoutMs?: number): Promise<boolean> {
+    const attempt = new AbortController();
+    const stop = () => {
+      attempt.abort();
+    };
+    signal?.addEventListener("abort", stop);
+    if (signal?.aborted === true) attempt.abort();
+    const timer = timeoutMs === undefined ? undefined : setTimeout(stop, timeoutMs);
     try {
-      await this.send<unknown>({ method: "GET", url: `${this.baseUrl}/healthz`, headers: {} }, signal);
+      await this.send<unknown>({ method: "GET", url: `${this.baseUrl}/healthz`, headers: {} }, attempt.signal);
       return true;
     } catch (e) {
       if (signal?.aborted === true) throw e;
       return false;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
     }
   }
 
@@ -203,6 +220,14 @@ export class SandboxApi {
       onUpdate(p);
     }
     return p;
+  }
+}
+
+function parseOrNull(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
   }
 }
 

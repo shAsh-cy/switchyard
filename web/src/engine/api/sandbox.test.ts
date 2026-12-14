@@ -63,6 +63,35 @@ describe("SandboxApi", () => {
     const api = new SandboxApi("http://x", () => Promise.reject(new TypeError("fetch failed")));
     expect(await api.health()).toBe(false);
   });
+
+  /** A fetch that never answers, and rejects as fetch does when its signal aborts. */
+  const hanging: FetchFn = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      });
+    });
+
+  it("reports health false when the host answers in place of the server", async () => {
+    // A gateway error page while the host starts the server, and a loading page that is not JSON.
+    for (const r of [new Response("<html>Bad Gateway</html>", { status: 502 }), new Response("<html>Service waking up</html>", { status: 200 })]) {
+      const api = new SandboxApi("http://x", () => Promise.resolve(r));
+      expect(await api.health()).toBe(false);
+    }
+  });
+
+  it("reports health false when a check goes unanswered for its timeout", async () => {
+    const api = new SandboxApi("http://x", hanging);
+    expect(await api.health(undefined, 5)).toBe(false);
+  });
+
+  it("throws when the caller aborts a health check", async () => {
+    const api = new SandboxApi("http://x", hanging);
+    const abort = new AbortController();
+    const check = api.health(abort.signal, 60_000);
+    abort.abort();
+    await expect(check).rejects.toThrow("aborted");
+  });
 });
 
 describe("curlFor", () => {
