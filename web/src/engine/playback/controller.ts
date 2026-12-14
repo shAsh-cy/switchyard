@@ -175,25 +175,21 @@ export class TracePlaybackController implements PlaybackController {
     return this.uniform.pace.seqs.length > 0 ? this.uniform.pace : null;
   }
 
-  /** The playhead after `ms` of playing from `position` through the stops, interpolating between them. */
+  /**
+   * The playhead after `ms` of playing from `position` towards the next
+   * stop, interpolating between them. It reaches at most one stop a frame, so
+   * every story step is drawn and captioned even when a frame comes late.
+   */
   private advanceThrough(pace: Pace, position: number, ms: number): number {
     const seqs = pace.seqs;
-    let i = upperBound(seqs, position) - 1;
-    let a = seqs[i] ?? 0;
-    let b = seqs[i + 1];
-    let f = b === undefined ? 0 : (position - a) / (b - a);
-    let left = ms;
-    while (b !== undefined) {
-      const dwell = pace.dwellMs[i] ?? 0;
-      const need = (1 - f) * dwell;
-      if (left < need) return a + (b - a) * (f + left / dwell);
-      left -= need;
-      i++;
-      a = b;
-      b = seqs[i + 1];
-      f = 0;
-    }
-    return Math.max(position, a);
+    const i = upperBound(seqs, position) - 1;
+    const a = seqs[i] ?? 0;
+    const b = seqs[i + 1];
+    if (b === undefined) return Math.max(position, a);
+    const dwell = pace.dwellMs[i] ?? 0;
+    const f = (position - a) / (b - a);
+    const left = (1 - f) * dwell;
+    return ms < left ? a + (b - a) * (f + ms / dwell) : b;
   }
 
   dwellMs(): number {

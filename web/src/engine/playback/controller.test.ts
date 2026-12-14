@@ -213,6 +213,21 @@ describe("TracePlaybackController", () => {
     expect(c.dwellMs()).toBe(0);
   });
 
+  it("with a pace, a late frame reaches the next stop and no further, so no step goes undrawn", () => {
+    const { c, sched } = setup(m05Index);
+    const events = m05Index.eventsOf(1n);
+    const seqs = [events[1] ?? 0, events[4] ?? 0, events[9] ?? 0];
+    c.setPace({ paceOf: (txn) => (txn === 1n ? { seqs, dwellMs: [50, 50, 50] } : null) });
+    c.selectTxn(1n);
+    c.setPaymentPlayback(true);
+    c.play();
+    sched.advance(16);
+    sched.advance(240);
+    expect(c.frame).toMatchObject({ seq: seqs[1], position: seqs[1], playing: true });
+    sched.advance(240);
+    expect(c.frame).toMatchObject({ seq: seqs[2], playing: false });
+  });
+
   it("walks a payment's events when its pace has no stops", () => {
     const { c, sched } = setup(m05Index);
     c.setPace({ paceOf: () => ({ seqs: [], dwellMs: [] }) });
