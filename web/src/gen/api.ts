@@ -77,8 +77,13 @@ export interface paths {
          *     (same id, payer, payee, amount, and scenario) after waiting in the
          *     same way; its status may have moved from PENDING to a terminal status
          *     since the first response, and a terminal status never changes. The
-         *     same key with a different body returns 422. A scenario payment while
-         *     too many are in flight returns 503 with Retry-After.
+         *     same key with a different body returns 422. Both hold while the
+         *     server remembers the key: for ever by default, but on a server with a
+         *     retention window (`SWITCHYARD_RETENTION`) only until no request with
+         *     the key has arrived for that window after the payment settled; a
+         *     request with the key after that starts a new payment. A scenario
+         *     payment while too many are in flight, or a request the PSP does not
+         *     accept in time, returns 503 with Retry-After.
          */
         post: operations["createPayment"];
         delete?: never;
@@ -247,6 +252,12 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description Chosen by the client, unique per payment. Scoped to the API key. A
+         *     server with a retention window forgets a key once its payment has
+         *     settled and no request with it has arrived for the window; reuse a
+         *     key only to retry, never more than the window after the last try.
+         */
         IdempotencyKey: string;
         /** @description Seconds to wait for a terminal status, for example "5s" or "5". */
         Wait: string;
@@ -327,6 +338,12 @@ export interface operations {
                 wait?: components["parameters"]["Wait"];
             };
             header: {
+                /**
+                 * @description Chosen by the client, unique per payment. Scoped to the API key. A
+                 *     server with a retention window forgets a key once its payment has
+                 *     settled and no request with it has arrived for the window; reuse a
+                 *     key only to retry, never more than the window after the last try.
+                 */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
             };
             path?: never;
