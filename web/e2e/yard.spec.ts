@@ -1,7 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { mkdirSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+import { freezeFrameUrl, story } from "./stories.ts";
 
-// The yard's renderers on every frame of the bug story: the canvas renderer
-// the recorder uses, and an SVG drawing of the same items (ADR 0022).
+// The yard: what it costs to draw (ADR 0022, ADR 0025), where it sits on a
+// screen, and the bug story it tells with the run that has no bug.
+
+const SHOTS = "test-results/screenshots";
+mkdirSync(SHOTS, { recursive: true });
 
 interface Result {
   readonly renderer: string;
@@ -11,7 +16,10 @@ interface Result {
   readonly fps: number;
 }
 
-test("the yard draws every frame of the bug story within a 60 fps frame", async ({ page }) => {
+/** One 60 fps frame. */
+const FRAME_MS = 1000 / 60;
+
+test("the yard draws every frame of the bug story, moving and scrubbing, within a 60 fps frame", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/?bench=yard");
   const result = page.locator("#bench-result");
@@ -22,5 +30,129 @@ test("the yard draws every frame of the bug story within a 60 fps frame", async 
   const svg = rs.find((r) => r.renderer === "svg");
   expect(canvas?.sceneFrames).toBeGreaterThan(50);
   expect(svg?.sceneFrames).toBe(canvas?.sceneFrames);
-  expect(canvas?.p95Ms).toBeLessThan(16.7);
+  for (const name of ["canvas", "canvas-motion", "canvas-scrub"]) {
+    expect(rs.find((r) => r.renderer === name)?.p95Ms, name).toBeLessThan(FRAME_MS);
+  }
+});
+
+/** The page's top and bottom of a test id's first element, in viewport pixels, and the page's scroll. */
+async function boxes(page: Page, ids: readonly string[]): Promise<{ scrollY: number; height: number; at: Record<string, { top: number; bottom: number } | null> }> {
+  return page.evaluate((list) => {
+    const at: Record<string, { top: number; bottom: number } | null> = {};
+    for (const id of list) {
+      const r = document.querySelector(`[data-testid='${id}']`)?.getBoundingClientRect();
+      at[id] = r === undefined ? null : { top: r.top + window.scrollY, bottom: r.bottom + window.scrollY };
+    }
+    return { scrollY: window.scrollY, height: window.innerHeight, at };
+  }, ids);
+}
+
+for (const size of [{ width: 1366, height: 768 }, { width: 1440, height: 900 }]) {
+  for (const visit of ["first", "later"] as const) {
+    test(`at ${String(size.width)} x ${String(size.height)} the yard, its caption, and the transport fit without scrolling, ${visit} visit`, async ({ page }) => {
+      if (visit === "later") await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+      await page.setViewportSize(size);
+      await page.goto("/");
+      await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+      const b = await boxes(page, ["yard", "caption-bar", "play", "position"]);
+      expect(b.scrollY).toBe(0);
+      for (const id of ["yard", "caption-bar", "play", "position"]) {
+        const r = b.at[id];
+        expect(r, id).not.toBeNull();
+        expect(r?.top ?? -1, id).toBeGreaterThanOrEqual(0);
+        expect(r?.bottom ?? Infinity, id).toBeLessThanOrEqual(b.height);
+      }
+      await page.screenshot({ path: `${SHOTS}/yard-fold-${String(size.width)}-${visit}.png` });
+    });
+  }
+}
+
+test("a phone draws the compact yard with the step list directly under it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+  const b = await boxes(page, ["story-list", "yard", "story-steps", "caption-bar", "play"]);
+  const at = (id: string) => {
+    const r = b.at[id];
+    if (r == null) throw new Error(`${id} missing`);
+    return r;
+  };
+  // Story strip, yard, steps, then the caption row and the transport: each below the one before.
+  const order = ["story-list", "yard", "story-steps", "caption-bar", "play"];
+  for (const [i, id] of order.slice(1).entries()) expect(at(id).top, `${id} under ${order[i] ?? ""}`).toBeGreaterThanOrEqual(at(order[i] ?? "").bottom);
+  // Nothing between the yard and the steps but the gap between them.
+  expect(at("story-steps").top - at("yard").bottom).toBeLessThanOrEqual(16);
+  // The compact yard is shorter than the screen, not 820 px.
+  expect(at("yard").bottom - at("yard").top).toBeLessThan(700);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
+});
+
+test("watching a bug get caught plays the bug story in under 20 s, a caption for every step", async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto("/");
+  await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+  // Every story step's counter, as the caption bar shows it while the story plays.
+  await page.evaluate(() => {
+    const seen = new Set<string>();
+    (window as unknown as { seenSteps: Set<string> }).seenSteps = seen;
+    new MutationObserver(() => {
+      const t = document.querySelector("[data-testid='caption-counter']")?.textContent;
+      if (t != null) seen.add(t);
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  // Only the bug story's steps count: the set empties as the button is pressed.
+  await page.getByTestId("watch-bug").evaluate((b) => {
+    b.addEventListener("click", () => { (window as unknown as { seenSteps: Set<string> }).seenSteps.clear(); }, { capture: true });
+  });
+  const start = Date.now();
+  await page.getByTestId("watch-bug").click();
+  await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 30_000 });
+  const elapsed = Date.now() - start;
+  console.log(`bug story played in ${String(elapsed)} ms`);
+  expect(elapsed).toBeLessThan(20_000);
+  const seen = await page.evaluate(() => [...(window as unknown as { seenSteps: Set<string> }).seenSteps]);
+  const last = await page.getByTestId("caption-counter").textContent();
+  const total = Number(/of (\d+)/.exec(last ?? "")?.[1] ?? Number.NaN);
+  expect(total).toBeGreaterThan(10);
+  for (let n = 1; n <= total; n++) expect(seen, `step ${String(n)}`).toContain(`step ${String(n)} of ${String(total)}`);
+  await page.screenshot({ path: `${SHOTS}/yard-bug-caught-1366.png` });
+});
+
+test("the same run without the bug refuses the late Credit with a tombstone", async ({ page }) => {
+  test.setTimeout(120_000);
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(freezeFrameUrl(bug));
+  await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 20_000 });
+  await page.getByTestId("without-bug").click();
+  // The simulator runs the story's seed, faults, and workload with no mutation; the link says so.
+  await expect(page.getByTestId("violation-card")).toHaveCount(0, { timeout: 60_000 });
+  await page.getByTestId("all-steps").click({ timeout: 60_000 });
+  await expect(page.getByTestId("story-pair")).toContainText("no bug injected");
+  const url = new URL(page.url());
+  expect(url.searchParams.get("seed")).toBe(bug.seed);
+  expect(url.searchParams.get("mut")).toBeNull();
+  expect(url.searchParams.get("payments")).toBe(String(bug.workload.payments));
+  // Its steps: the bank records the cancel as a tombstone, then refuses the late Credit.
+  const steps = page.getByTestId("story-steps");
+  await expect(steps).toContainText("records CREDIT_CANCELLED");
+  await expect(steps).toContainText("answers DECLINED, reason TOMBSTONED");
+  // Stepped to the refusal, the yard shows the clamp locked and the Credit refused.
+  await steps.getByRole("button", { name: /answers DECLINED, reason TOMBSTONED/ }).first().click();
+  const description = page.getByTestId("yard-description");
+  await expect(description).toContainText("points clamped and locked");
+  await page.getByTestId("caption-prev").click();
+  await expect(description).toContainText("refused by a tombstone");
+  await page.screenshot({ path: `${SHOTS}/yard-without-bug-1440.png` });
+  // No violation anywhere in the run: the whole-run overview marks none, and its end has no freeze-frame.
+  await expect(page.getByRole("button", { name: /Jump to the violation/ })).toHaveCount(0);
+  await page.getByRole("slider", { name: "Playhead" }).press("End");
+  await expect(page.getByTestId("violation-card")).toHaveCount(0);
+  // And back to the bug in one click.
+  await page.getByTestId("story-pair-switch").click();
+  await expect(page).toHaveURL(new RegExp(`mut=${bug.mutations.join(",")}`));
 });
