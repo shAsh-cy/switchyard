@@ -9,7 +9,13 @@ import { YardScene, type SceneFrame } from "../../engine/yard/scene.ts";
 import { canvasLayer, readYardPalette } from "./palette.ts";
 
 export interface YardBenchResult {
-  readonly renderer: "canvas" | "svg";
+  /**
+   * canvas: each frame at rest, in order; canvas-motion: the moves between
+   * consecutive frames, a frame loop's worth of steps each, as playback draws
+   * them; canvas-scrub: frames at rest in a scrubbing order, far jumps
+   * included; svg: the SVG drawing of each frame at rest.
+   */
+  readonly renderer: "canvas" | "canvas-motion" | "canvas-scrub" | "svg";
   readonly frames: number;
   readonly sceneFrames: number;
   /** Mean and 95th percentile time of one frame: the update, then a forced layout and a read of the result. */
@@ -21,6 +27,8 @@ export interface YardBenchResult {
 
 const WIDTH = 890;
 const FRAMES = 300;
+/** Animation frames per move: a 360 ms move at 60 fps. */
+const MOVE_STEPS = 22;
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /**
@@ -150,17 +158,17 @@ async function bugScene(): Promise<YardScene> {
   return new YardScene(model, WIDTH);
 }
 
-/** Steps through the scene's frames, one per animation frame, timing `draw` and what it forces the browser to do. */
-async function time(renderer: YardBenchResult["renderer"], frames: readonly SceneFrame[], draw: (f: SceneFrame) => void): Promise<YardBenchResult> {
+/** Calls `draw` with 0, 1, 2, ..., one per animation frame, timing it and what it forces the browser to do. */
+async function time(renderer: YardBenchResult["renderer"], frames: readonly SceneFrame[], draw: (n: number) => void): Promise<YardBenchResult> {
   const times: number[] = [];
   let n = 0;
   const start = performance.now();
   await new Promise<void>((resolve) => {
     const tick = () => {
-      const f = frames[n % frames.length];
+      const i = n;
       n++;
       const t0 = performance.now();
-      if (f !== undefined) draw(f);
+      draw(i);
       times.push(performance.now() - t0);
       if (n < FRAMES) requestAnimationFrame(tick);
       else resolve();
@@ -180,8 +188,9 @@ async function time(renderer: YardBenchResult["renderer"], frames: readonly Scen
 }
 
 /**
- * Draws every frame of the bug story's yard with the canvas renderer and
- * with an SVG drawing of the same items, and reports per-frame cost of each.
+ * Draws every frame of the bug story's yard with the canvas renderer, at
+ * rest, moving, and scrubbing, and with an SVG drawing of the same items,
+ * and reports the per-frame cost of each.
  * Opened with ?bench=yard.
  */
 export async function runYardBench(host: HTMLElement): Promise<YardBenchResult[]> {
@@ -197,21 +206,37 @@ export async function runYardBench(host: HTMLElement): Promise<YardBenchResult[]
   r.setScene(scene);
   r.setPalette(palette);
   r.resize(WIDTH, scene.geometry.height, window.devicePixelRatio || 1);
-  const onCanvas = await time("canvas", frames, (f) => {
-    r.render(f, null, 1);
-    // Reading a pixel forces the canvas to finish drawing this frame.
+  const at = (i: number): SceneFrame | undefined => frames[((i % frames.length) + frames.length) % frames.length];
+  // Reading a pixel forces the canvas to finish drawing each frame.
+  const onCanvas = await time("canvas", frames, (i) => {
+    const f = at(i);
+    if (f !== undefined) r.render(f, null, 1);
+    ctx.getImageData(0, 0, 1, 1);
+  });
+  const moving = await time("canvas-motion", frames, (i) => {
+    const k = Math.floor(i / MOVE_STEPS);
+    const from = at(k);
+    const to = at(k + 1);
+    if (from !== undefined && to !== undefined) r.render(to, from, ((i % MOVE_STEPS) + 1) / MOVE_STEPS);
+    ctx.getImageData(0, 0, 1, 1);
+  });
+  // A scrub runs forward and back in strides of up to a fifth of the payment, as a dragged thumb does.
+  const scrubbing = await time("canvas-scrub", frames, (i) => {
+    const f = at(Math.round(((Math.sin(i / 7) + 1) / 2) * (frames.length - 1)) + (i % 3));
+    if (f !== undefined) r.render(f, null, 1);
     ctx.getImageData(0, 0, 1, 1);
   });
   canvas.remove();
 
   const svg = new SvgYard(scene, palette);
   host.append(svg.root);
-  const inSvg = await time("svg", frames, (f) => {
-    svg.render(f);
+  const inSvg = await time("svg", frames, (i) => {
+    const f = at(i);
+    if (f !== undefined) svg.render(f);
     // Reading a box forces style and layout of this frame.
     svg.root.getBBox();
   });
-  return [onCanvas, inSvg];
+  return [onCanvas, moving, scrubbing, inSvg];
 }
 
 export function mount(root: HTMLElement): void {
