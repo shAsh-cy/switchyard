@@ -7,6 +7,13 @@
    contrast on purpose. Colours are #rrggbb so the test can read them; only
    the timeline band fills are rgba.
 
+   The yard. The recorder's railway panel (src/ui/yard/) has its own
+   palette: a panel, nameplates, unlit and lit track, cars, and four signal
+   aspects used for the same outcome everywhere: clear (green) completed,
+   caution (amber) in progress or uncertain, danger (red) failed or a
+   violation, reversed (blue) money put back or a tombstone. A lamp is
+   never the only sign: its state's name is written beside it.
+
    Lanes. One accent per lane, by node: psp, switch, bank1, bank2, and one
    shared accent for any further bank. Lane accents mark lanes and their
    events; they never carry status. Status uses the semantic colours ok,
@@ -141,6 +148,20 @@
   --tl-playhead: #e7eaee;
   --tl-partition: rgba(108, 182, 255, 0.12);
   --tl-crash: rgba(154, 164, 178, 0.2);
+
+  /* Yard. */
+  --yard-panel: #0c1015;
+  --yard-plate: #161c24;
+  --yard-track-off: #5d6876;
+  --yard-track-on: #f4f1e4;
+  --yard-lamp-off: #2a323d;
+  --yard-clear: #43d17e;
+  --yard-caution: #ffb547;
+  --yard-danger: #ff6b7f;
+  --yard-reversed: #8fb8ff;
+  --yard-car: #dde3ea;
+  --yard-car-text: #0c1015;
+  --yard-dim: rgba(12, 16, 21, 0.72);
   color-scheme: dark;
 }
 
@@ -200,5 +221,18 @@
   --tl-partition: rgba(28, 100, 200, 0.1);
   /* As light on the page as the dark theme's band is on its own. */
   --tl-crash: rgba(95, 107, 122, 0.12);
+
+  --yard-panel: #e6eaef;
+  --yard-plate: #ffffff;
+  --yard-track-off: #76818e;
+  --yard-track-on: #12161b;
+  --yard-lamp-off: #c3cad3;
+  --yard-clear: #13703b;
+  --yard-caution: #8a4a00;
+  --yard-danger: #b1203a;
+  --yard-reversed: #1d58b8;
+  --yard-car: #1e252e;
+  --yard-car-text: #ffffff;
+  --yard-dim: rgba(230, 234, 239, 0.74);
   color-scheme: light;
 }

@@ -38,6 +38,8 @@ const UI = 3;
 const SURFACES = ["bg", "surface", "surface-2", "surface-3"];
 const TL_SURFACES = ["tl-bg", "tl-lane", "tl-lane-alt"];
 const TONES = ["ok", "warning", "violation", "muted"];
+const YARD_SURFACES = ["yard-panel", "yard-plate"];
+const YARD_ASPECTS = ["yard-clear", "yard-caution", "yard-danger", "yard-reversed"];
 const LANES = ["lane-psp", "lane-switch", "lane-bank1", "lane-bank2", "lane-bank-extra"];
 
 interface Pair {
@@ -78,6 +80,12 @@ const PAIRS: readonly Pair[] = [
   ...each(["tl-violation", "tl-playhead"], ["tl-lane"], UI, "scrubber mark"),
   // A freeze-frame step badge: its number on the highlight.
   { fg: "tl-on-highlight", bg: "tl-highlight", min: TEXT, what: "step badge number" },
+  // The yard: labels and state names on the panel and the nameplates, the aspects as text and lamps, the track,
+  // and a car's words on its body.
+  ...each(["text", "text-muted", ...YARD_ASPECTS], YARD_SURFACES, TEXT, "yard label"),
+  ...each(["yard-track-off", "yard-track-on", "yard-car", ...YARD_ASPECTS], ["yard-panel"], UI, "yard mark"),
+  { fg: "yard-track-on", bg: "yard-track-off", min: UI, what: "lit track against unlit track" },
+  { fg: "yard-car-text", bg: "yard-car", min: TEXT, what: "car label" },
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */
@@ -91,6 +99,8 @@ const DECORATIVE: Readonly<Record<string, string>> = {
   "elev-2": "shadow",
   "elev-3": "shadow",
   scrim: "backdrop behind a modal sheet",
+  "yard-lamp-off": "an unlit lamp; the state's name beside it says there is no record",
+  "yard-dim": "veil over the yard behind a violation's isolated route; the route and the alarm are drawn over it",
 };
 
 const THEMES = ['[data-theme="dark"]', '[data-theme="light"]'] as const;
