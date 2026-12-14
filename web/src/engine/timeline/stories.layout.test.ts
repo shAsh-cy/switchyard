@@ -10,6 +10,8 @@ import { explainViolation } from "../model/explain.ts";
 import { narrate } from "../narration/narrate.ts";
 import { freezeSteps } from "../narration/steps.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
+import { PaymentModels } from "../payment/models.ts";
+import { RunTraffic } from "../payment/traffic.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { SHORT_PAYMENT, chainFit, isQuiet, onLanes, paymentFit, wholeFit, type ViewFit } from "./fit.ts";
@@ -420,7 +422,9 @@ function load(s: StoryInfo) {
   const model = new TimelineModel(d);
   // The story's steps, as the caption bar narrates them.
   const steps = narrate(d, index, s.focusTxn).map((c) => c.seq);
-  return { d, index, model, txn: s.focusTxn, events: index.eventsOf(s.focusTxn), lanes: model.lanesFor(s.focusTxn), steps };
+  // The names drawn, from the payment's shared model as the recorder reads them.
+  const traffic = new RunTraffic(model, new PaymentModels({ decoder: d, index, model, checkpoints: new CheckpointIndex(d) }).of(s.focusTxn));
+  return { d, index, model, txn: s.focusTxn, events: index.eventsOf(s.focusTxn), lanes: model.lanesFor(s.focusTxn), steps, traffic };
 }
 
 type Loaded = ReturnType<typeof load>;
@@ -470,6 +474,7 @@ function draw(l: Loaded, s: StoryInfo, size: Size, view: View, over: Partial<Tim
     chain: null,
     steps: null,
     inFlight: true,
+    traffic: l.traffic,
     palette,
     ...over,
   };

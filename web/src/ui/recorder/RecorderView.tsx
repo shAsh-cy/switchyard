@@ -514,6 +514,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied }: ReadyProps) {
             chain={recorder.chain}
             zoom={recorder.zoom}
             theme={svc.theme.theme}
+            payments={models}
             lanes={lanes}
             label={label}
             describedBy={TABLE_ID}
