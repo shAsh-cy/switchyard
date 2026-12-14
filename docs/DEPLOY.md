@@ -96,8 +96,10 @@ The server reads these variables (`cmd/switchyard-server/config.go`):
 `SWITCHYARD_ADDR`, `SWITCHYARD_DATABASE_URL`,
 `SWITCHYARD_MIGRATE_DATABASE_URL`, `SWITCHYARD_KEY_PEPPER`,
 `SWITCHYARD_LINK_KEY`, `SWITCHYARD_WEB_ORIGIN`,
-`SWITCHYARD_TRUSTED_PROXY_HOPS`, and `SWITCHYARD_STAGE_TIMING` (load tests
-only; unset on Render). `deploy/render.yaml` sets every one but the last.
+`SWITCHYARD_TRUSTED_PROXY_HOPS`, `SWITCHYARD_STAGE_TIMING` (load tests
+only; unset on Render), and `SWITCHYARD_RETENTION` (see Retention and reset
+below). `deploy/render.yaml` sets every one but the last two, so the
+deployed server keeps the actors' records for ever.
 
 1. Generate the two keys locally, once, and keep them in a password manager:
 
@@ -505,16 +507,29 @@ change the journal or drop a table.
 
 ## Retention and reset
 
-The cleanup task deletes expired sandboxes from the API's tables, but the
-actors' state (bank accounts, ledgers, journals, inboxes, and the PSP's and
-switch's payment records) is never pruned and is loaded into memory on
-every start. It grows by at most 5 sandboxes, 30 accounts, and 5,000
-payments per client address per 24 hours, and without a total bound (see
-docs/THREAT_MODEL.md, Retention of actor state). Watch the Neon storage
-figure and the service's memory and start-up time. When either nears its
-limit, reset: create a new Neon database (or branch from an empty one),
-set `SWITCHYARD_DATABASE_URL` to it, and redeploy. Every sandbox and API
-key is lost by a reset, which is acceptable for fake money.
+The cleanup task deletes expired sandboxes from the API's tables. The
+actors' state is loaded into memory on every start, and what of it is
+pruned depends on `SWITCHYARD_RETENTION`
+(`docs/adr/0023-prune-settled-records.md`):
+
+- Unset or `0`, the default and what `deploy/render.yaml` deploys: nothing
+  is pruned. Bank accounts, ledgers, journals, inboxes, and the PSP's and
+  switch's payment records grow by at most 5 sandboxes, 30 accounts, and
+  5,000 payments per client address per 24 hours, without a total bound
+  (see docs/THREAT_MODEL.md, Retention of actor state).
+- A Go duration of at least `1h`, for example `168h`: each actor deletes a
+  settled payment's records (the PSP's idempotency record, the switch's
+  record, the bank's transaction and inbox records) once no message about
+  the payment has arrived for that long. Accounts, balances, and the
+  ledger journal are still never pruned. After the window the PSP no
+  longer knows the payment's `Idempotency-Key`, and a request with it
+  starts a new payment, so choose a window longer than any client retries.
+
+Watch the Neon storage figure and the service's memory and start-up time.
+When either nears its limit, set a retention window or reset: create a new
+Neon database (or branch from an empty one), set `SWITCHYARD_DATABASE_URL`
+to it, and redeploy. Every sandbox and API key is lost by a reset, which is
+acceptable for fake money.
 
 ## Sources
 
