@@ -81,5 +81,16 @@ func (s Sinks) Record(o *Observation) {
 type bufferedObserver struct{ n *node }
 
 func (b bufferedObserver) Observe(e *core.Event) {
+	if b.n.rt.deps.Timings != nil && decides(e) {
+		b.n.decided = append(b.n.decided, e.Txn)
+	}
 	b.n.group.Observe(Observation{Event: *e, At: b.n.rt.deps.Time.Now(), Cause: b.n.cause})
+}
+
+// decides reports whether e is the switch transition that decides a
+// payment's outcome: the first whose reported status is terminal
+// (core.SwitchState.Status), CREDIT_POSTED for a completed payment.
+func decides(e *core.Event) bool {
+	return e.Kind == core.EvTransition && e.Node == core.NodeSwitch &&
+		core.SwitchState(e.StateTo).Status().Terminal() && !core.SwitchState(e.StateFrom).Status().Terminal()
 }

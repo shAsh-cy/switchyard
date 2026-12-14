@@ -57,14 +57,22 @@ type Stages struct {
 	// Each lists the duration of every such commit, in order.
 	Each []time.Duration
 	// SwitchCommitted is when the switch's last durable commit holding a
-	// step of the payment ended. On the happy path that is the commit of
-	// its terminal state.
+	// step of the payment ended, up to the commit that decided its
+	// outcome. On the happy path that is the deciding commit:
+	// CREDIT_POSTED for a completed payment, the terminal state otherwise.
 	SwitchCommitted time.Time
+	// decided is set by the switch's deciding commit. After it only the
+	// PSP's commits are counted: the API's response waits for the PSP to
+	// hold the outcome, while the bank's DebitCommit and the switch's
+	// COMPLETED commit run alongside and do not delay it.
+	decided bool
 }
 
 // Commits returns the number of durable commits that held a step of the
-// payment. Actors run them one after another along the payment's path, so
-// on the happy path it is the number of sequential actor commits.
+// payment on the path to its response: every commit up to the switch's
+// deciding commit, and the PSP's commits after it. Actors run them one
+// after another along the payment's path, so on the happy path it is the
+// number of sequential actor commits.
 func (s *Stages) Commits() int { return len(s.Each) }
 
 // maxCommitsKept bounds Stages.Each: a payment that retries for a long time
@@ -109,17 +117,24 @@ func (t *Timings) recordQueue(role Role, parts []drainStage) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, p := range parts {
-		t.entry(p.txn).Queue[role] += p.queue
+		if s := t.entry(p.txn); !s.decided || role == RolePSP {
+			s.Queue[role] += p.queue
+		}
 	}
 }
 
 // recordCommit adds one drain's durable commit for role, which took commit
-// and ended at end, to every transaction the drain touched.
-func (t *Timings) recordCommit(role Role, parts []drainStage, commit time.Duration, end time.Time) {
+// and ended at end, to every transaction the drain touched, and marks the
+// transactions in decided, whose outcome the commit decided. A bank or
+// switch commit of an already decided transaction is not counted.
+func (t *Timings) recordCommit(role Role, parts []drainStage, commit time.Duration, end time.Time, decided []core.TxnID) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for _, p := range parts {
 		s := t.entry(p.txn)
+		if s.decided && role != RolePSP {
+			continue
+		}
 		s.Commit[role] += commit
 		if len(s.Each) < maxCommitsKept {
 			s.Each = append(s.Each, commit)
@@ -127,6 +142,9 @@ func (t *Timings) recordCommit(role Role, parts []drainStage, commit time.Durati
 		if role == RoleSwitch {
 			s.SwitchCommitted = end
 		}
+	}
+	for _, txn := range decided {
+		t.entry(txn).decided = true
 	}
 }
 
