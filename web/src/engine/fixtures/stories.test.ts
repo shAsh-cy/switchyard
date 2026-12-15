@@ -1,5 +1,9 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { EventKind, InvariantID, PSPState, SwitchState } from "../../gen/constants.ts";
+import { STORIES, storyUrl } from "../../fixtures/catalog.ts";
+import { EventKind, InvariantID, NodeID, PSPState, SwitchState } from "../../gen/constants.ts";
+import type { TraceDecoder } from "../trace/decoder.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { summarizeLedger } from "../state/replay.ts";
@@ -71,5 +75,43 @@ describe("synthetic stories", () => {
   it("benchmark trace scales to 100,000 events", () => {
     const d = new BinaryTraceDecoder(benchmarkTrace(2800));
     expect(d.length).toBeGreaterThanOrEqual(100_000);
+  });
+});
+
+/** An actor by its part: client, PSP, switch, or a bank, whichever bank it is. */
+function part(node: number): string {
+  return node >= NodeID.FirstBank ? "bank" : String(node);
+}
+
+/**
+ * What a step of the protocol looks like in a trace, without its numbers: who
+ * sends which message to whom, who moves from which state to which, who posts
+ * which step, and which timer fires where.
+ */
+function shapes(d: TraceDecoder): Set<string> {
+  const out = new Set<string>();
+  for (let s = 1; s <= d.length; s++) {
+    const k = d.kind(s);
+    if (k === EventKind.EvSend) out.add(`send ${part(d.node(s))}>${part(d.peer(s))} msg ${String(d.msg(s))}`);
+    else if (k === EventKind.EvTransition) out.add(`transition ${part(d.node(s))} ${String(d.stateFrom(s))}>${String(d.stateTo(s))}`);
+    else if (k === EventKind.EvPosting && d.txn(s) !== 0n) out.add(`posting ${part(d.node(s))} msg ${String(d.msg(s))}`);
+    else if (k === EventKind.EvTimer) out.add(`timer ${part(d.node(s))} ${String(d.result(s))}`);
+  }
+  return out;
+}
+
+describe("the scripted payments, checked against the simulator", () => {
+  // The scripts (payment.ts) are test fixtures: every step they write must be one the simulator records in the
+  // bundled stories (scripts/record-fixtures.sh), so a script cannot drift from the protocol unnoticed.
+  const recorded = new Set<string>();
+  for (const story of STORIES) {
+    const d = new BinaryTraceDecoder(new Uint8Array(readFileSync(fileURLToPath(storyUrl(story)))).buffer);
+    for (const x of shapes(d)) recorded.add(x);
+  }
+
+  it.each(ids)("%s takes only steps the simulator takes", (id) => {
+    const scripted = [...shapes(new BinaryTraceDecoder(builders[id](SYNTHETIC_PARAMS[id])))];
+    expect(scripted.length).toBeGreaterThan(10);
+    expect(scripted.filter((x) => !recorded.has(x))).toEqual([]);
   });
 });

@@ -1,12 +1,12 @@
-import { STORIES, storyUrl } from "../../fixtures/catalog.ts";
-import { PaymentModel } from "../../engine/payment/model.ts";
-import { CheckpointIndex } from "../../engine/state/checkpoints.ts";
-import { TraceIndex } from "../../engine/state/traceIndex.ts";
-import { TimelineModel } from "../../engine/timeline/model.ts";
-import { BinaryTraceDecoder } from "../../engine/trace/decoder.ts";
-import { CanvasYardRenderer, aspectColour, type YardPalette } from "../../engine/yard/renderer.ts";
-import { YardScene, type SceneFrame } from "../../engine/yard/scene.ts";
-import { canvasLayer, readYardPalette } from "./palette.ts";
+import { STORIES, storyUrl } from "../fixtures/catalog.ts";
+import { PaymentModel } from "../engine/payment/model.ts";
+import { CheckpointIndex } from "../engine/state/checkpoints.ts";
+import { TraceIndex } from "../engine/state/traceIndex.ts";
+import { TimelineModel } from "../engine/timeline/model.ts";
+import { BinaryTraceDecoder } from "../engine/trace/decoder.ts";
+import { CanvasYardRenderer, aspectColour, type YardPalette } from "../engine/yard/renderer.ts";
+import { YardScene, type SceneFrame } from "../engine/yard/scene.ts";
+import { canvasLayer, readYardPalette } from "../ui/yard/palette.ts";
 
 export interface YardBenchResult {
   /**

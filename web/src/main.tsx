@@ -36,7 +36,7 @@ if (params.get("bench") === "timeline") {
   void import("./bench/timelineBench.ts").then((m) => { m.mount(root); });
 } else if (params.get("bench") === "yard") {
   // Benchmark harness for the yard's renderers, loaded only on request.
-  void import("./ui/yard/yardBench.ts").then((m) => { m.mount(root); });
+  void import("./bench/yardBench.ts").then((m) => { m.mount(root); });
 } else {
   const theme = new ThemeController(storage());
   const engine = new FallbackSimEngine({
