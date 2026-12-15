@@ -1,4 +1,6 @@
-import type { Layer, YardPalette } from "../../engine/yard/renderer.ts";
+import type { Store } from "../../engine/session/store.ts";
+import { CanvasYardRenderer, type Layer, type YardPalette, type YardRenderer } from "../../engine/yard/renderer.ts";
+import type { Theme } from "../theme.ts";
 
 /** Reads the yard's colours and the mono face from the design tokens of the active theme (src/ui/tokens.css). */
 export function readYardPalette(el: Element = document.documentElement): YardPalette {
@@ -36,5 +38,40 @@ export function canvasLayer(): Layer {
       canvas.width = w;
       canvas.height = h;
     },
+  };
+}
+
+/** What draws a yard on a canvas: the recorder's stage or the legend's. */
+export interface YardCanvasTarget {
+  attach(renderer: YardRenderer): void;
+  detach(): void;
+  resize(width: number, dpr: number): void;
+  setPalette(palette: YardPalette): void;
+}
+
+/**
+ * Hands `target` a renderer on `canvas`, the width of `wrap` whenever it
+ * changes, and the theme's palette whenever the theme changes. Returns the
+ * function that undoes it all, or null without a 2d context.
+ */
+export function attachYardCanvas(canvas: HTMLCanvasElement, wrap: HTMLElement, target: YardCanvasTarget, theme: Store<Theme>): (() => void) | null {
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) return null;
+  target.attach(new CanvasYardRenderer(ctx, canvasLayer()));
+  const measure = () => {
+    target.resize(wrap.clientWidth, window.devicePixelRatio || 1);
+  };
+  const paint = () => {
+    target.setPalette(readYardPalette());
+  };
+  measure();
+  paint();
+  const ro = new ResizeObserver(measure);
+  ro.observe(wrap);
+  const stop = theme.subscribe(paint);
+  return () => {
+    ro.disconnect();
+    stop();
+    target.detach();
   };
 }
