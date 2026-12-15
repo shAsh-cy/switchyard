@@ -214,12 +214,21 @@ class Teller {
     const to = object(d.peer(s));
     const r = messageResult(d, s);
     if (isNotification(d, s)) return `${from} notifies ${to} without being asked: the payment is ${r.outcome ?? "UNKNOWN"} (StatusReply notification).`;
-    // A reply to a retry names the trip it answers, as the yard and the departure board do.
+    // A reply to a retry names the trip it answers, as the yard and the departure board do; a reply to a copy the
+    // network made of a request says so, so the answers to a request and to its duplicate read apart.
     const n = this.src.trips.answers(s);
-    const name = n > 1 ? `${msgName(msg)}, trip ${String(n)}` : msgName(msg);
+    const trip = n > 1 ? ` of trip ${String(n)}` : "";
+    const name = this.answersDuplicate(s) ? `${msgName(msg)}, answering a duplicate${trip}` : n > 1 ? `${msgName(msg)}, answering trip ${String(n)}` : msgName(msg);
     if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) return `${from} tells ${to} the payment is ${r.outcome ?? "UNKNOWN"} (${name}).`;
     const why = r.reason === null ? "" : `, reason ${r.reason}`;
     return `${from} answers ${r.outcome ?? "NONE"}${why} (${name}).`;
+  }
+
+  /** Whether the reply sent at `s` answers a delivery the network flagged as a duplicate. */
+  private answersDuplicate(s: number): boolean {
+    const d = this.d;
+    const deliver = d.causeSeq(s);
+    return deliver >= 1 && d.kind(deliver) === EventKind.EvDeliver && (d.flags(deliver) & FlagDuplicate) !== 0;
   }
 
   private deliver(s: number): Caption | null {

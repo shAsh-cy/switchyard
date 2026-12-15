@@ -36,7 +36,7 @@ describe("a board row's message", () => {
 
   it("names a reply by the trip of the request it answers", () => {
     expect(rowMessage(reply(1))).toBe("StatusReply");
-    expect(rowMessage(reply(5))).toBe("StatusReply, trip 5");
+    expect(rowMessage(reply(5))).toBe("StatusReply, answering trip 5");
   });
 });
 
@@ -104,7 +104,7 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
         const s = board.status(i, seq);
         const at = m.frameAt(seq).cars.find((c) => c.car === car);
         if (seq < car.end && at !== undefined) {
-          expect(s.text).toBe(at.phase === "held" ? (car.reordered ? "reordered" : "held") : "on the line");
+          expect(s.text).toBe(at.phase === "held" ? (car.reordered ? "reordered" : "delayed") : "on the line");
         } else if (car.lost) {
           expect(s).toEqual({ text: "lost" });
         } else if (car.refused) {

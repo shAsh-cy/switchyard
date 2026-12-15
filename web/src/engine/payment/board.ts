@@ -9,7 +9,7 @@ import type { Car, CarPhase } from "./types.ts";
  * The departure board of a payment: one row per car of its shared model, in
  * send order, as a station's board lists trains. A row appears when its car
  * leaves (PaymentModel.departed) and its status follows the car through the
- * model's frames: on the line, held, then its arrival's outcome or its loss.
+ * model's frames: on the line, delayed or reordered, then its arrival's outcome or its loss.
  */
 
 /**
@@ -17,7 +17,7 @@ import type { Car, CarPhase } from "./types.ts";
  * signals, points, buffer stops, and alarm, not to the words of a board.
  */
 export interface BoardStatus {
-  /** "on the line", "held", "lost", "CREDITED", "delivered". */
+  /** "on the line", "delayed", "lost", "CREDITED", "delivered". */
   readonly text: string;
 }
 
@@ -27,12 +27,13 @@ export interface BoardRow {
   /** Station names: "psp", "switch", "bank2", "client". */
   readonly from: string;
   readonly to: string;
-  /** "Credit", "Credit, trip 2" for a re-send and "CreditReply, trip 2" for the reply to it, ", duplicate" for a copy the network made. */
+  /** "Credit", "Credit, trip 2" for a re-send and "CreditReply, answering trip 2" for the reply to it, ", duplicate" for a copy the network made. */
   readonly message: string;
 }
 
 const ON_THE_LINE: BoardStatus = { text: "on the line" };
-const HELD: BoardStatus = { text: "held" };
+/** A car the network holds for a later delivery: delayed, the word every view uses, unless later cars pass it. */
+const DELAYED: BoardStatus = { text: "delayed" };
 /** A car held while a car sent after it on its link overtakes it: reordered, the word every view uses (Car.reordered). */
 const REORDERED: BoardStatus = { text: "reordered" };
 
@@ -54,7 +55,7 @@ export function rowMessage(c: Pick<Car, "name" | "kind" | "trip" | "answers" | "
 
 function transit(c: Car, phase: CarPhase): BoardStatus {
   if (phase !== "held") return ON_THE_LINE;
-  return c.reordered ? REORDERED : HELD;
+  return c.reordered ? REORDERED : DELAYED;
 }
 
 export class DepartureBoard {

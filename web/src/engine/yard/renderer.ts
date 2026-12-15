@@ -1,6 +1,6 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
-import { CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
+import { CAR_PAD, CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
 import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, reachedBy, restPose, shown, type CarPose, type Ends } from "./motion.ts";
 import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";
 
@@ -397,7 +397,7 @@ export class CanvasYardRenderer implements YardRenderer {
       ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
     }
     const ink = pose.dark >= 0.5 ? p.muted : p.carText;
-    this.lines(ctx, c.lines, x + PAD, y + 2, ink, ink);
+    this.lines(ctx, c.lines, x + CAR_PAD, y + 2, ink, ink);
     // Direction of travel: an arrowhead just outside the leading edge, in the gap before the next place.
     const cx = x + w / 2 + (c.dx * w) / 2;
     const cy = y + h / 2 + (c.dy * h) / 2;

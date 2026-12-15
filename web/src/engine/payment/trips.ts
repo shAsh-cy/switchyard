@@ -5,11 +5,13 @@ import type { Car } from "./types.ts";
 
 /**
  * How every view names a retry (the yard's cars, the departure board, the captions): a trip is one round of a request
- * and its answer, so "trip 3" is the third send of a request and the reply to that send; null for a first trip.
+ * and its answer, so "trip 3" is the third send of a request and "answering trip 3" the reply to that send; null for
+ * a first trip.
  */
 export function tripText(c: Pick<Car, "kind" | "trip" | "answers">): string | null {
   const n = c.kind === "reply" ? c.answers : c.trip;
-  return n > 1 ? `trip ${String(n)}` : null;
+  if (n <= 1) return null;
+  return c.kind === "reply" ? `answering trip ${String(n)}` : `trip ${String(n)}`;
 }
 
 /**

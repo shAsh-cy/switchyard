@@ -121,11 +121,15 @@ export const ADVANCE_PX = 6;
 export const LINE_PX = 12;
 /** The switch's states on a phone's route, where a whole name at FONT_PX is wider than its column. */
 const ROUTE_SMALL_PX = 8;
-/** A car holds three lines of at most CAR_CHARS characters. */
-export const CAR_CHARS = 18;
+/**
+ * A car holds three lines of at most CAR_CHARS characters, CAR_PAD in from its sides: room for a reply's outcome
+ * beside "reordered", with "answering trip N" on the line under them.
+ */
+export const CAR_CHARS = 19;
+export const CAR_PAD = 3;
 export const CAR_LINES = 3;
 const PAD = 6;
-export const CAR_W = CAR_CHARS * ADVANCE_PX + 2 * PAD;
+export const CAR_W = CAR_CHARS * ADVANCE_PX + 2 * CAR_PAD;
 export const CAR_H = CAR_LINES * LINE_PX + 4;
 const GAP = 6;
 /**

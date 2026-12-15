@@ -296,7 +296,7 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   // Stepped to the refusal, the yard shows the clamp locked and the Credit refused.
   await steps.getByRole("button", { name: /answers DECLINED, reason TOMBSTONED/ }).first().click();
   const description = page.getByTestId("yard-description");
-  await expect(description).toContainText("buffer stop clamped and locked");
+  await expect(description).toContainText("buffer stop locked");
   await page.getByTestId("caption-prev").click();
   await expect(description).toContainText("refused by a tombstone");
   await page.screenshot({ path: `${SHOTS}/yard-without-bug-1440.png` });
