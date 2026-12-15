@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { freezeFrameUrl, story } from "./stories.ts";
+import { freezeFrameUrl, story, violationSeq } from "./stories.ts";
 
 // The yard: what it costs to draw (ADR 0022, ADR 0025), where it sits on a
 // screen, and the bug story it tells with the run that has no bug.
@@ -155,4 +155,18 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   // And back to the bug in one click.
   await page.getByTestId("story-pair-switch").click();
   await expect(page).toHaveURL(new RegExp(`mut=${bug.mutations.join(",")}`));
+});
+
+test("Go to end on a run that stopped on a violation lands on its freeze-frame", async ({ page }) => {
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(freezeFrameUrl(bug));
+  await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Go to start" }).click();
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "0");
+  await page.getByTestId("go-to-end").click();
+  // The violation, not the End record after it: the card is up again.
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", String(violationSeq(bug)));
+  await expect(page.getByTestId("violation-card")).toBeVisible();
 });
