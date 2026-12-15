@@ -518,6 +518,25 @@ describe("views", () => {
     expect(preview).toContain("curl");
   });
 
+  it("links to another view without reloading the page, and leaves a modified click to the browser", () => {
+    window.history.replaceState(null, "", "/?view=sandbox");
+    const svc = services();
+    const el = render(<SandboxView />, svc);
+    const hunt = [...el.querySelectorAll<HTMLAnchorElement>("[data-testid='sandbox-not-hosted'] a")].find((a) => a.textContent === "hunt a bug");
+    expect(hunt?.getAttribute("href")).toMatch(/\?view=hunt$/);
+    const modified = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+    hunt?.addEventListener("click", (e) => { e.preventDefault(); }, { once: true });
+    act(() => {
+      hunt?.dispatchEvent(modified);
+    });
+    expect(svc.nav.route.get().view).toBe("sandbox");
+    act(() => {
+      hunt?.click();
+    });
+    expect(svc.nav.route.get().view).toBe("hunt");
+    expect(window.location.search).toBe("?view=hunt");
+  });
+
   it("sandbox offers a retry when the server is unreachable", async () => {
     let up = false;
     const sandbox = new SandboxSession({

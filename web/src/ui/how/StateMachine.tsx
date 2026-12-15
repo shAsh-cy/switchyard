@@ -2,6 +2,7 @@ import { useState } from "react";
 import { stateNames, SwitchState } from "../../gen/constants.ts";
 import { NUMBER_SIZE, stateLayoutFor, type Point, type Rect } from "../../engine/model/stateLayout.ts";
 import { transitionKey, type TransitionStory } from "../../engine/model/transitionStories.ts";
+import { AppLink, plainClick } from "../components/index.ts";
 import { useContainerWidth } from "./useContainerWidth.ts";
 
 /** A payer bank's decline of the reserve: the sandbox takes it with an amount over the payer's balance. */
@@ -51,7 +52,7 @@ function StoryLink({ t, k, hrefFor, setActive, onPlay }: StoryLinkProps) {
       onFocus={() => { setActive(k); }}
       onBlur={() => { setActive(null); }}
       onClick={(ev) => {
-        if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+        if (!plainClick(ev)) return;
         ev.preventDefault();
         onPlay(t);
       }}
@@ -179,7 +180,7 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
               onFocus={() => { setActive(key); }}
               onBlur={() => { setActive(null); }}
               onClick={(ev) => {
-                if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey) return;
+                if (!plainClick(ev)) return;
                 ev.preventDefault();
                 onPlay(story);
               }}
@@ -247,7 +248,7 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                     No clean bundled story
                     {key === DECLINE_KEY ? (
                       <>
-                        ; try the <a href="?view=sandbox">sandbox</a> with more than the balance.
+                        ; try the <AppLink to={{ view: "sandbox" }}>sandbox</AppLink> with more than the balance.
                       </>
                     ) : (
                       "."

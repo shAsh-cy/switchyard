@@ -21,7 +21,7 @@ import { isSoftError, kindOf, type Connection, type SandboxError, type SandboxSt
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, TextButton, TextInput, type Aspect, type ChipTone } from "../components/index.ts";
+import { AppLink, Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, TextButton, TextInput, type Aspect, type ChipTone } from "../components/index.ts";
 import { PaymentSequence } from "./PaymentSequence.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
@@ -622,7 +622,7 @@ function Unconfigured() {
         <Nameplate as="h1" size="lg">Sandbox API</Nameplate>
         <p className="max-w-prose" data-testid="sandbox-not-hosted">
           The sandbox API is not hosted on this demo, so this page cannot send payments. Everything else runs in your
-          browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
+          browser: <AppLink to={{ view: "recorder" }}>watch a recorded run</AppLink>, or <AppLink to={{ view: "hunt" }}>hunt a bug</AppLink>.
         </p>
         <SandboxPreview title="With the API running, this page" />
         <div id="sandbox-setup" className="space-y-2">

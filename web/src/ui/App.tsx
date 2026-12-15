@@ -7,7 +7,7 @@ import { SEED_INPUT_ID } from "./recorder/RunControls.tsx";
 import { RecorderView } from "./recorder/RecorderView.tsx";
 import { useServices } from "./services.ts";
 import { SHORTCUTS, shortcutFor } from "./shortcuts.ts";
-import { BottomSheet, Chip, Icon, IconButton, Kbd, Lamp, Loading, Nameplate, type IconName } from "./components/index.ts";
+import { BottomSheet, Chip, Icon, IconButton, Kbd, Lamp, Loading, Nameplate, plainClick, type IconName } from "./components/index.ts";
 
 // Every view but the recorder loads on first use, so its code stays out of the initial bundle.
 const HuntPage = lazy(() => import("./hunt/HuntPage.tsx").then((m) => ({ default: m.HuntPage })));
@@ -93,7 +93,7 @@ export function App() {
   }, [svc.nav]);
 
   const go = (view: View) => (e: React.MouseEvent) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    if (!plainClick(e)) return;
     e.preventDefault();
     svc.nav.go({ view });
   };
