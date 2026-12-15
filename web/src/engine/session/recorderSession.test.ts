@@ -113,6 +113,11 @@ describe("RecorderSession's composition", () => {
     const clean = story("clean");
     s.show({ request: clean, trace: await source.load(clean), focusTxn: clean.focusTxn }, { atEnd: true });
     expect(s.cursor.get().seq).toBe(s.run?.decoder.length);
+    // A later visit opens paused on the first step of the story, not before it.
+    s.show(result, { atStoryStart: true });
+    expect(s.cursor.get()).toMatchObject({ seq: s.run?.models.of(st.focusTxn)?.steps[0], playing: false });
+    s.show(result, { atStoryStart: true, at: 9 });
+    expect(s.cursor.get().seq).toBe(9);
     s.show(result, { atFirstSend: MsgKind.MsgCredit });
     const shown = s.run;
     const seq = s.cursor.get().seq;

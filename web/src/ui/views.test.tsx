@@ -44,7 +44,7 @@ function services(): Services {
     nav: new AppNavigator(new BrowserUrlStore()),
     theme: new ThemeController(null),
     announcer: new Store(""),
-    prefs: { firstRunDone: () => true, setFirstRunDone: () => undefined },
+    prefs: { firstRunDone: () => true, setFirstRunDone: () => undefined, visitedBefore: () => true, setVisited: () => undefined },
     copy: () => Promise.resolve(false),
   };
 }

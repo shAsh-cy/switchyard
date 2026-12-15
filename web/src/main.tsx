@@ -48,6 +48,10 @@ if (params.get("bench") === "timeline") {
   });
   const announcer = new Store("");
   const recorder = new RecorderSession(engine, animationFrameScheduler, announcer);
+  const prefs = localPrefs(storage());
+  // The first visit plays its story; a later one opens it paused on its first step.
+  const laterVisit = prefs.visitedBefore();
+  prefs.setVisited();
   const services: Services = {
     engine,
     recorder,
@@ -56,7 +60,7 @@ if (params.get("bench") === "timeline") {
     nav,
     theme,
     announcer,
-    prefs: localPrefs(storage()),
+    prefs,
     copy: async (text) => {
       try {
         await navigator.clipboard.writeText(text);
@@ -72,6 +76,7 @@ if (params.get("bench") === "timeline") {
   const routes = new RouteSync(nav, recorder, {
     fallback: STORIES[0] ?? null,
     reduced: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    laterVisit,
   });
   const first = routes.start();
   // Load the simulator once the first trace is on screen, so its download

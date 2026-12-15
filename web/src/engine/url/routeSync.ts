@@ -12,6 +12,8 @@ export interface RouteSyncOptions {
    * (its first violation, else its last event) instead of playing.
    */
   readonly reduced: () => boolean;
+  /** A later visit: a run the route opens waits, paused on the first step of its story, instead of playing. */
+  readonly laterVisit?: boolean;
 }
 
 /**
@@ -61,6 +63,7 @@ export class RouteSync {
 
   private open(req: ReplayRequest | null, at: number | null, txn: bigint | null): Promise<void> {
     if (req === null) return Promise.resolve();
+    if (this.opts.laterVisit === true) return this.recorder.load(req, { at, txn, atStoryStart: true });
     const reduced = this.opts.reduced();
     return this.recorder.load(req, { at, txn, autoplay: !reduced, atEnd: reduced && at === null });
   }

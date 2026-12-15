@@ -86,6 +86,8 @@ export interface ShowOptions {
   readonly atFirstViolation?: boolean;
   /** Opens at the end of the run as the checker saw it: its first violation, where the run stops, else its last event. */
   readonly atEnd?: boolean;
+  /** Opens on the first story step of the payment followed, unless `at` is given: a later visit opens paused there. */
+  readonly atStoryStart?: boolean;
   /** Opens on the focus payment's first send of this message kind (a story's opening step), unless `at` is given. */
   readonly atFirstSend?: number;
   /**
@@ -204,7 +206,8 @@ export class RecorderSession {
     const models = new PaymentModels({ decoder, index, model, checkpoints });
     const mark = opts.atDeliveryOf ?? null;
     const txn = opts.txn ?? result.focusTxn;
-    const seq = (mark === null ? null : deliveryIn(models, mark)) ?? openingSeq(decoder, index, result.focusTxn, opts);
+    const start = opts.atStoryStart === true && opts.at == null ? (models.of(txn)?.steps[0] ?? null) : null;
+    const seq = (mark === null ? null : deliveryIn(models, mark)) ?? start ?? openingSeq(decoder, index, result.focusTxn, opts);
     const controller = new TracePlaybackController(index, this.scheduler, {
       seq,
       txn,

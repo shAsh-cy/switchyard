@@ -10,6 +10,9 @@ import type { ThemeController } from "./theme.ts";
 export interface Prefs {
   firstRunDone(): boolean;
   setFirstRunDone(): void;
+  /** Whether the page was opened here before: a later visit opens its story paused instead of playing it. */
+  visitedBefore(): boolean;
+  setVisited(): void;
 }
 
 /** Everything the views use, constructed once in main.tsx and injected. */
@@ -37,8 +40,12 @@ export function useServices(): Services {
 
 export function localPrefs(storage: Storage | null): Prefs {
   const key = "switchyard.firstRun";
+  const visited = "switchyard.visited";
   return {
     firstRunDone: () => storage?.getItem(key) === "done",
     setFirstRunDone: () => storage?.setItem(key, "done"),
+    // A reader who dismissed the first visit's note has been here before, whatever else is stored.
+    visitedBefore: () => storage?.getItem(visited) === "yes" || storage?.getItem(key) === "done",
+    setVisited: () => storage?.setItem(visited, "yes"),
   };
 }
