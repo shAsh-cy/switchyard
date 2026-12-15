@@ -144,6 +144,10 @@ var hotStatements = []struct {
 	fragment string
 	indexes  []string
 }{
+	// One statement updates the balance and appends the entry, if the
+	// account is recorded and the entry does not exist. Listed first: it
+	// contains the fragments of the reads of accounts and entries.
+	{"INSERT INTO api_balances", []string{"api_accounts_pkey", "api_entries_posting"}},
 	{"SELECT count(*) FROM api_sandboxes", []string{"api_sandboxes_origin"}},
 	{"FROM api_keys k JOIN api_sandboxes s", []string{"api_keys_pkey", "api_sandboxes_pkey"}},
 	{"FROM api_accounts WHERE id", []string{"api_accounts_pkey"}},
@@ -152,10 +156,6 @@ var hotStatements = []struct {
 	{"FROM api_payments p LEFT JOIN api_outcomes o", []string{"api_payments_pkey", "api_outcomes_pkey"}},
 	{"FROM api_transitions WHERE txn_id", []string{"api_transitions_txn"}},
 	{"FROM api_balances WHERE account_id", []string{"api_balances_pkey"}},
-	// One statement updates the balance and appends the entry, unless the
-	// entry exists. Listed before the read of entries, whose fragment it
-	// contains.
-	{"INSERT INTO api_balances", []string{"api_entries_posting"}},
 	{"FROM api_entries", []string{"api_entries_pkey"}},
 	{"INSERT INTO api_transitions", nil},
 	{"INSERT INTO api_outcomes", nil},

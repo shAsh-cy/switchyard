@@ -47,7 +47,7 @@ var cases = []struct {
 	{"DeleteExpiredCascades", testDeleteExpired},
 	{"ReplayedDeltaCountsOnce", testReplayedDelta},
 	{"JournalMarks", testJournalMarks},
-	{"KnownAccounts", testKnownAccounts},
+	{"DeltaOfUnknownAccount", testDeltaOfUnknownAccount},
 	{"UnsettledPayments", testUnsettledPayments},
 }
 
@@ -194,6 +194,7 @@ func testLedgerBatch(t *testing.T, r Repo) {
 
 func checkLedger(t *testing.T, r Repo, apply func(ctx context.Context)) {
 	ctx := context.Background()
+	seed(t, r)
 	if b, err := r.Balance(ctx, acctA1); err != nil || b != (api.Balance{}) {
 		t.Fatalf("empty balance = %+v, %v", b, err)
 	}

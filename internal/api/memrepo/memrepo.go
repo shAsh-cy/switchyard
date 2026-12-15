@@ -203,9 +203,12 @@ func (r *Repo) Apply(_ context.Context, changes []api.Change) error {
 }
 
 // applyDelta updates a balance and appends its entry, unless the account
-// already has an entry for the delta's transaction and step. The caller
-// holds r.mu.
+// is not recorded or already has an entry for the delta's transaction and
+// step. The caller holds r.mu.
 func (r *Repo) applyDelta(acct core.AccountID, d api.Delta) {
+	if _, ok := r.accounts[acct]; !ok {
+		return
+	}
 	l, ok := r.ledgers[acct]
 	if !ok {
 		l = &ledger{posted: map[posting]struct{}{}}
@@ -238,19 +241,6 @@ func (r *Repo) JournalMark(_ context.Context, bank core.NodeID) (uint64, error) 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.marks[bank], nil
-}
-
-// KnownAccounts implements api.RepairModel.
-func (r *Repo) KnownAccounts(_ context.Context, ids []core.AccountID) ([]core.AccountID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []core.AccountID
-	for _, id := range ids {
-		if _, ok := r.accounts[id]; ok {
-			out = append(out, id)
-		}
-	}
-	return out, nil
 }
 
 // UnsettledPayments implements api.RepairModel.

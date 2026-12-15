@@ -3,7 +3,6 @@ package repotest
 import (
 	"context"
 	"maps"
-	"slices"
 	"testing"
 	"time"
 
@@ -48,22 +47,23 @@ func testJournalMarks(t *testing.T, r Repo) {
 	}
 }
 
-func testKnownAccounts(t *testing.T, r Repo) {
+// testDeltaOfUnknownAccount applies deltas to an account no sandbox
+// holds, and to one whose sandbox expired: neither gets a balance or an
+// entry.
+func testDeltaOfUnknownAccount(t *testing.T, r Repo) {
 	ctx := context.Background()
 	seed(t, r)
 	unknown := core.NewAccountID(noBank, noNumber)
-	got, err := r.KnownAccounts(ctx, []core.AccountID{acctA1, unknown, acctB1})
+	_, err := r.DeleteExpired(ctx, t0.Add(time.Hour))
 	must(t, err)
-	slices.Sort(got)
-	want := []core.AccountID{acctA1, acctB1}
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("known = %x, want %x", got, want)
-	}
-	_, err = r.DeleteExpired(ctx, t0.Add(time.Hour))
-	must(t, err)
-	if got, err := r.KnownAccounts(ctx, []core.AccountID{acctA1}); err != nil || len(got) != 0 {
-		t.Fatalf("known after expiry = %x, %v", got, err)
+	for _, a := range []core.AccountID{unknown, acctA1} {
+		must(t, r.Apply(ctx, []api.Change{api.DeltaChange(a, ledgerDeltas[0])}))
+		if b, err := r.Balance(ctx, a); err != nil || b != (api.Balance{}) {
+			t.Fatalf("balance of %x = %+v, %v", uint64(a), b, err)
+		}
+		if es, err := r.Entries(ctx, a, 0, 10); err != nil || len(es) != 0 {
+			t.Fatalf("entries of %x = %+v, %v", uint64(a), es, err)
+		}
 	}
 }
 

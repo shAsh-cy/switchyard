@@ -69,13 +69,6 @@ func (m faultyModel) JournalMark(ctx context.Context, bank core.NodeID) (uint64,
 	return m.Repo.JournalMark(ctx, bank)
 }
 
-func (m faultyModel) KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error) {
-	if err := m.failing("known"); err != nil {
-		return nil, err
-	}
-	return m.Repo.KnownAccounts(ctx, ids)
-}
-
 func (m faultyModel) UnsettledPayments(ctx context.Context) (map[core.TxnID]api.Unsettled, error) {
 	if err := m.failing("unsettled"); err != nil {
 		return nil, err
@@ -214,7 +207,6 @@ func TestReconcilerFailsRecoveryOnErrors(t *testing.T) {
 	}{
 		{"projector stopped", "", api.ErrProjectorStopped, repairBank, repairJournal},
 		{"mark", "mark", nil, repairBank, repairJournal},
-		{"known accounts", "known", nil, repairBank, repairJournal},
 		{"apply", "apply", nil, repairBank, repairJournal},
 		{"corrupt journal", "", nil, repairBank, corrupt},
 		{"switch projector stopped", "", api.ErrProjectorStopped, core.NodeSwitch, journalStore{}},

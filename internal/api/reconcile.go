@@ -79,8 +79,7 @@ func (r *Reconciler) repairJournal(ctx context.Context, bank core.NodeID, store 
 	if err != nil {
 		return err
 	}
-	j := &journalReplay{r: r, mark: mark, last: mark, at: r.now(), payers: newPayerBook(r.model),
-		known: map[core.AccountID]bool{}}
+	j := &journalReplay{r: r, mark: mark, last: mark, at: r.now(), payers: newPayerBook(r.model)}
 	err = store.Journal(func(seq uint64, rec []byte) error { return j.record(ctx, seq, rec) })
 	if err != nil || j.last == mark {
 		return err
@@ -98,7 +97,6 @@ type journalReplay struct {
 	last    uint64
 	at      time.Time
 	payers  *payerBook
-	known   map[core.AccountID]bool
 	changes []Change
 }
 
@@ -129,37 +127,13 @@ func (j *journalReplay) record(ctx context.Context, seq uint64, rec []byte) erro
 	return j.flush(ctx)
 }
 
-// flush applies the collected changes to the accounts the read model
-// knows. A posting of an expired sandbox's account is dropped, as its
-// rows were deleted on purpose.
+// flush applies the collected changes. A posting of an expired sandbox's
+// account changes nothing (ReadModel.Apply), as its rows were deleted on
+// purpose.
 func (j *journalReplay) flush(ctx context.Context) error {
-	var unknown []core.AccountID
-	for i := range j.changes {
-		c := &j.changes[i]
-		if _, seen := j.known[c.Account]; c.Kind == ChangeDelta && !seen {
-			j.known[c.Account] = false
-			unknown = append(unknown, c.Account)
-		}
-	}
-	if len(unknown) > 0 {
-		kctx, cancel := context.WithTimeout(ctx, j.r.timeout)
-		known, err := j.r.model.KnownAccounts(kctx, unknown)
-		cancel()
-		if err != nil {
-			return err
-		}
-		for _, a := range known {
-			j.known[a] = true
-		}
-	}
-	keep := j.changes[:0]
-	for _, c := range j.changes {
-		if c.Kind != ChangeDelta || j.known[c.Account] {
-			keep = append(keep, c)
-		}
-	}
-	j.changes = keep[:0]
-	return j.r.apply(ctx, keep)
+	err := j.r.apply(ctx, j.changes)
+	j.changes = j.changes[:0]
+	return err
 }
 
 // repairOutcomes brings every stored payment whose trail may still grow

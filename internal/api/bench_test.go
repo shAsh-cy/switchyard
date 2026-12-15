@@ -56,13 +56,20 @@ func BenchmarkCreatePayment(b *testing.B) { benchPayments(b, memrepo.New()) }
 // payment's observations (three switch transitions, three postings, the
 // PSP's outcome), recorded and synced as one batch on memrepo.
 func BenchmarkProjectorApply(b *testing.B) {
-	p := api.NewProjector(memrepo.New(), nil, time.Second)
+	payer := core.NewAccountID(core.BankNode(0), core.FirstCustomerAccount)
+	payee := core.NewAccountID(core.BankNode(1), core.FirstCustomerAccount)
+	repo := memrepo.New()
+	// The read model applies postings only to recorded accounts.
+	err := repo.CreateSandbox(context.Background(), api.Sandbox{ID: 1}, api.KeyRecord{ID: "bench", Sandbox: 1},
+		[]api.Account{{ID: payer, Sandbox: 1}, {ID: payee, Sandbox: 1}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := api.NewProjector(repo, nil, time.Second)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { p.Run(ctx); close(done) }()
 	b.Cleanup(func() { cancel(); <-done })
-	payer := core.NewAccountID(core.BankNode(0), core.FirstCustomerAccount)
-	payee := core.NewAccountID(core.BankNode(1), core.FirstCustomerAccount)
 	b.ReportAllocs()
 	var txn core.TxnID
 	for b.Loop() {

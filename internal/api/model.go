@@ -191,7 +191,10 @@ type ReadModel interface {
 	// many observations. A delta whose account already has an entry for
 	// the same transaction and step changes nothing, so a posting applied
 	// twice, once observed and once replayed from the journal, counts
-	// once.
+	// once. A delta of an account that no sandbox holds changes nothing
+	// either: the API records every account before its bank opens it, so
+	// such an account belonged to a sandbox that expired, whose rows were
+	// deleted on purpose and must not come back with a late posting.
 	Apply(ctx context.Context, changes []Change) error
 	// PayerOf returns the payer of a payment created through the API.
 	PayerOf(ctx context.Context, txn core.TxnID) (core.AccountID, error)
@@ -204,9 +207,6 @@ type RepairModel interface {
 	// JournalMark returns the journal sequence number of bank up to which
 	// the read model reflects the journal, 0 if none.
 	JournalMark(ctx context.Context, bank core.NodeID) (uint64, error)
-	// KnownAccounts returns those of ids that are accounts of a sandbox
-	// that has not expired.
-	KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error)
 	// UnsettledPayments maps every stored payment whose trail may still
 	// grow to what the read model holds of it: a payment without an
 	// outcome, and one whose outcome is decided but whose last transition

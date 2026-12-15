@@ -52,12 +52,13 @@ func (r *Repo) Entries(ctx context.Context, id core.AccountID, before uint64, li
 
 // applyDeltaSQL updates a balance and appends the entry that records it in
 // one statement: the entry's sequence number and balance come from the
-// updated balance row. It does nothing if the account already has an entry
-// for the transaction and step.
+// updated balance row. It does nothing if the account is not recorded or
+// already has an entry for the transaction and step.
 const applyDeltaSQL = `WITH b AS (
 	INSERT INTO api_balances (account_id, available, held, last_seq)
 	SELECT $1::bigint, $2::bigint, $3::bigint, 1
-	WHERE NOT EXISTS (SELECT 1 FROM api_entries WHERE account_id = $1 AND txn_id = $4 AND step = $5)
+	WHERE EXISTS (SELECT 1 FROM api_accounts WHERE id = $1)
+		AND NOT EXISTS (SELECT 1 FROM api_entries WHERE account_id = $1 AND txn_id = $4 AND step = $5)
 	ON CONFLICT (account_id) DO UPDATE SET
 		available = api_balances.available + EXCLUDED.available,
 		held = api_balances.held + EXCLUDED.held,
@@ -132,25 +133,4 @@ func (r *Repo) JournalMark(ctx context.Context, bank core.NodeID) (uint64, error
 		return 0, fmt.Errorf("pgrepo: journal mark: %w", err)
 	}
 	return uint64(seq), nil
-}
-
-// KnownAccounts implements api.RepairModel.
-func (r *Repo) KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error) {
-	want := make([]int64, len(ids))
-	for i, id := range ids {
-		want[i] = int64(id)
-	}
-	rows, err := r.pool.Query(ctx, `SELECT id FROM api_accounts WHERE id = ANY($1)`, want)
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: known accounts: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.AccountID, error) {
-		var id int64
-		err := row.Scan(&id)
-		return core.AccountID(id), err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: known accounts: %w", err)
-	}
-	return out, nil
 }
