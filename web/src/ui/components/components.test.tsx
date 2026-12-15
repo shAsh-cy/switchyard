@@ -530,6 +530,11 @@ describe("railway panel parts", () => {
     expect(el.textContent).toBe("16 of 17");
     expect(el.querySelectorAll(".ui-flap-cell")).toHaveLength(6);
     expect(el.querySelectorAll(".ui-flap-gap")).toHaveLength(2);
+    // Read whole: the flaps are hidden, a copy of the figure is not.
+    expect([...el.querySelectorAll(".ui-flap-cell")].map((c) => [c.getAttribute("aria-hidden"), c.getAttribute("data-ch")])).toEqual(
+      ["1", "6", "o", "f", "1", "7"].map((ch) => ["true", ch]),
+    );
+    expect(q(el, ".ui-flap .sr-only").textContent).toBe("16 of 17");
   });
 
   it("announces a view that is loading by name", () => {

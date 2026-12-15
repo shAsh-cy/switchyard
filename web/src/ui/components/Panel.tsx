@@ -65,14 +65,18 @@ export function Lamp({ aspect, children, title }: LampProps) {
   );
 }
 
-/** A figure on a split-flap board: one flap per character, read as the plain text it shows. */
+/**
+ * A figure on a split-flap board: one flap per character. The flaps draw
+ * their characters from CSS and are hidden from assistive technology, which
+ * reads the figure whole from a hidden copy: a character per element would
+ * be read one at a time.
+ */
 export function Flap({ value }: { readonly value: string }) {
   return (
     <span className="ui-flap">
+      <span className="sr-only">{value}</span>
       {Array.from(value, (ch, i) => (
-        <span key={i} className={ch === " " ? "ui-flap-gap" : "ui-flap-cell"}>
-          {ch}
-        </span>
+        <span key={i} className={ch === " " ? "ui-flap-gap" : "ui-flap-cell"} data-ch={ch} aria-hidden="true" />
       ))}
     </span>
   );
