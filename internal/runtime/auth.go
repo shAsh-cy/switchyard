@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"hash"
+	"sync"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
@@ -24,8 +26,21 @@ const linkLabel = "switchyard link key v1"
 // message's Tag is HMAC-SHA-256(link key, encoded body). There is no
 // timestamp window: replays are harmless because every handler is
 // idempotent.
+//
+// Every message is sealed once and verified once, so the keyed HMAC
+// states are kept for reuse, one pool per link, rather than built for each
+// message.
 type LinkAuth struct {
 	keys [core.MaxNodes][core.MaxNodes][sha256.Size]byte
+	macs [core.MaxNodes][core.MaxNodes]sync.Pool
+}
+
+// linkMAC is a reusable HMAC state of one link with the buffers a tag
+// needs, so that computing one allocates nothing.
+type linkMAC struct {
+	h    hash.Hash
+	body [core.BodySize]byte
+	sum  [sha256.Size]byte
 }
 
 // NewLinkAuth derives every link key from root.
@@ -40,6 +55,8 @@ func NewLinkAuth(root []byte) (*LinkAuth, error) {
 			mac.Write([]byte(linkLabel))
 			mac.Write([]byte{byte(from), byte(to)})
 			copy(a.keys[from][to][:], mac.Sum(nil))
+			key := a.keys[from][to][:]
+			a.macs[from][to].New = func() any { return &linkMAC{h: hmac.New(sha256.New, key)} }
 		}
 	}
 	return a, nil
@@ -50,10 +67,12 @@ func (a *LinkAuth) tag(m *core.Message) ([core.TagSize]byte, bool) {
 	if int(m.From) >= core.MaxNodes || int(m.To) >= core.MaxNodes {
 		return tag, false
 	}
-	mac := hmac.New(sha256.New, a.keys[m.From][m.To][:])
-	var body [core.BodySize]byte
-	mac.Write(m.AppendBody(body[:0]))
-	copy(tag[:], mac.Sum(nil))
+	pool := &a.macs[m.From][m.To]
+	lm, _ := pool.Get().(*linkMAC)
+	lm.h.Reset()
+	lm.h.Write(m.AppendBody(lm.body[:0]))
+	copy(tag[:], lm.h.Sum(lm.sum[:0]))
+	pool.Put(lm)
 	return tag, true
 }
 
