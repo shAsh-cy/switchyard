@@ -30,44 +30,100 @@ export class ThemeController {
   }
 }
 
-/** Reads timeline colours and the mono face from the design tokens of the active theme (src/ui/tokens.css). */
-export function readPalette(el: Element = document.documentElement): TimelinePalette {
+/** A design token's name, as declared in src/ui/tokens.css. */
+export type Token = `--${string}`;
+
+/**
+ * Reads design tokens of the active theme (src/ui/tokens.css) by the names
+ * given: the one reader of tokens for every canvas. There are no fallback
+ * values: contrast.test.ts checks that every token read here is defined in
+ * both themes, so a missing one fails the build instead of drawing one
+ * theme's colour in the other.
+ */
+export function readTokens<K extends string>(names: Readonly<Record<K, Token>>, el: Element = document.documentElement): Record<K, string> {
   const css = getComputedStyle(el);
-  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  const out = {} as Record<K, string>;
+  for (const key of Object.keys(names) as K[]) out[key] = css.getPropertyValue(names[key]).trim();
+  return out;
+}
+
+/** readTokens for a list of names, in their order. */
+function readTokenList(names: readonly Token[], el: Element): string[] {
+  const css = getComputedStyle(el);
+  return names.map((n) => css.getPropertyValue(n).trim());
+}
+
+/** The lane accents by node, psp first (DESIGN.md, Lane colours); a bank after bank2 takes the last. */
+export const LANE_TOKENS = ["--lane-psp", "--lane-switch", "--lane-bank1", "--lane-bank2", "--lane-bank-extra"] as const satisfies readonly Token[];
+
+/** The lane accent of a node by its lane name (psp, switch, bank1, ...), as a CSS colour for SVG and HTML. */
+export function laneColor(lane: string): string {
+  const named = LANE_TOKENS.find((t) => t === `--lane-${lane}`);
+  return `var(${named ?? "--lane-bank-extra"})`;
+}
+
+/** The tokens the timeline and the scrubber draw with. */
+export const TIMELINE_TOKENS = {
+  bg: "--tl-bg",
+  laneBg: "--tl-lane",
+  laneBgAlt: "--tl-lane-alt",
+  grid: "--tl-grid",
+  text: "--text",
+  textDim: "--text-muted",
+  delivered: "--tl-delivered",
+  dropped: "--tl-dropped",
+  duplicate: "--tl-duplicate",
+  delayed: "--tl-delayed",
+  violation: "--tl-violation",
+  highlight: "--tl-highlight",
+  halo: "--tl-halo",
+  onHighlight: "--tl-on-highlight",
+  playhead: "--tl-playhead",
+  partition: "--tl-partition",
+  crash: "--tl-crash",
+  plate: "--yard-plate",
+  track: "--yard-track-off",
+  clear: "--yard-clear",
+  caution: "--yard-caution",
+  danger: "--yard-danger",
+  reversed: "--yard-reversed",
+  font: "--font-code",
+} as const satisfies Readonly<Record<string, Token>>;
+
+/** The hunt board's lamps: the yard's aspects, so a seed's run reads as a run through the yard. */
+export const LAMP_TOKENS = {
+  off: "--yard-lamp-off",
+  clear: "--yard-clear",
+  lit: "--yard-track-on",
+  danger: "--yard-danger",
+} as const satisfies Readonly<Record<string, Token>>;
+
+/** Reads timeline colours and the mono face from the design tokens of the active theme. */
+export function readPalette(el: Element = document.documentElement): TimelinePalette {
+  const t = readTokens(TIMELINE_TOKENS, el);
+  const lanes = readTokenList(LANE_TOKENS, el);
   return {
-    bg: v("--tl-bg", "#0b0e12"),
-    laneBg: v("--tl-lane", "#10151b"),
-    laneBgAlt: v("--tl-lane-alt", "#0d1116"),
-    grid: v("--tl-grid", "#222a34"),
-    text: v("--text", "#e7eaee"),
-    textDim: v("--text-muted", "#a3adba"),
-    lanes: [
-      v("--lane-psp", "#7aa2ff"),
-      v("--lane-switch", "#c792ea"),
-      v("--lane-bank1", "#4fd1c5"),
-      v("--lane-bank2", "#f08cc0"),
-      v("--lane-bank-extra", "#cdb77e"),
-    ],
-    delivered: v("--tl-delivered", "#d5dbe3"),
-    dropped: v("--tl-dropped", "#9aa4b2"),
-    duplicate: v("--tl-duplicate", "#ff8a4c"),
-    delayed: v("--tl-delayed", "#6cb6ff"),
-    violation: v("--tl-violation", "#ff4d6d"),
-    highlight: v("--tl-highlight", "#ffe14d"),
-    halo: v("--tl-halo", "#0b0e12"),
-    onHighlight: v("--tl-on-highlight", "#12161b"),
-    playhead: v("--tl-playhead", "#e7eaee"),
-    partition: v("--tl-partition", "rgba(108,182,255,0.12)"),
-    crash: v("--tl-crash", "rgba(255,107,107,0.14)"),
-    plate: v("--yard-plate", "#161c24"),
-    track: v("--yard-track-off", "#5d6876"),
-    aspects: {
-      clear: v("--yard-clear", "#43d17e"),
-      caution: v("--yard-caution", "#ffb547"),
-      danger: v("--yard-danger", "#ff6b7f"),
-      reversed: v("--yard-reversed", "#8fb8ff"),
-      dark: v("--text-muted", "#a3adba"),
-    },
-    font: v("--font-code", "ui-monospace, monospace"),
+    bg: t.bg,
+    laneBg: t.laneBg,
+    laneBgAlt: t.laneBgAlt,
+    grid: t.grid,
+    text: t.text,
+    textDim: t.textDim,
+    lanes,
+    delivered: t.delivered,
+    dropped: t.dropped,
+    duplicate: t.duplicate,
+    delayed: t.delayed,
+    violation: t.violation,
+    highlight: t.highlight,
+    halo: t.halo,
+    onHighlight: t.onHighlight,
+    playhead: t.playhead,
+    partition: t.partition,
+    crash: t.crash,
+    plate: t.plate,
+    track: t.track,
+    aspects: { clear: t.clear, caution: t.caution, danger: t.danger, reversed: t.reversed, dark: t.textDim },
+    font: t.font,
   };
 }

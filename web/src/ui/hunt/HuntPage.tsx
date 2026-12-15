@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantLabel, invariantName } from "../../engine/model/describe.ts";
-import { mutationTable } from "../../engine/model/mutationTable.ts";
+import { MEASURED_PROFILE, mutationTable } from "../../engine/model/mutationTable.ts";
 import { HANDOFF_MS, type FoundHunt, type HuntStatus } from "../../engine/session/huntSession.ts";
 import type { HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
@@ -18,7 +18,7 @@ import { Sparkline } from "./Sparkline.tsx";
 const rows = new Map(mutationTable.mutations.map((m) => [m.id, m]));
 
 /** A mutation as the picker lists it; one that no measured search detected says so, as everywhere else. */
-export function mutationOption(m: MutationName): string {
+function mutationOption(m: MutationName): string {
   const row = rows.get(m);
   if (row === undefined) return m;
   return undetected(mutationTable, row) ? `${m} ${row.title} (not detected)` : `${m} ${row.title}`;
@@ -40,7 +40,8 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   // The mutation of the bundled caught-bug story is known to be implemented.
   const caught = svc.engine.stories().find((s) => s.mutations.length > 0)?.mutations[0];
   const [mutation, setMutation] = useState<MutationName>(preset ?? caught ?? "M09");
-  const [profile, setProfile] = useState<Profile>("swarm");
+  // The profile the mutation table measured, so the card's measured figures apply to the hunt as set.
+  const [profile, setProfile] = useState<Profile>(MEASURED_PROFILE);
   // The explanations and the mutation card, folded away below 768 px.
   const [details, setDetails] = useState(false);
   const running = status.kind === "running";
@@ -200,21 +201,24 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           <Nameplate as="h2" id="hunt-progress-title">Search</Nameplate>
           <StateChip status={status} />
         </div>
-        <dl className="mt-3 grid grid-cols-2 items-end gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(0,9rem))_minmax(0,1fr)]" data-testid="hunt-progress">
-          <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
-          {/* Before a hunt, the workers the hunt will use, as the note above says. */}
-          <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
-          <Stat label="Elapsed" value={elapsed} unit="s" />
-          {/* The latest sample while the hunt runs; once it stops, seeds explored over the time elapsed, so the
-              three numbers agree. */}
-          <Stat
-            label={status.kind === "running" || status.kind === "idle" ? "Seeds/s" : "Seeds/s, average"}
-            value={(status.kind === "running" ? (rates.at(-1) ?? progress?.seedsPerSecond ?? 0) : (progress?.seedsPerSecond ?? 0)).toFixed(1)}
-          />
-          <div className="col-span-2 min-w-0 sm:col-span-4 lg:col-span-1">
+        {/* The stats are a list of terms; the chart beside them is not one, so it sits outside the list. */}
+        <div className="mt-3 grid grid-cols-1 items-end gap-x-6 gap-y-3 lg:grid-cols-[minmax(0,auto)_minmax(0,1fr)]">
+          <dl className="grid grid-cols-2 items-end gap-x-6 gap-y-3 sm:grid-cols-4 lg:grid-cols-[repeat(4,minmax(0,9rem))]" data-testid="hunt-progress">
+            <Stat label="Seeds explored" value={(progress?.seedsExplored ?? 0).toLocaleString("en-US")} />
+            {/* Before a hunt, the workers the hunt will use, as the note above says. */}
+            <Stat label="Workers" value={progress?.workers ?? caps.maxWorkers} />
+            <Stat label="Elapsed" value={elapsed} unit="s" />
+            {/* The latest sample while the hunt runs; once it stops, seeds explored over the time elapsed, so the
+                three numbers agree. */}
+            <Stat
+              label={status.kind === "running" || status.kind === "idle" ? "Seeds/s" : "Seeds/s, average"}
+              value={(status.kind === "running" ? (rates.at(-1) ?? progress?.seedsPerSecond ?? 0) : (progress?.seedsPerSecond ?? 0)).toFixed(1)}
+            />
+          </dl>
+          <div className="min-w-0">
             <Sparkline values={rates} unit="/s" done={status.kind !== "running"} finishedIn={finishedIn} label="Seeds per second over the hunt" />
           </div>
-        </dl>
+        </div>
         {/* The live region is this line alone: it changes when a hunt starts, finds a violation, or stops, not with the counters. */}
         <div className="mt-3 min-h-[1.5rem]" role="status" data-testid="hunt-status">
           {status.kind === "idle" && <p className="text-muted">No hunt yet.</p>}

@@ -277,11 +277,6 @@
     color: var(--text-muted);
     font-size: 0.8125rem;
   }
-  .ui-stat-delta {
-    margin-left: var(--space-2);
-    font-size: 0.8125rem;
-    font-weight: 600;
-  }
 
   /* Chips and keys --------------------------------------------------------- */
   .ui-chip {

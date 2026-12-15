@@ -1,15 +1,10 @@
 import { ROLES, isNote, type Participant, type SequenceItem } from "../../engine/model/sequence.ts";
 import { SEQ_FONT, SEQ_HEAD_FONT, SEQ_ROLE_FONT, monoWidth, sequenceLayout } from "../../engine/model/sequenceLayout.ts";
+import { laneColor } from "../theme.ts";
 import { useContainerWidth } from "./useContainerWidth.ts";
 
-/** Lane accents as in the recorder: each bank keeps its lane colour. */
-const ACCENT: Readonly<Record<Participant, string>> = {
-  client: "var(--text-muted)",
-  psp: "var(--lane-psp)",
-  switch: "var(--lane-switch)",
-  bank1: "var(--lane-bank1)",
-  bank2: "var(--lane-bank2)",
-};
+/** Lane accents as in the recorder: each bank keeps its lane colour; the client has no lane, so it is muted. */
+const accent = (p: Participant): string => (p === "client" ? "var(--text-muted)" : laneColor(p));
 
 /**
  * A sequence diagram drawn from data: participants as lifelines, requests
@@ -47,7 +42,7 @@ function ArrowGlyph({ reply, colour }: { readonly reply: boolean; readonly colou
 function Party({ p }: { readonly p: Participant }) {
   return (
     <span className="inline-flex items-center gap-1 font-semibold">
-      <span className="inline-block h-3 w-1 rounded-sm" style={{ background: ACCENT[p] }} aria-hidden="true" />
+      <span className="inline-block h-3 w-1 rounded-sm" style={{ background: accent(p) }} aria-hidden="true" />
       {p}
     </span>
   );
@@ -118,7 +113,7 @@ function SequenceDrawing({ items, label }: { readonly items: readonly SequenceIt
         {l.heads.map((h) => (
           <g key={h.p}>
             <line x1={h.x} x2={h.x} y1={h.y + l.headH} y2={l.height - 4} stroke="var(--border)" strokeWidth="1.5" strokeDasharray="3 4" />
-            <rect x={h.x - h.w / 2} y={h.y} width={h.w} height={l.headH} rx="6" fill="var(--surface-2)" stroke={ACCENT[h.p]} strokeWidth="1.5" />
+            <rect x={h.x - h.w / 2} y={h.y} width={h.w} height={l.headH} rx="6" fill="var(--surface-2)" stroke={accent(h.p)} strokeWidth="1.5" />
             {ROLES[h.p] === undefined ? (
               <text x={h.x} y={h.y + l.headH / 2} dy="0.35em" textAnchor="middle" fontSize={SEQ_HEAD_FONT} fontWeight="600" fill="var(--text)">{h.p}</text>
             ) : (

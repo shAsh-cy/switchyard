@@ -279,7 +279,7 @@ describe("Tabs", () => {
     expect(tabs().map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
     expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
     expect(panel().getAttribute("aria-labelledby")).toBe(tabs()[0]?.id);
-    expect(tabs()[0]?.getAttribute("aria-controls")).toBe(panel().id);
+    expect(tabs().map((t) => t.getAttribute("aria-controls"))).toEqual([panel().id, null, null]);
 
     act(() => {
       tabs()[0]?.focus();
@@ -297,6 +297,7 @@ describe("Tabs", () => {
     expect(panel().textContent).toBe("panel a");
     act(() => tabs()[1]?.click());
     expect(panel().textContent).toBe("panel b");
+    expect(tabs().map((t) => t.getAttribute("aria-controls"))).toEqual([null, panel().id, null]);
   });
 
   it("stops arrow keys from reaching the page shortcuts", () => {
@@ -323,15 +324,15 @@ describe("Card, Stat, Chip", () => {
     expect(card.className).toContain("ui-card-violation");
   });
 
-  it("stat reads as label then value, unit, and delta", () => {
+  it("stat reads as label then value and unit", () => {
     const el = render(
       <dl>
-        <Stat label="Elapsed" value="5.05" unit="s" delta="+1.2" deltaTone="ok" />
+        <Stat label="Elapsed" value="5.05" unit="s" />
       </dl>,
     );
     expect(q(el, "dt").textContent).toBe("Elapsed");
-    expect(q(el, "dd").textContent).toBe("5.05s+1.2");
-    expect(el.textContent).toBe("Elapsed5.05s+1.2");
+    expect(q(el, "dd").textContent).toBe("5.05s");
+    expect(el.textContent).toBe("Elapsed5.05s");
   });
 
   it("chip carries its tone and, when asked, a shape", () => {
