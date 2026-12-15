@@ -87,7 +87,8 @@ When the switch's status for a transaction becomes terminal (§4: on entering
 `StatusReply` carrying that status and `msg_id`
 `MsgIDFor(txn, StepNotify)`, after the commit that makes the state durable
 (ADR 0016, ADR 0024). The move from `CREDIT_POSTED` to `COMPLETED` reports
-the same status and sends nothing. The notification answers no request and
+the same status and sends nothing, and neither does a `Pay` that goes
+straight to `FAILED` (§4): the reply to the `Pay` carries the status. The notification answers no request and
 nothing answers it. It has no
 outbox entry, is sent once, is never re-sent, and is not recovered after a
 restart. It is a hint that saves the PSP a poll interval: the PSP's
@@ -153,8 +154,9 @@ durable, and `DebitCommit` that follows moves the held money to settlement
 without changing it (ADR 0024). `CREDIT_UNCERTAIN` is not decided: a
 `CANCELLED` reply still reverses the payment.
 
-Every transition whose reported status becomes terminal is followed, after
-its commit, by the terminal notification to the PSP (§3). A switch record at
+Every transition whose reported status becomes terminal, except a `Pay`
+that goes straight to `FAILED`, is followed, after its commit, by the
+terminal notification to the PSP (§3). A switch record at
 `CREDIT_POSTED` is decided but not terminal: it keeps its outbox entry
 (`DebitCommit`) and its retry timer, and it is not pruned (§9) until it
 reaches `COMPLETED`.
@@ -177,7 +179,8 @@ input is ignored (an `Ignored` event is observed and nothing is written).
 
 A `Pay` for a transaction the switch has never seen whose payer or payee bank
 does not exist, or whose amount is out of range, goes straight to `FAILED`
-without contacting any bank. `Status` never changes state; it replies with the
+without contacting any bank. The commit records the transaction and has
+no outbox entry to delete, and the reply to the `Pay` reports `FAILED`. `Status` never changes state; it replies with the
 current status (`UNKNOWN` if the transaction is unknown).
 
 ### Fencing

@@ -303,9 +303,9 @@ func (s *Switch) settle(id core.TxnID, from core.SwitchState) error {
 		// The outcome is decided, so tell the PSP while the commit is
 		// written.
 		s.notify(id, from, s.next.state)
-		return s.commit(id, &s.next)
+		return s.commit(id, from, &s.next)
 	}
-	if err := s.commit(id, &s.next); err != nil {
+	if err := s.commit(id, from, &s.next); err != nil {
 		return err
 	}
 	s.notify(id, from, s.next.state)
@@ -331,10 +331,11 @@ func (s *Switch) status(st core.SwitchState) core.PaymentStatus {
 // for a completed payment, at the terminal state otherwise (ADR 0016,
 // ADR 0024). It is a hint: it has no outbox entry, is never re-sent, and
 // is not recovered. The PSP's Status polling remains the mechanism that
-// guarantees it learns the outcome.
+// guarantees it learns the outcome. A Pay that fails at once (from no
+// state) is not notified: the reply to the Pay carries the status.
 func (s *Switch) notify(id core.TxnID, from, to core.SwitchState) {
 	st := s.status(to)
-	if !st.Terminal() || s.status(from).Terminal() {
+	if !st.Terminal() || s.status(from).Terminal() || from == core.SwitchNone {
 		return
 	}
 	s.out = core.Message{
@@ -346,9 +347,10 @@ func (s *Switch) notify(id core.TxnID, from, to core.SwitchState) {
 }
 
 // commit writes the transaction record, its outbox entry, and the staged
-// transition event s.ev in one Update. Mutation M02 splits this into two
-// commits.
-func (s *Switch) commit(id core.TxnID, t *txn) error {
+// transition event s.ev in one Update. A move into a terminal state deletes
+// the outbox entry, which only a transaction recorded before (from a
+// state other than none) has. Mutation M02 splits this into two commits.
+func (s *Switch) commit(id core.TxnID, from core.SwitchState, t *txn) error {
 	s.batch.Reset()
 	s.batch.Emit(&s.ev)
 	s.buf = appendTxn(s.buf[:0], t)
@@ -361,11 +363,15 @@ func (s *Switch) commit(id core.TxnID, t *txn) error {
 		s.batch.Reset()
 	}
 	outbox := core.Key{Space: core.SpaceOutbox, ID: uint64(id)}
-	if t.state.Terminal() {
-		s.batch.Delete(outbox)
-	} else {
+	switch {
+	case !t.state.Terminal():
 		s.buf = t.req.AppendBinary(s.buf[:0])
 		s.batch.Put(outbox, s.buf)
+	case from != core.SwitchNone:
+		s.batch.Delete(outbox)
+	}
+	if s.batch.Len() == 0 {
+		return nil
 	}
 	return s.env.Store.Update(&s.batch)
 }

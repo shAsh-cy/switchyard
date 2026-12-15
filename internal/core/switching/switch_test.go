@@ -299,6 +299,21 @@ func TestFencing(t *testing.T) {
 	}
 }
 
+// deleteCounter counts the deletes of the batches written to Storage.
+type deleteCounter struct {
+	core.Storage
+	deletes int
+}
+
+func (d *deleteCounter) Update(b *core.Batch) error {
+	for i := range b.Len() {
+		if b.Op(i).Kind == core.OpDelete {
+			d.deletes++
+		}
+	}
+	return d.Storage.Update(b)
+}
+
 func TestPayValidation(t *testing.T) {
 	tests := []struct {
 		name string
@@ -314,19 +329,23 @@ func TestPayValidation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
+			rec := &deleteCounter{Storage: f.rig.Store.Storage}
+			f.rig.Store.Storage = rec
 			m := pay()
 			tc.edit(&m)
 			if err := f.s.Handle(&m); err != nil {
 				t.Fatal(err)
 			}
-			// The notification follows the commit; the reply to Pay
-			// follows the notification.
+			// The reply to Pay carries FAILED, so no notification is
+			// sent, and the commit deletes no outbox entry, as none exists.
 			sent := f.rig.Net.Take()
-			if f.state() != core.SwitchFailed || len(sent) != 2 || sent[1].Kind != core.MsgStatusReply ||
-				sent[1].ID != m.ID || sent[1].Status != core.StatusFailed || len(f.rig.Clock.Take()) != 0 {
+			if f.state() != core.SwitchFailed || len(sent) != 1 || sent[0].Kind != core.MsgStatusReply ||
+				sent[0].ID != m.ID || sent[0].Status != core.StatusFailed || len(f.rig.Clock.Take()) != 0 {
 				t.Fatalf("state %s sent %+v", f.state(), sent)
 			}
-			checkNotification(t, sent[0], core.SwitchFailed)
+			if rec.deletes != 0 {
+				t.Fatalf("immediate failure staged %d deletes", rec.deletes)
+			}
 		})
 	}
 	f := newFixture(t)
