@@ -219,7 +219,9 @@ func (l *Ledger) Open(a core.AccountID, tenant core.TenantID, opening core.Paise
 	return nil
 }
 
-// Check reports whether p would be accepted, without changing anything.
+// Check reports whether p would be accepted, without changing anything. It
+// returns the sentinel error of the refusal without context, so that a bank
+// declining a payment does not allocate.
 func (l *Ledger) Check(p Posting) error {
 	_, _, err := l.apply(p)
 	return err
@@ -230,7 +232,7 @@ func (l *Ledger) Check(p Posting) error {
 func (l *Ledger) Post(p Posting, b *core.Batch) error {
 	from, to, err := l.apply(p)
 	if err != nil {
-		return err
+		return fmt.Errorf("ledger: post %d from %d to %d: %w", int64(p.Amount), uint64(p.From), uint64(p.To), err)
 	}
 	l.accounts[p.From] = from
 	l.accounts[p.To] = to
@@ -246,27 +248,28 @@ func (l *Ledger) Post(p Posting, b *core.Batch) error {
 	return nil
 }
 
-// apply computes the two account values after p, or the reason p is refused.
+// apply computes the two account values after p, or the sentinel error of
+// the reason p is refused. Post adds the context.
 func (l *Ledger) apply(p Posting) (from, to account, err error) {
 	if p.Amount <= 0 || p.From == p.To {
-		return from, to, fmt.Errorf("ledger: post %d: %w", int64(p.Amount), ErrInvalidPosting)
+		return from, to, ErrInvalidPosting
 	}
 	if p.From.Bank() != l.bank || p.To.Bank() != l.bank {
-		return from, to, fmt.Errorf("ledger: post %d to %d: %w", uint64(p.From), uint64(p.To), ErrCrossBank)
+		return from, to, ErrCrossBank
 	}
 	from, okFrom := l.accounts[p.From]
 	to, okTo := l.accounts[p.To]
 	if !okFrom || !okTo {
-		return from, to, fmt.Errorf("ledger: post %d to %d: %w", uint64(p.From), uint64(p.To), core.ErrUnknownAccount)
+		return from, to, core.ErrUnknownAccount
 	}
 	if from.balance, err = from.balance.Sub(p.Amount); err != nil {
-		return from, to, fmt.Errorf("ledger: debit %d: %w", uint64(p.From), err)
+		return from, to, err
 	}
 	if to.balance, err = to.balance.Add(p.Amount); err != nil {
-		return from, to, fmt.Errorf("ledger: credit %d: %w", uint64(p.To), err)
+		return from, to, err
 	}
 	if from.balance < 0 && p.From.NonNegative() {
-		return from, to, fmt.Errorf("ledger: debit %d: %w", uint64(p.From), core.ErrInsufficientFunds)
+		return from, to, core.ErrInsufficientFunds
 	}
 	return from, to, nil
 }
