@@ -3,11 +3,17 @@ import type { TraceDecoder } from "../trace/decoder.ts";
 
 /** First index in sorted `a` whose value is greater than `v`. */
 export function upperBound(a: ArrayLike<number>, v: number): number {
+  return upperBoundBy(a, v, (x) => x);
+}
+
+/** First index in `a`, sorted by `key`, whose key is greater than `v`. */
+export function upperBoundBy<T>(a: ArrayLike<T>, v: number, key: (x: T) => number): number {
   let lo = 0;
   let hi = a.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if ((a[mid] ?? 0) <= v) lo = mid + 1;
+    const x = a[mid];
+    if (x !== undefined && key(x) <= v) lo = mid + 1;
     else hi = mid;
   }
   return lo;

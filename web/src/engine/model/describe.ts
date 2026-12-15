@@ -7,6 +7,7 @@ import {
   FlagReordered,
   FlagTorn,
   MsgKind,
+  PSPState,
   Result,
   Step,
   SwitchState,
@@ -19,6 +20,7 @@ import {
   resultNames,
   stateNames,
   statusNames,
+  timerNames,
 } from "../../gen/constants.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { accountLabel, msgStep, nodeName, postingStep } from "./ids.ts";
@@ -28,17 +30,59 @@ export function msgName(kind: number): string {
   return msgKindNames[kind] ?? `msg ${kind}`;
 }
 
-const timerLabels: Readonly<Record<number, string>> = {
-  [TimerKind.TimerRetry]: "retry",
-  [TimerKind.TimerReserveDeadline]: "reserve deadline",
-  [TimerKind.TimerCreditDeadline]: "credit deadline",
-  [TimerKind.TimerClientDeadline]: "client deadline",
-  [TimerKind.TimerStatusPoll]: "status poll",
+/**
+ * Each timer as the timeline labels it ("retry", "credit deadline") and as a
+ * story step says it ("retry timer"). Typed over TimerKind, so a new timer
+ * does not compile until it is named.
+ */
+const TIMERS: Readonly<Record<TimerKind, TimerWords>> = {
+  [TimerKind.TimerNone]: { name: "timer", phrase: "timer" },
+  [TimerKind.TimerRetry]: { name: "retry", phrase: "retry timer" },
+  [TimerKind.TimerReserveDeadline]: { name: "reserve deadline", phrase: "reserve deadline" },
+  [TimerKind.TimerCreditDeadline]: { name: "credit deadline", phrase: "credit deadline" },
+  [TimerKind.TimerClientDeadline]: { name: "client deadline", phrase: "client deadline" },
+  [TimerKind.TimerStatusPoll]: { name: "status poll", phrase: "poll timer" },
+  [TimerKind.TimerPrune]: { name: "retention", phrase: "retention timer" },
 };
+
+interface TimerWords {
+  readonly name: string;
+  readonly phrase: string;
+}
+
+function timerWords(kind: number): TimerWords | undefined {
+  return (TIMERS as Readonly<Record<number, TimerWords | undefined>>)[kind];
+}
 
 /** A timer's name as the timeline labels it: "retry", "credit deadline". */
 export function timerName(kind: number): string {
-  return timerLabels[kind] ?? "timer";
+  return timerWords(kind)?.name ?? "timer";
+}
+
+/** A timer as a story step says it: "retry timer", "credit deadline". */
+export function timerPhrase(kind: number): string {
+  return timerWords(kind)?.phrase ?? `${timerNames[kind] ?? "unknown"} timer`;
+}
+
+/** The timers that end a wait for an answer: when one fires, the payment has waited too long. */
+const DEADLINE_TIMERS = new Set<number>([TimerKind.TimerReserveDeadline, TimerKind.TimerCreditDeadline, TimerKind.TimerClientDeadline]);
+
+export function isDeadline(kind: number): boolean {
+  return DEADLINE_TIMERS.has(kind);
+}
+
+const TERMINAL = new Set<number>([
+  SwitchState.SwitchCompleted,
+  SwitchState.SwitchFailed,
+  SwitchState.SwitchReversed,
+  PSPState.PSPCompleted,
+  PSPState.PSPFailed,
+  PSPState.PSPReversed,
+]);
+
+/** Whether a switch or PSP state is final, the payment's outcome (the codes of every state machine are distinct). */
+export function isTerminal(state: number): boolean {
+  return TERMINAL.has(state);
 }
 
 export function stateName(code: number): string {
