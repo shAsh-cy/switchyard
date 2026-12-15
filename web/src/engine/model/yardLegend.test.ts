@@ -120,6 +120,32 @@ describe("the yard's legend", () => {
     expect([...details].some((d) => d.startsWith("A request is on its way"))).toBe(true);
   });
 
+  it("keeps the buffer stop's ring off its station's nameplate text", async () => {
+    // The ring a chosen spot shows: a 2 px outline 1 px outside its box; nameplate text starts 6 px inside the plate.
+    const RING = 3;
+    const TEXT_INSET = 6;
+    for (const id of ["timeout", "bug"]) {
+      for (const size of YARD_SIZES) {
+        const scene = await sceneOf(id, size.width);
+        const g = scene.geometry;
+        for (const f of scene.all()) {
+          for (const s of legendSpots(scene, f.seq).filter((x) => x.element === "buffer")) {
+            const link = g.links[Number(s.key.slice("buffer-".length))];
+            const plate = g.plates.find((p) => p.node === link?.down)?.box;
+            if (plate === undefined) throw new Error(`no plate for ${s.key}`);
+            const clear =
+              s.box.x + s.box.w + RING <= plate.x + TEXT_INSET ||
+              s.box.x - RING >= plate.x + plate.w - TEXT_INSET ||
+              s.box.y + s.box.h + RING <= plate.y + TEXT_INSET ||
+              s.box.y - RING >= plate.y + plate.h - TEXT_INSET;
+            expect(clear, `${id} ${String(size.width)} ${s.key}`).toBe(true);
+            expect(Math.min(s.box.w, s.box.h)).toBeGreaterThanOrEqual(MIN_HIT);
+          }
+        }
+      }
+    }
+  });
+
   it("counts the bank's clamp as the buffer stop, locked with a tombstone and open without one", async () => {
     const detail = async (id: string) => {
       const scene = await sceneOf(id, YARD_SIZES[0].width);
