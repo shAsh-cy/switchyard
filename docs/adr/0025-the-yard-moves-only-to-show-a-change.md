@@ -87,6 +87,14 @@ run and for slow frames, and capped at 1.2 s a step
 frame delays the story rather than skipping a step: every step is drawn
 and captioned. The bug story plays in under 20 s at normal speed. The speed control scales the pace.
 
+A first visit plays its story at once, so the caught bug is on screen
+within one click and 20 s. A later visit opens paused on the first step
+of the story it opens: a returning reader has seen the stories play and
+chooses where to start, and a yard that moves before anything is chosen
+competes with the story strip. With reduced motion the first visit's
+action goes straight to the violation, where the verdict stays up at that
+event and every later one.
+
 ### One selection
 
 The yard and the train graph share the recorder's selection
