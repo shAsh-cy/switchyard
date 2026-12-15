@@ -157,6 +157,26 @@ describe("HuntSession", () => {
     }
   });
 
+  it("hands on with the window's timer by default, and stay() clears it", async () => {
+    vi.useFakeTimers();
+    try {
+      for (const stay of [false, true]) {
+        const h = new HuntSession(engine());
+        const opened: FoundHunt[] = [];
+        const run = h.start({ mutation: bugMutation, profile: bug.profile }, (f) => opened.push(f));
+        await vi.advanceTimersByTimeAsync(0);
+        await run;
+        if (stay) h.stay();
+        await vi.advanceTimersByTimeAsync(HANDOFF_MS - 1);
+        expect(opened).toHaveLength(0);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(opened, String(stay)).toHaveLength(stay ? 0 : 1);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("finds without a handoff when none is given", async () => {
     const timer = manualTimer();
     const h = new HuntSession(engine(), timer);
