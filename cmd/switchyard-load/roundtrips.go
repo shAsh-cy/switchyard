@@ -22,8 +22,11 @@ type roundTripResult struct {
 // made one payment and read its accounts once before, so the API's key
 // and account caches are warm, as for a client polling its sandbox.
 type readRoundTrips struct {
-	path       string
-	requests   int
+	path     string
+	requests int
+	// paced counts the times the server refused a read with 429 and the
+	// read was sent again after its Retry-After.
+	paced      int
 	failed     int
 	roundTrips int64
 }
@@ -121,7 +124,7 @@ func measureReads(ctx context.Context, proxy *roundTripProxy, ids []*identity, n
 		}
 		r := readRoundTrips{path: names[k], requests: n}
 		before := proxy.count()
-		r.failed = readAll(ctx, ids, n, path)
+		r.failed, r.paced = readAll(ctx, ids, n, path)
 		if err := proxy.awaitQuiet(ctx); err != nil {
 			return nil, err
 		}
@@ -139,16 +142,33 @@ func (r roundTripResult) perPayment() float64 {
 	return float64(r.roundTrips) / float64(r.payments)
 }
 
+// maxReadWaits bounds how many times one read is sent again after a 429.
+const maxReadWaits = 30
+
 // readAll makes n GET requests of path, rotating through ids, and returns
-// how many failed.
-func readAll(ctx context.Context, ids []*identity, n int, path func(id *identity) string) int {
-	failed := 0
+// how many failed and how many times a read was paced. A read the server
+// refuses with 429, because the few sandboxes it rotates through have
+// used up their address's request budget, is sent again after the
+// response's Retry-After (1 s if it has none), as a polling client would.
+func readAll(ctx context.Context, ids []*identity, n int, path func(id *identity) string) (failed, paced int) {
 	for i := range n {
 		id := ids[i%len(ids)]
-		status, _, err := id.do(ctx, http.MethodGet, path(id), nil, nil, requestTimeout)
-		if err != nil || status != http.StatusOK {
-			failed++
+		for waits := 0; ; waits++ {
+			r, err := id.send(ctx, http.MethodGet, path(id), nil, nil, requestTimeout)
+			if err != nil || r.status != http.StatusTooManyRequests || waits == maxReadWaits {
+				if err != nil || r.status != http.StatusOK {
+					failed++
+				}
+				break
+			}
+			paced++
+			wait := max(r.retryAfter, time.Second)
+			select {
+			case <-ctx.Done():
+				return failed + 1, paced
+			case <-time.After(wait):
+			}
 		}
 	}
-	return failed
+	return failed, paced
 }
