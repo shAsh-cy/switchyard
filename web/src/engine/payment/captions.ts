@@ -221,9 +221,9 @@ class Teller {
     const flags = d.flags(s);
     const name = msgName(d.msg(s));
     if ((flags & FlagDuplicate) !== 0) return { seq: s, text: `A duplicate ${name} reaches ${object(d.node(s))}.`, tone: "fault" };
-    if ((flags & (FlagDelayed | FlagReordered)) !== 0) {
-      return { seq: s, text: `The ${name} from ${object(d.peer(s))} reaches ${object(d.node(s))} late.`, tone: "fault" };
-    }
+    // One word in every view: a message that later ones passed is reordered, one that only waited is delayed.
+    const how = (flags & FlagReordered) !== 0 ? "reordered" : (flags & FlagDelayed) !== 0 ? "delayed" : null;
+    if (how !== null) return { seq: s, text: `The ${name} from ${object(d.peer(s))} reaches ${object(d.node(s))} ${how}.`, tone: "fault" };
     return null;
   }
 

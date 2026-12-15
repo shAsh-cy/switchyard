@@ -61,11 +61,11 @@ describe("story captions", () => {
     expect(t).toContain("The partition between the switch and bank2 heals.");
   });
 
-  it("says the deadline fired before a late message arrived, and ends on the violation", () => {
+  it("says the deadline fired before a delayed message arrived, and ends on the violation", () => {
     const captions = load(m05Story(SYNTHETIC_PARAMS.m05)).captions(1n);
     const t = captions.map((c) => c.text);
     expect(t).toContain("The switch's credit deadline fires before the Credit arrives.");
-    expect(t).toContain("The Credit from the switch reaches bank2 late.");
+    expect(t).toContain("The Credit from the switch reaches bank2 delayed.");
     expect(t).toContain("bank1 crashes.");
     expect(t.at(-1)).toBe("The invariant checker stops the run: I3 atomicity is broken at bank2, 500.00 INR.");
     expect(captions.at(-1)?.tone).toBe("violation");
