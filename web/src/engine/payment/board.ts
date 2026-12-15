@@ -1,7 +1,8 @@
 import { upperBound } from "../state/traceIndex.ts";
 import type { PaymentModel } from "./model.ts";
 import type { PaymentModels } from "./models.ts";
-import { carText, outcomeAspect } from "./traffic.ts";
+import { outcomeAspect } from "./messageText.ts";
+import { carText } from "./traffic.ts";
 import type { Aspect, Car, CarPhase } from "./types.ts";
 
 /**

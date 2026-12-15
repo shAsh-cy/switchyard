@@ -11,7 +11,8 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import type { PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
 import { aspectOf } from "./parts.ts";
-import { carText, outcomeAspect, RunTraffic } from "./traffic.ts";
+import { outcomeAspect } from "./messageText.ts";
+import { carText, RunTraffic } from "./traffic.ts";
 
 // The train graph's names for the run's traffic agree with the payment model for the selected payment and with the
 // trace's own derivations for the rest, in every bundled story.

@@ -42,6 +42,8 @@ export interface StateMachineProps {
   readonly stories: ReadonlyMap<string, TransitionStory> | null;
   readonly hrefFor: (t: TransitionStory) => string;
   readonly onPlay: (t: TransitionStory) => void;
+  /** A sandbox API is configured, so the key may suggest trying a transition there. */
+  readonly sandbox: boolean;
 }
 
 /**
@@ -52,7 +54,7 @@ export interface StateMachineProps {
  * key number the transitions alike (on a phone the drawing shows only the
  * numbers), and pointing at one in either highlights it in both.
  */
-export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
+export function StateMachine({ stories, hrefFor, onPlay, sandbox }: StateMachineProps) {
   const [active, setActive] = useState<string | null>(null);
   const keys = diagramEdges.map((e) => transitionKey(e.from, e.to));
   const linked = new Set(keys.filter((k) => stories?.has(k) === true));
@@ -121,11 +123,11 @@ export function StateMachine({ stories, hrefFor, onPlay }: StateMachineProps) {
                   <span className="text-xs text-muted">{stories === null ? "" : "no bundled story"}</span>
                 ) : t.story.mutations.length > 0 ? (
                   // A clean run is preferred, so a story with a bug here means no clean bundled run takes this
-                  // transition. Say that first, with the sandbox where it can take it, and offer the run with the bug
+                  // transition. Say that first, with the sandbox where it can take it and one is configured, and offer the run with the bug
                   // after it, so a normal step does not read as the bug.
                   <span className="text-xs text-muted" data-testid={`injected-${key}`}>
                     No clean bundled story
-                    {key === DECLINE_KEY ? (
+                    {key === DECLINE_KEY && sandbox ? (
                       <>
                         ; try the <AppLink to={{ view: "sandbox" }}>sandbox</AppLink> with more than the balance.
                       </>

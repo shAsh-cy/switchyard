@@ -15,13 +15,17 @@ const BugGalleryPage = lazy(() => import("./bugs/BugGalleryPage.tsx").then((m) =
 const SandboxPage = lazy(() => import("./sandbox/SandboxPage.tsx").then((m) => ({ default: m.SandboxPage })));
 const HowPage = lazy(() => import("./how/HowPage.tsx").then((m) => ({ default: m.HowPage })));
 
-/** Short labels below 1024 px; below 768 px the links become a bottom tab bar that fits one line from 360 px. */
-const NAV: readonly { view: View; label: string; short: string; icon: IconName }[] = [
-  { view: "recorder", label: "Recorder", short: "Recorder", icon: "recorder" },
-  { view: "hunt", label: "Hunt", short: "Hunt", icon: "hunt" },
-  { view: "bugs", label: "Bug gallery", short: "Bugs", icon: "bugs" },
-  { view: "sandbox", label: "Sandbox", short: "Sandbox", icon: "sandbox" },
-  { view: "how", label: "How it works", short: "Guide", icon: "how" },
+/**
+ * One name per view, in the top bar and in the bottom tab bar it becomes
+ * below 768 px, where each name fits one line of a fifth of 360 px: the
+ * full names of the gallery and How it works do not.
+ */
+const NAV: readonly { view: View; label: string; icon: IconName }[] = [
+  { view: "recorder", label: "Recorder", icon: "recorder" },
+  { view: "hunt", label: "Hunt", icon: "hunt" },
+  { view: "bugs", label: "Bugs", icon: "bugs" },
+  { view: "sandbox", label: "Sandbox", icon: "sandbox" },
+  { view: "how", label: "Guide", icon: "how" },
 ];
 
 export function App() {
@@ -125,8 +129,7 @@ export function App() {
                       onClick={off ? (e) => { e.preventDefault(); } : go(n.view)}
                     >
                       <Icon name={n.icon} />
-                      <span className="lg:hidden">{n.short}</span>
-                      <span className="hidden lg:inline">{n.label}</span>
+                      <span>{n.label}</span>
                       {off && <span className="sr-only">, unavailable: {HUNT_UNAVAILABLE}</span>}
                     </a>
                   </li>

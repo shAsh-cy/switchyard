@@ -43,7 +43,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   tag: {
     name: "Station tag",
-    text: "What is true of the actor now: DOWN after a crash, restarted after Recover re-sent its outbox, a clock jump, TOMBSTONED when a cancel or void arrived before its request, or committed.",
+    text: "What is true of the actor now: DOWN after a crash, restarted after Recover re-sent its outbox, a clock jump, TOMBSTONED when a cancel or void arrived before its request, CANCELLED, no tombstone when a bank answered a cancel without leaving one, or committed.",
   },
   lock: {
     name: "Commit lock",
@@ -59,7 +59,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   loop: {
     name: "Passing loop",
-    text: "Where a message the network delays waits while later copies overtake it, so a delivery out of order is visible.",
+    text: "Where a message the network reordered or delayed waits while messages sent after it on its link may go first, so a delivery out of order is visible.",
   },
   guard: {
     name: "Deadline signal",
@@ -71,7 +71,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   buffer: {
     name: "Buffer stop",
-    text: "A request a tombstone refuses is turned back here: a DebitVoid or CreditCancel that arrived first leaves a tombstone, so the late DebitReserve or Credit is answered TOMBSTONED and moves no money.",
+    text: "The bar across a bank's end of a section, where a late request meets the cancel or void that came first. Solid with a lock while the bank holds a tombstone: the late DebitReserve or Credit is answered TOMBSTONED, turned back here, and moves no money. Dashed and open where the bank answered a cancel CANCELLED without leaving a tombstone, so nothing stops a late request.",
   },
   points: {
     name: "Points",
@@ -162,7 +162,7 @@ const ASPECT_TEXT: Readonly<Record<Aspect, string>> = {
 
 const PHASE_TEXT: Readonly<Record<CarPhase, string>> = {
   running: "On its way.",
-  held: "Held by the network while later copies overtake it.",
+  held: "Reordered or delayed: held by the network while messages sent after it may go first.",
   arrived: "Delivered.",
   lost: "Lost by the network: it never arrives, and the sender's retry is a new car.",
 };
@@ -199,6 +199,14 @@ function sectionDetail(s: LinkState | undefined): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }
 
+function bufferDetail(s: LinkState, bank: string): string {
+  const words: string[] = [];
+  if (s.clamp === "locked") words.push(`Locked: ${bank} holds a tombstone, so a late request is refused.`);
+  if (s.clamp === "open") words.push(`Open: ${bank} answered a cancel CANCELLED without a tombstone, so a late request is not refused.`);
+  if (s.refused) words.push("A tombstone turned a request back here.");
+  return words.join(" ");
+}
+
 function carDetail(c: CarItem, name: (node: number) => string): string {
   const car = c.car;
   const words = [`A ${car.kind} from ${name(car.from)} to ${name(car.to)}.`, PHASE_TEXT[c.phase]];
@@ -229,7 +237,9 @@ export function legendSpots(scene: YardScene, seq: number): LegendSpot[] {
     add("section", `section-${String(i)}`, `Sections between ${between}`, sectionDetail(s), bounds([...lg.request, ...lg.reply]));
     if (lg.loop !== null) add("loop", `loop-${String(i)}`, `Passing loop between ${between}`, "", lg.loop);
     if (s?.guard != null) add("guard", `guard-${String(i)}`, `Deadline signal between ${between}`, "", around(s.guard));
-    if (s?.refused === true) add("buffer", `buffer-${String(i)}`, `Buffer stop at ${name(lg.down)}`, "", around(lg.buffer));
+    if (s !== undefined && (s.refused || s.clamp !== "none")) {
+      add("buffer", `buffer-${String(i)}`, `Buffer stop at ${name(lg.down)}`, bufferDetail(s, name(lg.down)), around(lg.buffer));
+    }
   });
   add("points", "points", "Points: the switch's route", `Current state ${stateNames[f.route.state] ?? "none"}.`, g.junction.box);
   g.plates.forEach((pg, i) => {

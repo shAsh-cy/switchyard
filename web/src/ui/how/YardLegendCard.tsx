@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
 import { ELEMENT_TEXT, YARD_ELEMENTS, type YardElement } from "../../engine/model/yardLegend.ts";
 import type { YardLegend } from "../../engine/model/yardLegendStage.ts";
-import { CanvasYardRenderer } from "../../engine/yard/renderer.ts";
-import { useStore } from "../hooks.ts";
+import { useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { canvasLayer, readYardPalette } from "../yard/palette.ts";
+import { attachYardCanvas } from "../yard/palette.ts";
 import { Board, Card, Hotspot, Nameplate, Select, Status, TextButton } from "../components/index.ts";
 
 const textId = (e: YardElement) => `legend-text-${e}`;
@@ -21,28 +20,18 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
   const view = useStore(legend.view);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  // A part chosen by a tap or from the glossary: its words may be under the yard, off a phone's screen.
+  const bringDetail = () => {
+    detailRef.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  };
 
   useEffect(() => {
-    const ctx = canvasRef.current?.getContext("2d") ?? null;
+    const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    if (ctx === null || wrap === null) return;
-    legend.attach(new CanvasYardRenderer(ctx, canvasLayer()));
-    const measure = () => {
-      legend.resize(wrap.clientWidth, window.devicePixelRatio || 1);
-    };
-    const paint = () => {
-      legend.setPalette(readYardPalette());
-    };
-    paint();
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(wrap);
-    const stop = svc.theme.theme.subscribe(paint);
-    return () => {
-      ro.disconnect();
-      stop();
-      legend.detach();
-    };
+    if (canvas === null || wrap === null) return;
+    return attachYardCanvas(canvas, wrap, legend, svc.theme.theme) ?? undefined;
   }, [legend, svc.theme]);
 
   const ready = view.kind === "ready" ? view : null;
@@ -61,7 +50,7 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
               legend.choose(Number(e.target.value));
             }}
           >
-            {ready.moments.map((m, i) => <option key={m.id} value={String(i)}>{m.title}</option>)}
+            {ready.moments.map((m, i) => <option key={m.title} value={String(i)}>{m.title}</option>)}
           </Select>
         )}
       </div>
@@ -85,10 +74,13 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
               onShow={() => {
                 legend.select(s.key);
               }}
+              onChoose={bringDetail}
               data-testid={`spot-${s.key}`}
             />
           ))}
         </div>
+        {/* Clear of the phone's tab bar when scrolled into view. */}
+        <div ref={detailRef} className="scroll-mt-4 scroll-mb-20">
         <Board as="div" className="p-3 text-sm" data-testid="legend-detail">
           {selected === null ? (
             <p className="text-muted">Nothing chosen yet. Every lamp, track, car, and board of the panel above has a meaning.</p>
@@ -101,15 +93,19 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
             </>
           )}
         </Board>
+        </div>
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 xl:grid-cols-3" data-testid="legend-glossary">
         {YARD_ELEMENTS.map((e) => {
-          const shown = ready?.shown.has(e) === true;
+          const drawnIn = ready?.shown.get(e) ?? [];
+          const shown = drawnIn.length > 0;
+          // A part only some moments draw names them, so a reader knows which story shows it.
+          const some = ready !== null && shown && drawnIn.length < ready.moments.length;
           return (
             <div key={e} className="min-w-0">
               <dt className="font-semibold">
                 {shown ? (
-                  <TextButton variant="link" onClick={() => { legend.find(e); }} data-testid={`legend-find-${e}`}>{ELEMENT_TEXT[e].name}</TextButton>
+                  <TextButton variant="link" onClick={() => { legend.find(e); bringDetail(); }} data-testid={`legend-find-${e}`}>{ELEMENT_TEXT[e].name}</TextButton>
                 ) : (
                   <>
                     {ELEMENT_TEXT[e].name} <span className="text-xs font-normal text-muted">(not in these stories)</span>
@@ -117,6 +113,17 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
                 )}
               </dt>
               <dd id={textId(e)} className="text-muted">{ELEMENT_TEXT[e].text}</dd>
+              {some && (
+                <dd className="text-xs text-muted" data-testid={`legend-drawn-${e}`}>
+                  Drawn in{" "}
+                  {drawnIn.map((i, n) => (
+                    <span key={i}>
+                      {n > 0 && "; "}
+                      <TextButton variant="link" onClick={() => { legend.find(e, i); bringDetail(); }}>{ready.moments[i]?.title}</TextButton>
+                    </span>
+                  ))}
+                </dd>
+              )}
             </div>
           );
         })}

@@ -500,6 +500,22 @@ describe("railway panel parts", () => {
     expect(shown.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("tells a chosen hotspot from one pointed at or focused", () => {
+    const calls: string[] = [];
+    const el = render(
+      <Hotspot box={{ x: 0, y: 0, w: 20, h: 20 }} label="Car" selected={false} layer={0} onShow={() => calls.push("show")} onChoose={() => calls.push("choose")} data-testid="spot" />,
+    );
+    const b = q(el, "[data-testid='spot']", HTMLButtonElement);
+    act(() => {
+      b.focus();
+    });
+    expect(calls).toEqual(["show"]);
+    act(() => {
+      b.click();
+    });
+    expect(calls).toEqual(["show", "show", "choose"]);
+  });
+
   it("writes a lamp's word beside its aspect", () => {
     const el = render(<Lamp aspect="danger" title="why">Not detected</Lamp>);
     const lamp = q(el, ".ui-lamp");
@@ -514,6 +530,11 @@ describe("railway panel parts", () => {
     expect(el.textContent).toBe("16 of 17");
     expect(el.querySelectorAll(".ui-flap-cell")).toHaveLength(6);
     expect(el.querySelectorAll(".ui-flap-gap")).toHaveLength(2);
+    // Read whole: the flaps are hidden, a copy of the figure is not.
+    expect([...el.querySelectorAll(".ui-flap-cell")].map((c) => [c.getAttribute("aria-hidden"), c.getAttribute("data-ch")])).toEqual(
+      ["1", "6", "o", "f", "1", "7"].map((ch) => ["true", ch]),
+    );
+    expect(q(el, ".ui-flap .sr-only").textContent).toBe("16 of 17");
   });
 
   it("announces a view that is loading by name", () => {

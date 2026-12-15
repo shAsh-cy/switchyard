@@ -126,9 +126,9 @@ on a housing of `--yard-panel`, the pair the contrast test checks.
 
 ## Navigation
 
-From 768 px the views are links in the top bar (short labels below 1024 px,
-full labels above). Below 768 px the same `<nav>` becomes a bottom tab bar
-of five equal columns, icon over a short label, which fits one line at 360 px
+From 768 px the views are links in the top bar. Below 768 px the same
+`<nav>` becomes a bottom tab bar of five equal columns, icon over the same
+label (one name per view: Bugs, Guide), which fits one line at 360 px
 (`e2e/recorder.spec.ts` checks 360 and 390 px). The top bar keeps the brand,
 the shortcuts button, and the theme button.
 

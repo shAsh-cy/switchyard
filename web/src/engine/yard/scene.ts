@@ -70,7 +70,7 @@ export interface LinkState {
   /** A tombstone turned a car back at the buffer stop. */
   readonly refused: boolean;
   /**
-   * The points at the down station's buffer stop: clamped and locked while a tombstone stands there, left open
+   * The clamp at the down station's buffer stop: clamped and locked while a tombstone stands there, left open
    * where the station answered a cancel without one, else none drawn.
    */
   readonly clamp: Clamp;
@@ -421,8 +421,8 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
       st.down ? "down" : "",
       st.restarted ? "restarted" : "",
       st.committing ? "commit lock closed" : "",
-      st.tombstone ? "tombstone, points clamped and locked" : "",
-      st.cancelledWithoutTombstone ? "answered CANCELLED without a tombstone, points open" : "",
+      st.tombstone ? "tombstone, buffer stop clamped and locked" : "",
+      st.cancelledWithoutTombstone ? "answered CANCELLED, buffer stop open, no tombstone" : "",
     ].filter((x) => x !== "");
     out.push(`${st.station.name}${role}: ${sig === "" ? "no state" : sig}${flags.length > 0 ? `, ${flags.join(", ")}` : ""}.`);
   });

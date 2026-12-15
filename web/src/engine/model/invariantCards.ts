@@ -1,5 +1,5 @@
 import { InvariantID, invariantNames } from "../../gen/constants.ts";
-import { undetected } from "./mutationFacets.ts";
+import { equivalentAdr, undetected } from "./mutationFacets.ts";
 import type { MutationTable } from "./mutationTable.ts";
 
 /** When the simulator checks an invariant (docs/INVARIANTS.md). */
@@ -35,6 +35,8 @@ export interface MutationHit {
   readonly expected: boolean;
   /** No measured search detected the mutation at all, so nothing fired. */
   readonly undetected: boolean;
+  /** An equivalent mutation: it changes nothing observable, so no invariant can detect it. */
+  readonly byDesign: boolean;
 }
 
 export interface InvariantCard {
@@ -63,7 +65,7 @@ export function invariantCards(t: MutationTable): InvariantCard[] {
     .map((id) => {
       const code = `I${String(id)}`;
       const hits: MutationHit[] = t.mutations
-        .map((m) => ({ id: m.id, title: m.title, count: m.fired[code] ?? 0, searches: m.searches, expected: m.expected.includes(code), undetected: undetected(t, m) }))
+        .map((m) => ({ id: m.id, title: m.title, count: m.fired[code] ?? 0, searches: m.searches, expected: m.expected.includes(code), undetected: undetected(t, m), byDesign: equivalentAdr(m) !== null }))
         .filter((h) => h.count > 0 || h.expected)
         .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id, "en", { numeric: true }));
       const s = statements[id];

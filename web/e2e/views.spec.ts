@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { captureAll, collectErrors } from "./screens.ts";
+import { SHOTS, captureAll, collectErrors } from "./screens.ts";
 
 interface Story {
   readonly id: string;
@@ -99,7 +99,7 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   await guide.getByTestId("table-guide-toggle").focus();
   await page.keyboard.press("Enter");
   await expect(guide.getByTestId("chip-key")).toBeVisible();
-  await expect(guide.locator("[data-example='true']")).toHaveCount(4);
+  await expect(guide.locator("[data-example='true']")).toHaveCount(5);
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "bugs", "guide");
   await guide.getByTestId("table-guide-toggle").click();
@@ -253,6 +253,11 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   });
   expect(outside).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Choosing a part on a phone brings its words, under the yard, into view, clear of the tab bar.
+  await legend.locator("[data-testid='spot-station-2']").click();
+  await expect(title).toHaveText(/^Station: switch/);
+  await expect(page.getByTestId("legend-detail")).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: `${SHOTS}/how-legend-chosen-390-dark.png` });
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const link = page.getByTestId("state-machine").locator("a[data-transition]").first();
@@ -285,4 +290,17 @@ test("the unconfigured sandbox explains how to run the server", async ({ page })
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "sandbox", "unconfigured");
+});
+
+test("the theme follows the system's colour scheme until the reader chooses one", async ({ page }) => {
+  const html = page.locator("html");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/?view=how");
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  // A choice is saved and wins over the system's scheme, after a reload too.
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "light");
 });

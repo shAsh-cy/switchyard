@@ -87,7 +87,7 @@ describe("the yard's legend", () => {
           expect(count("points")).toBe(1);
           expect(count("alarm")).toBe(f.alarm ? 1 : 0);
           expect(count("lock")).toBe(f.plates.filter((p) => p.committing).length);
-          expect(count("buffer")).toBe(f.links.filter((l) => l.refused).length);
+          expect(count("buffer")).toBe(f.links.filter((l) => l.refused || l.clamp !== "none").length);
           expect(count("guard")).toBe(f.links.filter((l) => l.guard !== null).length);
         }
       }
@@ -120,6 +120,19 @@ describe("the yard's legend", () => {
     expect([...details].some((d) => d.startsWith("A request is on its way"))).toBe(true);
   });
 
+  it("counts the bank's clamp as the buffer stop, locked with a tombstone and open without one", async () => {
+    const detail = async (id: string) => {
+      const scene = await sceneOf(id, YARD_SIZES[0].width);
+      return new Set(scene.all().flatMap((f) => legendSpots(scene, f.seq).filter((s) => s.element === "buffer").map((s) => s.detail)));
+    };
+    expect([...(await detail("timeout"))].some((d) => /^Locked: bank\d holds a tombstone/.test(d))).toBe(true);
+    expect([...(await detail("bug"))].some((d) => d.startsWith("Open: bank2 answered a cancel CANCELLED without a tombstone"))).toBe(true);
+    expect(ELEMENT_TEXT.buffer.text).toMatch(/Solid with a lock.*Dashed and open/);
+    expect(ELEMENT_TEXT.tag.text).toContain("CANCELLED, no tombstone");
+    // Points name the switch's state machine only.
+    for (const e of YARD_ELEMENTS) if (e !== "points" && e !== "signal") expect(ELEMENT_TEXT[e].text, e).not.toMatch(/points/i);
+  });
+
   it("names the elements a frame shows", async () => {
     const scene = await sceneOf("bug", YARD_SIZES[3].width);
     const alarm = scene.all().find((f) => f.alarm);
@@ -136,12 +149,18 @@ describe("YardLegend", () => {
     expect(legend.view.get().kind).toBe("loading");
     await legend.load();
     let v = ready(legend.view.get());
-    expect(v.moments.map((m) => m.id)).toEqual(["clean", "timeout", "bug"]);
+    expect(v.moments.map((m) => m.id)).toEqual(["clean", "timeout", "bug", "bug"]);
+    // A story drawn twice names its moments.
+    const bug = STORIES.find((s) => s.id === "bug")?.title ?? "";
+    expect(v.moments.slice(2).map((m) => m.title)).toEqual([`${bug}, before the alarm`, `${bug}, at the alarm`]);
     expect(v.moments[0]?.title).toBe(STORIES.find((s) => s.id === "clean")?.title);
     // No width yet: nothing to lay controls over.
     expect(v.spots).toEqual([]);
     expect(v.shown.has("alarm")).toBe(true);
-    expect(v.shown.has("station")).toBe(true);
+    expect(v.shown.get("station")).toEqual([0, 1, 2, 3]);
+    // The buffer stop: locked in the timeout, open in the caught bug before its alarm.
+    expect(v.shown.get("buffer")).toEqual([1, 2]);
+    expect(v.shown.get("alarm")).toEqual([3]);
 
     const r = new Recorder();
     legend.attach(r);
@@ -158,13 +177,13 @@ describe("YardLegend", () => {
     legend.setPalette({} as YardPalette);
     expect(r.calls.slice(n)).toEqual(["palette", r.calls.at(-1)]);
 
-    legend.choose(2);
+    legend.choose(3);
     v = ready(legend.view.get());
-    expect(v.moment).toBe(2);
+    expect(v.moment).toBe(3);
     expect(v.spots.some((s) => s.element === "alarm")).toBe(true);
-    legend.choose(2);
+    legend.choose(3);
     legend.choose(9);
-    expect(ready(legend.view.get()).moment).toBe(2);
+    expect(ready(legend.view.get()).moment).toBe(3);
 
     legend.detach();
     const after = r.calls.length;
@@ -183,8 +202,17 @@ describe("YardLegend", () => {
     expect(ready(legend.view.get()).selected).toBeNull();
     legend.find("alarm");
     const v = ready(legend.view.get());
-    expect(v.moments[v.moment]?.id).toBe("bug");
+    expect(v.moment).toBe(3);
     expect(v.selected?.element).toBe("alarm");
+    legend.find("buffer", 2);
+    const open = ready(legend.view.get());
+    expect(open.moment).toBe(2);
+    expect(open.selected?.detail).toMatch(/^Open: /);
+    // A moment that does not show the element changes nothing.
+    legend.find("alarm", 0);
+    expect(ready(legend.view.get()).moment).toBe(2);
+    legend.find("buffer");
+    expect(ready(legend.view.get()).selected?.detail).toMatch(/^Locked: /);
     // An element no moment shows changes nothing.
     const shownNot = YARD_ELEMENTS.find((e) => !v.shown.has(e));
     if (shownNot !== undefined) {

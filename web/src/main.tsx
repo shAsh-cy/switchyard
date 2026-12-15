@@ -38,7 +38,7 @@ if (params.get("bench") === "timeline") {
   // Benchmark harness for the yard's renderers, loaded only on request.
   void import("./bench/yardBench.ts").then((m) => { m.mount(root); });
 } else {
-  const theme = new ThemeController(storage());
+  const theme = new ThemeController(storage(), typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null);
   const engine = new FallbackSimEngine({
     fixtures: new FixtureSimEngine({ source: new FetchFixtureSource() }),
     primary: () => startSimulator(params),

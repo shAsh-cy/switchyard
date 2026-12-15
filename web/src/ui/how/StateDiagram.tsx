@@ -2,6 +2,7 @@ import { Fragment, useId, type ReactNode } from "react";
 import { stateNames, SwitchState } from "../../gen/constants.ts";
 import { NUMBER_SIZE, stateLayoutFor, type LaidEdge, type Point, type Rect } from "../../engine/model/stateLayout.ts";
 import { transitionKey } from "../../engine/model/transitionStories.ts";
+import { aspectOf } from "../../engine/payment/parts.ts";
 import { useContainerWidth } from "./useContainerWidth.ts";
 
 const TERMINAL: ReadonlySet<number> = new Set([SwitchState.SwitchCompleted, SwitchState.SwitchFailed, SwitchState.SwitchReversed]);
@@ -158,9 +159,10 @@ export function StateDiagram({ label, role = "img", testId, lit = NONE, faint = 
           const terminal = TERMINAL.has(n.state);
           const here = current === n.state;
           const away = visited !== undefined && !visited.has(n.state) && !here;
-          const tone = away ? "var(--control-border)" : n.state === SwitchState.SwitchCompleted ? "var(--ok)" : terminal ? "var(--warning)" : "var(--lane-switch)";
+          // A terminal state takes its lamp's aspect, as the yard's signals do: clear, danger, or reversed.
+          const tone = away ? "var(--control-border)" : terminal ? `var(--yard-${aspectOf(n.state)})` : "var(--lane-switch)";
           return (
-            <g key={n.state} data-state={n.state} data-current={here ? "true" : undefined} data-visited={visited?.has(n.state) === true ? "true" : undefined}>
+            <g key={n.state} data-state={n.state} data-aspect={terminal ? aspectOf(n.state) : undefined} data-current={here ? "true" : undefined} data-visited={visited?.has(n.state) === true ? "true" : undefined}>
               <rect
                 x={n.x - nodeW / 2}
                 y={n.y - nodeH / 2}

@@ -747,6 +747,9 @@
     color: var(--text);
     text-align: center;
   }
+  .ui-flap-cell::before {
+    content: attr(data-ch);
+  }
   .ui-flap-gap {
     display: inline-block;
     width: 0.35em;

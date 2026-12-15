@@ -61,6 +61,8 @@ export default defineConfig({
     baseURL: `http://${HOST}:${String(PORT)}`,
     trace: "off",
     permissions: ["clipboard-read", "clipboard-write"],
+    // The app follows the system's colour scheme until a theme is chosen; the tests start from its default, dark.
+    colorScheme: "dark",
   },
   projects: [
     { name: "chromium", testIgnore: /(sandbox|live)\.spec\.ts/, use: { ...devices["Desktop Chrome"] } },

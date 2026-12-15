@@ -25,7 +25,7 @@ import {
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { accountLabel, msgStep, nodeName, postingStep } from "./ids.ts";
 import { formatPaise } from "./units.ts";
-import { messageText } from "../payment/traffic.ts";
+import { messageText, type MessageResult } from "../payment/messageText.ts";
 
 export function msgName(kind: number): string {
   return msgKindNames[kind] ?? `msg ${kind}`;
@@ -141,12 +141,6 @@ export function isReply(msg: number): boolean {
  */
 export function isNotification(d: TraceDecoder, seq: number): boolean {
   return d.msg(seq) === MsgKind.MsgStatusReply && msgStep(d.msgId(seq)) === Step.StepNotify;
-}
-
-/** What a message answers: its result or status ("RESERVED", "PENDING"), and the reason of a refusal, or nulls. */
-export interface MessageResult {
-  readonly outcome: string | null;
-  readonly reason: string | null;
 }
 
 /** The result or status a message carries, and its reason, read from the record of its send. */
