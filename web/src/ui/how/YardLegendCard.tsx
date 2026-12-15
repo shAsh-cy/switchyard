@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
 import { ELEMENT_TEXT, YARD_ELEMENTS, type YardElement } from "../../engine/model/yardLegend.ts";
 import type { YardLegend } from "../../engine/model/yardLegendStage.ts";
-import { CanvasYardRenderer } from "../../engine/yard/renderer.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { canvasLayer, readYardPalette } from "../yard/palette.ts";
+import { attachYardCanvas } from "../yard/palette.ts";
 import { Board, Card, Hotspot, Nameplate, Select, Status, TextButton } from "../components/index.ts";
 
 const textId = (e: YardElement) => `legend-text-${e}`;
@@ -23,26 +22,10 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const ctx = canvasRef.current?.getContext("2d") ?? null;
+    const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    if (ctx === null || wrap === null) return;
-    legend.attach(new CanvasYardRenderer(ctx, canvasLayer()));
-    const measure = () => {
-      legend.resize(wrap.clientWidth, window.devicePixelRatio || 1);
-    };
-    const paint = () => {
-      legend.setPalette(readYardPalette());
-    };
-    paint();
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(wrap);
-    const stop = svc.theme.theme.subscribe(paint);
-    return () => {
-      ro.disconnect();
-      stop();
-      legend.detach();
-    };
+    if (canvas === null || wrap === null) return;
+    return attachYardCanvas(canvas, wrap, legend, svc.theme.theme) ?? undefined;
   }, [legend, svc.theme]);
 
   const ready = view.kind === "ready" ? view : null;
