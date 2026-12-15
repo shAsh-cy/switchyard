@@ -265,21 +265,10 @@ func (l *Ledger) apply(p Posting) (from, to account, err error) {
 	if to.balance, err = to.balance.Add(p.Amount); err != nil {
 		return from, to, fmt.Errorf("ledger: credit %d: %w", uint64(p.To), err)
 	}
-	if from.balance < 0 && mustStayNonNegative(p.From) {
+	if from.balance < 0 && p.From.NonNegative() {
 		return from, to, fmt.Errorf("ledger: debit %d: %w", uint64(p.From), core.ErrInsufficientFunds)
 	}
 	return from, to, nil
-}
-
-// mustStayNonNegative reports whether a is a customer or holds account.
-func mustStayNonNegative(a core.AccountID) bool {
-	switch a.Kind() {
-	case core.KindCustomer, core.KindHolds:
-		return true
-	case core.KindFunding, core.KindPayable, core.KindReceivable, core.KindReserved:
-		return false
-	}
-	return false
 }
 
 func (l *Ledger) stageAccount(a core.AccountID, b *core.Batch) {

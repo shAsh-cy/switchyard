@@ -156,8 +156,7 @@ func (w *World) checkBalances(id core.NodeID) error {
 	var bad error
 	v.Balances(func(a core.AccountID, b core.Paise) {
 		sum += b
-		k := a.Kind()
-		if (k == core.KindCustomer || k == core.KindHolds) && b < 0 && bad == nil {
+		if a.NonNegative() && b < 0 && bad == nil {
 			bad = fmt.Errorf("I4: account %d at %d: %w", uint64(a), int64(b), ErrUnsafe)
 		}
 	})

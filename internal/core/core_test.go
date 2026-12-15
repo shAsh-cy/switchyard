@@ -91,6 +91,13 @@ func TestAccountID(t *testing.T) {
 	if core.NewAccountID(core.FirstBank, core.AcctHolds).Kind() != core.KindHolds {
 		t.Fatal("holds kind")
 	}
+	for n := range core.FirstCustomerAccount + 1 {
+		a := core.NewAccountID(core.FirstBank, n)
+		want := n == core.AcctHolds || n >= core.FirstCustomerAccount
+		if a.NonNegative() != want {
+			t.Errorf("account %d: NonNegative %v", n, a.NonNegative())
+		}
+	}
 }
 
 func TestMessageCodecRoundTrip(t *testing.T) {
