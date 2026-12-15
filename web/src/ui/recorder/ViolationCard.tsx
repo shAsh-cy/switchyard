@@ -14,10 +14,13 @@ export interface ViolationCardProps {
   readonly onReplay: () => void;
   readonly onCopy: () => void;
   readonly copied: boolean;
+  /** Which checker caught the violation, where and when (Frozen.detected). */
+  readonly detected?: string | null;
   /**
-   * The conservation status at the violation in one line, when money is not
-   * conserved there ("+105,312.23 INR created, money not conserved"), so it
-   * reads with the card even where the ledger's meter is below the fold.
+   * What the violation did to the run's money in one line, when money is not
+   * conserved there ("Its consequence across the whole run: +105,312.23 INR
+   * created, money not conserved."), so it reads with the card even where the
+   * ledger's meter is below the fold.
    */
   readonly balance?: string | null;
   /** The conservation meter in small, under the balance, so the imbalance shows beside the steps. */
@@ -34,7 +37,7 @@ export interface ViolationCardProps {
 }
 
 /** The freeze-frame card shown while playback is stopped on a violation. */
-export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, balance = null, meter = null, tight = false, onWithoutBug = null }: ViolationCardProps) {
+export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onCopy, copied, detected = null, balance = null, meter = null, tight = false, onWithoutBug = null }: ViolationCardProps) {
   return (
     // The card is as tall as its text, with the actions directly under the
     // rule; only when the column is shorter than that does the text scroll.
@@ -45,6 +48,11 @@ export function ViolationCard({ seq, text, steps, onStep, onCause, onReplay, onC
           <span className={tight ? "mt-1" : "mt-1.5"}><Shape tone="violation" size={12} /></span>
           <span>{text.headline}</span>
         </h2>
+        {detected !== null && (
+          <p className={`${tight ? "mt-0.5" : "mt-1"} text-sm font-semibold`} data-testid="violation-detected">
+            {detected}
+          </p>
+        )}
         {balance !== null && (
           <p className={`num ${tight ? "mt-0.5" : "mt-1"} text-sm font-semibold text-violation`} data-testid="violation-balance">
             {balance}

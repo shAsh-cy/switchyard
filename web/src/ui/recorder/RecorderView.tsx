@@ -282,8 +282,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
   // playback resumes.
   const steps = frozen?.steps ?? null;
   const stepNumbers = frozen?.numbers ?? null;
-  // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
-  const balance = frozen?.ledger.imbalance ?? null;
+  // What the violation did to the run's money, for the freeze card, when money is not conserved there.
+  const balance = frozen?.consequence ?? null;
   // The freeze-frame fits its whole numbered chain, first step to last, into the timeline.
   const chainRange = frozen?.range ?? null;
 
@@ -382,6 +382,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
         }}
         onCopy={() => void onShareLink()}
         copied={copied}
+        detected={frozen.detected}
         balance={balance}
         meter={<ConservationMeter ledger={frozen.ledger} compact />}
         tight={wide}

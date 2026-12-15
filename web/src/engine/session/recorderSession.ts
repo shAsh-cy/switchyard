@@ -15,7 +15,9 @@ import { DepartureBoards } from "../payment/board.ts";
 import { PaymentModels } from "../payment/models.ts";
 import { YardStage } from "../yard/stage.ts";
 import { Store } from "./store.ts";
-import { EventKind } from "../../gen/constants.ts";
+import { EventKind, InvariantID } from "../../gen/constants.ts";
+import { invariantName } from "../model/describe.ts";
+import { nodeName } from "../model/ids.ts";
 
 /**
  * A run on screen: the trace, its indexes, the playback controller, and the
@@ -67,6 +69,13 @@ export interface Frozen {
   readonly range: SeqRange | null;
   /** The ledger and the checker at the violation. */
   readonly ledger: Inspection;
+  /** Which checker caught it, where and when: "Detected by the I3 atomicity checker at bank2, event 272." */
+  readonly detected: string;
+  /**
+   * What the violation did to the run's money, when it is not conserved there: the consequence of the violation
+   * where another invariant caught it, the violation itself where conservation (I7) did. Null while money balances.
+   */
+  readonly consequence: string | null;
 }
 
 export interface ShowOptions {
@@ -262,6 +271,8 @@ export class RecorderSession {
     const txn = run.decoder.txn(seq);
     const steps = freezeSteps(run.decoder, run.models.of(txn)?.captions ?? [], run.index.causalChain(seq), text.cites);
     const seqs = steps.map((s) => s.seq);
+    const ledger = this.inspection(seq, txn);
+    const invariant = run.decoder.result(seq);
     this.frozen.set({
       seq,
       text,
@@ -269,7 +280,9 @@ export class RecorderSession {
       steps,
       numbers: new Map(steps.map((s) => [s.seq, s.n])),
       range: seqs.length === 0 ? null : { from: Math.min(...seqs), to: Math.max(...seqs) },
-      ledger: this.inspection(seq, txn),
+      ledger,
+      detected: `Detected by the ${invariantName(invariant)} checker at ${nodeName(run.decoder.node(seq))}, event ${String(seq)}.`,
+      consequence: consequenceOf(invariant, ledger.imbalance),
     });
     this.announcer.set(`Violation at event ${String(seq)}. ${text.headline}`);
   }
@@ -404,6 +417,12 @@ export class RecorderSession {
     this.abort?.abort();
     this.detach();
   }
+}
+
+/** The freeze-frame's line on the run's money: a consequence of the violation unless conservation (I7) caught it. */
+export function consequenceOf(invariant: number, imbalance: string | null): string | null {
+  if (imbalance === null) return null;
+  return invariant === InvariantID.InvI7 ? `${imbalance}.` : `Its consequence across the whole run: ${imbalance}.`;
 }
 
 /**

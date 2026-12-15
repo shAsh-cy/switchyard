@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { STORIES, storyUrl, type StoryId, type StoryInfo } from "../../fixtures/catalog.ts";
-import { EventKind, MsgKind } from "../../gen/constants.ts";
+import { EventKind, InvariantID, MsgKind } from "../../gen/constants.ts";
 import type { FrameScheduler } from "../playback/controller.ts";
 import { stepAt } from "../narration/position.ts";
 import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
-import { RecorderSession, deliveryIn, type LoadedRun } from "./recorderSession.ts";
+import { RecorderSession, consequenceOf, deliveryIn, type LoadedRun } from "./recorderSession.ts";
 import { Store } from "./store.ts";
 
 const source = {
@@ -77,6 +77,9 @@ describe("RecorderSession's composition", () => {
     expect(frozen?.numbers.size).toBe(frozen?.steps.length);
     expect(frozen?.range?.to).toBeLessThanOrEqual(v);
     expect(frozen?.ledger.imbalance).toMatch(/money not conserved$/);
+    // The invariant that caught it is named as the detector; the imbalance is what it did to the run's money.
+    expect(frozen?.detected).toBe(`Detected by the I3 atomicity checker at bank2, event ${String(v)}.`);
+    expect(frozen?.consequence).toBe(`Its consequence across the whole run: ${frozen?.ledger.imbalance ?? ""}.`);
     expect(announcer.get()).toMatch(new RegExp(`^Violation at event ${String(v)}\\. `));
     run.controller.seek(1);
     run.controller.play();
@@ -128,6 +131,12 @@ describe("RecorderSession's composition", () => {
     // A run without the car opens where it would have.
     s.show(result, { atDeliveryOf: { ...mark, msgId: -1n }, atEnd: true });
     expect(s.cursor.get().seq).toBe(run.decoder.length);
+  });
+
+  it("calls an imbalance the violation itself only where conservation (I7) caught it", () => {
+    expect(consequenceOf(InvariantID.InvI7, "+1.00 INR created, money not conserved")).toBe("+1.00 INR created, money not conserved.");
+    expect(consequenceOf(InvariantID.InvI3, "+1.00 INR created, money not conserved")).toBe("Its consequence across the whole run: +1.00 INR created, money not conserved.");
+    expect(consequenceOf(InvariantID.InvI3, null)).toBeNull();
   });
 
   it("marks no car in a run without a violation", async () => {

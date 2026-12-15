@@ -1,4 +1,4 @@
-import { phaseNames } from "../../gen/constants.ts";
+import { InvariantID, phaseNames } from "../../gen/constants.ts";
 import { nodeName } from "../model/ids.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
@@ -354,7 +354,8 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
   texts.push({
     kind: "weighbridge",
     box: g.weighbridge,
-    lines: [`conservation ${fr.conservation}`, `drift ${formatDelta(fr.drift)} INR`],
+    // Under an alarm another invariant raised, an imbalance is what the violation did, not what caught it.
+    lines: [consequence(fr) ? "consequence: unbalanced" : `conservation ${fr.conservation}`, `drift ${formatDelta(fr.drift)} INR`],
     tone: fr.conservation === "unbalanced" ? "danger" : "text",
     lift: true,
   });
@@ -483,9 +484,15 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
     out.push(`${dl.name} of ${name(dl.node)}: ${deadlineNote(da, fr.timeNs)}.`);
   }
   if (fr.ledger !== null) out.push(`Ledger: ${fr.ledger.map((r) => `${r.role} ${formatDelta(r.change)} INR`).join(", ")}.`);
-  out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR.`);
+  const caught = fr.violation === null ? "" : `: a consequence of the ${fr.violation.name} violation, which the alarm names`;
+  out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR${consequence(fr) ? caught : ""}.`);
   if (fr.violation !== null) out.push(`Alarm: ${fr.violation.name} broken at ${name(fr.violation.node)}; the yard is stopped.`);
   return out;
+}
+
+/** Whether money is not conserved under an alarm that another invariant than conservation (I7) raised. */
+function consequence(fr: PaymentFrame): boolean {
+  return fr.violation !== null && fr.violation.invariant !== InvariantID.InvI7 && fr.conservation === "unbalanced";
 }
 
 /** What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left. */
