@@ -11,20 +11,14 @@ import (
 // goes negative.
 type noOverdraft struct{}
 
-// guarded reports whether I4 applies to the account.
-func guarded(a core.AccountID) bool {
-	k := a.Kind()
-	return k == core.KindCustomer || k == core.KindHolds
-}
-
 func (noOverdraft) observe(e *core.Event, f *facts, r *reporter) {
 	if e.Kind != core.EvPosting {
 		return
 	}
 	// Subtract and add wrap like the mirror does; I1 reports overflow.
-	if after := f.balance(e.Account) - e.Amount; after < 0 && guarded(e.Account) {
+	if after := f.balance(e.Account) - e.Amount; after < 0 && e.Account.NonNegative() {
 		reportOverdraft(e, e.Account, after, r)
-	} else if after := f.balance(e.Account2) + e.Amount; after < 0 && guarded(e.Account2) {
+	} else if after := f.balance(e.Account2) + e.Amount; after < 0 && e.Account2.NonNegative() {
 		reportOverdraft(e, e.Account2, after, r)
 	}
 }
@@ -41,7 +35,7 @@ func (noOverdraft) audit(s *snapshot, f *facts, r *reporter) {
 		}
 		node := core.BankNode(i)
 		b.Balances(func(a core.AccountID, balance core.Paise) {
-			if balance < 0 && guarded(a) {
+			if balance < 0 && a.NonNegative() {
 				r.report(atAudit(core.InvI4, f, node, 0, -balance), fmt.Sprintf(
 					"Account %s has a negative balance of %s INR", trace.AccountName(a), balance))
 			}

@@ -285,6 +285,27 @@ func TestPostDoesNotAllocate(t *testing.T) {
 	}
 }
 
+// TestCheckRefusalDoesNotAllocate: a bank declines a payment it cannot
+// fund on the hot path, so the refusal carries no formatted context.
+func TestCheckRefusalDoesNotAllocate(t *testing.T) {
+	l := ledger.New(bank)
+	var b core.Batch
+	c := acct(core.FirstCustomerAccount)
+	_ = l.Open(c, 0, 0, &b)
+	p := ledger.Posting{Txn: 1, From: c, To: holds, Amount: 1, Kind: core.MsgDebitReserve}
+	allocs := testing.AllocsPerRun(100, func() {
+		if err := l.Check(p); !errors.Is(err, core.ErrInsufficientFunds) {
+			t.Fatal(err)
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("a refused Check allocates %.1f times", allocs)
+	}
+	if err := l.Post(p, &b); !errors.Is(err, core.ErrInsufficientFunds) || err.Error() == core.ErrInsufficientFunds.Error() {
+		t.Fatalf("Post refusal %v, want it wrapped with context", err)
+	}
+}
+
 func TestOpeningRecorded(t *testing.T) {
 	l := ledger.New(bank)
 	var b core.Batch

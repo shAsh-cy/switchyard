@@ -91,6 +91,13 @@ func TestAccountID(t *testing.T) {
 	if core.NewAccountID(core.FirstBank, core.AcctHolds).Kind() != core.KindHolds {
 		t.Fatal("holds kind")
 	}
+	for n := range core.FirstCustomerAccount + 1 {
+		a := core.NewAccountID(core.FirstBank, n)
+		want := n == core.AcctHolds || n >= core.FirstCustomerAccount
+		if a.NonNegative() != want {
+			t.Errorf("account %d: NonNegative %v", n, a.NonNegative())
+		}
+	}
 }
 
 func TestMessageCodecRoundTrip(t *testing.T) {
@@ -170,5 +177,66 @@ func TestEnumNames(t *testing.T) {
 	if core.SwitchCreditUncertain.String() != "CREDIT_UNCERTAIN" || core.MsgCreditCancel.String() != "CreditCancel" ||
 		core.BankNode(1).String() != "bank2" || core.InvI3.String() != "I3 atomicity" {
 		t.Fatal("names")
+	}
+}
+
+// TestStatusMaps pins the status each switch and PSP state reports and the
+// switch states whose outcome is decided.
+func TestStatusMaps(t *testing.T) {
+	decided := map[core.SwitchState]bool{
+		core.SwitchCreditPosted: true, core.SwitchCompleted: true, core.SwitchFailed: true, core.SwitchReversed: true,
+	}
+	for st := core.SwitchNone; st <= core.SwitchReversed; st++ {
+		if st.Decided() != decided[st] || st.Decided() != st.Status().Terminal() {
+			t.Errorf("%s: Decided %v, status %s", st, st.Decided(), st.Status())
+		}
+	}
+	psp := map[core.PSPState]core.PaymentStatus{
+		core.PSPNone: core.StatusUnknown, core.PSPSubmitted: core.StatusPending, core.PSPPending: core.StatusPending,
+		core.PSPCompleted: core.StatusCompleted, core.PSPFailed: core.StatusFailed, core.PSPReversed: core.StatusReversed,
+	}
+	for st, want := range psp {
+		if got := st.Status(); got != want || got.Terminal() != st.Terminal() {
+			t.Errorf("%s: status %s, want %s", st, got, want)
+		}
+	}
+}
+
+// TestFNV1a checks the published FNV-1a 64 test vectors and that writing in
+// parts hashes like writing at once.
+func TestFNV1a(t *testing.T) {
+	for in, want := range map[string]uint64{"": 0xcbf29ce484222325, "a": 0xaf63dc4c8601ec8c, "foobar": 0x85944171f73967e8} {
+		if got := core.FNV1a64([]byte(in)); got != want {
+			t.Errorf("FNV1a64(%q) = %#x, want %#x", in, got, want)
+		}
+	}
+	h := core.NewFNV1a()
+	h.Write([]byte("foo"))
+	h.Write([]byte("bar"))
+	if h.Sum64() != core.FNV1a64([]byte("foobar")) {
+		t.Fatal("incremental hash differs")
+	}
+}
+
+// TestSlab checks that a Slab hands out distinct zeroed values, reuses a
+// freed one zeroed, and allocates once per chunk.
+func TestSlab(t *testing.T) {
+	var s core.Slab[[2]uint64]
+	a, b := s.New(), s.New()
+	if a == b || *a != [2]uint64{} || *b != [2]uint64{} {
+		t.Fatal("New returned a shared or dirty value")
+	}
+	a[0] = 7
+	s.Free(a)
+	if c := s.New(); c != a || *c != [2]uint64{} {
+		t.Fatal("New did not reuse the freed value zeroed")
+	}
+	allocs := testing.AllocsPerRun(10, func() {
+		for range 64 {
+			_ = s.New()
+		}
+	})
+	if allocs > 1 {
+		t.Fatalf("64 values took %.0f allocations", allocs)
 	}
 }

@@ -23,7 +23,8 @@ import "github.com/shAsh-cy/switchyard/internal/core/mutation"
 // turns retention off: Settle and Touch do nothing and nothing is due.
 type Retention[K ~uint64] struct {
 	window Duration
-	// last holds the time of the last message about each settled key.
+	// last holds the time of the last message about each settled key. It
+	// is made by the first Settle or by Reserve.
 	last map[K]Time
 	// queue lists settled keys from head in the order they were queued.
 	// An entry whose key was touched after it was queued goes to the back
@@ -53,11 +54,19 @@ func NewRetention[K ~uint64](window Duration, mut mutation.Set) Retention[K] {
 		const tooEarly = 10
 		window /= tooEarly
 	}
-	r := Retention[K]{window: max(window, 0)}
-	if r.window > 0 {
-		r.last = make(map[K]Time)
+	return Retention[K]{window: max(window, 0)}
+}
+
+// Reserve makes room for n settled keys before any is settled, so that an
+// actor settling every record it recovers does not grow the tables one key
+// at a time.
+func (r *Retention[K]) Reserve(n int) {
+	if r.window <= 0 || len(r.last) > 0 || len(r.queue) > 0 {
+		return
 	}
-	return r
+	r.last = make(map[K]Time, n)
+	r.queue = make([]retained[K], 0, n)
+	r.head = 0
 }
 
 // Enabled reports whether the actor prunes at all.
@@ -68,6 +77,9 @@ func (r *Retention[K]) Enabled() bool { return r.window > 0 }
 func (r *Retention[K]) Settle(k K, c Clock) {
 	if r.window <= 0 {
 		return
+	}
+	if r.last == nil {
+		r.last = make(map[K]Time)
 	}
 	now := c.Now()
 	if _, ok := r.last[k]; !ok {

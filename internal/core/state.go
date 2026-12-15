@@ -52,6 +52,11 @@ func (s SwitchState) Status() PaymentStatus {
 	return StatusUnknown
 }
 
+// Decided reports whether the outcome of a payment in s is decided: its
+// reported status (Status) is terminal. That holds in the terminal states
+// and in CREDIT_POSTED. A decided status never changes (I5).
+func (s SwitchState) Decided() bool { return s.Status().Terminal() }
+
 // DebitState is a remitter bank's per-transaction debit-side state.
 type DebitState uint8
 
@@ -107,6 +112,24 @@ func (s PSPState) Code() StateCode { return StateCode(s) }
 // Terminal reports whether the PSP holds a terminal status from the switch.
 func (s PSPState) Terminal() bool {
 	return s == PSPCompleted || s == PSPFailed || s == PSPReversed
+}
+
+// Status maps a PSP state to the status the PSP reports to its client: the
+// terminal status it holds, PENDING while the payment is in flight, and
+// UNKNOWN for a key without a record (PSP_NONE).
+func (s PSPState) Status() PaymentStatus {
+	switch s {
+	case PSPCompleted:
+		return StatusCompleted
+	case PSPFailed:
+		return StatusFailed
+	case PSPReversed:
+		return StatusReversed
+	case PSPSubmitted, PSPPending:
+		return StatusPending
+	case PSPNone:
+	}
+	return StatusUnknown
 }
 
 // PaymentStatus is the status reported to clients and exchanged between the

@@ -19,19 +19,20 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/trace"
 )
 
-// Defaults applied by Run when an Option is zero.
+// Defaults applied by Run when an Option is zero: the simulator's.
 const (
 	// DefaultBanks is the number of banks in a simulated deployment.
-	DefaultBanks = 2
+	DefaultBanks = sim.DefaultBanks
 	// DefaultProfile names the fault profile derived from the seed.
-	DefaultProfile = "swarm"
+	DefaultProfile = sim.ProfileSwarm
 )
 
 // recordHint pre-sizes the trace buffer, in events, so that typical runs do
 // not regrow it.
 const recordHint = 1 << 16
 
-// ErrOptions reports invalid Options.
+// ErrOptions reports invalid Options. Run also wraps every sim.ErrConfig
+// with it.
 var ErrOptions = errors.New("world: invalid options")
 
 // Options selects one run. Zero values select the documented defaults.
@@ -94,29 +95,6 @@ func Roles() sim.Roles {
 	return sim.Roles{PSP: psp.Factory, Switch: switching.Factory, Bank: bank.Factory}
 }
 
-// withDefaults returns o with zero fields replaced by defaults.
-func (o Options) withDefaults() (Options, error) {
-	if o.Profile == "" {
-		o.Profile = DefaultProfile
-	}
-	if o.Banks == 0 {
-		o.Banks = DefaultBanks
-	}
-	if o.Mode == 0 {
-		o.Mode = sim.ModeCheck
-	}
-	if o.Banks < 1 || o.Banks > core.MaxNodes-int(core.FirstBank) {
-		return o, fmt.Errorf("%d banks: %w", o.Banks, ErrOptions)
-	}
-	if o.AccountsPerBank < 0 || o.AccountsPerBank > sim.MaxAccountsPerBank || o.Payments < 0 {
-		return o, fmt.Errorf("%d accounts per bank, %d payments: %w", o.AccountsPerBank, o.Payments, ErrOptions)
-	}
-	if o.Mode != sim.ModeCheck && o.Mode != sim.ModeRecord {
-		return o, fmt.Errorf("mode %d: %w", o.Mode, ErrOptions)
-	}
-	return o, nil
-}
-
 // Header returns the trace header for o, with the profile digest that the
 // simulator reported. Zero Banks counts as DefaultBanks.
 func (o Options) Header(profileDigest uint64) trace.Header {
@@ -133,11 +111,8 @@ func (o Options) Header(profileDigest uint64) trace.Header {
 }
 
 // Run executes one simulation. In record mode the Outcome carries the trace.
-func Run(opts Options) (Outcome, error) {
-	o, err := opts.withDefaults()
-	if err != nil {
-		return Outcome{}, err
-	}
+// The simulator applies the defaults and validates the options.
+func Run(o Options) (Outcome, error) {
 	cfg := sim.Config{
 		Seed:       o.Seed,
 		Profile:    o.Profile,
@@ -162,6 +137,9 @@ func Run(opts Options) (Outcome, error) {
 		cfg.Recorder = rec
 	}
 	res, err := sim.Run(&cfg)
+	if errors.Is(err, sim.ErrConfig) {
+		return Outcome{Result: res}, fmt.Errorf("world: seed %d: %w: %w", o.Seed, ErrOptions, err)
+	}
 	if err != nil {
 		return Outcome{Result: res}, fmt.Errorf("world: seed %d: %w", o.Seed, err)
 	}

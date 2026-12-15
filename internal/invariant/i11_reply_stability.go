@@ -60,7 +60,7 @@ func (c *replyStability) observe(e *core.Event, _ *facts, r *reporter) {
 	case prev.bank == e.Node && *prev != sig:
 		r.report(atEvent(core.InvI11, e, 0), fmt.Sprintf(
 			"%s answered request %d of txn %d with %s %s (reason %s, %s INR) after answering it %s %s (reason %s, %s INR)",
-			e.Node, e.MsgID, e.Txn, e.Msg, e.Result, core.Reason(e.StateFrom), e.Amount,
+			e.Node, e.MsgID, e.Txn, e.Msg, e.Result, e.MsgReason(), e.Amount,
 			prev.msg, prev.result, core.Reason(prev.reason), prev.amount))
 	}
 }

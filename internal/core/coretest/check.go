@@ -78,8 +78,9 @@ func (w *World) BankTxn(bank core.NodeID, txn core.TxnID) (core.DebitState, core
 // CheckSafety checks I1 (every bank's trial balance is zero and its journal
 // verifies), I2 (at most one posting per transaction and step), I3 (no
 // transaction both credited and voided, no commit without its credit), I4
-// (no customer or holds balance below zero), and I5 (no observed transition
-// out of a terminal switch state).
+// (no customer or holds balance below zero), and I5 (no observed switch
+// transition out of a terminal state or from a decided state to one that
+// reports another status).
 //
 // I2 and I3 are checked against the banks' journals rather than observed
 // events, because a step whose commit is durable but whose Update reported
@@ -97,10 +98,24 @@ func (w *World) CheckSafety() error {
 		}
 	}
 	for i := range w.Obs.Events {
-		e := &w.Obs.Events[i]
-		if e.Kind == core.EvTransition && e.Node == core.NodeSwitch && core.SwitchState(e.StateFrom).Terminal() {
-			return fmt.Errorf("I5: txn %d left terminal state %s: %w", e.Txn, e.StateFrom, ErrUnsafe)
+		if err := checkSwitchMove(&w.Obs.Events[i]); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// checkSwitchMove checks one observed event for I5.
+func checkSwitchMove(e *core.Event) error {
+	if e.Kind != core.EvTransition || e.Node != core.NodeSwitch {
+		return nil
+	}
+	from, to := core.SwitchState(e.StateFrom), core.SwitchState(e.StateTo)
+	switch {
+	case from.Terminal():
+		return fmt.Errorf("I5: txn %d left terminal state %s: %w", e.Txn, from, ErrUnsafe)
+	case from.Decided() && to.Status() != from.Status():
+		return fmt.Errorf("I5: txn %d moved from %s, decided %s, to %s: %w", e.Txn, from, from.Status(), to, ErrUnsafe)
 	}
 	return nil
 }
@@ -141,8 +156,7 @@ func (w *World) checkBalances(id core.NodeID) error {
 	var bad error
 	v.Balances(func(a core.AccountID, b core.Paise) {
 		sum += b
-		k := a.Kind()
-		if (k == core.KindCustomer || k == core.KindHolds) && b < 0 && bad == nil {
+		if a.NonNegative() && b < 0 && bad == nil {
 			bad = fmt.Errorf("I4: account %d at %d: %w", uint64(a), int64(b), ErrUnsafe)
 		}
 	})

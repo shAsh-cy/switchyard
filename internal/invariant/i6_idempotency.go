@@ -48,7 +48,7 @@ func (c *idempotency) observe(e *core.Event, _ *facts, r *reporter) {
 	}
 	switch e.Msg {
 	case core.MsgClientPay, core.MsgClientStatus:
-		*c.requests.at(uint64(e.MsgID)) = requestFact{fp: core.Fingerprint(e.Account2), pay: e.Msg == core.MsgClientPay}
+		*c.requests.at(uint64(e.MsgID)) = requestFact{fp: e.MsgFingerprint(), pay: e.Msg == core.MsgClientPay}
 	case core.MsgClientReply:
 		c.onReply(e, r)
 	case core.MsgNone, core.MsgPay, core.MsgStatus, core.MsgStatusReply, core.MsgDebitReserve,
@@ -59,11 +59,11 @@ func (c *idempotency) observe(e *core.Event, _ *facts, r *reporter) {
 }
 
 func (c *idempotency) onReply(e *core.Event, r *reporter) {
-	status := core.PaymentStatus(e.StateTo)
+	status := e.MsgStatus()
 	if status == core.StatusRejected || status == core.StatusUnknown {
 		return
 	}
-	key := core.IdemKey(e.Account)
+	key := e.MsgKey()
 	var req requestFact
 	if p := c.requests.get(uint64(e.MsgID)); p != nil {
 		req = *p

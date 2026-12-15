@@ -126,9 +126,6 @@ func resultPart(e *core.Event) string {
 	return ", result " + e.Result.String()
 }
 
-// clientKinds carry an idempotency key and fingerprint in the account fields.
-var clientKinds = [256]bool{core.MsgClientPay: true, core.MsgClientStatus: true, core.MsgClientReply: true}
-
 // statusKinds carry a payment status in StateTo.
 var statusKinds = [256]bool{core.MsgClientReply: true, core.MsgStatusReply: true}
 
@@ -138,20 +135,20 @@ func describeSend(e *core.Event) string {
 	if e.Amount != 0 {
 		b.WriteString(", amount " + e.Amount.String() + " INR")
 	}
-	if clientKinds[e.Msg] {
-		b.WriteString(", key " + strconv.FormatUint(uint64(e.Account), 10) +
-			", fingerprint " + strconv.FormatUint(uint64(e.Account2), 10))
+	if e.Msg.IsClient() {
+		b.WriteString(", key " + strconv.FormatUint(uint64(e.MsgKey()), 10) +
+			", fingerprint " + strconv.FormatUint(uint64(e.MsgFingerprint()), 10))
 	} else if e.Account != 0 || e.Account2 != 0 {
 		b.WriteString(", " + AccountName(e.Account) + " -> " + AccountName(e.Account2))
 	}
 	b.WriteString(resultPart(e))
 	if statusKinds[e.Msg] {
-		b.WriteString(", status " + core.PaymentStatus(e.StateTo).String())
+		b.WriteString(", status " + e.MsgStatus().String())
 	}
 	if e.Msg == core.MsgStatusReply && e.MsgID.Step() == core.StepNotify {
 		b.WriteString(", unsolicited")
 	}
-	if reason := core.Reason(e.StateFrom); reason != core.ReasonNone {
+	if reason := e.MsgReason(); reason != core.ReasonNone {
 		b.WriteString(", reason " + reason.String())
 	}
 	return b.String()

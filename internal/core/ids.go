@@ -125,6 +125,18 @@ func (a AccountID) Kind() AccountKind {
 	return KindCustomer
 }
 
+// NonNegative reports whether a's balance must never go below zero: a
+// customer or holds account. The ledger refuses a posting that would break
+// it, and I4 checks it.
+func (a AccountID) NonNegative() bool {
+	switch a.Kind() {
+	case KindCustomer, KindHolds:
+		return true
+	case KindFunding, KindPayable, KindReceivable, KindReserved:
+	}
+	return false
+}
+
 // IdemKey is a client idempotency key as seen by the PSP. The sandbox API maps
 // (API key id, Idempotency-Key header) to an IdemKey by truncating a SHA-256
 // digest; the API keeps the full key and rejects a truncation collision.

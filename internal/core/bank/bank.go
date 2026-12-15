@@ -81,6 +81,7 @@ type Bank struct {
 	buf    []byte
 	reply  core.Message
 	ev     core.Event
+	next   txnRec
 	pruned []core.TxnID
 }
 
@@ -114,6 +115,7 @@ func (b *Bank) Recover() error {
 	if keys == 0 {
 		return b.postGenesis()
 	}
+	b.ret.Reserve(len(b.txns))
 	for _, id := range ordered.Keys(b.txns) {
 		if r := b.txns[id]; settled(&r) {
 			b.ret.Settle(id, b.env.Clock)
@@ -211,10 +213,15 @@ func (b *Bank) Handle(m *core.Message) error {
 }
 
 // Fire implements core.Actor. The only timer a bank arms is TimerPrune;
-// every other timer is stale.
+// every other timer is stale, and a deadline is observed as ignored
+// (core.TimerKind.IsDeadline).
 func (b *Bank) Fire(t core.Timer) error {
 	if t.Kind == core.TimerPrune {
 		return b.prune()
+	}
+	if t.Kind.IsDeadline() {
+		b.ev = core.IgnoredTimer(b.env.Node, t)
+		b.env.Observer.Observe(&b.ev)
 	}
 	return nil
 }
@@ -344,13 +351,13 @@ func forget(k core.MsgKind, old *txnRec) bool {
 // decide applies the state table to a request that the inbox did not
 // answer and commits the outcome.
 func (b *Bank) decide(m *core.Message, old *txnRec, decide decider) error {
-	next := *old
-	o := decide(b, m, &next)
+	b.next = *old
+	o := decide(b, m, &b.next)
 	if o.ignore {
 		b.ignore(m)
 		return nil
 	}
-	return b.commitStep(m, old, &next, &o)
+	return b.commitStep(m, old, &b.next, &o)
 }
 
 // replay re-sends the recorded reply of a request that was already applied.

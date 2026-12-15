@@ -246,22 +246,5 @@ func (f *facts) applyTransition(e *core.Event) {
 // settled reports whether a payment is terminal at the switch and the PSP
 // holds the same outcome.
 func settled(sw core.SwitchState, psp core.PSPState) bool {
-	return sw.Terminal() && psp.Terminal() && sw.Status() == pspStatus(psp)
-}
-
-// pspStatus maps a PSP state to the status it reports.
-func pspStatus(s core.PSPState) core.PaymentStatus {
-	switch s {
-	case core.PSPCompleted:
-		return core.StatusCompleted
-	case core.PSPFailed:
-		return core.StatusFailed
-	case core.PSPReversed:
-		return core.StatusReversed
-	case core.PSPSubmitted, core.PSPPending:
-		return core.StatusPending
-	case core.PSPNone:
-		return core.StatusUnknown
-	}
-	return core.StatusUnknown
+	return sw.Terminal() && psp.Terminal() && sw.Status() == psp.Status()
 }
