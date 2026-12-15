@@ -57,7 +57,9 @@ export function Tabs<T extends string>({ label, items, value, onChange, children
             role="tab"
             id={tabId(t.id)}
             aria-selected={value === t.id}
-            aria-controls={panelId(t.id)}
+            // Only the selected tab's panel is rendered, so only it is named: an id that is not in the document
+            // points nowhere.
+            aria-controls={value === t.id ? panelId(t.id) : undefined}
             tabIndex={value === t.id ? 0 : -1}
             className="ui-tab"
             onKeyDown={onKey}

@@ -279,7 +279,7 @@ describe("Tabs", () => {
     expect(tabs().map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
     expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
     expect(panel().getAttribute("aria-labelledby")).toBe(tabs()[0]?.id);
-    expect(tabs()[0]?.getAttribute("aria-controls")).toBe(panel().id);
+    expect(tabs().map((t) => t.getAttribute("aria-controls"))).toEqual([panel().id, null, null]);
 
     act(() => {
       tabs()[0]?.focus();
@@ -297,6 +297,7 @@ describe("Tabs", () => {
     expect(panel().textContent).toBe("panel a");
     act(() => tabs()[1]?.click());
     expect(panel().textContent).toBe("panel b");
+    expect(tabs().map((t) => t.getAttribute("aria-controls"))).toEqual([null, panel().id, null]);
   });
 
   it("stops arrow keys from reaching the page shortcuts", () => {
