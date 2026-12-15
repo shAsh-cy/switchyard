@@ -137,11 +137,29 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
     const yard = await page.getByTestId("yard").boundingBox();
     const key = await control.boundingBox();
     expect(key !== null && yard !== null && key.x >= yard.x && key.x + key.width <= yard.x + yard.width + 0.5 && key.y >= yard.y && key.y + key.height <= yard.y + yard.height + 0.5).toBe(true);
+    // Inside the corner the yard keeps free for it, clear of the route's states (geometry.test.ts).
+    const corner = await control.locator("xpath=..").boundingBox();
+    expect(corner !== null && key !== null && key.x >= corner.x - 0.5 && key.x + key.width <= corner.x + corner.width + 0.5).toBe(true);
     await control.click();
-    const sheet = page.getByRole("dialog", { name: "What am I looking at?" });
+    // On a wide screen the key docks under the yard, which stays uncovered; on a phone it is a sheet.
+    const docked = size.width >= 640;
+    const sheet = docked ? page.getByRole("region", { name: "What am I looking at?" }) : page.getByRole("dialog", { name: "What am I looking at?" });
     await expect(sheet).toBeVisible();
+    if (docked) {
+      const panel = await sheet.boundingBox();
+      const canvas = await page.getByTestId("yard").getByRole("img").boundingBox();
+      expect(panel !== null && canvas !== null && panel.y >= canvas.y + canvas.height).toBe(true);
+      await expect(control).toHaveAttribute("aria-expanded", "true");
+    }
     const list = sheet.getByTestId("yard-key-list");
     for (const name of ["Station", "Car", "Buffer stop", "Points", "Weighbridge", "Alarm"]) await expect(list.getByText(name, { exact: true })).toBeVisible();
+    // Each entry the payment draws has a sample of it, cut from the yard on screen.
+    for (const e of ["station", "car", "points"]) {
+      const sample = list.getByTestId(`yard-key-sample-${e}`);
+      await sample.scrollIntoViewIfNeeded();
+      await expect(sample).toBeVisible();
+      expect(await sample.evaluate((c: HTMLCanvasElement) => c.width > 0 && c.height > 0)).toBe(true);
+    }
     await page.screenshot({ path: `${SHOTS}/yard-key-${String(size.width)}.png` });
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
@@ -162,6 +180,16 @@ test("the yard's stations and cars are reachable and selectable from the keyboar
   const psp = spots.getByRole("button", { name: /^Station psp/ });
   await expect(psp).toBeFocused();
   expect(await psp.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
+  // In the lit track's colour, not the page's focus colour, which in the light theme is near the caution amber.
+  const ring = await psp.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--yard-track-on)";
+    el.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return { got: getComputedStyle(el).outlineColor, want };
+  });
+  expect(ring.got).toBe(ring.want);
   // A car, from the keyboard, selects its send as a click does: the playhead moves to it.
   const car = spots.getByRole("button", { name: /^Car / }).first();
   // Its name says what activating it does.
@@ -293,4 +321,24 @@ test("Go to end on a run that stopped on a violation lands on its freeze-frame",
   // The violation, not the End record after it: the card is up again.
   await expect(page.getByTestId("position")).toHaveAttribute("data-seq", String(violationSeq(bug)));
   await expect(page.getByTestId("violation-card")).toBeVisible();
+});
+
+test("the light departure board tones its letter tiles toward the panel", async ({ page }) => {
+  const clean = story("clean");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`);
+  const flap = page.locator(".board-flap").first();
+  await expect(flap).toBeVisible({ timeout: 20_000 });
+  const tiles = await flap.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--yard-plate)";
+    document.body.append(probe);
+    const plate = getComputedStyle(probe).color;
+    probe.remove();
+    return { theme: document.documentElement.dataset.theme ?? "", image: getComputedStyle(el).backgroundImage, plate };
+  });
+  expect(tiles.theme).toBe("light");
+  // White tiles on the light panel were noise; they are mixed toward the panel instead.
+  expect(tiles.image).not.toContain(tiles.plate);
 });

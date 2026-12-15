@@ -78,6 +78,11 @@ export class YardStage {
     this.rebuild();
   }
 
+  /** The scene drawn now: the selected payment at the yard's width, or null without one. The key cuts its samples from it. */
+  shown(): YardScene | null {
+    return this.scene;
+  }
+
   detach(): void {
     for (const stop of this.stops) stop();
     this.stops = [];

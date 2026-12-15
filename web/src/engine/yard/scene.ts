@@ -438,7 +438,8 @@ function tagOf(st: StationAt, open: boolean): { text: string; tone: Tone } | nul
   return null;
 }
 
-function carText(c: CarItem): string {
+/** A car as the text alternative says it: what it carries, what it is, and where it is drawn. */
+export function carText(c: CarItem): string {
   const words = [c.car.label];
   if (c.car.load !== null) words.push(`carrying ${formatPaise(c.car.load)} INR`);
   if (c.car.reason !== null) words.push(`reason ${c.car.reason}`);
@@ -447,9 +448,11 @@ function carText(c: CarItem): string {
   if (c.car.duplicate) words.push("duplicate");
   if (c.car.redispatched) words.push("re-sent from the outbox after a restart");
   if (c.car.notification) words.push("unsolicited notification");
+  const waiting = c.car.reordered ? "reordered: later cars pass it" : "delayed";
   const where: Record<CarPhase, string> = {
     running: `on its way to ${nodeName(c.car.to)}`,
-    held: `held on the passing loop${c.car.reordered ? ", reordered: later cars pass it" : ""}`,
+    // Said where it is drawn: on the passing loop's own place, or on the section where the loop has no room for it.
+    held: c.onLoop ? `waiting on the passing loop, ${waiting}` : `${waiting}, on its way to ${nodeName(c.car.to)}`,
     arrived: `arrived at ${nodeName(c.car.to)}${c.car.ignored ? ", ignored" : ""}${c.car.refused ? ", refused by a tombstone" : ""}`,
     lost: "lost",
   };
@@ -467,7 +470,7 @@ export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
   none: "nothing",
   signal: "signals and the switch's route",
   ledger: "manifests and the weighbridge",
-  fence: "cars: a car is fenced off at its station",
+  fence: "cars: a car that reached its station is ignored there",
   car: "cars on the sections",
   timer: "deadline signals",
   power: "station plates: a station loses or regains power",

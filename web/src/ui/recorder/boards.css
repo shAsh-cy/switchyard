@@ -86,9 +86,15 @@
   letter-spacing: 0.08ch;
   background:
     linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--yard-panel) calc(50% - 0.5px), var(--yard-panel) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
-    repeating-linear-gradient(to right, var(--yard-plate) 0 calc(1.08ch - 1px), transparent calc(1.08ch - 1px) 1.08ch);
+    repeating-linear-gradient(to right, var(--flap-tile, var(--yard-plate)) 0 calc(1.08ch - 1px), transparent calc(1.08ch - 1px) 1.08ch);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
+}
+
+/* On the light panel white tiles stand out from it more than the dark theme's do from its own, and a column of them
+   reads as noise: they are toned halfway to the panel, as faint as the dark theme's. */
+[data-theme="light"] .board-flap {
+  --flap-tile: color-mix(in srgb, var(--yard-plate) 45%, var(--yard-panel));
 }
 
 .board-flap[data-changed="true"] {

@@ -7,8 +7,13 @@ import { formatUrlState } from "./urlState.ts";
 export interface RouteSyncOptions {
   /** The run a route that names none opens on when no run is shown yet: the first bundled story. */
   readonly fallback: ReplayRequest | null;
-  /** Whether the reader asks for reduced motion: a run then opens at its end instead of playing. */
+  /**
+   * Whether the reader asks for reduced motion: on a first visit a run then opens at its end as the checker saw it
+   * (its first violation, else its last event) instead of playing.
+   */
   readonly reduced: () => boolean;
+  /** A later visit: a run the route opens waits, paused on the first step of its story, instead of playing. */
+  readonly laterVisit?: boolean;
 }
 
 /**
@@ -58,6 +63,7 @@ export class RouteSync {
 
   private open(req: ReplayRequest | null, at: number | null, txn: bigint | null): Promise<void> {
     if (req === null) return Promise.resolve();
+    if (this.opts.laterVisit === true) return this.recorder.load(req, { at, txn, atStoryStart: true });
     const reduced = this.opts.reduced();
     return this.recorder.load(req, { at, txn, autoplay: !reduced, atEnd: reduced && at === null });
   }

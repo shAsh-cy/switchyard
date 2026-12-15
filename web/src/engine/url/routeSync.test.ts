@@ -150,6 +150,23 @@ describe("RouteSync", () => {
     expect(recorder.run).toBe(shown);
   });
 
+  it("opens a first visit's story playing, or at the violation under reduced motion, and a later visit's paused on its first step", async () => {
+    const bug = story("bug");
+    const first = setup(linkTo(bug));
+    await first.sync.start();
+    const v = first.recorder.run?.index.violations[0];
+    expect(first.recorder.cursor.get()).toMatchObject({ seq: v, frozenOn: v });
+    expect(first.recorder.frozen.get()?.seq).toBe(v);
+
+    const playing = setup(linkTo(bug));
+    await new RouteSync(playing.nav, playing.recorder, { fallback: null, reduced: () => false }).start();
+    expect(playing.recorder.cursor.get().playing).toBe(true);
+
+    const later = setup(linkTo(bug));
+    await new RouteSync(later.nav, later.recorder, { fallback: null, reduced: () => false, laterVisit: true }).start();
+    expect(later.recorder.cursor.get()).toMatchObject({ seq: later.recorder.run?.models.of(bug.focusTxn)?.steps[0], playing: false });
+  });
+
   it("opens nothing without a run named or a fallback, then the run a route names", async () => {
     const { nav, recorder } = setup({ ...defaultUrlState, view: "hunt" });
     const sync = new RouteSync(nav, recorder, { fallback: null, reduced: () => false });

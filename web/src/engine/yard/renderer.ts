@@ -1,7 +1,7 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
 import { CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
-import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, restPose, shown, type CarPose, type Ends } from "./motion.ts";
+import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, reachedBy, restPose, shown, type CarPose, type Ends } from "./motion.ts";
 import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";
 
 /** The yard's colours and face, read from the design tokens of the active theme (src/ui/yard/palette.ts). */
@@ -87,6 +87,8 @@ export class CanvasYardRenderer implements YardRenderer {
   private fixedValid = false;
   private font = "";
   private bold = "";
+  /** The switch's states on the route, in the junction's own size (JunctionGeo.fontPx). */
+  private routeBold = "";
   /** Per scene: each link's ends for a request (index 2 * link) and a reply (2 * link + 1), and each plate's index by node. */
   private ends: Ends[] = [];
   private plateOf = new Map<number, number>();
@@ -121,12 +123,15 @@ export class CanvasYardRenderer implements YardRenderer {
       { from: l.downEnd, to: l.upEnd },
     ]);
     this.plateOf = new Map((g?.plates ?? []).map((pg, i) => [pg.node, i]));
+    const face = this.palette?.font ?? "";
+    this.routeBold = `600 ${String(g?.junction.fontPx ?? FONT_PX)}px ${face}`;
   }
 
   setPalette(palette: YardPalette): void {
     this.palette = palette;
     this.font = `${String(FONT_PX)}px ${palette.font}`;
     this.bold = `600 ${String(FONT_PX)}px ${palette.font}`;
+    this.routeBold = `600 ${String(this.scene?.geometry.junction.fontPx ?? FONT_PX)}px ${palette.font}`;
     this.fixedValid = false;
   }
 
@@ -213,7 +218,7 @@ export class CanvasYardRenderer implements YardRenderer {
       } else {
         ctx.fillStyle = p.panel;
         ctx.fillRect(t.box.x, t.box.y, t.box.w, t.box.h);
-        this.lines(ctx, t.lines, t.box.x + 3, t.box.y + 1, p.muted, p.muted);
+        this.routeName(ctx, t.lines[0] ?? "", t.box, p.muted);
       }
     }
   }
@@ -304,7 +309,7 @@ export class CanvasYardRenderer implements YardRenderer {
         ctx.strokeRect(n.box.x - 1, n.box.y - 1, n.box.w + 2, n.box.h + 2);
         ctx.globalAlpha = 1;
       }
-      this.lines(ctx, n.lines, n.box.x + 3, n.box.y + 1, on ? p.text : p.muted, on ? p.text : p.muted);
+      this.routeName(ctx, n.lines[0] ?? "", n.box, on ? p.text : p.muted);
     }
   }
 
@@ -352,7 +357,7 @@ export class CanvasYardRenderer implements YardRenderer {
       this.car(ctx, p, c, pose);
     }
     if (!moving || k >= 1) return;
-    for (const c of a.cars) if (find(f, c.car.id) === null) this.car(ctx, p, c, leavePose(c, this.endsOf(c), k, pose));
+    for (const c of a.cars) if (find(f, c.car.id) === null) this.car(ctx, p, c, leavePose(c, reachedBy(c, f.seq), this.endsOf(c), k, pose));
   }
 
   private endsOf(c: CarItem): Ends {
@@ -445,6 +450,15 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.strokeRect(t.box.x + 1, t.box.y + 1, t.box.w - 2, t.box.h - 2);
     this.lines(ctx, t.lines, t.box.x + PAD, t.box.y + 4, p.danger, p.text);
     ctx.globalAlpha = 1;
+  }
+
+  /** A state's name on the switch's route, whole, in the junction's size, centred in its box's height. */
+  private routeName(ctx: CanvasRenderingContext2D, name: string, b: Box, colour: string): void {
+    ctx.textBaseline = "middle";
+    ctx.font = this.routeBold;
+    ctx.fillStyle = colour;
+    ctx.fillText(name, b.x + 3, b.y + b.h / 2);
+    ctx.textBaseline = "top";
   }
 
   /** Writes lines from (x, y): the first in `first` (bold), the rest in `rest`. */

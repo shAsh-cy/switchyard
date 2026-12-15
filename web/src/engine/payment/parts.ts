@@ -1,4 +1,5 @@
-import { CreditState, DebitState, EventKind, PSPState, SwitchState } from "../../gen/constants.ts";
+import { CreditState, DebitState, EventKind, MsgKind, PSPState, SwitchState } from "../../gen/constants.ts";
+import type { TraceDecoder } from "../trace/decoder.ts";
 import type { Aspect, PaymentPart } from "./types.ts";
 
 /**
@@ -29,6 +30,16 @@ export const EVENT_PARTS: Readonly<Record<EventKind, PaymentPart>> = {
 /** The part an event kind changes; "none" for a kind the trace format does not define. */
 export function partOf(kind: number): PaymentPart {
   return (EVENT_PARTS as Readonly<Record<number, PaymentPart | undefined>>)[kind] ?? "none";
+}
+
+/**
+ * The part event `seq` changes: its kind's, except that a stale deadline ignored (an Ignored event that carries no
+ * message) changes the deadline signals, not the cars: no car is there to be ignored.
+ */
+export function partAt(d: TraceDecoder, seq: number): PaymentPart {
+  const kind = d.kind(seq);
+  if (kind === EventKind.EvIgnored && d.msg(seq) === MsgKind.MsgNone) return "timer";
+  return partOf(kind);
 }
 
 const clear = new Set<number>([SwitchState.SwitchCompleted, PSPState.PSPCompleted, DebitState.DebitCommitted, CreditState.CreditApplied]);

@@ -9,8 +9,8 @@ import { overlaps, type Box } from "../geometry.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { NodeID } from "../../gen/constants.ts";
-import { ADVANCE_PX, LINE_PX } from "./geometry.ts";
-import { YardScene, type SceneFrame, type TextItem } from "./scene.ts";
+import { ADVANCE_PX, CAR_CLEARANCE, LINE_PX } from "./geometry.ts";
+import { YardScene, carText, type SceneFrame, type TextItem } from "./scene.ts";
 import { YARD_SIZES } from "./sizes.ts";
 
 // Every frame of every bundled story, at every yard width the recorder lays
@@ -29,9 +29,10 @@ interface Label {
   readonly box: Box;
 }
 
-/** The box a text item's lines take, from the top left of its box. */
-function inked(t: TextItem): Box {
-  return { x: t.box.x, y: t.box.y, w: Math.max(...t.lines.map((l) => l.length)) * ADVANCE_PX, h: t.lines.length * LINE_PX };
+/** The box a text item's lines take, from the top left of its box: the route's states in the junction's type. */
+function inked(t: TextItem, advance = ADVANCE_PX): Box {
+  const a = t.kind === "route" ? advance : ADVANCE_PX;
+  return { x: t.box.x, y: t.box.y, w: Math.max(...t.lines.map((l) => l.length)) * a, h: t.lines.length * LINE_PX };
 }
 
 function labels(scene: YardScene, f: SceneFrame): Label[] {
@@ -58,7 +59,7 @@ describe.each(YARD_SIZES)("the yard at $name px", (size) => {
         for (const c of all.slice(i + 1)) if (overlaps(a.box, c.box)) misses.push(`event ${f.seq}: ${a.what} overlaps ${c.what}`);
       }
       for (const t of [...scene.fixed, ...f.texts]) {
-        const ink = inked(t);
+        const ink = inked(t, g.junction.advance);
         if (ink.w > t.box.w || ink.h > t.box.h) misses.push(`event ${f.seq}: ${t.kind} ${t.lines.join(" ")} does not fit its box`);
       }
       for (const c of f.cars) if (c.lines[0] !== c.car.name) misses.push(`event ${f.seq}: a car without its name`);
@@ -85,6 +86,17 @@ describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
         // Every copy the network made says so, and a car a tombstone turned back says it was refused.
         if (c.car.duplicate && !c.lines.some((l) => l.includes("duplicate"))) misses.push(`event ${f.seq}: an unmarked duplicate ${c.car.name}`);
         if (c.refused && !c.lines.some((l) => l.includes("refused"))) misses.push(`event ${f.seq}: an unmarked refused ${c.car.name}`);
+        // The text alternative puts the car where it is drawn: on the passing loop only when it is on the loop's place.
+        const said = carText(c);
+        const section = `${m.station(from)?.name ?? ""} to ${m.station(to)?.name ?? ""}:`;
+        if (!f.description.some((l) => l.startsWith(section) && l.includes(said))) misses.push(`event ${f.seq}: ${c.car.name} is not described on its section`);
+        const onLoop = lg?.loop != null && c.box === lg.loop;
+        if (said.includes("passing loop") !== onLoop) misses.push(`event ${f.seq}: ${c.car.name} is drawn ${onLoop ? "on" : "off"} the passing loop but described ${onLoop ? "off" : "on"} it`);
+        if (c.onLoop !== onLoop) misses.push(`event ${f.seq}: ${c.car.name} marked ${c.onLoop ? "on" : "off"} the loop it is ${onLoop ? "on" : "off"}`);
+      }
+      // No two cars come close enough for a ring or an outline around one to touch the other.
+      for (const [i, a] of f.cars.entries()) {
+        for (const b of f.cars.slice(i + 1)) if (overlaps(a.box, b.box, CAR_CLEARANCE)) misses.push(`event ${f.seq}: ${a.car.name} and ${b.car.name} are closer than ${String(CAR_CLEARANCE)} px`);
       }
     }
     expect(misses.slice(0, 20)).toEqual([]);

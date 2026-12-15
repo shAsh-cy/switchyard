@@ -84,6 +84,9 @@ describe("RecorderSession's composition", () => {
     run.controller.seek(1);
     run.controller.play();
     expect(s.frozen.get()).toBeNull();
+    // Paused at any event after the violation, the verdict is up again, with its actions.
+    run.controller.seek(v + 1);
+    expect(s.frozen.get()?.seq).toBe(v);
   });
 
   it("reads an event's ledger once per payment, and again for another payment", async () => {
@@ -103,8 +106,18 @@ describe("RecorderSession's composition", () => {
     const result = { request: st, trace: await source.load(st), focusTxn: st.focusTxn };
     s.show(result, { atFirstViolation: true });
     expect(s.cursor.get().seq).toBe(run.index.violations[0]);
+    // The end of a run that broke an invariant is where the checker stopped it, so its verdict is up there.
     s.show(result, { atEnd: true });
-    expect(s.cursor.get().seq).toBe(run.decoder.length);
+    expect(s.cursor.get()).toMatchObject({ seq: run.index.violations[0], frozenOn: run.index.violations[0] });
+    expect(s.frozen.get()?.seq).toBe(run.index.violations[0]);
+    const clean = story("clean");
+    s.show({ request: clean, trace: await source.load(clean), focusTxn: clean.focusTxn }, { atEnd: true });
+    expect(s.cursor.get().seq).toBe(s.run?.decoder.length);
+    // A later visit opens paused on the first step of the story, not before it.
+    s.show(result, { atStoryStart: true });
+    expect(s.cursor.get()).toMatchObject({ seq: s.run?.models.of(st.focusTxn)?.steps[0], playing: false });
+    s.show(result, { atStoryStart: true, at: 9 });
+    expect(s.cursor.get().seq).toBe(9);
     s.show(result, { atFirstSend: MsgKind.MsgCredit });
     const shown = s.run;
     const seq = s.cursor.get().seq;
@@ -130,7 +143,7 @@ describe("RecorderSession's composition", () => {
     expect(s.cursor.get()).toMatchObject({ seq: car.end, playing: false });
     // A run without the car opens where it would have.
     s.show(result, { atDeliveryOf: { ...mark, msgId: -1n }, atEnd: true });
-    expect(s.cursor.get().seq).toBe(run.decoder.length);
+    expect(s.cursor.get().seq).toBe(v);
   });
 
   it("calls an imbalance the violation itself only where conservation (I7) caught it", () => {

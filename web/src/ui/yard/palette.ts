@@ -42,8 +42,9 @@ export function attachYardCanvas(canvas: HTMLCanvasElement, wrap: HTMLElement, t
   const measure = () => {
     target.resize(wrap.clientWidth, window.devicePixelRatio || 1);
   };
+  // Read where the canvas is, so a token the yard sets for itself (its focus colour) is the one drawn.
   const paint = () => {
-    target.setPalette(readYardPalette());
+    target.setPalette(readYardPalette(wrap));
   };
   measure();
   paint();

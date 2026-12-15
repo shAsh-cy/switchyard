@@ -33,6 +33,24 @@ function ratio(a: string, b: string): number {
   return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
 }
 
+/** A #rrggbb colour's hue in degrees and its HSL saturation, 0 to 1. */
+function hueSat(hex: string): { h: number; s: number } {
+  const [r = 0, g = 0, b = 0] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (d !== 0) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60 + 360) % 360, s };
+}
+
+const hueGap = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+/** Below this saturation a colour reads as a grey, whatever its hue. */
+const NEUTRAL_SAT = 0.2;
+const MIN_HUE_GAP = 30;
+
 const TEXT = 4.5;
 const UI = 3;
 
@@ -93,6 +111,8 @@ const PAIRS: readonly Pair[] = [
   ...each(LANES, ["yard-plate"], UI, "lane accent on a nameplate"),
   // The header, footer, and phone tab bar are the yard's panel; the current view is a plate over a lit track.
   ...each(["focus", "control-border"], YARD_SURFACES, UI, "focus ring and hovered link on the panel"),
+  // The yard's own focus and selection ring (Yard.tsx), in the lit track's colour.
+  ...each(["yard-track-on"], YARD_SURFACES, UI, "focus and selection ring on the yard"),
   { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
   { fg: "accent", bg: "yard-panel", min: UI, what: "primary button on a board" },
   ...each(YARD_ASPECTS, SURFACES, UI, "a lamp or a detection bar's edge on a card"),
@@ -152,6 +172,24 @@ describe("theme contrast (WCAG AA)", () => {
       const own = declared(theme);
       const missing = read.filter((name) => !own.has(name) && !shared.has(name));
       expect(missing, theme).toEqual([]);
+    }
+  });
+
+  it("lane accents keep clear of the signal hues, and of each other, in each theme", () => {
+    // A lane accent never reads as a status: its hue is at least 30 degrees from every signal colour's, or it is a
+    // near grey. Chromatic accents are as far from each other.
+    const signals = [...YARD_ASPECTS, "ok", "warning", "violation"];
+    for (const theme of THEMES) {
+      const t = hexTokens(theme);
+      const hsl = (name: string) => hueSat(t.get(name) ?? "#000000");
+      const chromatic = LANES.filter((l) => hsl(l).s >= NEUTRAL_SAT);
+      expect(chromatic.length, theme).toBeGreaterThanOrEqual(4);
+      for (const l of chromatic) {
+        for (const s of signals) expect(hueGap(hsl(l).h, hsl(s).h), `${theme}: --${l} against --${s}`).toBeGreaterThanOrEqual(MIN_HUE_GAP);
+      }
+      for (const [i, a] of chromatic.entries()) {
+        for (const b of chromatic.slice(i + 1)) expect(hueGap(hsl(a).h, hsl(b).h), `${theme}: --${a} against --${b}`).toBeGreaterThanOrEqual(MIN_HUE_GAP);
+      }
     }
   });
 

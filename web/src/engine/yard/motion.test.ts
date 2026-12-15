@@ -11,6 +11,7 @@ import {
   enterPose,
   leavePose,
   lockClosure,
+  reachedBy,
   movePose,
   newPose,
   restPose,
@@ -122,13 +123,13 @@ describe("car poses", () => {
 
   it("runs an arrived car into its station, turns a refused one back, and fades a lost one where it is", () => {
     const out = newPose();
-    const arrived = leavePose(item("arrived", 260, 80), ends, 1, out);
+    const arrived = leavePose(item("arrived", 260, 80), "arrived", ends, 1, out);
     expect(arrived.x + arrived.w / 2).toBe(ends.to.x);
     expect(arrived.alpha).toBe(0);
-    const refused = leavePose(item("arrived", 260, 80, { refused: true }), ends, 1, out);
+    const refused = leavePose(item("arrived", 260, 80, { refused: true }), "arrived", ends, 1, out);
     expect(refused.x).toBeLessThan(260);
     expect(refused.y).toBe(80);
-    const lost = leavePose(item("lost", 260, 80), ends, 0.5, out);
+    const lost = leavePose(item("lost", 260, 80), "lost", ends, 0.5, out);
     expect(lost.x).toBe(260);
     expect(lost.dark).toBe(1);
     expect(lost.alpha).toBeCloseTo(0.5);
@@ -136,9 +137,27 @@ describe("car poses", () => {
 
   it("turns a refused car back along a vertical section too", () => {
     const down = { from: { x: 50, y: 0 }, to: { x: 50, y: 300 } };
-    const p = leavePose(item("arrived", 0, 200, { refused: true }), down, 1, newPose());
+    const p = leavePose(item("arrived", 0, 200, { refused: true }), "arrived", down, 1, newPose());
     expect(p.y).toBeLessThan(200);
     expect(p.x).toBe(0);
+  });
+
+  it("runs a car into its station when the move skips the frame of its delivery, and darkens one lost unseen", () => {
+    // Story playback stops at story steps: a car drawn on its way may next be gone, its delivery not a step.
+    const running = item("running", 160, 80, { end: 20, lost: false });
+    expect(reachedBy(running, 19)).toBe("running");
+    expect(reachedBy(running, 20)).toBe("arrived");
+    const end = leavePose(running, reachedBy(running, 30), ends, 1, newPose());
+    expect(end.x + end.w / 2).toBe(ends.to.x);
+    expect(end.dark).toBe(0);
+    const lost = item("running", 160, 80, { end: 20, lost: true });
+    expect(reachedBy(lost, 30)).toBe("lost");
+    const gone = leavePose(lost, "lost", ends, 1, newPose());
+    expect(gone.x).toBe(160);
+    expect(gone.dark).toBe(1);
+    // A car that only leaves the picture (an alarm keeps the violation's section alone) fades where it is.
+    const kept = leavePose(running, reachedBy(running, 10), ends, 1, newPose());
+    expect(kept.x).toBe(160);
   });
 });
 

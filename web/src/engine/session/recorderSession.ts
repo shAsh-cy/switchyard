@@ -84,8 +84,10 @@ export interface ShowOptions {
   readonly autoplay?: boolean;
   /** Opens frozen on the first violation instead of at `at`. */
   readonly atFirstViolation?: boolean;
-  /** Opens on the last event. */
+  /** Opens at the end of the run as the checker saw it: its first violation, where the run stops, else its last event. */
   readonly atEnd?: boolean;
+  /** Opens on the first story step of the payment followed, unless `at` is given: a later visit opens paused there. */
+  readonly atStoryStart?: boolean;
   /** Opens on the focus payment's first send of this message kind (a story's opening step), unless `at` is given. */
   readonly atFirstSend?: number;
   /**
@@ -112,6 +114,8 @@ export const DEFAULT_ZOOM = 18;
 /** How many inspections the session keeps: the inspector's, the freeze-frame's, and a step either way. */
 const INSPECTIONS = 4;
 const NO_LANES: readonly Lane[] = [];
+/** What a run just shown compares its first frame with: nothing, so every part of that frame is new. */
+const UNSEEN: Cursor = { seq: -1, playing: false, speed: 0, selectedTxn: null, frozenOn: null };
 
 /**
  * Owns the run shown in the recorder: decoding, indexes, the playback
@@ -147,6 +151,8 @@ export class RecorderSession {
   private shown: LoadedRun | null = null;
   private inspections: Inspection[] = [];
   private inspectedTxn: bigint | null = null;
+  /** The frame the session last took in, or null for a run just shown, whose first frame is new whatever the cursor says. */
+  private seen: Cursor | null = null;
 
   constructor(engine: SimEngine, scheduler: FrameScheduler, announcer = new Store<string>("")) {
     this.engine = engine;
@@ -199,10 +205,12 @@ export class RecorderSession {
     const model = new TimelineModel(decoder);
     const models = new PaymentModels({ decoder, index, model, checkpoints });
     const mark = opts.atDeliveryOf ?? null;
-    const seq = (mark === null ? null : deliveryIn(models, mark)) ?? openingSeq(decoder, index, result.focusTxn, opts);
+    const txn = opts.txn ?? result.focusTxn;
+    const start = opts.atStoryStart === true && opts.at == null ? (models.of(txn)?.steps[0] ?? null) : null;
+    const seq = (mark === null ? null : deliveryIn(models, mark)) ?? start ?? openingSeq(decoder, index, result.focusTxn, opts);
     const controller = new TracePlaybackController(index, this.scheduler, {
       seq,
-      txn: opts.txn ?? result.focusTxn,
+      txn,
       speed: this.cursor.get().speed,
     });
     // Story playback walks the selected payment at its model's pace, and steps through it alone until all traffic is on.
@@ -229,6 +237,7 @@ export class RecorderSession {
     this.allTraffic.set(false);
     this.frozen.set(null);
     this.lanes.set(model.lanesFor(controller.frame.selectedTxn));
+    this.seen = null;
     this.unsubscribe = controller.subscribe((f) => {
       this.onFrame(f);
     });
@@ -245,7 +254,7 @@ export class RecorderSession {
   }
 
   private onFrame(f: PlaybackFrame): void {
-    const c = this.cursor.get();
+    const c = this.seen ?? UNSEEN;
     if (c.seq === f.seq && c.playing === f.playing && c.speed === f.speed && c.selectedTxn === f.selectedTxn && c.frozenOn === f.frozenOn) {
       return;
     }
@@ -257,6 +266,7 @@ export class RecorderSession {
     if (f.playing && this.chain.get()) this.chain.set(false);
     if (c.selectedTxn !== f.selectedTxn) this.placeLanes(f.selectedTxn);
     const next: Cursor = { seq: f.seq, playing: f.playing, speed: f.speed, selectedTxn: f.selectedTxn, frozenOn: f.frozenOn };
+    this.seen = next;
     this.cursor.set(next);
     if (f.playing) this.frozen.set(null);
     else if (f.frozenOn !== null && c.frozenOn !== f.frozenOn) this.freeze(f.frozenOn);
@@ -436,11 +446,11 @@ export function deliveryIn(models: PaymentModels, mark: CarMark): number | null 
   return car?.end ?? null;
 }
 
-/** Where a run opens: at the link's playhead, its first violation, its end, or its story's opening step. */
+/** Where a run opens: at the link's playhead, its first violation, its end (the first violation if any), or its story's opening step. */
 function openingSeq(d: BinaryTraceDecoder, index: TraceIndex, focusTxn: bigint | null, opts: ShowOptions): number {
   const firstViolation = index.violations[0];
   if (opts.atFirstViolation === true && firstViolation !== undefined) return firstViolation;
-  if (opts.atEnd === true) return d.length;
+  if (opts.atEnd === true) return firstViolation ?? d.length;
   if (opts.atFirstSend !== undefined && opts.at == null) {
     const kind = opts.atFirstSend;
     return (focusTxn === null ? [] : index.eventsOf(focusTxn)).find((q) => d.kind(q) === EventKind.EvSend && d.msg(q) === kind) ?? 0;

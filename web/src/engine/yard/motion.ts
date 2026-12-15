@@ -1,4 +1,5 @@
 import type { Box } from "../geometry.ts";
+import type { CarPhase } from "../payment/types.ts";
 import type { Point } from "./geometry.ts";
 import type { CarItem } from "./scene.ts";
 
@@ -128,16 +129,24 @@ export function enterPose(b: CarItem, ends: Ends, t: number, waitsForLock: boole
 }
 
 /**
- * A car gone after the event: one that arrived runs into its station; one a
- * tombstone refused is turned back from the buffer stop; one lost fades
- * where it went dark.
+ * What became of a car by event `seq`, which it is gone from: arrived or lost once its end has passed, even where the
+ * move skips the frame of its end (story playback stops only at story steps); else as it was drawn.
  */
-export function leavePose(a: CarItem, ends: Ends, t: number, out: CarPose): CarPose {
+export function reachedBy(a: CarItem, seq: number): CarPhase {
+  if (seq < a.car.end) return a.phase;
+  return a.car.lost ? "lost" : "arrived";
+}
+
+/**
+ * A car gone after the event, `reached` being what became of it (reachedBy): one that arrived runs into its station;
+ * one a tombstone refused at the buffer stop is turned back from it; one lost goes dark and fades where it is.
+ */
+export function leavePose(a: CarItem, reached: CarPhase, ends: Ends, t: number, out: CarPose): CarPose {
   const e = ease(t);
   out.w = a.box.w;
   out.h = a.box.h;
   out.alpha = 1 - e;
-  out.dark = darkOf(a);
+  out.dark = lerp(darkOf(a), reached === "lost" ? 1 : 0, e);
   const cx = a.box.x + a.box.w / 2;
   const cy = a.box.y + a.box.h / 2;
   let tx = cx;
@@ -150,7 +159,7 @@ export function leavePose(a: CarItem, ends: Ends, t: number, out: CarPose): CarP
     const back = TURN_BACK * (Math.abs(dx) >= Math.abs(dy) ? a.box.w : a.box.h);
     tx = cx + (dx / len) * back;
     ty = cy + (dy / len) * back;
-  } else if (a.phase === "arrived") {
+  } else if (reached === "arrived") {
     tx = ends.to.x;
     ty = ends.to.y;
   }
