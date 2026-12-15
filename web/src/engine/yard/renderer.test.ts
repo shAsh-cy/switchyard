@@ -530,6 +530,8 @@ describe("the yard stage", () => {
     expect(spots.map((s) => s.box)).toEqual([...scene.geometry.plates.map((p) => p.box), ...mid.cars.map((c) => c.box)]);
     expect(new Set(spots.map((s) => s.key)).size).toBe(spots.length);
     for (const s of spots) expect(s.label).toMatch(/^(Station|Car) \S/);
+    // Each name says what activating it does.
+    for (const s of spots) expect(s.label).toMatch(s.hit.kind === "car" ? /\. Selects this message and moves the playhead to its send, event \d+\.$/ : /\. Selects the station's latest event of the payment and moves the playhead to it\.$/);
     for (const s of spots) {
       focus.set(null);
       const [x, y] = [s.box.x + 1, s.box.y + 1];

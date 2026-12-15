@@ -119,6 +119,9 @@ export interface YardSpot {
   readonly hit: YardHit;
 }
 
+/** What activating a station's control does (YardStage.selectHit), said in its name. */
+const STATION_ACTION = "Selects the station's latest event of the payment and moves the playhead to it.";
+
 function inside(b: Box, x: number, y: number): boolean {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
 }
@@ -375,9 +378,13 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
   for (const pg of g.plates) {
     const s = model.station(pg.node);
     if (s === undefined) continue;
-    spots.push({ key: `station-${String(pg.node)}`, label: `Station ${s.name}${s.role === "" ? "" : `, ${s.role}`}`, box: pg.box, hit: { kind: "station", node: pg.node } });
+    const label = `Station ${s.name}${s.role === "" ? "" : `, ${s.role}`}. ${STATION_ACTION}`;
+    spots.push({ key: `station-${String(pg.node)}`, label, box: pg.box, hit: { kind: "station", node: pg.node } });
   }
-  for (const c of carItems) spots.push({ key: `car-${String(c.car.id)}`, label: `Car ${carText(c)}`, box: c.box, hit: { kind: "car", car: c.car } });
+  for (const c of carItems) {
+    const label = `Car ${carText(c)}. Selects this message and moves the playhead to its send, event ${String(c.car.send)}.`;
+    spots.push({ key: `car-${String(c.car.id)}`, label, box: c.box, hit: { kind: "car", car: c.car } });
+  }
   return {
     seq: fr.seq,
     cars: carItems,

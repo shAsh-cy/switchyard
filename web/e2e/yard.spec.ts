@@ -164,6 +164,8 @@ test("the yard's stations and cars are reachable and selectable from the keyboar
   expect(await psp.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
   // A car, from the keyboard, selects its send as a click does: the playhead moves to it.
   const car = spots.getByRole("button", { name: /^Car / }).first();
+  // Its name says what activating it does.
+  await expect(car).toHaveAccessibleName(/Selects this message and moves the playhead to its send, event \d+\.$/);
   await car.focus();
   const before = await page.getByTestId("position").getAttribute("data-seq");
   await page.keyboard.press("Enter");
