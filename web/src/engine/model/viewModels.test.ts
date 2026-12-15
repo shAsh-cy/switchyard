@@ -6,7 +6,7 @@ import { InvariantID, MsgKind, Step, SwitchState } from "../../gen/constants.ts"
 import { RateHistory } from "../session/huntSession.ts";
 import type { HuntLane } from "../sim/engine.ts";
 import { parseGoDiff, tokenizeGo } from "./goDiff.ts";
-import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
+import { Cell, finders, foundCellSeeds, huntGrid, idleLanes, laneNext, laneSeeds, seedsPerCell } from "./huntGrid.ts";
 import { describeWorkload, huntWorkload } from "./huntWorkload.ts";
 import { invariantCards } from "./invariantCards.ts";
 import { actorOf, diffFiles, equivalentAdr, equivalentText, firedCounts, formatMs, matches, mutationNotes, neverFired, reasonParts, tableInvariants, undetectedReason } from "./mutationFacets.ts";
@@ -69,6 +69,17 @@ describe("huntGrid", () => {
     expect(laneSeeds(lane(3))).toBe("1, 5, 9, ...");
     expect(laneNext(lane(3))).toBe(13n);
     expect(laneSeeds({ ...lane(3), first: null })).toBe("bundled seeds");
+  });
+
+  it("names the worker that found the reported seed and the others that hit one", () => {
+    const lanes = [lane(9), { ...lane(9), found: 30n }, { ...lane(9), found: 14n }];
+    expect(finders(lanes, 14n)).toEqual({ worker: 3, others: [{ worker: 2, seed: 30n }] });
+    expect(finders(lanes, 7n)).toEqual({ worker: null, others: [{ worker: 2, seed: 30n }, { worker: 3, seed: 14n }] });
+    expect(finders(undefined, 7n)).toEqual({ worker: null, others: [] });
+  });
+
+  it("starts worker i at seed i + 1 with a stride of the worker count", () => {
+    expect(idleLanes(3).map((l) => [l.first, l.step, l.explored])).toEqual([[1n, 3n, 0], [2n, 3n, 0], [3n, 3n, 0]]);
   });
 });
 

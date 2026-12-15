@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { finders } from "../../engine/model/huntGrid.ts";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantLabel, invariantName } from "../../engine/model/describe.ts";
@@ -308,9 +309,7 @@ function EngineNote({ state, kind, workers, bundled, profile }: { readonly state
 
 function FoundCard({ status, pending, onOpen, onStay }: { readonly status: FoundHunt; readonly pending: boolean; readonly onOpen: () => void; readonly onStay: () => void }) {
   const v = status.violation;
-  const lane = status.progress.lanes?.findIndex((l) => l.found === v.seed) ?? -1;
-  // Other workers can hit a higher violating seed before the search stops; the lowest is reported.
-  const others = (status.progress.lanes ?? []).flatMap((l, i) => (l.found === null || l.found === v.seed ? [] : [{ worker: i + 1, seed: l.found }]));
+  const { worker, others } = finders(status.progress.lanes, v.seed);
   const ref = useRef<HTMLDivElement>(null);
   // On a phone the card starts below the fold, under the explanation: bring it into view once.
   useEffect(() => {
@@ -347,7 +346,7 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Found
                   )
                 }
               />
-              {lane >= 0 && <Stat label="Found by worker" value={String(lane + 1)} />}
+              {worker !== null && <Stat label="Found by worker" value={String(worker)} />}
             </dl>
             {others.length > 0 && (
               <p className="mt-3 text-sm text-muted" data-testid="hunt-found-others">
