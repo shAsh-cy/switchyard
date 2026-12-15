@@ -23,6 +23,14 @@ const (
 	TimerPrune TimerKind = 6
 )
 
+// IsDeadline reports whether k is a deadline: the reserve, credit, or
+// client deadline. An actor observes a deadline that no longer applies as
+// an Ignored event (IgnoredTimer). It drops a retry or poll timer that no
+// longer applies without one, because those fire once per backoff interval.
+func (k TimerKind) IsDeadline() bool {
+	return k == TimerReserveDeadline || k == TimerCreditDeadline || k == TimerClientDeadline
+}
+
 // Timer identifies a pending wake-up. Timers are not cancellable: an actor
 // that receives a timer it no longer needs ignores it. Timers do not survive a
 // crash; an actor re-arms what it needs in Recover.

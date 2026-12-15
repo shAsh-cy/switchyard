@@ -192,7 +192,7 @@ func (s *Switch) Fire(tm core.Timer) error {
 			return s.move(tm.Txn, t, next)
 		}
 	}
-	if tm.Kind != core.TimerRetry {
+	if tm.Kind.IsDeadline() {
 		s.ev = core.IgnoredTimer(s.env.Node, tm)
 		s.env.Observer.Observe(&s.ev)
 	}

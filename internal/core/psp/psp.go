@@ -181,19 +181,14 @@ func (p *PSP) Fire(t core.Timer) error {
 		return p.prune()
 	}
 	r := p.byTxn[t.Txn]
-	if r == nil {
-		return nil
-	}
-	switch t.Kind {
-	case core.TimerStatusPoll:
+	switch {
+	case r != nil && t.Kind == core.TimerStatusPoll:
 		p.poll(r)
-	case core.TimerClientDeadline:
-		if r.state == core.PSPSubmitted {
-			return p.move(r, core.PSPPending)
-		}
+	case r != nil && t.Kind == core.TimerClientDeadline && r.state == core.PSPSubmitted:
+		return p.move(r, core.PSPPending)
+	case t.Kind.IsDeadline():
 		p.ev = core.IgnoredTimer(p.env.Node, t)
 		p.env.Observer.Observe(&p.ev)
-	case core.TimerNone, core.TimerRetry, core.TimerReserveDeadline, core.TimerCreditDeadline, core.TimerPrune:
 	}
 	return nil
 }

@@ -213,10 +213,15 @@ func (b *Bank) Handle(m *core.Message) error {
 }
 
 // Fire implements core.Actor. The only timer a bank arms is TimerPrune;
-// every other timer is stale.
+// every other timer is stale, and a deadline is observed as ignored
+// (core.TimerKind.IsDeadline).
 func (b *Bank) Fire(t core.Timer) error {
 	if t.Kind == core.TimerPrune {
 		return b.prune()
+	}
+	if t.Kind.IsDeadline() {
+		b.ev = core.IgnoredTimer(b.env.Node, t)
+		b.env.Observer.Observe(&b.ev)
 	}
 	return nil
 }
