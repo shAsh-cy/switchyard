@@ -175,7 +175,7 @@ function Conservation({ ledger }: { readonly ledger: Inspection }) {
         <dt className="text-muted">Trial balance, all banks (I1)</dt>
         <dd className="text-right">{formatPaise(s.trialBalance)}</dd>
       </dl>
-      <p className="mt-1 text-xs text-muted" data-testid="conservation-note">{conservationNote(s.customerDrift, s.settlementGap, c.openPayments)}</p>
+      <p className="mt-1 text-xs text-muted" data-testid="conservation-note">{conservationNote(s.customerDrift, s.settlementGap, c.openPayments, broken?.invariant ?? null)}</p>
     </>
   );
   return alarm ? (

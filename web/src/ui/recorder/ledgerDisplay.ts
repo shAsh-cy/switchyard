@@ -1,5 +1,7 @@
 import { accountBank, nodeName } from "../../engine/model/ids.ts";
 import { formatDelta } from "../../engine/model/units.ts";
+import { invariantName } from "../../engine/model/describe.ts";
+import { InvariantID } from "../../gen/constants.ts";
 import type { AccountRole } from "../../engine/payment/ledger.ts";
 import type { ConservationStatus } from "../../engine/state/ledgerView.ts";
 
@@ -81,9 +83,19 @@ export const GAP_LINE = "Payables + receivables";
 /**
  * The note under the conservation totals. It says that both lines must be
  * zero once every payment is terminal (I7), and, when every payment is
- * terminal and one is not zero, which one.
+ * terminal and one is not zero, which one. After a violation of another
+ * invariant the run has stopped there, before I7 was checked: the note
+ * states the imbalance and where the run stopped instead of what I7 asks.
  */
-export function conservationNote(drift: bigint, gap: bigint, open: number): string {
+export function conservationNote(drift: bigint, gap: bigint, open: number, stoppedAt: number | null = null): string {
+  if (stoppedAt !== null && stoppedAt !== InvariantID.InvI7) {
+    const off = [
+      drift !== 0n ? `${DRIFT_LINE} is off by ${withMinus(formatDelta(drift))}\u00a0INR` : null,
+      gap !== 0n ? `${GAP_LINE} is off by ${withMinus(formatDelta(gap))}\u00a0INR` : null,
+    ].filter((x) => x !== null);
+    const books = off.length === 0 ? "Both lines above are zero." : `${off.join("; ")}.`;
+    return `${books} The run stopped at ${invariantName(stoppedAt)}, the violated invariant, so I7 was not checked.`;
+  }
   if (open > 0) return "Both lines above must be zero once every payment is terminal (I7).";
   const off = [drift !== 0n ? DRIFT_LINE : null, gap !== 0n ? GAP_LINE : null].filter((s) => s !== null);
   if (off.length === 0) return "Every payment is terminal, and both lines above are zero (I7).";

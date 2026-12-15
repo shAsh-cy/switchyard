@@ -82,6 +82,16 @@ describe("conservationNote", () => {
     expect(conservationNote(0n, 5n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Payables + receivables is not.");
     expect(conservationNote(5n, -5n, 0)).toBe("Every payment is terminal, so both lines above must be zero (I7). Neither line is.");
   });
+
+  it("after a violation of another invariant, states the imbalance and that the run stopped before I7 was checked", () => {
+    const note = conservationNote(10_531_223n, 0n, 1, 3);
+    expect(note).toBe("Customer + holds − initial is off by +105,312.23\u00a0INR. The run stopped at I3 atomicity, the violated invariant, so I7 was not checked.");
+    expect(note).not.toMatch(/must be zero/);
+    expect(conservationNote(5n, -5n, 0, 3)).toContain("Payables + receivables is off by");
+    expect(conservationNote(0n, 0n, 0, 5)).toBe("Both lines above are zero. The run stopped at I5 stable outcomes, the violated invariant, so I7 was not checked.");
+    // I7 itself was checked: the note says what it asks.
+    expect(conservationNote(5n, 0n, 0, 7)).toContain("must be zero (I7)");
+  });
 });
 
 describe("customersFirst", () => {
