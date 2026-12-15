@@ -7,24 +7,13 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
 
-// FNV-1a 64 parameters.
-const (
-	fnvOffset uint64 = 14695981039346656037
-	fnvPrime  uint64 = 1099511628211
-)
-
 // stateHasher accumulates FNV-1a 64 without allocating.
 type stateHasher struct {
-	sum     uint64
+	sum     core.FNV1a
 	scratch [core.KeySize]byte
 }
 
-func (h *stateHasher) write(b []byte) {
-	for _, c := range b {
-		h.sum ^= uint64(c)
-		h.sum *= fnvPrime
-	}
-}
+func (h *stateHasher) write(b []byte) { h.sum.Write(b) }
 
 func (h *stateHasher) writeLen(n int) {
 	var b [4]byte
@@ -52,7 +41,7 @@ func (h *stateHasher) visitRecord(_ uint64, rec []byte) error {
 // then every key from Load in key order (9-byte key, uint32 value length,
 // value), then every journal record (uint32 length, record).
 func ComputeStateHash(stores []core.Storage) (uint64, error) {
-	h := stateHasher{sum: fnvOffset}
+	h := stateHasher{sum: core.NewFNV1a()}
 	for i, s := range stores {
 		if s == nil {
 			continue
@@ -65,7 +54,7 @@ func ComputeStateHash(stores []core.Storage) (uint64, error) {
 			return 0, fmt.Errorf("state hash: journal node %d: %w", i, err)
 		}
 	}
-	return h.sum, nil
+	return h.sum.Sum64(), nil
 }
 
 // StateHash is ComputeStateHash in the form sim.Config.StateHash expects. A

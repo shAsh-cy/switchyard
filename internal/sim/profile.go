@@ -393,25 +393,9 @@ func (p *Profile) AppendBinary(dst []byte) []byte {
 	return dst
 }
 
-// FNV-1a 64 parameters.
-const (
-	fnvOffset = 0xcbf29ce484222325
-	fnvPrime  = 0x100000001b3
-)
-
-// FNV1a64 returns the FNV-1a 64 hash of b.
-func FNV1a64(b []byte) uint64 {
-	h := uint64(fnvOffset)
-	for _, c := range b {
-		h ^= uint64(c)
-		h *= fnvPrime
-	}
-	return h
-}
-
 // Digest returns the FNV-1a 64 hash of the encoded profile, as recorded in
 // the trace header.
-func (p *Profile) Digest() uint64 { return FNV1a64(p.AppendBinary(nil)) }
+func (p *Profile) Digest() uint64 { return core.FNV1a64(p.AppendBinary(nil)) }
 
 // Summary describes p in one line, naming each fault family that is on.
 func (p *Profile) Summary() string {

@@ -201,3 +201,19 @@ func TestStatusMaps(t *testing.T) {
 		}
 	}
 }
+
+// TestFNV1a checks the published FNV-1a 64 test vectors and that writing in
+// parts hashes like writing at once.
+func TestFNV1a(t *testing.T) {
+	for in, want := range map[string]uint64{"": 0xcbf29ce484222325, "a": 0xaf63dc4c8601ec8c, "foobar": 0x85944171f73967e8} {
+		if got := core.FNV1a64([]byte(in)); got != want {
+			t.Errorf("FNV1a64(%q) = %#x, want %#x", in, got, want)
+		}
+	}
+	h := core.NewFNV1a()
+	h.Write([]byte("foo"))
+	h.Write([]byte("bar"))
+	if h.Sum64() != core.FNV1a64([]byte("foobar")) {
+		t.Fatal("incremental hash differs")
+	}
+}

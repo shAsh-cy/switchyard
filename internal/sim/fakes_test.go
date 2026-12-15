@@ -400,5 +400,5 @@ func fnvStateHash(stores []core.Storage) uint64 {
 			return nil
 		})
 	}
-	return FNV1a64(b)
+	return core.FNV1a64(b)
 }
