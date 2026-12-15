@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EventKind, MsgKind } from "../../gen/constants.ts";
+import { EventKind, FlagReordered, MsgKind } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, benchmarkTrace, m05Story, timeoutStory } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { RunTraffic } from "../payment/traffic.ts";
@@ -153,6 +153,31 @@ describe("CanvasTimelineRenderer", () => {
     r.resize(width, height, 1);
     return { r, ...f };
   };
+
+  it("calls a held message that a later one overtook reordered, and every other held one delayed", () => {
+    const base = new BinaryTraceDecoder(m05Story(m05));
+    const held = model.flightEnd[model.flightStatus.indexOf(FlightStatus.Delayed)] ?? 0;
+    // The same trace with the held message's delivery marked reordered as well.
+    const d = new Proxy(base, {
+      get(target, key) {
+        if (key === "flags") return (s: number) => (s === held ? target.flags(s) | FlagReordered : target.flags(s));
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    const tm = new TimelineModel(d);
+    const flight = tm.flightEnd.indexOf(held);
+    expect(tm.flightStatus[flight]).toBe(FlightStatus.Delayed);
+    expect(tm.isReordered(flight)).toBe(true);
+    expect(model.isReordered(flight)).toBe(false);
+    const f = fakeContext();
+    const r = new CanvasTimelineRenderer(f.ctx);
+    r.setModel(tm);
+    r.resize(WIDTH, 360, 1);
+    r.render(view({ traffic: new RunTraffic(tm, null) }));
+    expect(f.text.some((t) => t.includes("reordered"))).toBe(true);
+    expect(f.text.some((t) => t.includes("delayed"))).toBe(false);
+  });
 
   it("in focus mode draws only the selected payment's flights", () => {
     const { r } = renderer();

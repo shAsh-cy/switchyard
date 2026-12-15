@@ -9,6 +9,7 @@ export const FlightStatus = {
   Delivered: 0,
   Dropped: 1,
   Duplicate: 2,
+  /** Held on the network: delivered late (FlagDelayed), or after a message sent later on its link (FlagReordered, isReordered). */
   Delayed: 3,
   /** Sent, and the trace ended before delivery or drop. */
   Undelivered: 4,
@@ -176,6 +177,15 @@ export class TimelineModel {
       this.byTxn = new Map([...lists].map(([t, l]) => [t, Int32Array.from(l)]));
     }
     return this.byTxn.get(txn) ?? EMPTY;
+  }
+
+  /**
+   * Whether a held message (FlightStatus.Delayed) arrived after a message sent later on its link: the train graph
+   * calls it reordered, as the payment's model does (Car.reordered), and every other held message delayed.
+   */
+  isReordered(flight: number): boolean {
+    const end = this.flightEnd[flight] ?? 0;
+    return this.flightStatus[flight] === FlightStatus.Delayed && end <= this.length && (this.decoder.flags(end) & FlagReordered) !== 0;
   }
 
   get flightCount(): number {

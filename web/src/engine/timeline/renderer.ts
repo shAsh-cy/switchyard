@@ -667,6 +667,8 @@ const faultSuffix: Readonly<Record<FlightStatus, string>> = {
   [FlightStatus.Delayed]: " (delayed)",
   [FlightStatus.Undelivered]: " (not delivered)",
 };
+/** A held message that arrived after one sent later on its link: one word for it in every view, as in Car.reordered. */
+const REORDERED_SUFFIX = " (reordered)";
 
 /**
  * Canvas 2D swimlane renderer over a linear time axis. It draws only the
@@ -2832,8 +2834,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const peer = d.peer(send);
     const to = peer === NodeID.NodeClient ? " to client" : lost || span >= 2 ? ` to ${nodeName(peer)}` : "";
     const arrives = status === FlightStatus.Undelivered ? "never delivered" : formatAxisPoint(tEnd, g.runEnd);
-    const flight = crossed.length > 0 && status !== FlightStatus.Undelivered ? flightNote(status, tEnd - m.timeOf(send), g.runEnd) : null;
-    const suffix = flight === null ? faultSuffix[status] : `, ${flight}`;
+    const reordered = m.isReordered(i);
+    const fault = reordered ? REORDERED_SUFFIX : faultSuffix[status];
+    const flight = crossed.length > 0 && status !== FlightStatus.Undelivered ? flightNote(status, reordered, tEnd - m.timeOf(send), g.runEnd) : null;
+    const suffix = flight === null ? fault : `, ${flight}`;
     const la = at(nearLo);
     const lb = at(nearHi);
     return {
@@ -2853,7 +2857,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       // Shorter, the name keeps its fault ("CancelReply (delayed)") before it is
       // the name alone.
       short: `${name}${notice && outcome !== null ? ` ${outcome}` : ""}${lost ? to : ""}${suffix}${times}`,
-      faulted: `${name}${faultSuffix[status]}${times}`,
+      faulted: `${name}${fault}${times}`,
       bare: `${name}${times}`,
       color: onChain ? p.text : status === FlightStatus.Delivered ? p.text : color,
       dim: alpha < 1,
@@ -3831,10 +3835,14 @@ function shorter(a: ArrowLabel): string[] {
   return [...new Set([a.short, a.faulted, a.bare])];
 }
 
-/** How a message that crosses an axis break was in flight: "delayed 1.02 s", "lost after 0.300 s", "arrives after 0.520 s". */
-function flightNote(status: FlightStatus, ns: number, maxNs: number): string {
+/**
+ * How a message that crosses an axis break was in flight: "delayed 1.02 s", "reordered after 1.02 s", "lost after
+ * 0.300 s", "arrives after 0.520 s".
+ */
+function flightNote(status: FlightStatus, reordered: boolean, ns: number, maxNs: number): string {
   // In the ruler's unit, to three digits, so a delay reads against the times on the ruler.
   const span = formatAxisSpan(ns, maxNs);
+  if (reordered) return `reordered after ${span}`;
   if (status === FlightStatus.Delayed) return `delayed ${span}`;
   if (status === FlightStatus.Dropped) return `lost after ${span}`;
   return `arrives after ${span}`;
