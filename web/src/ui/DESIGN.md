@@ -50,14 +50,15 @@ sits (`laneColor()` in the timeline renderer):
 
 | Lane | Token | Dark | Light |
 |---|---|---|---|
-| psp | `--lane-psp` | blue | blue |
-| switch | `--lane-switch` | violet | violet |
-| bank1 | `--lane-bank1` | teal | teal |
-| bank2 | `--lane-bank2` | pink | magenta |
-| bank3 and later | `--lane-bank-extra` | sand | olive |
+| psp | `--lane-psp` | violet | violet |
+| switch | `--lane-switch` | purple | purple |
+| bank1 | `--lane-bank1` | cyan | dark cyan |
+| bank2 | `--lane-bank2` | olive | olive |
+| bank3 and later | `--lane-bank-extra` | stone | stone |
 
-Lane accents never mean status; red, amber, and green belong to the semantic
-colours. Use a lane accent for a lane's marker, its events, and anything that
+Lane accents never mean status; red, amber, green, and the reversed blue
+belong to the signal and semantic colours, and `contrast.test.ts` keeps every
+lane hue at least 30 degrees from theirs. Use a lane accent for a lane's marker, its events, and anything that
 names that node (for example a legend swatch).
 
 ## Type

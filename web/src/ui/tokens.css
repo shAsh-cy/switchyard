@@ -16,8 +16,10 @@
 
    Lanes. One accent per lane, by node: psp, switch, bank1, bank2, and one
    shared accent for any further bank. Lane accents mark lanes and their
-   events; they never carry status. Status uses the semantic colours ok,
-   warning, violation, and muted, always with a shape or a word as well.
+   events; they never carry status, so their hues keep clear of the signal
+   hues (green, amber, red, blue): violet, purple, cyan, olive, and a
+   neutral stone. Status uses the semantic colours ok, warning, violation,
+   and muted, always with a shape or a word as well.
 
    Motion rules.
    1. Durations are --dur-fast (150 ms), --dur-base (200 ms), and --dur-slow
@@ -113,11 +115,11 @@
   --muted-bg: #1c222b;
 
   /* Lanes. */
-  --lane-psp: #7aa2ff;
-  --lane-switch: #c792ea;
-  --lane-bank1: #4fd1c5;
-  --lane-bank2: #f08cc0;
-  --lane-bank-extra: #cdb77e;
+  --lane-psp: #ba97f7;
+  --lane-switch: #e28de2;
+  --lane-bank1: #64cdd8;
+  --lane-bank2: #b5c76b;
+  --lane-bank-extra: #b4ada7;
 
   /* Go syntax in the bug diffs. */
   --syn-keyword: #d19cf5;
@@ -189,11 +191,11 @@
   --muted: #4a5361;
   --muted-bg: #eceff3;
 
-  --lane-psp: #2f5bd3;
-  --lane-switch: #8a3fb8;
-  --lane-bank1: #08776b;
-  --lane-bank2: #b02d74;
-  --lane-bank-extra: #7a6420;
+  --lane-psp: #6837be;
+  --lane-switch: #913091;
+  --lane-bank1: #077f83;
+  --lane-bank2: #5e6e0c;
+  --lane-bank-extra: #746b63;
 
   --syn-keyword: #7b2fb5;
   --syn-func: #0b57c2;
