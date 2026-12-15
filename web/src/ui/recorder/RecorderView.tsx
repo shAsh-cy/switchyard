@@ -26,6 +26,7 @@ import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { TimelineView } from "../../engine/timeline/view.ts";
+import { graphLabel } from "../../engine/timeline/model.ts";
 import { Yard } from "../yard/Yard.tsx";
 
 const TABLE_ID = "event-table";
@@ -393,7 +394,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
   // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector).
   const [inspectorBelow, setInspectorBelow] = useState(false);
   const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
-  const label = `Train graph of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = graphLabel(txn, lanes, cursor.seq);
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption, and the legend's room, under it.
   const below = BELOW_TIMELINE + LEGEND_LINE;

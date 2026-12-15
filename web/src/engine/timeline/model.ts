@@ -31,6 +31,18 @@ export interface Lane {
   readonly role: string;
 }
 
+/** The client's lane, which the train graph draws above the node lanes whatever the payment. */
+export const CLIENT_LANE = { label: "client", role: "payer app" } as const;
+
+/**
+ * The train graph's accessible name: the payment it follows, every lane it draws (the client's first, then `lanes`),
+ * and the playhead's event.
+ */
+export function graphLabel(txn: bigint | null, lanes: readonly Lane[], seq: number): string {
+  const names = [CLIENT_LANE, ...lanes].map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`));
+  return `Train graph of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${names.join(", ")}. Playhead at event ${String(seq)}.`;
+}
+
 /** Flights longer than this many events are culled from a separate list. */
 const LONG_FLIGHT = 256;
 

@@ -5,7 +5,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { RunTraffic } from "../payment/traffic.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { overlaps } from "../geometry.ts";
-import { FlightStatus, TimelineModel } from "./model.ts";
+import { FlightStatus, TimelineModel, graphLabel } from "./model.ts";
 import { CanvasTimelineRenderer, plotWidthFor, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { TimelineViewport } from "./viewport.ts";
 
@@ -45,6 +45,12 @@ const m05 = SYNTHETIC_PARAMS.m05;
 
 describe("TimelineModel", () => {
   const model = new TimelineModel(new BinaryTraceDecoder(m05Story(m05)));
+
+  it("names every lane the graph draws in its accessible name, the client's first", () => {
+    const label = graphLabel(1n, model.lanesFor(1n), 12);
+    expect(label).toBe("Train graph of payment 1 over virtual time, with lanes client (payer app), psp (payer PSP), switch, bank1 (payer bank), bank2 (payee bank). Playhead at event 12.");
+    expect(graphLabel(null, model.lanesFor(null), 0)).toMatch(/^Train graph of every payment over virtual time, with lanes client \(payer app\), psp/);
+  });
 
   it("pairs every delivery and drop with its send", () => {
     const d = model.decoder;
