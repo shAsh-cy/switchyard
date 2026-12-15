@@ -3,7 +3,7 @@ import { nodeName } from "../model/ids.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
 import { aspectOf } from "../payment/parts.ts";
-import type { Aspect, Car, CarAt, CarPhase, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
+import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
 import type { Box } from "../timeline/labels.ts";
@@ -289,7 +289,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFra
     for (const da of fr.deadlines) {
       if (da.deadline.link !== lg.link) continue;
       guard = da.deadline.node === lg.down ? lg.downEnd : lg.upEnd;
-      notes.push(da.deadline.name, da.fired ? (da.deadline.stale ? "fires, stale" : "fires now") : `${formatTimeNs(remainingNs(da.deadline, fr.timeNs))} left`);
+      notes.push(da.deadline.name, deadlineNote(da, fr.timeNs));
     }
     const block = fr.blocked.find((b) => b.link === lg.link);
     if (block !== undefined) notes.push(block.oneWay ? `partition ${nodeName(block.from)}>${nodeName(block.to)}` : "partitioned");
@@ -428,12 +428,18 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
   });
   for (const da of fr.deadlines) {
     const dl = da.deadline;
-    out.push(`${dl.name} of ${name(dl.node)}: ${da.fired ? "fires now" : `${formatTimeNs(remainingNs(dl, fr.timeNs))} left`}.`);
+    out.push(`${dl.name} of ${name(dl.node)}: ${deadlineNote(da, fr.timeNs)}.`);
   }
   if (fr.ledger !== null) out.push(`Ledger: ${fr.ledger.map((r) => `${r.role} ${formatDelta(r.change)} INR`).join(", ")}.`);
   out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR.`);
   if (fr.violation !== null) out.push(`Alarm: ${fr.violation.name} broken at ${name(fr.violation.node)}; the yard is stopped.`);
   return out;
+}
+
+/** What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left. */
+function deadlineNote(da: DeadlineAt, nowNs: number): string {
+  if (!da.fired) return `${formatTimeNs(remainingNs(da.deadline, nowNs))} left`;
+  return da.deadline.stale ? "fires, stale" : "fires now";
 }
 
 function sections(l: Link): [number, number][] {

@@ -26,6 +26,13 @@ describe("the yard's elements", () => {
     for (const f of m.frames) {
       if (f.seq === 0) continue;
       expect(scene.at(f.seq).description[0]).toBe(`Event ${String(f.seq)} changes the ${YARD_ELEMENTS[f.part]}.`);
+      // A deadline's line in the text says what its note on the panel says.
+      for (const da of f.deadlines) {
+        if (!da.fired) continue;
+        const text = scene.at(f.seq).description.join(" ");
+        expect(text).toContain(`${da.deadline.name} of `);
+        expect(text).toContain(da.deadline.stale ? ": fires, stale." : ": fires now.");
+      }
     }
   });
 });
