@@ -78,7 +78,7 @@ func testUnsettledPayments(t *testing.T, r Repo) {
 	fresh, moving, settled := payment(smallTxn, tenantA), payment(bigTxn, tenantA), payment(payTxn, tenantA)
 	decided, lost := payment(earlyTxn, tenantA), payment(noTxn+1, tenantA)
 	for _, p := range []api.Payment{fresh, moving, settled, decided, lost} {
-		must(t, r.CreatePayment(ctx, p))
+		must(t, CreatePayment(ctx, r, p))
 	}
 	at := func(st core.SwitchState) runtime.Transition { return runtime.Transition{State: st, At: t0} }
 	must(t, r.Apply(ctx, []api.Change{

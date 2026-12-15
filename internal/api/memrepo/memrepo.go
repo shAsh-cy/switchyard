@@ -207,6 +207,8 @@ func (r *Repo) Apply(_ context.Context, changes []api.Change) error {
 			r.outcomes[c.Txn] = c.Status
 		case api.ChangeJournalMark:
 			r.marks[c.Bank] = c.Seq
+		case api.ChangePayment:
+			r.storePayment(*c.Payment)
 		default:
 			return fmt.Errorf("memrepo: unknown change kind %d", c.Kind)
 		}
@@ -273,17 +275,15 @@ func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]api.Unsettled,
 	return out, nil
 }
 
-// CreatePayment implements api.PaymentRepo.
-func (r *Repo) CreatePayment(_ context.Context, p api.Payment) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
+// storePayment stores p unless a payment with its ID exists. The caller
+// holds r.mu.
+func (r *Repo) storePayment(p api.Payment) {
 	if _, ok := r.payments[p.ID]; ok {
-		return nil
+		return
 	}
 	p.Status, p.Transitions = 0, nil
 	r.payments[p.ID] = p
 	r.counts[p.Sandbox]++
-	return nil
 }
 
 // Payment implements api.PaymentRepo.

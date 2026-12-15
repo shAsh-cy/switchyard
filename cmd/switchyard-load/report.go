@@ -109,11 +109,12 @@ func (r *report) writeStages(b *bytes.Buffer) {
 		"`Server-Timing` header (`SWITCHYARD_STAGE_TIMING=1`, set by `switchyard-load` only). Percentiles are " +
 		"over every completed payment of the measured runs at each concurrency. API stages, in request order: " +
 		"`auth` (API key and account checks), `cap` (payments per sandbox), `submit` (from handing ClientPay " +
-		"to the PSP until its Pay leaves), `create` (payment row, written while the payment runs), `outcome` " +
+		"to the PSP until its Pay leaves), `outcome` " +
 		"(from the end of `submit` until the switch's decided status is observed and the response is built: " +
 		"CREDIT_POSTED for a completed payment, ADR 0024), " +
-		"then, at the same time, `read-model` (waiting for the read model) and `psp-confirm` (waiting for the PSP to " +
-		"commit the terminal status, which the response waits for). Actor stages are summed over the payment's " +
+		"`read-model` (waiting for the read model's write that holds the payment row and what the response " +
+		"reports, ADR 0027), and `psp-confirm` (waiting for the PSP to commit the terminal status, which runs " +
+		"alongside `read-model` and which the response waits for). Actor stages are summed over the payment's " +
 		"steps up to the switch's deciding commit, and the PSP's after it: `<role>-queue` is the time its " +
 		"messages waited in that role's mailboxes, `<role>-commit` the time in durable commits that held one " +
 		"of its steps. The bank's debit commit and the switch's COMPLETED commit that follow the deciding " +

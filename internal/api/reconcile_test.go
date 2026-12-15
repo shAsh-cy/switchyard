@@ -165,7 +165,7 @@ func TestReconcilerRepairsUnsettledPayments(t *testing.T) {
 	repo := repairModel(t)
 	settled, moving, idle := repairTxn, strangerTxn, strangerTxn+1
 	for _, txn := range []core.TxnID{settled, moving, idle} {
-		if err := repo.CreatePayment(ctx, api.Payment{ID: txn, Sandbox: recoveryTenant, Payer: repairPayer}); err != nil {
+		if err := repotest.CreatePayment(ctx, repo, api.Payment{ID: txn, Sandbox: recoveryTenant, Payer: repairPayer}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -216,7 +216,7 @@ func TestReconcilerFailsRecoveryOnErrors(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			repo := repairModel(t)
-			if err := repo.CreatePayment(ctx, api.Payment{ID: repairTxn, Sandbox: recoveryTenant}); err != nil {
+			if err := repotest.CreatePayment(ctx, repo, api.Payment{ID: repairTxn, Sandbox: recoveryTenant}); err != nil {
 				t.Fatal(err)
 			}
 			r := newReconciler(faultyModel{Repo: repo, fail: c.fail}, syncer{err: c.sync})
@@ -266,7 +266,7 @@ func checkLostOutcomeRepaired(t *testing.T, repo repotest.Repo) {
 	failed, landed := repairTxn, strangerTxn
 	for _, txn := range []core.TxnID{failed, landed} {
 		p := api.Payment{ID: txn, Sandbox: sb.ID, Payer: repairPayer, Payee: repairPayee, Amount: 1, CreatedAt: runtimetest.Start}
-		if err := repo.CreatePayment(ctx, p); err != nil {
+		if err := repotest.CreatePayment(ctx, repo, p); err != nil {
 			t.Fatal(err)
 		}
 	}

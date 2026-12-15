@@ -54,11 +54,10 @@ type Deps struct {
 	Accounts   AccountRepo
 	Payments   PaymentRepo
 	Health     Pinger
-	// Projection, if set, is waited on before a response reports what the
-	// protocol did, because it applies observations to the read model
-	// asynchronously. Leave it nil when the read model is written
-	// synchronously.
-	Projection Projection
+	// Projection writes the read model, such as Projector: it applies
+	// observations asynchronously, so a response that reports what the
+	// protocol did waits for it first, and it stores each payment's row.
+	Projection ReadModelWriter
 	// Stages, if set, is asked for each payment's stage timings inside the
 	// actors, and POST /v1/payments answers with a Server-Timing header
 	// that breaks the request down by stage. Leave it nil in production:
@@ -79,6 +78,16 @@ type Projection interface {
 	// Sync waits until everything observed before the call is in the read
 	// model.
 	Sync(ctx context.Context) error
+}
+
+// ReadModelWriter is the asynchronous writer of the read model that the
+// API's requests use, such as Projector.
+type ReadModelWriter interface {
+	Projection
+	// Store queues the row of payment p, which ChangePayment describes, in
+	// order with the observations, and sends the result of its write on
+	// done, which has room for one value.
+	Store(p *Payment, done chan<- error)
 }
 
 // ErrDeps reports missing or invalid dependencies.
@@ -108,7 +117,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 	}
 	if deps.Protocol == nil || deps.Correlator == nil || deps.Trails == nil || deps.Scenarios == nil ||
 		deps.Sandboxes == nil || deps.Keys == nil || deps.Accounts == nil || deps.Payments == nil ||
-		deps.Health == nil || deps.Random == nil || deps.Now == nil {
+		deps.Health == nil || deps.Projection == nil || deps.Random == nil || deps.Now == nil {
 		return nil, fmt.Errorf("%w: a collaborator is missing", ErrDeps)
 	}
 	if len(deps.Pepper) < MinPepperSize {
@@ -183,9 +192,6 @@ func (s *Server) storeCtx(ctx context.Context) (context.Context, context.CancelF
 // the answer less current, so the failure is logged and the caller goes
 // on.
 func (s *Server) catchUp(ctx context.Context) {
-	if s.deps.Projection == nil {
-		return
-	}
 	ctx, cancel := s.storeCtx(ctx)
 	defer cancel()
 	if err := s.deps.Projection.Sync(ctx); err != nil {
@@ -193,25 +199,10 @@ func (s *Server) catchUp(ctx context.Context) {
 	}
 }
 
-// catchUpAsync runs catchUp on its own goroutine and sends how long it
-// took on the returned channel.
-func (s *Server) catchUpAsync(ctx context.Context) <-chan time.Duration {
-	done := make(chan time.Duration, 1)
-	go func() {
-		start := time.Now()
-		s.catchUp(ctx)
-		done <- time.Since(start)
-	}()
-	return done
-}
-
 // syncReadModel waits, at most StoreTimeout, until the read model holds
 // everything observed so far: what the protocol has told this request
 // becomes visible to the client's next read.
 func (s *Server) syncReadModel(ctx context.Context) error {
-	if s.deps.Projection == nil {
-		return nil
-	}
 	ctx, cancel := s.storeCtx(ctx)
 	defer cancel()
 	if err := s.deps.Projection.Sync(ctx); err != nil {

@@ -183,7 +183,7 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return s.respond(w, r, res, t)
+	return s.respond(w, res, t)
 }
 
 // authorize checks that both accounts belong to the caller's sandbox, with
@@ -204,15 +204,16 @@ func (s *Server) authorize(ctx context.Context, c caller, payer, payee core.Acco
 	return nil
 }
 
-// respond sends the payment's body once the read model holds everything
-// the body reports, so that a later read agrees with it, and once the
-// result's confirm, if any, has returned. The two waits overlap.
-func (s *Server) respond(w http.ResponseWriter, r *http.Request, res execResult, t *paymentTiming) error {
-	synced := s.catchUpAsync(context.WithoutCancel(r.Context()))
-	confirmed := timed(res.confirm)
-	t.add("read-model", <-synced)
-	if confirmed != nil {
-		t.add("psp-confirm", <-confirmed)
+// respond sends the payment's body. executePayment has waited until the
+// read model holds everything the body reports, so a later read agrees
+// with it; respond first runs the result's confirm, if any, on the
+// request's goroutine: it waits for a commit that has been running since
+// the body was built, so nothing would overlap it.
+func (s *Server) respond(w http.ResponseWriter, res execResult, t *paymentTiming) error {
+	if res.confirm != nil {
+		at := t.now()
+		res.confirm()
+		t.mark("psp-confirm", at)
 	}
 	if res.replayed {
 		// The payment's stages belong to the request that started it.
@@ -226,33 +227,20 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, res execResult,
 
 // execResult is what executePayment produced: the response body, whether
 // the PSP answered from a record it already held, and, if not nil,
-// confirm, which respond runs alongside its own wait and waits for before
-// the response leaves.
+// confirm, which respond waits for before the response leaves.
 type execResult struct {
 	body     []byte
 	replayed bool
 	confirm  func()
 }
 
-// timed runs f, if not nil, on its own goroutine and sends how long it took
-// on the returned channel. It returns nil if f is nil.
-func timed(f func()) <-chan time.Duration {
-	if f == nil {
-		return nil
-	}
-	done := make(chan time.Duration, 1)
-	go func() {
-		start := time.Now()
-		f()
-		done <- time.Since(start)
-	}()
-	return done
-}
-
-// executePayment submits the payment to the PSP, records it, and waits up
-// to wait for a terminal status. The payment row is written while the
-// payment runs. A repeat writes it too: the request that started the
-// payment may have ended, or its process crashed, before writing it.
+// executePayment checks the sandbox's cap, submits the payment to the PSP,
+// stores its row, and waits up to wait for a terminal status. The
+// row is queued with the Projector, so it rides the read model's write of
+// the payment's first observations, and the request waits for that write
+// once, with the read model's catch-up. A repeat stores it too: the
+// request that started the payment may have ended, or its process
+// crashed, before storing it; the first row wins.
 func (s *Server) executePayment(ctx context.Context, c caller, req paymentRequest, wait time.Duration,
 	t *paymentTiming) (execResult, error) {
 	at := t.now()
@@ -266,36 +254,44 @@ func (s *Server) executePayment(ctx context.Context, c caller, req paymentReques
 	}
 	at = t.mark("submit", at)
 	t.setTxn(txn)
-	p := Payment{ID: txn, Sandbox: c.sandbox.ID, Payer: req.payer, Payee: req.payee, Amount: req.amount,
+	p := &Payment{ID: txn, Sandbox: c.sandbox.ID, Payer: req.payer, Payee: req.payee, Amount: req.amount,
 		Scenario: req.scenario, CreatedAt: s.deps.Now()}
-	var createErr error
-	created := timed(func() {
-		sctx, cancel := s.storeCtx(ctx)
-		createErr = s.deps.Payments.CreatePayment(sctx, p)
-		cancel()
-	})
+	stored := make(chan error, 1)
+	s.deps.Projection.Store(p, stored)
 	res := execResult{replayed: !fresh}
 	if fresh {
-		res.body, res.confirm, err = s.awaitTrail(ctx, p, wait)
-	} else {
-		// The read model is read below, so the payment row must exist.
-		t.add("create", <-created)
-		created = nil
-		if createErr == nil {
-			res.body, err = s.awaitPayment(ctx, c, txn, wait)
+		if res.body, res.confirm, err = s.awaitTrail(ctx, *p, wait); err != nil {
+			return execResult{}, err
+		}
+		at = t.mark("outcome", at)
+	}
+	// The read model then holds what the body reports and the row; a
+	// repeat reads its body from the read model, which needs the row.
+	// It runs past ctx, like the waits after the execution it replaces.
+	s.catchUp(context.WithoutCancel(ctx))
+	if err := s.awaitStored(ctx, stored); err != nil {
+		return execResult{}, fmt.Errorf("api: create payment: %w", err)
+	}
+	t.mark("read-model", at)
+	if !fresh {
+		if res.body, err = s.awaitPayment(ctx, c, txn, wait); err != nil {
+			return execResult{}, err
 		}
 	}
-	if created != nil {
-		t.add("create", <-created)
-	}
-	if createErr != nil {
-		return execResult{}, fmt.Errorf("api: create payment: %w", createErr)
-	}
-	if err != nil {
-		return execResult{}, err
-	}
-	t.mark("outcome", at)
 	return res, nil
+}
+
+// awaitStored returns the result of the write of a payment row queued with
+// done, waiting at most StoreTimeout after the read model's catch-up.
+func (s *Server) awaitStored(ctx context.Context, done <-chan error) error {
+	ctx, cancel := s.storeCtx(context.WithoutCancel(ctx))
+	defer cancel()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("api: store payment: %w", ctx.Err())
+	}
 }
 
 // checkPaymentCap refuses a new payment once the sandbox holds its cap of
@@ -419,9 +415,9 @@ func (s *Server) waitContext(ctx context.Context, wait time.Duration) (context.C
 // durable (CREDIT_POSTED for a completed payment), one PSP
 // commit before the PSP holds the status. If the PSP does not hold it yet,
 // awaitTrail also returns confirm, which waits until it does or until the
-// same wait ends. The caller stores the response and updates the read
-// model while confirm runs, so those writes overlap the PSP's commit
-// instead of following it. If the PSP has not learned the status when the
+// same wait ends. The read model's write runs while the PSP commits, and
+// the caller waits for one and then the other, so the two overlap instead
+// of following each other. If the PSP has not learned the status when the
 // wait ends, which takes a lost notification and its next poll, the
 // response still reports the switch's durably decided status, the status
 // the PSP will report (ADR 0016).

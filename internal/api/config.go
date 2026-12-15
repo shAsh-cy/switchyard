@@ -174,15 +174,16 @@ func setRate(r *Rate, def Rate) {
 
 // Steps a payment request takes one after another, each with its own
 // bound. Before its execution: the API key lookup and the account check.
-// During it: the payment count, CreatePayment, the read-model sync, and the
-// payment load before and after the wait, each bounded by StoreTimeout; the
-// cap's question to the PSP and the submit, each bounded by SubmitTimeout;
-// and the wait. After it: the read-model sync.
+// During it: the payment count, and for a repeat the read-model syncs and
+// payment loads before and after the wait, each bounded by StoreTimeout;
+// the cap's question to the PSP and the submit, each bounded by
+// SubmitTimeout; and the wait. After its deadline: the read-model sync and
+// the wait for the payment row it writes.
 const (
 	storeCallsBeforeExec = 2
 	storeCallsInExec     = 5
 	submitsInExec        = 2
-	storeCallsAfterExec  = 1
+	storeCallsAfterExec  = 2
 )
 
 // execTimeout bounds a payment's execution, from the cap check until its

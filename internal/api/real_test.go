@@ -8,6 +8,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
+	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
@@ -106,7 +107,7 @@ func TestRestoreScenarios(t *testing.T) {
 	const lost, settled core.TxnID = 7, 8
 	for _, id := range []core.TxnID{lost, settled} {
 		p := api.Payment{ID: id, Sandbox: 1, Scenario: runtime.ScenarioCreditResultLost, CreatedAt: runtimetest.Start}
-		if err := repo.CreatePayment(ctx, p); err != nil {
+		if err := repotest.CreatePayment(ctx, repo, p); err != nil {
 			t.Fatal(err)
 		}
 	}

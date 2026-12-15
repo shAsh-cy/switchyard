@@ -30,6 +30,10 @@ const DefaultProjectorDelay = 100 * time.Millisecond
 // terminal status of each payment, taken from the switch's first
 // transition that decides it.
 //
+// The API also queues each payment's row with Store, so that the row
+// rides the same write as the payment's first observations instead of a
+// write of its own.
+//
 // Record only queues the observation, so a slow read-model store does not
 // stall the actors' loops. One writer goroutine, Run, collects queued
 // observations and applies them in order with one write as soon as a
@@ -57,7 +61,7 @@ type Projector struct {
 	log     *slog.Logger
 	timeout time.Duration
 	delay   time.Duration
-	queue   chan runtime.Observation
+	queue   chan entry
 	stopped chan struct{}
 	// syncing counts Sync calls waiting for the writer, and wake tells the
 	// writer that one started waiting.
@@ -73,6 +77,14 @@ type Projector struct {
 	prog     sync.Mutex
 	applied  uint64
 	progress chan struct{}
+}
+
+// entry is one queued item: an observation, or a payment row from Store
+// with the channel that receives the result of its write.
+type entry struct {
+	obs     runtime.Observation
+	payment *Payment
+	done    chan<- error
 }
 
 // ErrProjectorStopped reports that the Projector's writer has stopped.
@@ -95,7 +107,7 @@ func NewProjector(model ReadModel, log *slog.Logger, timeout time.Duration, opts
 	}
 	p := &Projector{
 		model: model, log: log, timeout: timeout, delay: DefaultProjectorDelay,
-		queue:    make(chan runtime.Observation, DefaultProjectorBacklog),
+		queue:    make(chan entry, DefaultProjectorBacklog),
 		stopped:  make(chan struct{}),
 		wake:     make(chan struct{}, 1),
 		payers:   newPayerBook(model),
@@ -113,9 +125,32 @@ func (p *Projector) Record(o *runtime.Observation) {
 	p.enq.Lock()
 	defer p.enq.Unlock()
 	select {
-	case p.queue <- *o:
+	case p.queue <- entry{obs: *o}:
 		p.queued++
 	case <-p.stopped:
+	}
+}
+
+// Store queues the row of payment pay, to be written in order with the
+// observations, unless a payment with its ID exists (ChangePayment), and
+// sends the result of that write on done, which must have room for one
+// value. A Sync that starts after Store returns waits for the write. It
+// sends ErrProjectorStopped at once if Run has returned.
+func (p *Projector) Store(pay *Payment, done chan<- error) {
+	p.enq.Lock()
+	defer p.enq.Unlock()
+	select {
+	case <-p.stopped:
+		// A full select below could still pick the queue.
+		done <- ErrProjectorStopped
+		return
+	default:
+	}
+	select {
+	case p.queue <- entry{payment: pay, done: done}:
+		p.queued++
+	case <-p.stopped:
+		done <- ErrProjectorStopped
 	}
 }
 
@@ -158,7 +193,7 @@ func (p *Projector) Sync(ctx context.Context) error {
 // rather than one per observation.
 func (p *Projector) Run(ctx context.Context) {
 	defer close(p.stopped)
-	batch := make([]runtime.Observation, 0, DefaultProjectorBatch)
+	batch := make([]entry, 0, DefaultProjectorBatch)
 	w := batchWrite{changes: make([]Change, 0, DefaultProjectorBatch), ends: make([]int, 0, DefaultProjectorBatch)}
 	timer := time.NewTimer(p.delay)
 	timer.Stop()
@@ -180,7 +215,7 @@ func (p *Projector) Run(ctx context.Context) {
 // collect adds queued observations to batch until it is full, a Sync is
 // waiting, or the delay has passed since the first one. It returns false
 // if ctx ends first.
-func (p *Projector) collect(ctx context.Context, batch []runtime.Observation, timer *time.Timer) ([]runtime.Observation, bool) {
+func (p *Projector) collect(ctx context.Context, batch []entry, timer *time.Timer) ([]entry, bool) {
 	timer.Reset(p.delay)
 	defer timer.Stop()
 	for {
@@ -202,7 +237,7 @@ func (p *Projector) collect(ctx context.Context, batch []runtime.Observation, ti
 
 // drain appends observations already queued, without waiting, until the
 // batch is full.
-func (p *Projector) drain(batch []runtime.Observation) []runtime.Observation {
+func (p *Projector) drain(batch []entry) []entry {
 	for len(batch) < DefaultProjectorBatch {
 		select {
 		case o := <-p.queue:
@@ -231,55 +266,74 @@ type batchWrite struct {
 }
 
 // applyBatch writes the changes of batch with one Apply. If that fails, it
-// applies the changes of each observation on their own, so that one bad
+// applies the changes of each entry on their own, so that one bad
 // observation costs only itself, as before batching, and the changes of
-// one observation still land together.
-func (p *Projector) applyBatch(batch []runtime.Observation, w *batchWrite) {
+// one observation still land together. Every payment row's done channel
+// receives the result of the write that held it.
+func (p *Projector) applyBatch(batch []entry, w *batchWrite) {
 	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
 	defer cancel()
 	w.changes, w.ends = w.changes[:0], w.ends[:0]
 	for i := range batch {
 		var err error
 		if w.changes, err = p.appendChanges(ctx, &batch[i], w.changes); err != nil {
-			p.logFailure(&batch[i].Event, err)
+			p.logFailure(&batch[i].obs.Event, err)
 		}
 		w.ends = append(w.ends, len(w.changes))
 	}
-	if len(w.changes) == 0 {
-		return
+	var err error
+	if len(w.changes) > 0 {
+		err = p.model.Apply(ctx, w.changes)
 	}
-	err := p.model.Apply(ctx, w.changes)
-	if err == nil {
-		return
-	}
-	if len(batch) == 1 {
-		p.log.Error("read model update failed", "txn", uint64(w.changes[0].Txn), "err", err)
+	if err == nil || len(batch) == 1 {
+		if err != nil {
+			p.log.Error("read model update failed", "txn", uint64(w.changes[0].Txn), "err", err)
+		}
+		for i := range batch {
+			batch[i].notify(err)
+		}
 		return
 	}
 	start := 0
-	for _, end := range w.ends {
+	for i, end := range w.ends {
+		var err error
 		if end > start {
-			p.applyOne(w.changes[start:end])
+			err = p.applyOne(w.changes[start:end])
 		}
+		batch[i].notify(err)
 		start = end
 	}
 }
 
-// applyOne applies the changes of one observation.
-func (p *Projector) applyOne(changes []Change) {
+// notify sends the result of the write of e's payment row, if e is one.
+func (e *entry) notify(err error) {
+	if e.done != nil {
+		e.done <- err
+		e.done = nil
+	}
+}
+
+// applyOne applies the changes of one entry.
+func (p *Projector) applyOne(changes []Change) error {
 	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
 	defer cancel()
-	if err := p.model.Apply(ctx, changes); err != nil {
+	err := p.model.Apply(ctx, changes)
+	if err != nil {
 		p.log.Error("read model update failed", "txn", uint64(changes[0].Txn), "err", err)
 	}
+	return err
 }
 
 func (p *Projector) logFailure(e *core.Event, err error) {
 	p.log.Error("read model update failed", "event", e.Kind.String(), "txn", uint64(e.Txn), "err", err)
 }
 
-// appendChanges appends the read-model changes for o to changes.
-func (p *Projector) appendChanges(ctx context.Context, o *runtime.Observation, changes []Change) ([]Change, error) {
+// appendChanges appends the read-model changes for q to changes.
+func (p *Projector) appendChanges(ctx context.Context, q *entry, changes []Change) ([]Change, error) {
+	if q.payment != nil {
+		return append(changes, PaymentChange(q.payment)), nil
+	}
+	o := &q.obs
 	e := &o.Event
 	// Only postings and switch transitions reach the read model.
 	//exhaustive:ignore

@@ -17,6 +17,7 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/pgrepo"
 	"github.com/shAsh-cy/switchyard/internal/api/pgrepo/pgrepotest"
+	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/pgstore"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
@@ -156,7 +157,7 @@ func exerciseRepo(t *testing.T, r *pgrepo.Repo) {
 		func() error { _, err := r.SandboxAccounts(ctx, sandbox); return err },
 		func() error { _, err := r.CountPayments(ctx, sandbox); return err },
 		func() error {
-			return r.CreatePayment(ctx, api.Payment{ID: 1 << 40, Sandbox: sandbox, Payer: 1, Payee: 2, Amount: 1, CreatedAt: now})
+			return repotest.CreatePayment(ctx, r, api.Payment{ID: 1 << 40, Sandbox: sandbox, Payer: 1, Payee: 2, Amount: 1, CreatedAt: now})
 		},
 		func() error { _, err := r.Payment(ctx, txn); return err },
 		func() error { _, _, err := r.Ledger(ctx, acct, 4, 20); return err },
