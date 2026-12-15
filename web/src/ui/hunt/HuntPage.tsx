@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantLabel, invariantName } from "../../engine/model/describe.ts";
-import { mutationTable } from "../../engine/model/mutationTable.ts";
+import { MEASURED_PROFILE, mutationTable } from "../../engine/model/mutationTable.ts";
 import { HANDOFF_MS, type FoundHunt, type HuntStatus } from "../../engine/session/huntSession.ts";
 import type { HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
@@ -40,7 +40,8 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   // The mutation of the bundled caught-bug story is known to be implemented.
   const caught = svc.engine.stories().find((s) => s.mutations.length > 0)?.mutations[0];
   const [mutation, setMutation] = useState<MutationName>(preset ?? caught ?? "M09");
-  const [profile, setProfile] = useState<Profile>("swarm");
+  // The profile the mutation table measured, so the card's measured figures apply to the hunt as set.
+  const [profile, setProfile] = useState<Profile>(MEASURED_PROFILE);
   // The explanations and the mutation card, folded away below 768 px.
   const [details, setDetails] = useState(false);
   const running = status.kind === "running";

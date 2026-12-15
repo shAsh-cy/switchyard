@@ -1,4 +1,12 @@
 import raw from "../../gen/mutations.json";
+import type { Profile } from "../sim/params.ts";
+
+/**
+ * The fault profile every search of the table ran with: the simulator's
+ * default, which `switchyard-sim mutation-table` uses. A row's example seed
+ * reproduces its violation with this profile.
+ */
+export const MEASURED_PROFILE: Profile = "swarm";
 
 /** One row of web/src/gen/mutations.json (written by `make mutation-table`). */
 export interface MutationRow {
