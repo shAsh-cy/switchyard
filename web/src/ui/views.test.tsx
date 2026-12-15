@@ -819,4 +819,39 @@ describe("views", () => {
     t.toggle();
     expect(seen).toEqual(["light", "dark"]);
   });
+
+  it("moves focus to the main content on every change of view, from a view, the navigation, or history", () => {
+    window.history.replaceState(null, "", "/?view=bugs");
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const svc = services();
+    const el = render(<App />, svc);
+    const main = el.querySelector<HTMLElement>("#main");
+    const other = document.createElement("button");
+    el.append(other);
+    other.focus();
+    // The same view with another route keeps focus where it is.
+    act(() => {
+      svc.nav.go({ mutations: ["M04"] });
+    });
+    expect(document.activeElement).toBe(other);
+    // A view's own link or button (nav.go).
+    act(() => {
+      svc.nav.go({ view: "how" });
+    });
+    expect(document.activeElement).toBe(main);
+    // The navigation.
+    other.focus();
+    act(() => {
+      el.querySelector<HTMLAnchorElement>("[data-testid='nav-sandbox']")?.click();
+    });
+    expect(document.activeElement).toBe(main);
+    // Back.
+    other.focus();
+    act(() => {
+      window.history.replaceState(null, "", "/?view=bugs");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(svc.nav.route.get().view).toBe("bugs");
+    expect(document.activeElement).toBe(main);
+  });
 });

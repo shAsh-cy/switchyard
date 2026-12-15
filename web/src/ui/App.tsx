@@ -79,11 +79,23 @@ export function App() {
     };
   }, [svc]);
 
+  // Every change of view moves focus to the new view's content, whoever made it: the navigation, a link or button
+  // inside a view (nav.go), or the browser's back and forward buttons. Otherwise focus stays on a control the old
+  // view took away, and a keyboard or screen reader user starts again from the top of the page.
+  useEffect(() => {
+    let view = svc.nav.route.get().view;
+    return svc.nav.route.subscribe(() => {
+      const next = svc.nav.route.get().view;
+      if (next === view) return;
+      view = next;
+      mainRef.current?.focus();
+    });
+  }, [svc.nav]);
+
   const go = (view: View) => (e: React.MouseEvent) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
     svc.nav.go({ view });
-    mainRef.current?.focus();
   };
 
   return (
