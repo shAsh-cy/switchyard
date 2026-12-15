@@ -1,22 +1,22 @@
 {
   "schema": 1,
   "measured": true,
-  "generated_at": "2026-12-05T06:10:04Z",
-  "commit": "74c48afe5b6042e5b264b02a6a0153a2fc33b4eb",
+  "generated_at": "2026-12-15T09:48:35Z",
+  "commit": "facda0febc7af7d6590ab83efc35608bb416eaf9",
   "command": "switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json",
   "build": {
     "tags": "",
-    "go": "go1.27.4 linux/amd64"
+    "go": "go1.27.5 linux/amd64"
   },
   "result": {
     "start": 100000000001,
     "profile": "swarm",
     "mutations": "",
-    "workers": 6,
+    "workers": 4,
     "seeds": 1000000,
-    "events": 29283764055,
-    "virtualTimeNs": 26737197998463321,
-    "wallTimeNs": 20297195335461,
+    "events": 28884081614,
+    "virtualTimeNs": 27547183417179907,
+    "wallTimeNs": 3732722045004,
     "violation": null
   }
 }

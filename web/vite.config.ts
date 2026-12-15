@@ -1,6 +1,6 @@
 /// <reference types="vitest/config" />
 import { readFileSync } from "node:fs";
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -34,8 +34,32 @@ function deployedHeaders(apiUrl: string | undefined): Record<string, string> {
   return headers;
 }
 
+/**
+ * Writes the trace of the first bundled story (the run the recorder opens on
+ * at "/") into index.html as a data block, in base64, which
+ * src/engine/sim/pageFixtures.ts reads. The run is then decoded before React
+ * first renders, so the page's first frame holds its yard and its steps
+ * instead of a fetch later: on a phone the first step is the largest text on
+ * the first screen, and largest contentful paint waits for it (ADR 0030). A
+ * data block is never executed, so the strict script policy does not apply.
+ * The other stories are fetched as files.
+ */
+function firstStoryInPage(): Plugin {
+  const dir = new URL("./src/fixtures/", import.meta.url);
+  return {
+    name: "switchyard-first-story",
+    transformIndexHtml() {
+      const manifest = JSON.parse(readFileSync(new URL("stories.json", dir), "utf8")) as { stories: { id: string; file: string }[] };
+      const first = manifest.stories[0];
+      if (first === undefined) throw new Error("src/fixtures/stories.json lists no story");
+      const trace = readFileSync(new URL(first.file, dir)).toString("base64");
+      return [{ tag: "script", attrs: { type: "application/octet-stream", "data-story": first.id }, children: trace, injectTo: "body" }];
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), firstStoryInPage()],
   // The simulator worker is a module worker (src/engine/wasm/browser.ts).
   worker: { format: "es" as const },
   build: {

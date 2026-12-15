@@ -103,6 +103,40 @@ test("a phone draws the compact yard with the step list directly under it", asyn
   await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
 });
 
+for (const size of [{ width: 390, height: 844 }, { width: 412, height: 823 }]) {
+  test(`at ${String(size.width)} x ${String(size.height)} the first frame holds the yard and its first steps, unshifted`, async ({ page }) => {
+    // The page carries the first story's trace, so its run is in the first frame (ADR 0030): the largest text on a
+    // phone's first screen, the first step, paints with the first contentful paint, not a fetch later, and the yard
+    // has its height in that frame, so nothing under it moves. 412 x 823 is Lighthouse's mobile screen.
+    await page.setViewportSize(size);
+    await page.addInitScript(() => {
+      const w = window as unknown as { lcp: { t: number; inSteps: boolean }[]; shift: number };
+      w.lcp = [];
+      w.shift = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as (PerformanceEntry & { element: Element | null })[]) {
+          w.lcp.push({ t: e.startTime, inSteps: e.element?.closest("[data-testid='narration']") != null });
+        }
+      }).observe({ type: "largest-contentful-paint", buffered: true });
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[]) if (!e.hadRecentInput) w.shift += e.value;
+      }).observe({ type: "layout-shift", buffered: true });
+    });
+    await page.goto("/");
+    await expect(page.getByTestId("narration-step-1")).toBeVisible({ timeout: 20_000 });
+    // Two frames more, so every paint of the first ones has been reported.
+    await page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(done); }); }));
+    const r = await page.evaluate(() => {
+      const w = window as unknown as { lcp: { t: number; inSteps: boolean }[]; shift: number };
+      return { lcp: w.lcp, shift: w.shift, fcp: performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? -1 };
+    });
+    const last = r.lcp.at(-1);
+    expect(last?.inSteps, "the largest text is a step").toBe(true);
+    expect(last?.t, "it paints in the first frame").toBe(r.fcp);
+    expect(r.shift).toBeLessThan(0.01);
+  });
+}
+
 test("a phone at the bug's alarm shows the story strip, the whole yard, and the start of the steps first", async ({ page }) => {
   const bug = story("bug");
   await page.setViewportSize({ width: 390, height: 844 });

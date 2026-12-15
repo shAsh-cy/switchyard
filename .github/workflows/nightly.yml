@@ -26,6 +26,10 @@ on:
         description: Injected bugs, for example M09 or M03,M04 (empty for none)
         type: string
         default: ""
+      count:
+        description: Run exactly this many seeds instead of a duration, with the result as JSON (empty for a duration)
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -47,6 +51,7 @@ jobs:
       SOAK_SECS: ${{ inputs.seconds || 10800 }}
       SOAK_START: ${{ inputs.start }}
       SOAK_MUTATIONS: ${{ inputs.mutations }}
+      SOAK_COUNT: ${{ inputs.count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -69,6 +74,7 @@ jobs:
           name: soak-${{ github.run_id }}
           path: |
             ${{ runner.temp }}/soak/search.log
+            ${{ runner.temp }}/soak/result.json
             ${{ runner.temp }}/soak/seed.txt
             ${{ runner.temp }}/soak/run.log
             ${{ runner.temp }}/soak/*.trace

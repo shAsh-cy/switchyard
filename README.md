@@ -19,7 +19,7 @@ exactly from its seed, and checks eleven invariants on every event.
 The same code runs in three places: the simulator, a sandbox server backed
 by PostgreSQL, and your browser, compiled to WebAssembly.
 
-![The recorder: a payment drawn as traffic on a signalling panel](docs/images/recorder-desktop.png)
+![The recorder stopped on a caught bug: the yard, the verdict, and the steps that led to it](docs/images/freeze-frame-desktop.png)
 
 The recorder draws one payment at a time as traffic on a railway
 signalling panel, the yard. Each actor is a station whose signal shows
@@ -47,11 +47,15 @@ key beside the yard explains each mark.
 3. **Bugs** lists every injected bug, which invariant catches it, and how
    quickly. **Guide** explains the protocol and every part of the yard.
 
+| The same run without the bug | On a phone |
+|---|---|
+| ![The late Credit meets a locked buffer stop and is refused](docs/images/without-bug-desktop.png) | ![The phone's yard, vertical, at the alarm](docs/images/yard-phone.png) |
+
 ## What the evidence is
 
 | Claim | Evidence | Command |
 |---|---|---|
-| Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (29.3 billion events, about 309 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
+| Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (28.9 billion events, about 319 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
 | The checkers catch realistic bugs | 18 of 19 injected bugs detected in 20 of 20 searches; the undetected one (M01) is an equivalent mutation, explained in [ADR 0017](docs/adr/0017-keep-the-bank-inbox.md) | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
 | The simulator finds real bugs | a late-write bug in the storage contract, found and fixed | [docs/FOUND_BUGS.md](docs/FOUND_BUGS.md) |
 | Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and golden hashes checked on Linux, macOS and Windows | `make determinism`, `make wasm-parity` |
@@ -131,9 +135,9 @@ Read [docs/PROTOCOL.md](docs/PROTOCOL.md) for the protocol,
 [docs/DESIGN.md](docs/DESIGN.md) for why simulation results transfer to
 production, and [docs/adr/](docs/adr/) for the decisions.
 
-| Bug gallery | Violation freeze-frame |
+| A story in the recorder | Bug gallery |
 |---|---|
-| ![Bug gallery](docs/images/bugs-desktop.png) | ![Freeze-frame](docs/images/freeze-frame-desktop.png) |
+| ![A Credit that never arrives, mid-story](docs/images/recorder-desktop.png) | ![Bug gallery](docs/images/bugs-desktop.png) |
 
 ## Repository layout
 

@@ -26,7 +26,7 @@ measured with the command that produced each one, and what it does not do.
 
 | Claim | Result | Command |
 |---|---|---|
-| 1 | 1,000,000 seeds with random fault mixes, no violation: 29,283,764,055 events, 26,737,198 virtual seconds (web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
+| 1 | 1,000,000 seeds with random fault mixes, no violation: 28,884,081,614 events, 27,547,183 virtual seconds, on a GitHub-hosted runner (4 workers, 62 minutes) at `facda0f` (web/src/gen/soak.json); a second search of 3,417,955 seeds from 20261215000000 found none either (`nightly` workflow, 3.5 hours) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
 | 1 | 60 s search on the production build finds no violation (about 12,000 seeds) | `make smoke` |
 | 2 | 18 of 19 injected bugs detected in 20 of 20 searches each; M01 in 0 of 20, an equivalent mutation ([ADR 0017](adr/0017-keep-the-bank-inbox.md)) | `make mutation-table`, [MUTATIONS.md](MUTATIONS.md) |
 | 2 | one real bug found by the simulator in the unmutated code and fixed: writes that land after recovery ([ADR 0015](adr/0015-fence-writes-across-recovery.md)) | [FOUND_BUGS.md](FOUND_BUGS.md) |
@@ -39,29 +39,36 @@ measured with the command that produced each one, and what it does not do.
 ## Measured numbers
 
 Measured on one developer machine (AMD Ryzen 7 7840HS, 6 logical CPUs
-given to WSL2, Linux 6.6, Go 1.27.4, Node 26) unless the row says
-otherwise. The machine ran unrelated jobs, so latency and Lighthouse
-figures moved between runs by more than some margins below; each source
-file records the load it was measured at.
+given to WSL2, Linux 6.6, Go 1.27.5, Node 26) unless the row says
+otherwise, between commits `0f222f7` and `8e5677e` (no simulator or
+server change between them). The machine ran unrelated jobs throughout
+(load average 7 to 17; another project's three workers held half its
+CPUs), so throughput, latency and Lighthouse figures here are lower than
+on an idle machine; each source file records its commit, and the CI table
+below has figures from dedicated runners.
 
 | What | Value | Command |
 |---|---|---|
-| Simulator, real actors, mixed faults | 220.6 seeds/s, 6.44 million events/s on 6 workers | `make bench` |
-| Simulator event loop, fake actors | 3,569,423 events/s, 0 allocations per event | `make bench` (`BenchmarkEventLoop`) |
-| API throughput, concurrency 1 / 16 / 64 | 31.9 / 279.6 / 805.3 payments/s | `make bench` |
-| API latency p50, concurrency 1 / 16 / 64 | 30.3 / 57.3 / 78.6 ms | `make bench` (median of 5 runs) |
-| API latency p99, concurrency 1 / 16 / 64 | 48.5 / 74.3 / 116.9 ms | `make bench` (median of 5 runs) |
-| Switch terminal commit to HTTP response, p50 | 4.3 ms | `make bench` |
-| Database round trips per payment | 12.2 | `make bench` (TCP proxy count) |
-| Retry storm, 400 payments | 1,680 duplicate debits with a new idempotency key per request, 0 with one key per payment | `make bench` |
-| Initial JavaScript | 152.2 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
-| WebAssembly module | 745.5 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
-| Time to first playing frame | 363 ms, median of 3 cold loads | `make e2e` (web/e2e/report.json) |
-| Browser bug hunt | 78.8 seeds/s on 4 workers (M09, calm profile) | `make e2e` |
-| Timeline frame cost, 106,459 events | 2.19 ms mean, 3.3 ms p95 | `make e2e` (`?bench=timeline`) |
-| Lighthouse, mobile profile with simulated throttling | performance 100, accessibility 100 (median of 5 runs) | `make lighthouse` (web/lighthouse/report.json) |
-| Go statement coverage of `internal/` | 92.6% (gate 80%) | `make coverage` |
-| Duplicated code | 0.61% Go, 0.37% TypeScript | `make coverage` ([QUALITY.md](QUALITY.md)) |
+| Simulator, real actors, mixed faults | 116.1 seeds/s, 3.35 million events/s on 6 workers (220.6 seeds/s on a quiet run of the previous release) | `make bench` |
+| Simulator event loop, fake actors | 3,243,492 events/s, 0 allocations per event | `make bench` (`BenchmarkEventLoop`) |
+| Actor allocations per simulated event, real actors | calm 0.0116, retention 0.2242 (0.1975 and 2.1665 before the allocation work) | `go test ./cmd/internal/world -run TestRealActorAllocationBudget -v` |
+| API throughput, concurrency 1 / 16 / 64 | 32.7 / 183.1 / 490.1 payments/s | `make bench` |
+| API latency p50, concurrency 1 / 16 / 64 | 29.9 / 86.4 / 128.5 ms | `make bench` (median of 5 runs) |
+| API latency p99, concurrency 1 / 16 / 64 | 42.6 / 133.8 / 214.7 ms | `make bench` (median of 5 runs) |
+| Switch deciding commit to HTTP response, p50 | 4.9 ms | `make bench` |
+| Database round trips per payment | 10.6; 1.0 per read of a payment, an account, or the account list | `make bench` (TCP proxy count) |
+| Retry storm, 400 payments | 1,839 duplicate debits with a new idempotency key per request, 0 with one key per payment | `make bench` |
+| Initial JavaScript | 178.1 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
+| WebAssembly module | 758.9 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
+| Time to first playing frame | 497 ms, median of 3 cold loads | `make e2e` (web/e2e/report.json) |
+| The caught bug, from one click to the alarm | 16.1 s at normal speed (budget 20 s) | `make e2e` (`yard.spec.ts`) |
+| Yard frame cost, every frame of the bug story | 0.98 ms mean, 1.8 ms p95, 60 fps | `make e2e` (`?bench=yard`) |
+| Timeline frame cost, 106,965 events | 2.12 ms mean, 3.1 ms p95 | `make e2e` (`?bench=timeline`) |
+| Browser bug hunt | 60.4 seeds/s on 4 workers (M09, calm profile) | `make e2e` |
+| Go statement coverage of `internal/` | 93.3% (gate 80%) | `make coverage` |
+| Web line coverage of `web/src/engine` | 96.9% (gate 80%) | `make coverage` |
+| Duplicated code | 0.71% Go, 0.80% TypeScript | `make coverage` ([QUALITY.md](QUALITY.md)) |
+| React hooks in the web app | 170, from 202 at the start of the yard work | `scripts/hook-count.sh` ([QUALITY.md](QUALITY.md)) |
 
 The full benchmark output, with the machine and commit, is in
 [BENCHMARKS.md](BENCHMARKS.md).
@@ -70,18 +77,21 @@ The full benchmark output, with the machine and commit, is in
 
 | Target | Limit | Measured |
 |---|---|---|
-| Switch terminal commit to response, p50, concurrency 1 | 5 ms | 4.3 ms |
-| p50 at concurrency 1 | sequential durable commits on the happy path times the median commit, plus 10 ms (38.8 ms) | 30.3 ms |
-| p99 at concurrency 16 | 100 ms | 74.3 ms |
-| Database round trips per payment | 16 | 12.2 |
+| Switch deciding commit to response, p50, concurrency 1 | 5 ms | 4.9 ms |
+| p50 at concurrency 1 | sequential durable commits on the response path times the median commit, plus 10 ms (38.3 ms) | 29.9 ms |
+| p99 at concurrency 16 | 100 ms | 133.8 ms, not met |
+| Database round trips per payment | 16 | 10.6 |
 
-All four were met in the recorded run. The same code missed two of them in
-a run a few hours earlier on the same machine (7.7 ms and 155.0 ms), when
-the median durable commit took 4.8 ms instead of 2.9 ms. The margin
-depends on how fast the disk commits, so treat the targets as met on this
-machine, not with room to spare. An earlier target of 50 ms p99 at
-concurrency 16 was retired: it was not reachable while the payment
-needed ten sequential durable commits.
+Three of four were met. The p99 at concurrency 16 was missed in this run
+and the one before it (119.4 ms), with durable commits at 3.5 ms median
+at concurrency 1 and 7.1 ms at 16, against 2.9 ms and 3.8 ms when the
+previous release met it with 74.3 ms. Run back to back on the same
+machine, the previous release's server gave 153.6 ms and this one 151.9
+ms, and a larger connection pool changed nothing beyond run-to-run
+spread: the target depends on how fast the disk commits, and on this
+shared machine today it is not met. Since earlier completion
+([ADR 0024](adr/0024-report-completion-at-credit-posted.md)) a payment's
+response waits for 7 actor commits instead of 9.
 
 ### Numbers measured in CI
 
@@ -91,14 +101,16 @@ Lighthouse jobs publish their numbers as workflow artifacts and fail only
 on a gross regression: Lighthouse performance below 80 (95 locally), or
 simulator throughput per core or the event loop's cost more than 4 times
 worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
-`181e73e`:
+`3f0d409` unless the row says otherwise:
 
 | What | Value | Where |
 |---|---|---|
-| Lighthouse, production build served locally on the runner | performance 100, accessibility 100 in each of 5 runs | `quality` workflow, `lighthouse` artifact |
+| 1,000,000-seed soak | no violation, 28,884,081,614 events, 27,547,183 virtual seconds, 62 minutes on 4 workers, at `facda0f` (same simulator) | `nightly` workflow, run 49500584223, `count` input |
+| Lighthouse, production build served locally on the runner | performance 93, 96, 98, 92, 98 (median 96), accessibility 100 in each of 5 runs, at `88b9f02` | `quality` workflow, `lighthouse` artifact |
 | Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow, `determinism` jobs |
-| Live demo, https://switchyard-2td.pages.dev | Lighthouse mobile profile: performance 100, accessibility 100, best practices 100 in each of 5 runs; headers, compressed WebAssembly, first frame and caught-bug deep link checked | `deploy-demo` workflow at `64bbdb2`, `lighthouse-live` artifact |
+| Live demo, https://switchyard-2td.pages.dev | Lighthouse mobile profile: performance 99 to 100 (median 100), accessibility 100, best practices 100 in each of 5 runs; headers, compressed WebAssembly, first frame and caught-bug deep link checked (4 of 4) | `deploy-demo` workflow, run 49517226158, `lighthouse-live` artifact |
 | Docker image with PostgreSQL | one payment per scenario reached its expected outcome; audit passed | `docker` workflow |
+| Main-branch gate | passed | `full` workflow |
 
 ## Known limitations
 
@@ -133,6 +145,16 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
   the diagram then says how many messages are hidden and the step list
   names every one. On phones the step list is the main view and the
   diagram is an overview that labels only the current step.
+- **p99 latency at concurrency 16 missed its 100 ms target** on this
+  machine (133.8 ms), following its slower durable commits on the day;
+  see Server targets.
+- **The first screen waits for the first run.** The page carries the first
+  story's trace so the yard and its steps paint in the first frame
+  (largest contentful paint 0.8 s), but the header now appears with them
+  (about 370 ms unthrottled, 100 ms later than before) and decoding the
+  run before the first render raised Lighthouse's total blocking time on
+  a hosted runner from 60 to 230 ms; two of five runs scored 92 and 93
+  against the budget of 95 (median 96).
 - **Performance figures come from one shared machine.** See the note above
   the measured numbers.
 - **History.** Three commit subjects on `main` exceed 72 characters and a

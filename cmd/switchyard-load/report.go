@@ -208,10 +208,13 @@ func (r *report) writeRoundTrips(b *bytes.Buffer) {
 		return
 	}
 	b.WriteString("Reads after the payments, one at a time over the same sandboxes, with the API's key and " +
-		"account caches warm:\n\n| Request | Requests | Failed | Round trips | Round trips per request |\n" +
-		"|---|---|---|---|---|\n")
+		"account caches warm. A read the server refuses with 429 (the sandboxes' addresses are over their request " +
+		"budget) is sent again after its Retry-After and counted as paced, not failed:\n\n" +
+		"| Request | Requests | Paced | Failed | Round trips | Round trips per request |\n" +
+		"|---|---|---|---|---|---|\n")
 	for _, r := range rt.reads {
-		fmt.Fprintf(b, "| `%s` | %d | %d | %d | %.1f |\n", r.path, r.requests, r.failed, r.roundTrips, r.perRequest())
+		fmt.Fprintf(b, "| `%s` | %d | %d | %d | %d | %.1f |\n", r.path, r.requests, r.paced, r.failed, r.roundTrips,
+			r.perRequest())
 	}
 	b.WriteString("\n")
 }

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Store } from "../../engine/session/store.ts";
 import type { YardStage } from "../../engine/yard/stage.ts";
 import { BottomSheet, Button, IconButton, TextButton } from "../components/index.ts";
@@ -69,7 +69,9 @@ export function Yard({ stage, theme }: YardProps) {
     };
   }, [docked, keyOpen]);
 
-  useEffect(() => {
+  // Sized and drawn before the browser paints: the run can be on screen in the page's first frame (main.tsx), and a
+  // yard that took its height a frame later would push the steps under it down the screen.
+  useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
     if (wrap === null || canvas === null) return;
