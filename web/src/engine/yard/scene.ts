@@ -467,7 +467,7 @@ export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
   none: "nothing",
   signal: "signals and the switch's route",
   ledger: "manifests and the weighbridge",
-  fence: "cars: a car is fenced off at its station",
+  fence: "cars: a car that reached its station is ignored there",
   car: "cars on the sections",
   timer: "deadline signals",
   power: "station plates: a station loses or regains power",

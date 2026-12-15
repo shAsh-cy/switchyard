@@ -143,7 +143,13 @@ describe.each(runs)("the payment model of $id", ({ story, src, m }) => {
         if (ca.phase === "running" || ca.phase === "held") expect(ca.car.end).toBeGreaterThan(f.seq);
         if (ca.phase === "arrived") expect(ca.car.lost).toBe(false);
         if (ca.phase === "lost") expect(ca.car.lost).toBe(true);
-        if (ca.phase === "arrived" || ca.phase === "lost") expect(ca.car.end).toBe(f.seq);
+        // A car stands at its station from its end until its receiver has ignored it, if it does.
+        if (ca.phase === "arrived" || ca.phase === "lost") expect(f.seq === ca.car.end || (ca.car.ignored && f.seq <= ca.car.until)).toBe(true);
+        if (ca.car.until !== ca.car.end) {
+          expect(ca.car.ignored).toBe(true);
+          expect(d.kind(ca.car.until)).toBe(EventKind.EvIgnored);
+          expect(d.causeSeq(ca.car.until)).toBe(ca.car.end);
+        }
       }
     }
   });

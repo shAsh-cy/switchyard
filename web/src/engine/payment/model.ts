@@ -11,7 +11,7 @@ import type { TraceDecoder } from "../trace/decoder.ts";
 import { storyCaptions, type Caption } from "./captions.ts";
 import { environmentOf, paymentFacts, paymentStations, type PaymentFacts } from "./facts.ts";
 import { paymentLedger } from "./ledger.ts";
-import { aspectOf, isTombstone, partOf } from "./parts.ts";
+import { aspectOf, isTombstone, partAt } from "./parts.ts";
 import { storyPace } from "./pace.ts";
 import { SendTrips } from "./trips.ts";
 import type { Pace } from "../playback/controller.ts";
@@ -171,11 +171,12 @@ class Builder {
     }
     flights.sort((a, b) => a - b);
     const trips = this.trips;
-    const fenced = new Set<number>();
+    /** The event that ignores each ignored delivery, by the delivery. */
+    const fenced = new Map<number, number>();
     const tombstoned = new Set<number>();
     for (const s of this.events) {
       const k = d.kind(s);
-      if (k === EventKind.EvIgnored && d.msg(s) !== MsgKind.MsgNone) fenced.add(d.causeSeq(s));
+      if (k === EventKind.EvIgnored && d.msg(s) !== MsgKind.MsgNone) fenced.set(d.causeSeq(s), s);
       if (k === EventKind.EvSend && isReply(d.msg(s)) && d.stateFrom(s) === Reason.ReasonTombstoned) tombstoned.add(d.causeSeq(s));
     }
     // A send the network copied has a flight per copy; where no delivery is flagged a duplicate, the later copies are.
@@ -228,6 +229,7 @@ class Builder {
         reordered: (flags & FlagReordered) !== 0,
         redispatched: cause(d, send, EventKind.EvRestart),
         ignored: arrived && fenced.has(end),
+        until: arrived ? Math.max(end, fenced.get(end) ?? end) : end,
         refused: arrived && tombstoned.has(end),
         notification: isNotification(d, send),
       });
@@ -290,6 +292,7 @@ class Builder {
     for (const c of this.cars) {
       seqs.add(c.send);
       if (c.end <= d.length) seqs.add(c.end);
+      if (c.until <= d.length) seqs.add(c.until);
     }
     const first = this.events[0] ?? 1;
     const last = this.events.at(-1) ?? 0;
@@ -318,7 +321,7 @@ class Builder {
     return {
       seq,
       timeNs: seq >= 1 ? d.timeNs(seq) : 0,
-      part: seq >= 1 ? partOf(d.kind(seq)) : "none",
+      part: seq >= 1 ? partAt(d, seq) : "none",
       step: upperBound(steps, seq) - 1,
       phase: state?.phase ?? 0,
       cars: this.carsAt(seq),
@@ -336,8 +339,8 @@ class Builder {
   private carsAt(seq: number): CarAt[] {
     const out: CarAt[] = [];
     for (const car of this.cars) {
-      if (car.send > seq || car.end < seq) continue;
-      if (seq === car.end) out.push({ car, phase: car.lost ? "lost" : "arrived" });
+      if (car.send > seq || car.until < seq) continue;
+      if (seq >= car.end) out.push({ car, phase: car.lost ? "lost" : "arrived" });
       else out.push({ car, phase: car.delayed || car.reordered ? "held" : "running" });
     }
     return out;

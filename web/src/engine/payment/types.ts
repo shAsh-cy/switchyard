@@ -72,6 +72,11 @@ export interface Car {
   readonly redispatched: boolean;
   /** Delivered and ignored by the receiver: fenced, or a duplicate. */
   readonly ignored: boolean;
+  /**
+   * The last event at which the car stands in the yard: its end, or, for a car its receiver ignores, the event that
+   * ignores it, so the step that says so shows the car at its station.
+   */
+  readonly until: number;
   /** Refused by a tombstone: answered with reason TOMBSTONED. */
   readonly refused: boolean;
   /** The switch's unsolicited terminal StatusReply (ADR 0016). */
