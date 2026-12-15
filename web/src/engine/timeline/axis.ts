@@ -90,15 +90,6 @@ export function formatAxisSpan(ns: number, maxNs: number): string {
   return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
 }
 
-/** Formats a length of time to about two significant digits: "2.0 s", "0.45 s", "36 ms", "4.2 ms". */
-export function formatSpan(ns: number): string {
-  const unit = unitFor(ns);
-  const v = ns / unit.ns;
-  // Hundreds of milliseconds read in seconds, as the ruler does.
-  if (unit.ns === Duration.Millisecond && v >= 100) return `${(ns / Duration.Second).toFixed(2)} s`;
-  return `${v.toFixed(v >= 10 ? 0 : 1)} ${unit.suffix}`;
-}
-
 /**
  * Formats lengths of time that are read side by side, such as the notes
  * under an axis's breaks, in one unit and with one number of decimals:
