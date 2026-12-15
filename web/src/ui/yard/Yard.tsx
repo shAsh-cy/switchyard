@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Store } from "../../engine/session/store.ts";
 import type { YardStage } from "../../engine/yard/stage.ts";
 import { BottomSheet, Button, TextButton } from "../components/index.ts";
@@ -21,6 +21,11 @@ const KEY_TITLE = "What am I looking at?";
 
 /** A control over a station or a car fills the box it is drawn in. */
 const SPOT_FILL = { display: "block", width: "100%", height: "100%" } as const;
+/**
+ * On the yard the focus ring and the selection ring are drawn in the lit track's colour, not the page's focus colour,
+ * which in the light theme is an orange next to the caution signal's amber.
+ */
+const YARD_FOCUS = { "--focus": "var(--yard-track-on)" } as CSSProperties;
 
 /**
  * The yard: the selected payment as traffic on a railway panel. The stage
@@ -63,7 +68,7 @@ export function Yard({ stage, theme }: YardProps) {
 
   const name = view.txn === null ? "No payment selected" : `Yard of payment ${view.txn.toString()}`;
   return (
-    <figure className="m-0" data-testid="yard">
+    <figure className="m-0" style={YARD_FOCUS} data-testid="yard">
       <div className="relative">
         {/* Assistive technology meets an image, described by the list under it; the canvas takes clicks only. */}
         <div ref={wrapRef} role="img" aria-label={name} aria-describedby={DESCRIPTION_ID} className="w-full overflow-hidden rounded-sm">

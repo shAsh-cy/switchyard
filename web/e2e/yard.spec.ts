@@ -162,6 +162,16 @@ test("the yard's stations and cars are reachable and selectable from the keyboar
   const psp = spots.getByRole("button", { name: /^Station psp/ });
   await expect(psp).toBeFocused();
   expect(await psp.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
+  // In the lit track's colour, not the page's focus colour, which in the light theme is near the caution amber.
+  const ring = await psp.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--yard-track-on)";
+    el.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return { got: getComputedStyle(el).outlineColor, want };
+  });
+  expect(ring.got).toBe(ring.want);
   // A car, from the keyboard, selects its send as a click does: the playhead moves to it.
   const car = spots.getByRole("button", { name: /^Car / }).first();
   // Its name says what activating it does.

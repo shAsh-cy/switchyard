@@ -111,6 +111,8 @@ const PAIRS: readonly Pair[] = [
   ...each(LANES, ["yard-plate"], UI, "lane accent on a nameplate"),
   // The header, footer, and phone tab bar are the yard's panel; the current view is a plate over a lit track.
   ...each(["focus", "control-border"], YARD_SURFACES, UI, "focus ring and hovered link on the panel"),
+  // The yard's own focus and selection ring (Yard.tsx), in the lit track's colour.
+  ...each(["yard-track-on"], YARD_SURFACES, UI, "focus and selection ring on the yard"),
   { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
   { fg: "accent", bg: "yard-panel", min: UI, what: "primary button on a board" },
   ...each(YARD_ASPECTS, SURFACES, UI, "a lamp or a detection bar's edge on a card"),
