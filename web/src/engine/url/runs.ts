@@ -1,3 +1,4 @@
+import { workloadRoute } from "../model/workloadRoute.ts";
 import type { ReplayRequest } from "../sim/engine.ts";
 import type { UrlState } from "./urlState.ts";
 
@@ -13,6 +14,19 @@ export function requestOf(route: UrlState): ReplayRequest | null {
   const base = { seed: route.seed, profile: route.profile, mutations: route.mutations };
   if (payments === null || accounts === null || banks === null || faultPhaseMs === null) return base;
   return { ...base, workload: { payments, accounts, banks, faultPhaseMs } };
+}
+
+/** What a route needs to name a run, workload included, so requestOf reads the same run back. */
+export type RunRoute = Pick<UrlState, "seed" | "profile" | "mutations" | "payments" | "accounts" | "banks" | "faultPhaseMs">;
+
+/** The route of a run: the inverse of requestOf. */
+export function routeOf(req: ReplayRequest): RunRoute {
+  return { seed: req.seed, profile: req.profile, mutations: req.mutations, ...workloadRoute(req.workload) };
+}
+
+/** The recorder's route of a run at a playhead and payment: what a reload, a shared link, or a history entry opens. */
+export function recorderRoute(req: ReplayRequest, at: number | null, txn: bigint | null): Partial<UrlState> {
+  return { ...routeOf(req), view: "recorder", at, txn };
 }
 
 /**

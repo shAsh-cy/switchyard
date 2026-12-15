@@ -54,7 +54,7 @@ afterEach(() => {
 describe("the weighbridge", () => {
   it("stays level when every payment of a clean run is done", async () => {
     const { story, session, run } = await loaded("clean");
-    const el = render(<ConservationMeter state={session.stateAt(run.decoder.length)} selectedTxn={story.focusTxn} />);
+    const el = render(<ConservationMeter ledger={session.inspection(run.decoder.length, story.focusTxn)} />);
     const meter = el.querySelector("[data-testid='conservation-meter']");
     expect(meter?.getAttribute("role")).toBe("meter");
     expect(meter?.getAttribute("data-fill")).toBe("none");
@@ -64,8 +64,7 @@ describe("the weighbridge", () => {
 
   it("tips by the amount created or destroyed when the caught bug breaks conservation, in the card's small form too", async () => {
     const { story, session, run } = await loaded("bug");
-    const state = session.stateAt(run.decoder.length);
-    const el = render(<ConservationMeter state={state} selectedTxn={story.focusTxn} compact />);
+    const el = render(<ConservationMeter ledger={session.inspection(run.decoder.length, story.focusTxn)} compact />);
     const meter = el.querySelector("[data-testid='card-meter']");
     expect(meter?.getAttribute("data-fill")).toBe("imbalance");
     expect(Math.abs(Number(meter?.getAttribute("data-tilt")))).toBeGreaterThan(0);

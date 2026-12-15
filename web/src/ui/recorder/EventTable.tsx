@@ -1,6 +1,4 @@
-import { useState } from "react";
-import { DepartureBoards, type BoardStatus, type DepartureBoard } from "../../engine/payment/board.ts";
-import type { PaymentModels } from "../../engine/payment/models.ts";
+import type { BoardStatus, DepartureBoard, DepartureBoards } from "../../engine/payment/board.ts";
 import { ASPECT_TEXT } from "./signals.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
@@ -15,16 +13,16 @@ export interface EventTableProps {
   readonly run: LoadedRun;
   readonly seq: number;
   readonly selectedTxn: bigint | null;
-  /** The run's payment models: the board lists the selected payment's cars from its shared model. */
-  readonly payments: PaymentModels;
+  /** The run's departure boards (LoadedRun.boards): the board lists the selected payment's cars from its shared model. */
+  readonly boards: DepartureBoards;
   /** Height of the scrolling region in CSS pixels. */
   readonly height?: number;
   /** For narrow screens: the stations go under the message, so a row needs three columns, not five. */
   readonly stacked?: boolean;
 }
 
-/** Words on the board: monospace tiles, flapping once when their row changes at the playhead's event. */
-function Flap({ text, changed, color }: { readonly text: string; readonly changed: boolean; readonly color?: string }) {
+/** A word on the board in monospace tiles, flapping once when its row changes at the playhead's event. */
+function BoardWord({ text, changed, color }: { readonly text: string; readonly changed: boolean; readonly color?: string }) {
   // Keyed by its text, a word that changes is a new element, so its flap runs once, from CSS, and never again.
   return (
     <span key={text} className="board-flap" data-changed={changed ? "true" : undefined} style={{ color }}>
@@ -34,7 +32,7 @@ function Flap({ text, changed, color }: { readonly text: string; readonly change
 }
 
 function Status({ status, changed }: { readonly status: BoardStatus; readonly changed: boolean }) {
-  return <Flap text={status.text} changed={changed} color={ASPECT_TEXT[status.aspect]} />;
+  return <BoardWord text={status.text} changed={changed} color={ASPECT_TEXT[status.aspect]} />;
 }
 
 /**
@@ -45,8 +43,7 @@ function Status({ status, changed }: { readonly status: BoardStatus; readonly ch
  * each row's time and outcome move the playhead to the event that sent or
  * ended the message.
  */
-export function EventTable({ id, session, run, seq, selectedTxn, payments, height = DEFAULT_HEIGHT, stacked = false }: EventTableProps) {
-  const [boards] = useState(() => new DepartureBoards(payments));
+export function EventTable({ id, session, run, seq, selectedTxn, boards, height = DEFAULT_HEIGHT, stacked = false }: EventTableProps) {
   const board = boards.of(selectedTxn);
   if (board === null) {
     return (
@@ -113,10 +110,10 @@ function Rows({ board, session, endNs, last, seq, stacked }: RowsProps) {
                   {formatAxisPoint(r.car.sendNs, endNs)}
                 </TextButton>
               </td>
-              {!stacked && <td><Flap text={r.from} changed={false} /></td>}
-              {!stacked && <td><Flap text={r.to} changed={false} /></td>}
+              {!stacked && <td><BoardWord text={r.from} changed={false} /></td>}
+              {!stacked && <td><BoardWord text={r.to} changed={false} /></td>}
               <td>
-                <Flap text={r.message} changed={changed && r.car.send === seq} />
+                <BoardWord text={r.message} changed={changed && r.car.send === seq} />
                 {stacked && <span className="block text-muted">{r.from} to {r.to}</span>}
               </td>
               <td>

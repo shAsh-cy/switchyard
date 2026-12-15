@@ -68,7 +68,7 @@ func (s *FakeSwitch) move(t *swTxn, next core.SwitchState, kind core.MsgKind, st
 		return err
 	}
 	transition(&s.env, t.pay.Txn, t.state.Code(), next.Code())
-	decided := next.Status().Terminal() && !t.state.Status().Terminal()
+	decided := next.Decided() && !t.state.Decided()
 	t.state = next
 	if kind != core.MsgNone {
 		req := t.pay

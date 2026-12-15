@@ -54,10 +54,6 @@ export function msgStep(id: bigint): number {
   return Number(id & STEP_MASK);
 }
 
-export function isBank(node: number): boolean {
-  return node >= NodeID.FirstBank;
-}
-
 export function nodeName(node: number): string {
   return nodeNames[node] ?? `bank${node - NodeID.FirstBank + 1}`;
 }

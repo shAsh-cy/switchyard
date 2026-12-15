@@ -1,4 +1,7 @@
-import { benchmarkTrace } from "../engine/fixtures/stories.ts";
+import { STORIES } from "../fixtures/catalog.ts";
+import type { ReplayRequest } from "../engine/sim/engine.ts";
+import { createWorkerPort, simWasmUrl } from "../engine/wasm/browser.ts";
+import { startWasmEngine } from "../engine/wasm/wasmEngine.ts";
 import { TimelineModel } from "../engine/timeline/model.ts";
 import { CanvasTimelineRenderer, plotWidthFor } from "../engine/timeline/renderer.ts";
 import { CheckpointIndex } from "../engine/state/checkpoints.ts";
@@ -19,13 +22,36 @@ export interface BenchResult {
 }
 
 /**
- * Renders a synthetic 100,000-event trace while moving the playhead across
- * it, and reports per-frame cost. Opened with ?bench=timeline.
+ * The run the benchmark draws: seed 1 of the calm profile with a fault phase
+ * long enough for about 107,000 events and 3,100 payments, recorded by the
+ * simulator itself (sim.wasm), so the trace is the protocol's.
  */
-export async function runTimelineBench(canvas: HTMLCanvasElement, payments = 2800): Promise<BenchResult> {
+export const BENCH_RUN: ReplayRequest = {
+  seed: 1n,
+  profile: "calm",
+  mutations: [],
+  workload: { payments: 0, accounts: 0, banks: 0, faultPhaseMs: 140_000 },
+};
+
+/** Records BENCH_RUN with the simulator in a worker. */
+async function benchTrace(): Promise<ArrayBuffer> {
+  if (simWasmUrl === undefined) throw new Error("sim.wasm is not part of this build (run make wasm before building)");
+  const engine = await startWasmEngine({ wasmUrl: simWasmUrl, workers: 1, createPort: createWorkerPort, stories: STORIES });
+  try {
+    return (await engine.replay(BENCH_RUN)).trace;
+  } finally {
+    engine.dispose();
+  }
+}
+
+/**
+ * Renders a 100,000-event trace recorded by the simulator while moving the
+ * playhead across it, and reports per-frame cost. Opened with ?bench=timeline.
+ */
+export async function runTimelineBench(canvas: HTMLCanvasElement): Promise<BenchResult> {
   const ctx = canvas.getContext("2d");
   if (ctx === null) throw new Error("no 2d context");
-  const model = new TimelineModel(new BinaryTraceDecoder(benchmarkTrace(payments)));
+  const model = new TimelineModel(new BinaryTraceDecoder(await benchTrace()));
   const r = new CanvasTimelineRenderer(ctx);
   r.setModel(model);
   r.resize(1440, 420, window.devicePixelRatio || 1);

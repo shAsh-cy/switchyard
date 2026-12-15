@@ -7,22 +7,23 @@ import { EventKind, MsgKind } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story, timeoutStory } from "../fixtures/stories.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
+import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { explainViolation } from "../model/explain.ts";
-import { captionIndexAt, narrate, ordinal } from "./narrate.ts";
-import { freezeSteps } from "./steps.ts";
+import { freezeSteps } from "../narration/steps.ts";
+import { ordinal, type Caption } from "./captions.ts";
+import { PaymentModels } from "./models.ts";
 
 function load(buf: ArrayBuffer) {
   const d = new BinaryTraceDecoder(buf);
-  return { d, index: new TraceIndex(d) };
+  const index = new TraceIndex(d);
+  const models = new PaymentModels({ decoder: d, index, model: new TimelineModel(d), checkpoints: new CheckpointIndex(d) });
+  return { d, index, models, captions: (txn: bigint): readonly Caption[] => models.of(txn)?.captions ?? [] };
 }
 
-const texts = (buf: ArrayBuffer, txn = 1n) => {
-  const { d, index } = load(buf);
-  return narrate(d, index, txn).map((c) => c.text);
-};
+const texts = (buf: ArrayBuffer, txn = 1n) => load(buf).captions(txn).map((c) => c.text);
 
-describe("narrate", () => {
+describe("story captions", () => {
   it("tells a clean payment in event order, from Pay to COMPLETED", () => {
     const t = texts(cleanStory(SYNTHETIC_PARAMS.clean));
     expect(t[0]).toBe("The PSP records the payment as PSP_SUBMITTED.");
@@ -39,8 +40,8 @@ describe("narrate", () => {
   });
 
   it("orders captions by seq and anchors each to an event of the payment or its nodes", () => {
-    const { d, index } = load(timeoutStory(SYNTHETIC_PARAMS.timeout));
-    const captions = narrate(d, index, 1n);
+    const { d, captions: of } = load(timeoutStory(SYNTHETIC_PARAMS.timeout));
+    const captions = of(1n);
     const seqs = captions.map((c) => c.seq);
     expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
     for (const c of captions) {
@@ -61,8 +62,7 @@ describe("narrate", () => {
   });
 
   it("says the deadline fired before a late message arrived, and ends on the violation", () => {
-    const { d, index } = load(m05Story(SYNTHETIC_PARAMS.m05));
-    const captions = narrate(d, index, 1n);
+    const captions = load(m05Story(SYNTHETIC_PARAMS.m05)).captions(1n);
     const t = captions.map((c) => c.text);
     expect(t).toContain("The switch's credit deadline fires before the Credit arrives.");
     expect(t).toContain("The Credit from the switch reaches bank2 late.");
@@ -71,26 +71,14 @@ describe("narrate", () => {
     expect(captions.at(-1)?.tone).toBe("violation");
   });
 
-  it("finds the caption in effect at any seq", () => {
-    const { d, index } = load(cleanStory(SYNTHETIC_PARAMS.clean));
-    const captions = narrate(d, index, 1n);
-    const first = captions[0]?.seq ?? 0;
-    expect(captionIndexAt(captions, 0)).toBe(-1);
-    expect(captionIndexAt(captions, first)).toBe(0);
-    expect(captionIndexAt(captions, d.length)).toBe(captions.length - 1);
-    const second = captions[1]?.seq ?? 0;
-    expect(captionIndexAt(captions, second - 1)).toBe(second - 1 >= first ? 0 : -1);
-  });
-
   it("returns nothing for a payment the trace never mentions", () => {
-    const { d, index } = load(cleanStory(SYNTHETIC_PARAMS.clean));
-    expect(narrate(d, index, 999n)).toEqual([]);
+    expect(load(cleanStory(SYNTHETIC_PARAMS.clean)).captions(999n)).toEqual([]);
   });
 
   it("describes every payment of a long trace without throwing", () => {
-    const { d, index } = load(timeoutStory(SYNTHETIC_PARAMS.timeout));
+    const { index, captions } = load(timeoutStory(SYNTHETIC_PARAMS.timeout));
     for (const p of index.payments()) {
-      for (const c of narrate(d, index, p.txn)) {
+      for (const c of captions(p.txn)) {
         expect(c.text).toMatch(/^[A-Za-z].*\.$/);
         expect(c.text).not.toMatch(/undefined|NaN|—/);
       }
@@ -100,13 +88,13 @@ describe("narrate", () => {
 
 describe("freezeSteps", () => {
   it("numbers the cited events and the newest chain events in event order", () => {
-    const { d, index } = load(m05Story(SYNTHETIC_PARAMS.m05));
+    const { d, index, captions } = load(m05Story(SYNTHETIC_PARAMS.m05));
     const seq = index.violations[0] ?? 0;
     const state = new CheckpointIndex(d, 32).stateAt(seq);
     const v = state.violations[0];
     if (v === undefined) throw new Error("no violation");
     const e = explainViolation(v, state, index);
-    const steps = freezeSteps(d, narrate(d, index, 1n), index.causalChain(seq), e.cites);
+    const steps = freezeSteps(d, captions(1n), index.causalChain(seq), e.cites);
     expect(steps.map((s) => s.n)).toEqual(steps.map((_, i) => i + 1));
     expect(steps.map((s) => s.seq)).toEqual([...steps.map((s) => s.seq)].sort((a, b) => a - b));
     for (const c of e.cites) expect(steps.some((s) => s.seq === c)).toBe(true);
@@ -117,9 +105,9 @@ describe("freezeSteps", () => {
   });
 
   it("caps the steps and keeps the cited ones", () => {
-    const { d, index } = load(m05Story(SYNTHETIC_PARAMS.m05));
+    const { d, index, captions } = load(m05Story(SYNTHETIC_PARAMS.m05));
     const seq = index.violations[0] ?? 0;
-    const steps = freezeSteps(d, narrate(d, index, 1n), index.causalChain(seq), [seq], 3);
+    const steps = freezeSteps(d, captions(1n), index.causalChain(seq), [seq], 3);
     expect(steps).toHaveLength(3);
     expect(steps.at(-1)?.seq).toBe(seq);
   });
@@ -127,11 +115,14 @@ describe("freezeSteps", () => {
 
 const bundled = (story: StoryInfo) => load(new Uint8Array(readFileSync(fileURLToPath(storyUrl(story)))).buffer);
 
-describe("narrate over the bundled stories", () => {
+describe("the captions of the bundled stories", () => {
   for (const story of STORIES) {
     it(`tells the ${story.id} story in order, one caption per narrated event`, () => {
-      const { d, index } = bundled(story);
-      const captions = narrate(d, index, story.focusTxn);
+      const { d, models } = bundled(story);
+      const m = models.of(story.focusTxn);
+      const captions = m?.captions ?? [];
+      // Every step the caption tells has a frame of the yard.
+      for (const c of captions) expect(m?.frameAt(c.seq).seq).toBe(c.seq);
       expect(captions.length).toBeGreaterThan(5);
       for (let i = 1; i < captions.length; i++) expect(captions[i]?.seq ?? 0).toBeGreaterThan(captions[i - 1]?.seq ?? 0);
       for (const c of captions) {
@@ -151,16 +142,15 @@ describe("narrate over the bundled stories", () => {
   it("narrates the terminal notification in the clean story", () => {
     const clean = STORIES.find((s) => s.id === "clean");
     if (clean === undefined) throw new Error("clean story missing");
-    const { d, index } = bundled(clean);
-    const texts = narrate(d, index, clean.focusTxn).map((c) => c.text);
+    const texts = bundled(clean).captions(clean.focusTxn).map((c) => c.text);
     expect(texts.some((t) => t.startsWith("The switch notifies the PSP without being asked"))).toBe(true);
   });
 
   it("marks the first message the switch sends after it restarts in the recovery story", () => {
     const recovery = STORIES.find((s) => s.id === "recovery");
     if (recovery === undefined) throw new Error("recovery story missing");
-    const { d, index } = bundled(recovery);
-    const captions = narrate(d, index, recovery.focusTxn);
+    const { d, captions: of } = bundled(recovery);
+    const captions = of(recovery.focusTxn);
     const restart = captions.findIndex((c) => d.kind(c.seq) === EventKind.EvRestart);
     expect(restart).toBeGreaterThan(0);
     const next = captions.slice(restart + 1).find((c) => d.kind(c.seq) === EventKind.EvSend && d.node(c.seq) === d.node(captions[restart]?.seq ?? 0));

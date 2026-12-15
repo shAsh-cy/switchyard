@@ -437,7 +437,7 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
             const items: [string, Element | undefined][] = [
               ["the payer's row", rows.find((r) => r.textContent.includes("payer"))],
               ["the payee's row", rows.find((r) => r.textContent.includes("payee"))],
-              ["the other accounts' button", scroll.querySelector("[aria-controls='other-accounts']") ?? undefined],
+              ["the other accounts' button", scroll.querySelector("[data-testid='other-accounts']") ?? undefined],
             ];
             // A run whose other accounts hold nothing has no button; the bug story, with five payments, has one (checked below).
             if (items[2]?.[1] === undefined) items.pop();

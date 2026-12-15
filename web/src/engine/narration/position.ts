@@ -1,3 +1,5 @@
+import { upperBound } from "../state/traceIndex.ts";
+
 /** A payment's story step in effect at the playhead: its 0-based index (-1 before the first) and the number of steps. */
 export interface StoryStep {
   readonly index: number;
@@ -63,14 +65,7 @@ export function eventText(seq: number, length: number): string {
 
 /** The story step in effect at event `seq`, given the events of a payment's steps in order (index -1 before the first). */
 export function stepAt(steps: readonly number[], seq: number): StoryStep {
-  let lo = 0;
-  let hi = steps.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if ((steps[mid] ?? 0) <= seq) lo = mid + 1;
-    else hi = mid;
-  }
-  return { index: lo - 1, count: steps.length };
+  return { index: upperBound(steps, seq) - 1, count: steps.length };
 }
 
 /** Steps a phone's story list shows around the current one: FLOW_BEFORE before it, FLOW_STEPS in all. */
@@ -85,12 +80,5 @@ export function flowWindow(current: number, count: number): [number, number] {
 
 /** The story step the caption narrates at `position`: the last step's event at or before it, or null. */
 export function narratedAt(steps: readonly number[], position: number): number | null {
-  let lo = 0;
-  let hi = steps.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if ((steps[mid] ?? 0) <= position) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo === 0 ? null : (steps[lo - 1] ?? null);
+  return steps[upperBound(steps, position) - 1] ?? null;
 }

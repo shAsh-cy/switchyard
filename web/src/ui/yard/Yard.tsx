@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
 import type { Store } from "../../engine/session/store.ts";
-import { CanvasYardRenderer } from "../../engine/yard/renderer.ts";
 import type { YardStage } from "../../engine/yard/stage.ts";
 import { useStore } from "../hooks.ts";
 import type { Theme } from "../theme.ts";
-import { canvasLayer, readYardPalette } from "./palette.ts";
+import { attachYardCanvas } from "./palette.ts";
 
 export interface YardProps {
   readonly stage: YardStage;
@@ -31,15 +30,9 @@ export function Yard({ stage, theme }: YardProps) {
   useEffect(() => {
     const canvas = canvasRef.current;
     const wrap = wrapRef.current;
-    const ctx = canvas?.getContext("2d") ?? null;
-    if (wrap === null || canvas === null || ctx === null) return;
-    stage.attach(new CanvasYardRenderer(ctx, canvasLayer()));
-    const measure = () => {
-      stage.resize(wrap.clientWidth, window.devicePixelRatio || 1);
-    };
-    const paint = () => {
-      stage.setPalette(readYardPalette());
-    };
+    if (wrap === null || canvas === null) return;
+    const detach = attachYardCanvas(canvas, wrap, stage, theme);
+    if (detach === null) return;
     const reduced = window.matchMedia(REDUCED_MOTION);
     const motion = () => {
       stage.setMotion(!reduced.matches);
@@ -49,19 +42,12 @@ export function Yard({ stage, theme }: YardProps) {
       stage.select(e.clientX - r.left, e.clientY - r.top);
     };
     motion();
-    measure();
-    paint();
-    const ro = new ResizeObserver(measure);
-    ro.observe(wrap);
-    const stop = theme.subscribe(paint);
     reduced.addEventListener("change", motion);
     canvas.addEventListener("click", click);
     return () => {
-      ro.disconnect();
-      stop();
       reduced.removeEventListener("change", motion);
       canvas.removeEventListener("click", click);
-      stage.detach();
+      detach();
     };
   }, [stage, theme]);
 

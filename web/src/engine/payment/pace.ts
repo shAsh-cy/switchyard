@@ -1,4 +1,4 @@
-import type { Caption } from "../narration/narrate.ts";
+import type { Caption } from "./captions.ts";
 import type { Pace } from "../playback/controller.ts";
 
 /** A whole story plays in at most this long at speed 1, from its first step to its last. */

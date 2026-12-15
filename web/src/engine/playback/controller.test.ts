@@ -54,6 +54,9 @@ describe("TracePlaybackController", () => {
     expect(c.frame.seq).toBe(2 * BASE_RATE);
     expect(c.frame.playing).toBe(true);
     expect(frames.length).toBeGreaterThan(2);
+    // One frame, updated in place: the loop allocates no frame per tick.
+    expect(new Set(frames).size).toBe(1);
+    expect(frames[0]).toBe(c.frame);
   });
 
   it("exposes a fractional position between events", () => {

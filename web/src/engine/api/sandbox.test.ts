@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { ApiError, SandboxApi, curlDisplay, curlFor, isScenario, type ApiCall, type FetchFn, type Payment } from "./sandbox.ts";
-import { paymentTxn, transitionsTrace } from "./transitionsTrace.ts";
 
 const payment = (status: Payment["status"], states: Payment["transitions"][number]["state"][]): Payment => ({
   id: "txn_00000000000000ab",
@@ -152,22 +150,5 @@ describe("curlFor", () => {
     expect(curlDisplay(call).replaceAll(" \\\n  ", " ")).toBe(curlFor(call));
     const short: ApiCall = { method: "GET", url: "http://x/healthz", headers: {} };
     expect(curlDisplay(short)).toBe(curlFor(short));
-  });
-});
-
-describe("transitionsTrace", () => {
-  it("encodes the transition history as switch transitions", () => {
-    const d = new BinaryTraceDecoder(transitionsTrace(payment("COMPLETED", ["INITIATED", "DEBIT_RESERVED", "CREDIT_POSTED", "COMPLETED"])));
-    expect(d.length).toBe(4);
-    expect([1, 2, 3, 4].map((s) => d.stateTo(s))).toEqual([1, 2, 3, 6]);
-    expect([1, 2, 3, 4].map((s) => d.stateFrom(s))).toEqual([0, 1, 2, 3]);
-    expect(d.timeNs(2)).toBe(5_000_000);
-    expect(d.txn(1)).toBe(0xabn);
-    expect(d.header.bankCount).toBe(3);
-  });
-
-  it("parses payment ids", () => {
-    expect(paymentTxn("txn_00000000000000ff")).toBe(255n);
-    expect(paymentTxn("bogus")).toBe(0n);
   });
 });

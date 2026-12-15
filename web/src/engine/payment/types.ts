@@ -1,4 +1,5 @@
-import type { ConservationStatus, PaymentLedgerRow } from "../state/ledgerView.ts";
+import type { ConservationStatus } from "../state/ledgerView.ts";
+import type { PaymentLedgerRow } from "./ledger.ts";
 
 /**
  * The shared model of one payment, built once per run and payment from the
@@ -119,11 +120,20 @@ export interface StationAt {
   readonly clockJumpNs: number;
 }
 
+/** One transition of the switch: its event and the states it went from and to. */
+export interface RouteStep {
+  readonly seq: number;
+  readonly from: number;
+  readonly to: number;
+}
+
 /** The switch's route through its states (docs/PROTOCOL.md section 4). */
 export interface RouteAt {
   readonly state: number;
   /** Indices into diagramEdges (model/stateDiagram.ts) of the transitions taken so far, in order. */
   readonly taken: readonly number[];
+  /** The transitions taken so far, in order. */
+  readonly transitions: readonly RouteStep[];
 }
 
 /** A deadline the trace shows firing: armed by one event, fired by a timer event. */
@@ -190,7 +200,7 @@ export interface PaymentFrame {
   /** Deadlines armed and not yet fired, and the one firing at this event. */
   readonly deadlines: readonly DeadlineAt[];
   readonly blocked: readonly Blockage[];
-  /** The payment's accounts (ledgerView.paymentLedger), null until the trace records its Pay. */
+  /** The payment's accounts (ledger.ts), null before its Pay is sent. */
   readonly ledger: readonly PaymentLedgerRow[] | null;
   /** The run's conservation status after this event (ledgerView.conservation). */
   readonly conservation: ConservationStatus;

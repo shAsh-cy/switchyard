@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Caption } from "../../engine/narration/narrate.ts";
+import type { Caption } from "../../engine/payment/captions.ts";
 import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
 
@@ -77,7 +77,7 @@ describe("CaptionBar", () => {
 describe("NarrationList", () => {
   it("highlights the current step and moves the playhead to a step tapped anywhere on it", () => {
     const picked: number[] = [];
-    const el = render(<NarrationList captions={captions} current={0} onStep={(i) => { picked.push(i); }} flow />);
+    const el = render(<NarrationList txn={1n} captions={captions} current={0} onStep={(i) => { picked.push(i); }} flow />);
     expect(el.querySelector("[aria-current='step']")?.textContent).toContain("Pay");
     const second = el.querySelector<HTMLButtonElement>("[data-testid='narration-step-2']");
     expect(second?.textContent).toContain("INITIATED");
@@ -85,6 +85,15 @@ describe("NarrationList", () => {
       second?.click();
     });
     expect(picked).toEqual([1]);
+  });
+
+  it("says whether no payment is selected or the payment has no steps", () => {
+    const el = render(<NarrationList txn={null} captions={[]} current={-1} onStep={() => undefined} />);
+    expect(el.textContent).toContain("No payment selected.");
+    act(() => {
+      root?.render(<NarrationList txn={4n} captions={[]} current={-1} onStep={() => undefined} />);
+    });
+    expect(el.textContent).toContain("This payment has no recorded story steps.");
   });
 });
 

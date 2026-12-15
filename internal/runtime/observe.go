@@ -92,5 +92,5 @@ func (b bufferedObserver) Observe(e *core.Event) {
 // (core.SwitchState.Status), CREDIT_POSTED for a completed payment.
 func decides(e *core.Event) bool {
 	return e.Kind == core.EvTransition && e.Node == core.NodeSwitch &&
-		core.SwitchState(e.StateTo).Status().Terminal() && !core.SwitchState(e.StateFrom).Status().Terminal()
+		core.SwitchState(e.StateTo).Decided() && !core.SwitchState(e.StateFrom).Decided()
 }

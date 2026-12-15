@@ -3,7 +3,7 @@ import { SYNTHETIC_PARAMS, m05Story } from "../fixtures/stories.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { describeEvent, withoutNode } from "./describe.ts";
+import { describeEvent } from "./describe.ts";
 import { TraceWriter, emptyRecord } from "../trace/writer.ts";
 import { EventKind, MsgKind, NodeID, Result, TimerKind } from "../../gen/constants.ts";
 import { explainViolation } from "./explain.ts";
@@ -40,11 +40,6 @@ describe("describeEvent", () => {
     expect(describeEvent(d, 2)).toBe("switch ignores ReserveReply RESERVED from bank1");
   });
 
-  it("drops the leading node name for a table whose node column shows it", () => {
-    expect(withoutNode("bank2 posts credit 1.00 INR from bank2/receivable to bank2/16", "bank2")).toBe("posts credit 1.00 INR from bank2/receivable to bank2/16");
-    expect(withoutNode("network drops Credit from switch to bank2", "bank2")).toBe("network drops Credit from switch to bank2");
-    expect(withoutNode("bank12 restarts", "bank1")).toBe("bank12 restarts");
-  });
 });
 
 describe("units", () => {

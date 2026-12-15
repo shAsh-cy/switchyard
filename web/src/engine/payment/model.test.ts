@@ -4,12 +4,13 @@ import { describe, expect, it } from "vitest";
 import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
 import { EventKind, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, TimerKind } from "../../gen/constants.ts";
 import { msgName } from "../model/describe.ts";
-import { narrate, type Caption } from "../narration/narrate.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
-import { conservation, paymentLedger } from "../state/ledgerView.ts";
+import { conservation } from "../state/ledgerView.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
+import type { Caption } from "./captions.ts";
+import { paymentLedger } from "./ledger.ts";
 import { PaymentModel, remainingNs, type PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
 import { OUTCOME_WEIGHT, REPEAT_WEIGHT, STEP_MS, STORY_BUDGET_MS, captionForm, storyPace } from "./pace.ts";
@@ -100,9 +101,9 @@ describe.each(runs)("the payment model of $id", ({ story, src, m }) => {
     }
   });
 
-  it("narrates the payment as narrate does, and lists the step events", () => {
-    expect(m.captions).toEqual(narrate(d, src.index, story.focusTxn));
+  it("lists the step events, each with a frame of the yard", () => {
     expect(m.steps).toEqual(m.captions.map((c) => c.seq));
+    for (const s of m.steps) expect(m.frameAt(s).seq).toBe(s);
   });
 
   it("paces story playback through every step, in order, within the story budget", () => {
@@ -155,7 +156,9 @@ describe.each(runs)("the payment model of $id", ({ story, src, m }) => {
       expect(f.route.state).toBe(v?.switchState ?? 0);
       for (const s of f.stations) for (const sig of s.signals) expect(s.down ? true : sig.aspect === aspectOf(sig.state)).toBe(true);
       expect(f.conservation).toBe(conservation(st).status);
-      expect(f.ledger).toEqual(paymentLedger(st, d, src.index.eventsOf(story.focusTxn), f.seq, story.focusTxn));
+      expect(f.ledger).toEqual(m.facts === null ? null : paymentLedger(st, d, src.index.eventsOf(story.focusTxn), f.seq, m.facts));
+      // The facts the ledger reads are the replayed payment's.
+      if (v !== undefined && v.payer !== 0n) expect([v.payer, v.payee, v.remitter, v.beneficiary]).toEqual([m.facts?.payer, m.facts?.payee, m.facts?.remitter, m.facts?.beneficiary]);
       expect(f.timeNs).toBe(d.timeNs(f.seq));
     }
   });
