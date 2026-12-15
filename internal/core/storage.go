@@ -141,9 +141,10 @@ func (b *Batch) add(kind OpKind, k Key, v []byte) {
 //   - Load visits every live key in ascending (Space, ID) order.
 //   - Journal visits every appended record in append order, numbered from 1.
 //   - Prune changes nothing that Load or Journal visit. It gives back what
-//     the store still holds for keys that were deleted or overwritten, so
-//     that the store's size and the cost of the next Load depend only on
-//     the live keys and the journal. Journal records are never pruned.
+//     the store still holds for keys that were deleted or overwritten, at
+//     once or once enough of it has gathered, so that the store's size and
+//     the cost of the next Load stay within a constant factor of the live
+//     keys and the journal. Journal records are never pruned.
 //     Actors call it after a batch that pruned settled records
 //     (docs/adr/0023-prune-settled-records.md).
 //

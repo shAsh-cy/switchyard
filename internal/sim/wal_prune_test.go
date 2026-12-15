@@ -60,6 +60,51 @@ func TestWALPruneCompactsTheLog(t *testing.T) {
 	}
 }
 
+// TestWALPruneWaitsForDeadSpace checks that Prune leaves a log alone while
+// most of it is live, and compacts it once deleted values reach the size
+// of the live ones.
+func TestWALPruneWaitsForDeadSpace(t *testing.T) {
+	s := newWALStore(nil, mutation.Set{}, nil)
+	var b core.Batch
+	for i := range uint64(10) {
+		b.Reset()
+		b.Put(key(i), make([]byte, 100))
+		if err := s.Update(&b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shrank := false
+	del := func(i uint64) {
+		t.Helper()
+		b.Reset()
+		b.Delete(key(i))
+		if err := s.Update(&b); err != nil {
+			t.Fatal(err)
+		}
+		before := len(s.log)
+		if err := s.Prune(); err != nil {
+			t.Fatal(err)
+		}
+		shrank = shrank || len(s.log) < before
+		if len(s.log) >= pruneSlack*s.liveSize() {
+			t.Fatalf("log is %d bytes after Prune, %d live", len(s.log), s.liveSize())
+		}
+	}
+	del(0)
+	if shrank {
+		t.Fatal("Prune rewrote a log that is mostly live")
+	}
+	for i := uint64(1); i < 8; i++ {
+		del(i)
+	}
+	if !shrank {
+		t.Fatal("Prune never compacted the log")
+	}
+	if got := snap(t, s); len(got.keys) != 2 {
+		t.Fatalf("state after Prune: %+v", got)
+	}
+}
+
 func equalSnap(a, b snapshot) bool {
 	if len(a.keys) != len(b.keys) || len(a.journal) != len(b.journal) {
 		return false

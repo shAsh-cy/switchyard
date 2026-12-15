@@ -216,18 +216,29 @@ func appendOp(dst []byte, kind core.OpKind, k core.Key, v []byte) []byte {
 	return append(dst, v...)
 }
 
+// pruneSlack is how many times the size of its compacted form the log
+// may reach before Prune rewrites it.
+const pruneSlack = 2
+
 // Prune implements core.Storage. It compacts the log into a single record
 // that puts every live key and appends every journal record in order, so
 // that deleted and overwritten values no longer take space and the next
-// recovery replays only the live state. Late writes still on their way
-// are held outside the log and are not affected. Prune is atomic: the
-// simulator injects no fault into it, as a real log would write the
-// compacted file beside the old one and switch to it in one rename.
+// recovery replays only the live state. It does so only once the log is
+// at least pruneSlack times its compacted size: a sweep that deletes a few
+// records among many live ones would otherwise copy every live byte, and
+// the log stays below pruneSlack times its live size after every Prune.
+// Late writes still on their way are held outside the log and are not
+// affected. Prune is atomic: the simulator injects no fault into it, as a
+// real log would write the compacted file beside the old one and switch
+// to it in one rename.
 func (s *walStore) Prune() error {
 	if s.dead {
 		return core.ErrCrashed
 	}
 	s.compact()
+	if len(s.log) < pruneSlack*s.liveSize() {
+		return nil
+	}
 	old := s.log
 	s.log = make([]byte, 0, s.liveSize())
 	if len(s.keys) > 0 || len(s.journal) > 0 {
