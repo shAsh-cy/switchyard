@@ -12,17 +12,6 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
-// CreatePayment implements api.PaymentRepo.
-func (r *Repo) CreatePayment(ctx context.Context, p api.Payment) error {
-	_, err := r.pool.Exec(ctx, `INSERT INTO api_payments (id, sandbox_id, payer, payee, amount, scenario, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`,
-		int64(p.ID), int64(p.Sandbox), int64(p.Payer), int64(p.Payee), int64(p.Amount), int16(p.Scenario), p.CreatedAt)
-	if err != nil {
-		return fmt.Errorf("pgrepo: create payment: %w", mapErr(err))
-	}
-	return nil
-}
-
 // paymentSQL reads a payment, its outcome, and its transitions in one
 // statement, so all three come from one snapshot. The transitions come as
 // arrays in trail order, NULL if there are none.

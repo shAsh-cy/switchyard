@@ -26,18 +26,6 @@ function readPalette(): Palette {
   return { off: v("--yard-lamp-off"), clear: v("--yard-clear"), lit: v("--yard-track-on"), danger: v("--yard-danger") };
 }
 
-/** The idle lanes drawn before a hunt starts: one empty row per worker. */
-export function idleLanes(workers: number): HuntLane[] {
-  return Array.from({ length: workers }, (_, i) => ({
-    first: BigInt(1 + i),
-    step: BigInt(workers),
-    explored: 0,
-    found: null,
-    foundIndex: null,
-    done: false,
-  }));
-}
-
 /** Lamp colour by cell: not run, ran clear, ran since the last report, the violating seed. */
 const ASPECT_OF: Readonly<Record<Cell, keyof Palette>> = {
   [Cell.Pending]: "off",

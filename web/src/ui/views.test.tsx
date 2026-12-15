@@ -2,18 +2,19 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HuntSession } from "../engine/session/huntSession.ts";
+import { HANDOFF_MS, HuntSession } from "../engine/session/huntSession.ts";
 import { RecorderSession } from "../engine/session/recorderSession.ts";
 import { SandboxSession } from "../engine/session/sandboxSession.ts";
+import type { Payment } from "../engine/api/sandbox.ts";
 import { Store } from "../engine/session/store.ts";
 import { FixtureSimEngine } from "../engine/sim/fixtureEngine.ts";
-import type { SimEngine } from "../engine/sim/engine.ts";
+import type { EngineStatus, SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
 import { actorOf, equivalentAdr, equivalentText, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
-import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
+import { HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { LABEL_CHAR_PX, niceMax } from "./hunt/Sparkline.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";
@@ -448,8 +449,7 @@ describe("views", () => {
       const engine: SimEngine = {
         ...svc.engine,
         capabilities: svc.engine.capabilities,
-        status: () => svc.engine.status(),
-        subscribe: () => () => undefined,
+        status: svc.engine.status,
         stories: () => svc.engine.stories(),
         replay: () => Promise.resolve(replay),
         hunt: () => Promise.resolve({ found: true, progress, replay, violation: { seed: 14n, invariant: 3 } }),
@@ -517,6 +517,25 @@ describe("views", () => {
     const preview = el.querySelector("[data-testid='sandbox-preview']")?.textContent ?? "";
     expect(preview).toContain("Credit times out");
     expect(preview).toContain("curl");
+  });
+
+  it("links to another view without reloading the page, and leaves a modified click to the browser", () => {
+    window.history.replaceState(null, "", "/?view=sandbox");
+    const svc = services();
+    const el = render(<SandboxView />, svc);
+    const hunt = [...el.querySelectorAll<HTMLAnchorElement>("[data-testid='sandbox-not-hosted'] a")].find((a) => a.textContent === "hunt a bug");
+    expect(hunt?.getAttribute("href")).toMatch(/\?view=hunt$/);
+    const modified = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+    hunt?.addEventListener("click", (e) => { e.preventDefault(); }, { once: true });
+    act(() => {
+      hunt?.dispatchEvent(modified);
+    });
+    expect(svc.nav.route.get().view).toBe("sandbox");
+    act(() => {
+      hunt?.click();
+    });
+    expect(svc.nav.route.get().view).toBe("hunt");
+    expect(window.location.search).toBe("?view=hunt");
   });
 
   it("sandbox offers a retry when the server is unreachable", async () => {
@@ -623,6 +642,47 @@ describe("views", () => {
     // No status triangles on the timeline: the recorder keeps amber and red for faults and violations.
     expect(el.querySelector("[data-testid='status-timeline'] .ui-chip")).toBeNull();
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
+  });
+
+  it("sandbox says what an answer leaves open and asks again only on Check status, one GET each", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const base: Payment = { id: "txn_0000000100000004", status: "PENDING", payer: "acc_1", payee: "acc_2", amount: 100, created_at: at, transitions: [{ state: "INITIATED", at }] };
+    const posted: Payment = { ...base, status: "COMPLETED", transitions: [...base.transitions, { state: "DEBIT_RESERVED", at }, { state: "CREDIT_POSTED", at }] };
+    const done: Payment = { ...posted, transitions: [...posted.transitions, { state: "COMPLETED", at }] };
+    const answers = [posted, done];
+    const urls: string[] = [];
+    const sandbox = new SandboxSession({
+      baseUrl: "http://x",
+      fetch: (url) => {
+        if (url.endsWith("/healthz")) return Promise.resolve(new Response('{"status":"ok"}', { status: 200 }));
+        urls.push(url);
+        return Promise.resolve(new Response(JSON.stringify(answers.shift()), { status: 200 }));
+      },
+    });
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    const sb = { sandbox_id: "sbx_1", api_key: "sk_sbx_1", expires_at: "2026-01-02T00:00:00Z", accounts: [] };
+    act(() => {
+      sandbox.state.set({ ...sandbox.state.get(), connection: { kind: "online" }, sandbox: sb, payment: base, balancesBefore: base.id });
+    });
+    const note = () => el.querySelector("[data-testid='status-note']");
+    expect(note()?.textContent).toContain("Still PENDING after the server's wait of 10 s");
+    expect(el.querySelector("[data-testid='balances-before']")?.textContent).toContain(base.id);
+    const check = async () => {
+      await act(async () => {
+        el.querySelector<HTMLButtonElement>("[data-testid='check-status']")?.click();
+        await vi.waitFor(() => {
+          expect(sandbox.state.get().busy).toBeNull();
+        });
+      });
+    };
+    // The status is decided, the switch's trail not yet at its end.
+    await check();
+    expect(urls).toEqual(["http://x/v1/payments/txn_0000000100000004?wait=10s"]);
+    expect(note()?.getAttribute("data-behind")).toBe("CREDIT_POSTED");
+    expect(note()?.textContent).toContain("payer bank's commit of the debit is still on its way");
+    await check();
+    expect(urls).toHaveLength(2);
+    expect(note()).toBeNull();
   });
 
   it("sandbox names accounts by label, marks a payee equal to the payer, and wraps long curl commands", () => {
@@ -762,12 +822,9 @@ describe("views", () => {
   it("shows the run form, the Hunt tab, and the gallery's Hunt buttons disabled with the reason when WebAssembly failed", () => {
     window.history.replaceState(null, "", "/?view=bugs");
     const svc = services();
-    // useSyncExternalStore needs the same object on every read.
-    const status = { state: "wasm-failed", error: "Simulated failure" } as const;
     const engine: SimEngine = {
       capabilities: svc.engine.capabilities,
-      status: () => status,
-      subscribe: () => () => undefined,
+      status: new Store<EngineStatus>({ state: "wasm-failed", error: "Simulated failure" }),
       stories: () => svc.engine.stories(),
       replay: (r, s) => svc.engine.replay(r, s),
       hunt: (r, p, s) => svc.engine.hunt(r, p, s),
@@ -822,5 +879,40 @@ describe("views", () => {
     t.toggle();
     t.toggle();
     expect(seen).toEqual(["light", "dark"]);
+  });
+
+  it("moves focus to the main content on every change of view, from a view, the navigation, or history", () => {
+    window.history.replaceState(null, "", "/?view=bugs");
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const svc = services();
+    const el = render(<App />, svc);
+    const main = el.querySelector<HTMLElement>("#main");
+    const other = document.createElement("button");
+    el.append(other);
+    other.focus();
+    // The same view with another route keeps focus where it is.
+    act(() => {
+      svc.nav.go({ mutations: ["M04"] });
+    });
+    expect(document.activeElement).toBe(other);
+    // A view's own link or button (nav.go).
+    act(() => {
+      svc.nav.go({ view: "how" });
+    });
+    expect(document.activeElement).toBe(main);
+    // The navigation.
+    other.focus();
+    act(() => {
+      el.querySelector<HTMLAnchorElement>("[data-testid='nav-sandbox']")?.click();
+    });
+    expect(document.activeElement).toBe(main);
+    // Back.
+    other.focus();
+    act(() => {
+      window.history.replaceState(null, "", "/?view=bugs");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(svc.nav.route.get().view).toBe("bugs");
+    expect(document.activeElement).toBe(main);
   });
 });

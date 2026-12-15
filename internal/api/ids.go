@@ -1,7 +1,6 @@
 package api
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -17,7 +16,21 @@ const (
 	hexDigits     = 16
 )
 
-func formatID(prefix string, v uint64) string { return fmt.Sprintf("%s%016x", prefix, v) }
+// formatID returns prefix followed by v as 16 lowercase hex digits.
+func formatID(prefix string, v uint64) string {
+	var buf [len(prefixAccount) + hexDigits]byte
+	return string(appendID(buf[:0], prefix, v))
+}
+
+// appendID appends prefix and v as 16 lowercase hex digits to b.
+func appendID(b []byte, prefix string, v uint64) []byte {
+	const digits, bitsPerDigit, digitMask = "0123456789abcdef", 4, 0xf
+	b = append(b, prefix...)
+	for shift := bitsPerDigit * (hexDigits - 1); shift >= 0; shift -= bitsPerDigit {
+		b = append(b, digits[v>>uint(shift)&digitMask])
+	}
+	return b
+}
 
 // parseID parses prefix followed by exactly 16 lowercase hex digits.
 func parseID(prefix, s string) (uint64, bool) {

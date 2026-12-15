@@ -109,11 +109,12 @@ func (r *report) writeStages(b *bytes.Buffer) {
 		"`Server-Timing` header (`SWITCHYARD_STAGE_TIMING=1`, set by `switchyard-load` only). Percentiles are " +
 		"over every completed payment of the measured runs at each concurrency. API stages, in request order: " +
 		"`auth` (API key and account checks), `cap` (payments per sandbox), `submit` (from handing ClientPay " +
-		"to the PSP until its Pay leaves), `create` (payment row, written while the payment runs), `outcome` " +
+		"to the PSP until its Pay leaves), `outcome` " +
 		"(from the end of `submit` until the switch's decided status is observed and the response is built: " +
 		"CREDIT_POSTED for a completed payment, ADR 0024), " +
-		"then, at the same time, `read-model` (waiting for the read model) and `psp-confirm` (waiting for the PSP to " +
-		"commit the terminal status, which the response waits for). Actor stages are summed over the payment's " +
+		"`read-model` (waiting for the read model's write that holds the payment row and what the response " +
+		"reports, ADR 0027), and `psp-confirm` (waiting for the PSP to commit the terminal status, which runs " +
+		"alongside `read-model` and which the response waits for). Actor stages are summed over the payment's " +
 		"steps up to the switch's deciding commit, and the PSP's after it: `<role>-queue` is the time its " +
 		"messages waited in that role's mailboxes, `<role>-commit` the time in durable commits that held one " +
 		"of its steps. The bank's debit commit and the switch's COMPLETED commit that follow the deciding " +
@@ -197,11 +198,22 @@ func (r *report) writeRoundTrips(b *bytes.Buffer) {
 	b.WriteString("Method: the server is restarted with its database URL pointing at a TCP proxy in " +
 		"`switchyard-load`. On every connection, data from the server followed by data from the client starts " +
 		"one round trip, so a pipelined batch counts once and every statement or transaction command sent on its " +
-		"own counts once. The count covers both pools (actor storage and the API's repository) and runs from " +
+		"own counts once. The count covers the server's one pool, actor storage and the API's read model alike, " +
+		"and runs from " +
 		"quiet database traffic before the first payment to quiet traffic after the last, so the read model's " +
 		"writes are included. Payments are made one at a time, scenario `none`.\n\n")
 	b.WriteString("| Payments completed | Failed | Round trips | Round trips per payment |\n|---|---|---|---|\n")
 	fmt.Fprintf(b, "| %d | %s | %d | %.1f |\n\n", rt.payments, failureSummary(rt.failures), rt.roundTrips, rt.perPayment())
+	if len(rt.reads) == 0 {
+		return
+	}
+	b.WriteString("Reads after the payments, one at a time over the same sandboxes, with the API's key and " +
+		"account caches warm:\n\n| Request | Requests | Failed | Round trips | Round trips per request |\n" +
+		"|---|---|---|---|---|\n")
+	for _, r := range rt.reads {
+		fmt.Fprintf(b, "| `%s` | %d | %d | %d | %.1f |\n", r.path, r.requests, r.failed, r.roundTrips, r.perRequest())
+	}
+	b.WriteString("\n")
 }
 
 // level returns the level with concurrency c, if measured.

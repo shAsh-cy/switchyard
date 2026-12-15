@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ELEMENT_TEXT, YARD_ELEMENTS, type YardElement } from "../../engine/model/yardLegend.ts";
-import { YardLegend } from "../../engine/model/yardLegendStage.ts";
+import type { YardLegend } from "../../engine/model/yardLegendStage.ts";
 import { CanvasYardRenderer } from "../../engine/yard/renderer.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
@@ -14,21 +14,13 @@ const textId = (e: YardElement) => `legend-text-${e}`;
  * recorder's yard renderer, with a control over every element. Pointing at,
  * focusing, or tapping one explains it beside the drawing; the glossary
  * under it lists every element and shows the first moment that has it.
+ * The page's HowSession loads the legend's stories.
  */
-export function YardLegendCard() {
+export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
   const svc = useServices();
-  const [legend] = useState(() => new YardLegend(svc.engine));
   const view = useStore(legend.view);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const abort = new AbortController();
-    void legend.load(abort.signal);
-    return () => {
-      abort.abort();
-    };
-  }, [legend]);
 
   useEffect(() => {
     const ctx = canvasRef.current?.getContext("2d") ?? null;

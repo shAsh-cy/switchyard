@@ -13,6 +13,18 @@ export const Cell = {
 } as const;
 export type Cell = (typeof Cell)[keyof typeof Cell];
 
+/** The lanes drawn before a hunt reports: one empty row per worker, worker i starting at seed i + 1. */
+export function idleLanes(workers: number): HuntLane[] {
+  return Array.from({ length: workers }, (_, i) => ({
+    first: BigInt(1 + i),
+    step: BigInt(workers),
+    explored: 0,
+    found: null,
+    foundIndex: null,
+    done: false,
+  }));
+}
+
 export interface GridRow {
   /** One value per cell, length `columns * lines`, line by line. */
   readonly cells: Uint8Array;

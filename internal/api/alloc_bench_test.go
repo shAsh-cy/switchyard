@@ -11,7 +11,7 @@ import (
 // API key check and the PSP's idempotency key.
 func BenchmarkKeyDigests(b *testing.B) {
 	secret := make([]byte, keySecretSize)
-	k := KeyRecord{MAC: pepper.mac(labelKey, secret)}
+	k := KeyRecord{MAC: mac(pepper, labelKey, secret)}
 	b.ReportAllocs()
 	for b.Loop() {
 		if !pepper.verify(k, secret) {

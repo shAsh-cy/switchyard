@@ -1,5 +1,5 @@
 import { useEffect, useState, type SyntheticEvent } from "react";
-import { SCENARIOS, curlDisplay, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
+import { LONG_POLL_WAIT, SCENARIOS, curlDisplay, isScenario, isTerminal, type AccountSummary, type Payment, type Scenario } from "../../engine/api/sandbox.ts";
 import { formatSeconds, formatUntil, formatUtc } from "../../engine/model/dates.ts";
 import {
   EXAMPLE_PAYMENT,
@@ -15,13 +15,14 @@ import {
   paymentJson,
   scenarioNames,
   sentence,
+  trailBehind,
   type CurlEntry,
 } from "../../engine/model/sandboxView.ts";
 import { isSoftError, kindOf, type Connection, type SandboxError, type SandboxState } from "../../engine/session/sandboxSession.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
-import { Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, TextButton, TextInput, type Aspect, type ChipTone } from "../components/index.ts";
+import { AppLink, Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, TextButton, TextInput, type Aspect, type ChipTone } from "../components/index.ts";
 import { PaymentSequence } from "./PaymentSequence.tsx";
 
 const scenarioHelp: Record<Scenario, string> = {
@@ -33,35 +34,8 @@ const scenarioHelp: Record<Scenario, string> = {
     "The credit is applied but every credit reply is dropped, so the switch sends CreditCancel and the bank answers ALREADY_CREDITED; ends COMPLETED.",
 };
 
-/** One second, the countdown's tick. */
+/** One second, in ms. */
 const SECOND_MS = 1000;
-
-/**
- * Seconds left of the wait a refusal asked for (Retry-After), counted down
- * from when the refusal arrived; 0 when there is none.
- */
-function useRetryWait(error: SandboxError | null): number {
-  const [now, setNow] = useState(() => Date.now());
-  const [until, setUntil] = useState<{ readonly error: SandboxError; readonly at: number } | null>(null);
-  // A new refusal starts its own wait, from the time it arrived (state set while rendering, as React allows for
-  // state derived from props).
-  if (error !== null && error.retryAfter !== null && until?.error !== error) {
-    const t = Date.now();
-    setNow(t);
-    setUntil({ error, at: t + error.retryAfter * SECOND_MS });
-  }
-  const active = until !== null && until.error === error && until.at > now;
-  useEffect(() => {
-    if (!active) return;
-    const id = window.setInterval(() => {
-      setNow(Date.now());
-    }, SECOND_MS);
-    return () => {
-      window.clearInterval(id);
-    };
-  }, [active]);
-  return active ? Math.ceil((until.at - now) / SECOND_MS) : 0;
-}
 
 /** A payment's status as the yard signals it: clear completed, caution pending, danger failed, reversed money put back. */
 const statusAspect: Record<Payment["status"], Aspect> = { COMPLETED: "clear", PENDING: "caution", FAILED: "danger", REVERSED: "reversed" };
@@ -70,7 +44,8 @@ export function SandboxPage() {
   const svc = useServices();
   const s = useStore(svc.sandbox.state);
   const base = svc.sandbox.baseUrl;
-  const wait = useRetryWait(s.error);
+  const seconds = useStore(svc.sandbox.seconds);
+  const wait = seconds.retryWait;
 
   useEffect(() => {
     void svc.sandbox.connect();
@@ -98,11 +73,11 @@ export function SandboxPage() {
         <CreateCard state={s} wait={wait} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          <SandboxCard state={s} wait={wait} />
+          <SandboxCard state={s} wait={wait} now={seconds.now} />
           <PaymentForm key={s.sandbox.sandbox_id} accounts={s.accounts} busy={s.busy} online={s.connection.kind === "online"} latest={s.payment} />
         </div>
       )}
-      {s.payment !== null && <PaymentResult payment={s.payment} accounts={s.accounts} polling={s.busy === "polling"} />}
+      {s.payment !== null && <PaymentResult payment={s.payment} accounts={s.accounts} busy={s.busy} />}
       {/* Health checks are not listed, so the panel waits for the first sandbox call rather than standing empty. */}
       {curlLog(s.calls).length > 0 && <Calls state={s} />}
     </div>
@@ -132,20 +107,6 @@ function ConnectionLine({ base }: { readonly base: string }) {
   }
 }
 
-/** Seconds since a time on the Date.now clock, counted each second. */
-function useSecondsSince(since: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNow(Date.now());
-    }, SECOND_MS);
-    return () => {
-      window.clearInterval(id);
-    };
-  }, []);
-  return Math.max(0, Math.floor((now - since) / SECOND_MS));
-}
-
 /**
  * The server is starting. The steps carry the status shapes the page uses
  * elsewhere: a circle for done, the triangle of the heading for the step under
@@ -155,7 +116,7 @@ function useSecondsSince(since: number): number {
  */
 function Waking({ connection }: { readonly connection: Extract<Connection, { kind: "waking" }> }) {
   const limit = Math.round(connection.windowMs / SECOND_MS);
-  const elapsed = Math.min(useSecondsSince(connection.startedAt), limit);
+  const elapsed = useStore(useServices().sandbox.seconds).waking;
   return (
     <Card edge="warning" aria-labelledby="waking-title" data-testid="sandbox-waking">
       <div className="min-w-0">
@@ -258,7 +219,7 @@ function CreateCard({ state, wait }: { readonly state: SandboxState; readonly wa
   );
 }
 
-function SandboxCard({ state, wait }: { readonly state: SandboxState; readonly wait: number }) {
+function SandboxCard({ state, wait, now }: { readonly state: SandboxState; readonly wait: number; readonly now: number }) {
   const svc = useServices();
   const [copied, setCopied] = useState(false);
   const sb = state.sandbox;
@@ -272,7 +233,7 @@ function SandboxCard({ state, wait }: { readonly state: SandboxState; readonly w
         </Button>
       </div>
       <p className="mt-1 text-sm text-muted" data-testid="expires">
-        Expires <time dateTime={sb.expires_at}>{formatUtc(sb.expires_at)}</time> ({formatUntil(sb.expires_at, Date.now())}).
+        Expires <time dateTime={sb.expires_at}>{formatUtc(sb.expires_at)}</time> ({formatUntil(sb.expires_at, now)}).
       </p>
       <div className="mt-3">
         <p className="ui-label">API key, shown once</p>
@@ -314,6 +275,12 @@ function SandboxCard({ state, wait }: { readonly state: SandboxState; readonly w
           ))}
         </tbody>
       </table>
+      {/* Sending a payment is one request; the balances are read again only when asked, with one more. */}
+      {state.balancesBefore !== null && (
+        <p className="mt-2 text-xs text-muted" data-testid="balances-before">
+          Balances as read before payment <span className="num">{state.balancesBefore}</span>. Refresh reads every account again with one request.
+        </p>
+      )}
     </Card>
   );
 }
@@ -384,14 +351,14 @@ function PaymentForm({ accounts, busy, online, latest }: PaymentFormProps) {
             <p id="amount-error" className="mt-1 text-xs text-violation" data-testid="amount-error">{invalid}</p>
           )}
         </div>
-        <Select id="pay-scenario" label="Scenario" className="min-w-0" value={scenario} onChange={(e) => { setScenario(e.target.value as Scenario); }} aria-describedby="scenario-help">
+        <Select id="pay-scenario" label="Scenario" className="min-w-0" value={scenario} onChange={(e) => { if (isScenario(e.target.value)) setScenario(e.target.value); }} aria-describedby="scenario-help">
           {SCENARIOS.map((x) => <option key={x} value={x}>{scenarioNames[x]} ({x})</option>)}
         </Select>
         <p id="scenario-help" className="text-sm text-muted sm:col-span-2">{scenarioHelp[scenario]}</p>
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
           <Button type="submit" variant="primary" disabled={paise === null || paise < 1 || busy !== null || !online} data-testid="send-payment">
             {/* The demo sends an amount the server refuses on purpose, to show its 422; the button says so. */}
-            {busy === "paying" || busy === "polling" ? "Sending" : invalid === null || paise === null || paise < 1 ? "Send" : "Send anyway (the server will refuse it)"}
+            {busy === "paying" ? "Sending" : invalid === null || paise === null || paise < 1 ? "Send" : "Send anyway (the server will refuse it)"}
           </Button>
         </div>
         <p id="amount-help" className="text-sm text-muted sm:col-span-2" data-testid="amount-help">
@@ -455,14 +422,14 @@ function LatestResult({ payment, accounts }: { readonly payment: Payment; readon
   );
 }
 
-function PaymentResult({ payment, accounts, polling }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[]; readonly polling: boolean }) {
+function PaymentResult({ payment, accounts, busy }: { readonly payment: Payment; readonly accounts: readonly AccountSummary[]; readonly busy: SandboxState["busy"] }) {
   return (
     <Card id={RESULT_ID} tabIndex={-1} aria-labelledby="payment-title" className="scroll-mt-4 space-y-4" data-testid="payment-result" data-status={payment.status}>
       <div className="flex flex-wrap items-center gap-2">
         <Nameplate as="h2" id="payment-title">Payment <span className="num">{payment.id}</span></Nameplate>
         <Lamp aspect={statusAspect[payment.status]}><span className="num font-semibold">{payment.status}</span></Lamp>
-        {polling && <span className="text-sm text-muted">waiting for a terminal status (long poll)</span>}
       </div>
+      <StatusNote payment={payment} busy={busy} />
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
         <Stat label="Amount" value={formatPaise(BigInt(payment.amount))} unit="INR" />
         <Stat
@@ -487,6 +454,34 @@ function PaymentResult({ payment, accounts, polling }: { readonly payment: Payme
         <PaymentSequence payment={payment} accounts={accounts} pending={!isTerminal(payment)} />
       </div>
     </Card>
+  );
+}
+
+/** The server's longest wait, in seconds, as the request names it ("10s"). */
+const WAIT_SECONDS = LONG_POLL_WAIT.replace(/s$/, "");
+
+/**
+ * What the answer leaves open, with the one request that asks again: a
+ * payment still PENDING after the server's wait, or a decided payment whose
+ * switch trail has not reached its terminal state yet (the switch reports
+ * COMPLETED once the payee bank posted the credit, before the payer bank's
+ * commit of the debit comes back).
+ */
+function StatusNote({ payment, busy }: { readonly payment: Payment; readonly busy: SandboxState["busy"] }) {
+  const svc = useServices();
+  const behind = trailBehind(payment);
+  if (isTerminal(payment) && behind === null) return null;
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted" data-testid="status-note" data-behind={behind ?? undefined}>
+      <span>
+        {behind === null
+          ? `Still PENDING after the server's wait of ${WAIT_SECONDS} s. The page does not ask again on its own; Check status asks once more.`
+          : `${payment.status} is decided, but the switch's trail ends at ${behind}: the payer bank's commit of the debit is still on its way. Check status shows it.`}
+      </span>
+      <Button size="sm" disabled={busy !== null} onClick={() => void svc.sandbox.checkStatus()} data-testid="check-status">
+        {busy === "checking" ? "Checking" : "Check status"}
+      </Button>
+    </p>
   );
 }
 
@@ -622,7 +617,7 @@ function Unconfigured() {
         <Nameplate as="h1" size="lg">Sandbox API</Nameplate>
         <p className="max-w-prose" data-testid="sandbox-not-hosted">
           The sandbox API is not hosted on this demo, so this page cannot send payments. Everything else runs in your
-          browser: <a href="?view=recorder">watch a recorded run</a>, or <a href="?view=hunt">hunt a bug</a>.
+          browser: <AppLink to={{ view: "recorder" }}>watch a recorded run</AppLink>, or <AppLink to={{ view: "hunt" }}>hunt a bug</AppLink>.
         </p>
         <SandboxPreview title="With the API running, this page" />
         <div id="sandbox-setup" className="space-y-2">

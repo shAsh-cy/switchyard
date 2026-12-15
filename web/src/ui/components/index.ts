@@ -1,3 +1,4 @@
+export { AppLink, plainClick } from "./AppLink.tsx";
 export { BottomSheet } from "./BottomSheet.tsx";
 export { Button, IconButton, TextButton, type ButtonVariant } from "./Button.tsx";
 export { Card } from "./Card.tsx";

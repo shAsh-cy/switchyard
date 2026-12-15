@@ -21,10 +21,10 @@ import {
 } from "../../engine/model/mutationFacets.ts";
 import { mutationTable, type MutationRow, type MutationTable } from "../../engine/model/mutationTable.ts";
 import { isMutationName } from "../../engine/sim/params.ts";
-import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
+import { defaultUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
-import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
-import { Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, type Aspect } from "../components/index.ts";
+import { HUNT_UNAVAILABLE, useStore } from "../hooks.ts";
+import { AppLink, Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, type Aspect } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
 import { NeverFiredChip, NotDetectedChip, firedText } from "./ChipKey.tsx";
 import { TableGuide } from "./TableGuide.tsx";
@@ -279,7 +279,7 @@ function FiredChips({ row, fired }: { readonly row: MutationRow; readonly fired:
 function BugRow({ row, table }: { readonly row: MutationRow; readonly table: MutationTable }) {
   const { nav, engine } = useServices();
   // Hunting needs the WebAssembly simulator, as the Hunt tab says.
-  const huntOff = useWasmFailed(engine);
+  const huntOff = useStore(engine.status).state === "wasm-failed";
   const [open, setOpen] = useState(false);
   const missed = undetected(table, row);
   const fired = firedCounts(row);
@@ -396,16 +396,9 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
             )}
             {exampleRoute !== null && example !== null && (
               <p>
-                <a
-                  href={formatUrlState(exampleRoute) || "?"}
-                  onClick={(e) => {
-                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-                    e.preventDefault();
-                    nav.go(exampleRoute);
-                  }}
-                >
+                <AppLink to={exampleRoute}>
                   Replay a seed that caught it (<span className="num">{example.toString()}</span>) in the recorder
-                </a>
+                </AppLink>
               </p>
             )}
           </div>

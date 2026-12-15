@@ -34,6 +34,9 @@ const appendTransitionSQL = `INSERT INTO api_transitions (txn_id, state, at, cau
 const setOutcomeSQL = `INSERT INTO api_outcomes (txn_id, status) VALUES ($1, $2)
 	ON CONFLICT (txn_id) DO UPDATE SET status = EXCLUDED.status`
 
+const storePaymentSQL = `INSERT INTO api_payments (id, sandbox_id, payer, payee, amount, scenario, created_at)
+	VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`
+
 const setJournalMarkSQL = `INSERT INTO api_journal_marks (bank, seq) VALUES ($1, $2)
 	ON CONFLICT (bank) DO UPDATE SET seq = EXCLUDED.seq`
 
@@ -68,6 +71,10 @@ func queueChange(b *pgx.Batch, c *api.Change) error {
 		b.Queue(setOutcomeSQL, int64(c.Txn), int16(c.Status))
 	case api.ChangeJournalMark:
 		b.Queue(setJournalMarkSQL, int16(c.Bank), int64(c.Seq))
+	case api.ChangePayment:
+		p := c.Payment
+		b.Queue(storePaymentSQL, int64(p.ID), int64(p.Sandbox), int64(p.Payer), int64(p.Payee), int64(p.Amount),
+			int16(p.Scenario), p.CreatedAt)
 	default:
 		return fmt.Errorf("pgrepo: unknown change kind %d", c.Kind)
 	}

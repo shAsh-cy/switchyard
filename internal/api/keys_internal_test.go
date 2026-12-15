@@ -3,12 +3,18 @@ package api
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
-var pepper = secrets{pepper: bytes.Repeat([]byte{7}, MinPepperSize)}
+var pepper = newSecrets(bytes.Repeat([]byte{7}, MinPepperSize))
 
 func TestKeyRoundTrip(t *testing.T) {
 	token, rec, err := pepper.newKey(rand.Reader, 42)
@@ -22,7 +28,7 @@ func TestKeyRoundTrip(t *testing.T) {
 	if bytes.Contains(rec.MAC[:], secret) || strings.Contains(token, string(rec.MAC[:])) {
 		t.Fatal("stored record leaks the secret")
 	}
-	other := secrets{pepper: bytes.Repeat([]byte{8}, MinPepperSize)}
+	other := newSecrets(bytes.Repeat([]byte{8}, MinPepperSize))
 	if other.verify(rec, secret) {
 		t.Fatal("a different pepper verified the key")
 	}
@@ -99,6 +105,27 @@ func TestIDs(t *testing.T) {
 	for _, s := range []string{"txn_0000000000000ABC", "txn_000000000000abc", "acc_0000000000000abc", "txn_+000000000000abc"} {
 		if _, ok := ParsePayment(s); ok {
 			t.Errorf("parsed %q", s)
+		}
+	}
+}
+
+// TestFingerprintFormIsStable checks the canonical form against the one
+// earlier servers hashed with fmt: the PSP keeps fingerprints across
+// upgrades, so a repeat sent after one must match.
+func TestFingerprintFormIsStable(t *testing.T) {
+	for i, req := range []paymentRequest{
+		{payer: 1, payee: 2, amount: 1},
+		{payer: core.NewAccountID(2, 1<<55), payee: core.AccountID(1<<64 - 1), amount: core.MaxPaymentAmount,
+			scenario: runtime.ScenarioCreditResultLost},
+	} {
+		canon := fmt.Sprintf("payer=%s\npayee=%s\namount=%d\nscenario=%s\n",
+			fmt.Sprintf("acc_%016x", uint64(req.payer)), fmt.Sprintf("acc_%016x", uint64(req.payee)), int64(req.amount), req.scenario)
+		sum := sha256.Sum256([]byte(canon))
+		if want := core.Fingerprint(binary.BigEndian.Uint64(sum[:8])); req.fingerprint() != want {
+			t.Fatalf("request %d: fingerprint %x, want %x", i, req.fingerprint(), want)
+		}
+		if got, want := FormatAccount(req.payer), fmt.Sprintf("acc_%016x", uint64(req.payer)); got != want {
+			t.Fatalf("FormatAccount = %q, want %q", got, want)
 		}
 	}
 }

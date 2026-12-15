@@ -186,8 +186,9 @@ func TestReportMentionsTarget(t *testing.T) {
 		loads: []levelResult{{concurrency: 1, runs: []loadResult{one}},
 			{concurrency: targetConcurrency, runs: []loadResult{{concurrency: targetConcurrency, elapsed: time.Second,
 				latencies: []time.Duration{time.Millisecond}}}}},
-		roundTrips: roundTripResult{payments: 1, roundTrips: 14},
-		storms:     []stormResult{{policy: reuseKeys, logical: 1, debited: 1}}}
+		roundTrips: roundTripResult{payments: 1, roundTrips: 14,
+			reads: []readRoundTrips{{path: "GET /v1/accounts", requests: 4, roundTrips: 4}}},
+		storms: []stormResult{{policy: reuseKeys, logical: 1, debited: 1}}}
 	var b bytes.Buffer
 	if err := r.write(&b); err != nil {
 		t.Fatal(err)
@@ -195,7 +196,7 @@ func TestReportMentionsTarget(t *testing.T) {
 	for _, want := range []string{"| p99 at concurrency 16 (median run) | 100.0 ms | 1.0 ms | met |",
 		"commit floor + 10.0 ms = 20.0 ms | 15.0 ms | met |", "| 5.0 ms | 3.0 ms | met |",
 		"| Database round trips per payment | 16 | 14.0 | met |", "| `terminal-to-response` (ms) | 3.0 |",
-		"| one key per payment | 1 |", "Round trips per payment"} {
+		"| one key per payment | 1 |", "Round trips per payment", "| `GET /v1/accounts` | 4 | 0 | 4 | 1.0 |"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, b.String())
 		}

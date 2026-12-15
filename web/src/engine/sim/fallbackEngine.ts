@@ -11,6 +11,7 @@ import {
   type SimEngine,
 } from "./engine.ts";
 import type { FixtureSimEngine } from "./fixtureEngine.ts";
+import { Store } from "../session/store.ts";
 
 export interface FallbackEngineOptions {
   readonly fixtures: FixtureSimEngine;
@@ -28,10 +29,9 @@ export interface FallbackEngineOptions {
 export class FallbackSimEngine implements SimEngine {
   private readonly fixtures: FixtureSimEngine;
   private readonly startPrimary: () => Promise<SimEngine>;
-  private readonly listeners = new Set<() => void>();
+  readonly status = new Store<EngineStatus>({ state: "loading" });
   private started: Promise<SimEngine | null> | null = null;
   private primary: SimEngine | null = null;
-  private current: EngineStatus = { state: "loading" };
 
   constructor(opts: FallbackEngineOptions) {
     this.fixtures = opts.fixtures;
@@ -42,32 +42,28 @@ export class FallbackSimEngine implements SimEngine {
     return (this.primary ?? this.fixtures).capabilities;
   }
 
-  status(): EngineStatus {
-    return this.current;
-  }
-
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
   stories(): readonly StoryInfo[] {
     return this.fixtures.stories();
   }
 
-  /** Starts the simulator if it has not started. Resolves to it, or null when it failed. */
+  /**
+   * Starts the simulator if it has not started, and loads every bundled
+   * story, so that no later story, fixture hunt, or legend waits on the
+   * network. Resolves to the simulator, or null when it failed.
+   */
   start(): Promise<SimEngine | null> {
+    void this.fixtures.preload();
     this.started ??= this.startPrimary().then(
       (engine) => {
         this.primary = engine;
-        engine.subscribe(() => {
-          this.set(engine.status());
+        engine.status.subscribe(() => {
+          this.status.set(engine.status.get());
         });
-        this.set(engine.status());
+        this.status.set(engine.status.get());
         return engine;
       },
       (e: unknown) => {
-        this.set({ state: "wasm-failed", error: e instanceof Error ? e.message : String(e) });
+        this.status.set({ state: "wasm-failed", error: e instanceof Error ? e.message : String(e) });
         return null;
       },
     );
@@ -85,11 +81,5 @@ export class FallbackSimEngine implements SimEngine {
     const engine = await this.start();
     throwIfAborted(signal);
     return (engine ?? this.fixtures).hunt(req, onProgress, signal);
-  }
-
-  private set(status: EngineStatus): void {
-    if (status === this.current) return;
-    this.current = status;
-    for (const l of this.listeners) l();
   }
 }

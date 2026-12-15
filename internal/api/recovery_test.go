@@ -124,7 +124,7 @@ func pay(t *testing.T, repo repotest.Repo, d *runtimetest.Deployment, i int) cor
 	payer := recoveryAccounts[0]
 	txn := d.Pay(t, core.Message{Key: key, Fingerprint: core.Fingerprint(key), Payer: payer, Payee: p.payee,
 		Amount: p.amount, Tenant: recoveryTenant})
-	err := repo.CreatePayment(context.Background(), api.Payment{ID: txn, Sandbox: recoveryTenant, Payer: payer,
+	err := repotest.CreatePayment(context.Background(), repo, api.Payment{ID: txn, Sandbox: recoveryTenant, Payer: payer,
 		Payee: p.payee, Amount: p.amount, Scenario: p.scenario, CreatedAt: runtimetest.Start})
 	if err != nil {
 		t.Fatal(err)

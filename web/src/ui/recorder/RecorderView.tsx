@@ -9,7 +9,7 @@ import type { StoryInfo } from "../../fixtures/catalog.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import { withoutBugs } from "../../engine/url/runs.ts";
 import { MsgKind } from "../../gen/constants.ts";
-import { useMediaQuery, useReducedMotion, useStore, useWasmFailed } from "../hooks.ts";
+import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { EventTable } from "./EventTable.tsx";
 import { EvidenceStrip } from "./EvidenceStrip.tsx";
@@ -82,7 +82,7 @@ export function RecorderView() {
   const [share, setShare] = useState<{ link: string; copied: boolean } | null>(null);
   const narrow = useMediaQuery("(max-width: 640px)");
   const [runOpen, setRunOpen] = useState(false);
-  const wasmFailed = useWasmFailed(svc.engine);
+  const wasmFailed = useStore(svc.engine.status).state === "wasm-failed";
 
   const request = status.kind === "empty" ? null : status.kind === "ready" ? status.run.request : status.request;
   const stories = svc.engine.stories();

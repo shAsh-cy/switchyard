@@ -168,3 +168,61 @@ func TestProjectorFailedBatchFallsBackToSingleChanges(t *testing.T) {
 	switchTransitions(t, m, 5)
 	checkInOrder(t, "applied", txnsOf(m.applied()), []core.TxnID{1, 2, 4, 5})
 }
+
+// TestProjectorStoresPaymentWithObservations checks that a payment row
+// queued with Store is written in the same Apply as the observations
+// queued around it, in order, and that its result reaches done: nil when
+// its write succeeds, the error when it fails on its own.
+func TestProjectorStoresPaymentWithObservations(t *testing.T) {
+	m := &recordingModel{refuseBatches: true, bad: 7}
+	p := api.NewProjector(m, nil, time.Second)
+	ok, refused := make(chan error, 1), make(chan error, 1)
+	p.Store(&api.Payment{ID: 6}, ok)
+	p.Record(&runtime.Observation{Event: core.Event{Kind: core.EvTransition, Node: core.NodeSwitch,
+		Txn: 6, StateTo: core.SwitchInitiated.Code()}})
+	p.Store(&api.Payment{ID: 7}, refused)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go p.Run(ctx)
+	if err := p.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ok; err != nil {
+		t.Fatalf("stored payment: %v", err)
+	}
+	if err := <-refused; !errors.Is(err, errRefused) {
+		t.Fatalf("refused payment: %v, want %v", err, errRefused)
+	}
+	got := m.applied()
+	if len(got) != 2 || got[0].Kind != api.ChangePayment || got[0].Payment.ID != 6 || got[1].Kind != api.ChangeTransition {
+		t.Fatalf("applied %+v, want the payment row then its transition", got)
+	}
+
+	// With one Apply per batch, the row and the transition share it.
+	m = &recordingModel{}
+	p = api.NewProjector(m, nil, time.Second)
+	p.Store(&api.Payment{ID: 8}, ok)
+	p.Record(&runtime.Observation{Event: core.Event{Kind: core.EvTransition, Node: core.NodeSwitch,
+		Txn: 8, StateTo: core.SwitchInitiated.Code()}})
+	go p.Run(ctx)
+	if err := p.Sync(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ok; err != nil || len(m.calls) != 1 || len(m.calls[0]) != 2 {
+		t.Fatalf("err %v, calls %+v, want one Apply of both changes", err, m.calls)
+	}
+}
+
+// TestProjectorStoreAfterStop checks that Store answers at once once the
+// writer has stopped.
+func TestProjectorStoreAfterStop(t *testing.T) {
+	p := api.NewProjector(&recordingModel{}, nil, time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	p.Run(ctx)
+	done := make(chan error, 1)
+	p.Store(&api.Payment{ID: 1}, done)
+	if err := <-done; !errors.Is(err, api.ErrProjectorStopped) {
+		t.Fatalf("Store after stop: %v", err)
+	}
+}

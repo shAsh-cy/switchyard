@@ -10,6 +10,7 @@ import {
   type ReplayResult,
   type SimEngine,
 } from "../sim/engine.ts";
+import { Store } from "../session/store.ts";
 import { SimWorkerClient, type WorkerPort } from "./client.ts";
 import type { VersionInfo } from "./protocol.ts";
 
@@ -66,7 +67,8 @@ export class WasmSimEngine implements SimEngine {
   private readonly now: () => number;
   private readonly sliceMs: number;
   private readonly maxSeeds: number;
-  private readonly current: EngineStatus;
+  /** A started engine stays ready. */
+  readonly status: Store<EngineStatus>;
 
   constructor(opts: WasmEngineOptions) {
     if (opts.clients.length === 0) throw new Error("WasmSimEngine needs at least one worker");
@@ -77,19 +79,10 @@ export class WasmSimEngine implements SimEngine {
     this.maxSeeds = opts.maxSeeds ?? HUNT_MAX_SEEDS;
     this.capabilities = { kind: "wasm", anySeed: true, maxWorkers: opts.clients.length };
     const n = opts.clients.length;
-    this.current = {
+    this.status = new Store<EngineStatus>({
       state: "ready",
       detail: `The Go simulator (${opts.version.go}) runs in WebAssembly on ${n} ${n === 1 ? "worker" : "workers"}.`,
-    };
-  }
-
-  status(): EngineStatus {
-    return this.current;
-  }
-
-  subscribe(): () => void {
-    // A started engine stays ready.
-    return () => undefined;
+    });
   }
 
   stories(): readonly StoryInfo[] {

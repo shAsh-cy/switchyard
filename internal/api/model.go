@@ -130,11 +130,9 @@ type AccountBalance struct {
 	Balance
 }
 
-// PaymentRepo stores payments.
+// PaymentRepo reads payments. The read model stores them
+// (ChangePayment).
 type PaymentRepo interface {
-	// CreatePayment stores p, or does nothing if a payment with its ID
-	// exists.
-	CreatePayment(ctx context.Context, p Payment) error
 	Payment(ctx context.Context, id core.TxnID) (Payment, error)
 	CountPayments(ctx context.Context, sandbox core.TenantID) (int, error)
 	// PendingScenarios returns up to limit payments that have a scenario
@@ -156,6 +154,10 @@ const (
 	// ChangeJournalMark records that the read model reflects every
 	// journal record of Bank up to Seq (see Reconciler).
 	ChangeJournalMark
+	// ChangePayment stores Payment, without its Status and Transitions,
+	// unless a payment with its ID exists: the first row wins, so a
+	// repeat of the request stores nothing.
+	ChangePayment
 )
 
 // Change is one update of the read model, derived from one observation or,
@@ -170,6 +172,7 @@ type Change struct {
 	Status     core.PaymentStatus
 	Bank       core.NodeID
 	Seq        uint64
+	Payment    *Payment
 }
 
 // DeltaChange returns the Change that applies d to acct.
@@ -185,6 +188,12 @@ func TransitionChange(txn core.TxnID, t runtime.Transition) Change {
 // OutcomeChange returns the Change that sets the outcome of txn.
 func OutcomeChange(txn core.TxnID, st core.PaymentStatus) Change {
 	return Change{Kind: ChangeOutcome, Txn: txn, Status: st}
+}
+
+// PaymentChange returns the Change that stores p unless a payment with
+// its ID exists.
+func PaymentChange(p *Payment) Change {
+	return Change{Kind: ChangePayment, Txn: p.ID, Payment: p}
 }
 
 // JournalMarkChange returns the Change that records that the read model

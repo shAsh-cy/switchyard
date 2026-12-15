@@ -113,7 +113,10 @@ adds its own risks:
 ## The API's read model
 
 Balances, ledger entries, transitions, and outcomes served by the API are
-a projection of the actors' storage, written asynchronously. Observations
+a projection of the actors' storage, written asynchronously. A payment's
+row is written in the same asynchronous write as its first observations,
+after the PSP has accepted the payment, and the response waits for it
+([ADR 0027](adr/0027-payment-row-rides-the-read-model-write.md)). Observations
 queued when the process stops, and those of a commit whose outcome was
 unknown, never reach it. Whenever an actor recovers, at start and after a
 failed commit, the server replays what the read model lacks from the
@@ -127,6 +130,11 @@ recovery. The journal remains the record of truth, and
 
 ## Residual risks
 
+- The per-sandbox payment cap is checked against a count the server
+  keeps between reads of the stored rows. If the count is evicted from its
+  cache while payments of the sandbox are in flight, those payments can
+  take the sandbox past its cap by at most their number. Accepted: the cap
+  bounds storage, and the overshoot is bounded by the per-key rate limit.
 - A determined attacker with many addresses can exhaust the free-tier
   service. Rate limits bound the cost per address, not in total. Accepted
   for a demo.

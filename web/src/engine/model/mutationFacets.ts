@@ -39,6 +39,11 @@ export function formatMs(ms: number | null): string {
 
 const invNumber = (code: string) => Number(code.replace(/^I/, ""));
 
+/** An invariant's name without its code: "I8 Credit after void" is "Credit after void". */
+export function withoutCode(name: string): string {
+  return name.replace(/^I\d+\s*/, "");
+}
+
 /** Invariant codes in numeric order ("I2" before "I10"). */
 export function byInvariant(a: string, b: string): number {
   return invNumber(a) - invNumber(b);

@@ -47,7 +47,8 @@ paths:
       description: |
         Returns an API key that is shown once, and seeded accounts across the
         three banks. The sandbox expires 24 hours after creation. Rate limited
-        per client address.
+        per client address. Returns 503 with Retry-After if the banks do not
+        open the accounts in time.
       security: []
       responses:
         '201':
@@ -56,6 +57,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SandboxCreated' }
         '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/payments:
     post:
@@ -113,15 +115,17 @@ paths:
           in: path
           required: true
           schema: { $ref: '#/components/schemas/PaymentID' }
-        - $ref: '#/components/parameters/Wait'
+        - $ref: '#/components/parameters/PollWait'
       responses:
         '200':
           description: The payment.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Payment' }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
   /v1/accounts:
     get:
@@ -164,8 +168,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Account' }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
 components:
   securitySchemes:
@@ -189,7 +195,15 @@ components:
       in: query
       required: false
       description: Seconds to wait for a terminal status, for example "5s" or "5".
-      schema: { type: string, pattern: '^([0-9]|10)s?$' }
+      schema: { type: string, pattern: '^([0-9]|10)s?$', default: '5' }
+    PollWait:
+      name: wait
+      in: query
+      required: false
+      description: |
+        Seconds to wait for a terminal status, for example "5s" or "5". By
+        default the payment is returned at once.
+      schema: { type: string, pattern: '^([0-9]|10)s?$', default: '0' }
   responses:
     Problem:
       description: An error.
