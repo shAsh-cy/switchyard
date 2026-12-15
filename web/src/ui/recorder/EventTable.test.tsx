@@ -87,17 +87,29 @@ describe("the departure board", () => {
     if (car === undefined) throw new Error("no car");
     const el = render(car.end + 1);
     const go = (label: string) => {
-      const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label")?.startsWith(label));
+      const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label")?.includes(label));
       if (b === undefined) throw new Error(`no button ${label}`);
       act(() => {
         b.click();
       });
     };
-    go(`Go to event ${String(car.send)},`);
+    go(`go to event ${String(car.send)},`);
     expect(session.cursor.get().seq).toBe(car.send);
     expect(session.focus.get()).toBe(car.send);
-    go(`Go to event ${String(car.end)},`);
+    go(`go to event ${String(car.end)},`);
     expect(session.focus.get()).toBe(car.end);
+  });
+
+  it("names each button by the words it shows first, then what it does", () => {
+    const model = payments.of(clean.focusTxn);
+    const el = render(model?.cars.at(-1)?.end ?? 1);
+    const buttons = [...el.querySelectorAll("tbody button")];
+    expect(buttons.length).toBeGreaterThan(2);
+    for (const b of buttons) {
+      const shown = b.textContent.trim();
+      expect(shown).not.toBe("");
+      expect(b.getAttribute("aria-label")?.startsWith(`${shown}: go to event `), `${shown} in ${b.getAttribute("aria-label") ?? ""}`).toBe(true);
+    }
   });
 
   it("puts the stations under the message on a narrow screen", () => {
