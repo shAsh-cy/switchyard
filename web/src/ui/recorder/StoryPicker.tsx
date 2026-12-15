@@ -4,6 +4,7 @@ import { Button, IconButton } from "../components/index.ts";
 
 export interface StoryPickerProps {
   readonly stories: readonly StoryInfo[];
+  /** Shows the first visit's note under the strip (FirstRunNote). */
   readonly firstRun: boolean;
   readonly current: string | null;
   readonly onPick: (s: StoryInfo) => void;
@@ -111,16 +112,21 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss, red
         />
       </div>
 
-      {firstRun ? (
-        <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted" data-testid="first-run">
-          <span>
-            Each story is a run recorded from the simulator and bundled with the page. Follow one payment between the
-            PSP, the switch, and the banks, step by step.
-          </span>
-          <Button variant="ghost" size="sm" icon="close" onClick={onDismiss}>Dismiss</Button>
-        </p>
-      ) : null}
+      {firstRun ? <FirstRunNote onDismiss={onDismiss} /> : null}
     </nav>
+  );
+}
+
+/** What the stories are, on a first visit, until dismissed: under the strip, or on a phone under the yard. */
+export function FirstRunNote({ onDismiss }: { readonly onDismiss: () => void }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted" data-testid="first-run">
+      <span>
+        Each story is a run recorded from the simulator and bundled with the page. Follow one payment between the
+        PSP, the switch, and the banks, step by step.
+      </span>
+      <Button variant="ghost" size="sm" icon="close" onClick={onDismiss}>Dismiss</Button>
+    </p>
   );
 }
 

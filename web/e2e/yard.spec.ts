@@ -89,6 +89,37 @@ test("a phone draws the compact yard with the step list directly under it", asyn
   await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
 });
 
+test("a phone keeps the page still while the story plays, scrolling only its step list", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+  // Paused on an early step, then played from the transport, which the reader has scrolled to.
+  const play = page.getByTestId("play");
+  if ((await play.getAttribute("aria-label")) === "Pause") await play.click();
+  await page.getByTestId("caption-next").click();
+  await play.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => window.scrollY);
+  await play.click();
+  const box = page.getByTestId("story-steps-box").locator(".ui-scroll-fade-body");
+  const samples: { scrollY: number; inView: boolean; listTop: number }[] = [];
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(400);
+    samples.push(
+      await box.evaluate((el) => {
+        const cur = el.querySelector("[aria-current='step']")?.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        return { scrollY: window.scrollY, inView: cur !== undefined && cur.top >= b.top - 1 && cur.bottom <= b.bottom + 1, listTop: el.scrollTop };
+      }),
+    );
+  }
+  // The page never moved; the list scrolled itself to keep the current step in view.
+  expect(samples.map((s) => s.scrollY)).toEqual(samples.map(() => before));
+  expect(samples.every((s) => s.inView), JSON.stringify(samples)).toBe(true);
+  expect(Math.max(...samples.map((s) => s.listTop))).toBeGreaterThan(0);
+});
+
 test("watching a bug get caught plays the bug story in under 20 s, a caption for every step", async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1366, height: 768 });

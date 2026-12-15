@@ -77,7 +77,7 @@ describe("CaptionBar", () => {
 describe("NarrationList", () => {
   it("highlights the current step and moves the playhead to a step tapped anywhere on it", () => {
     const picked: number[] = [];
-    const el = render(<NarrationList txn={1n} captions={captions} current={0} onStep={(i) => { picked.push(i); }} flow />);
+    const el = render(<NarrationList txn={1n} captions={captions} current={0} onStep={(i) => { picked.push(i); }} />);
     expect(el.querySelector("[aria-current='step']")?.textContent).toContain("Pay");
     const second = el.querySelector<HTMLButtonElement>("[data-testid='narration-step-2']");
     expect(second?.textContent).toContain("INITIATED");

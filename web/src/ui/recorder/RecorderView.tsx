@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ReplayRequest } from "../../engine/sim/engine.ts";
 import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
@@ -17,7 +17,7 @@ import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
 import { RunControls } from "./RunControls.tsx";
 import { Scrubber } from "./Scrubber.tsx";
-import { StoryPairLine, StoryPicker, type StoryPair } from "./StoryPicker.tsx";
+import { FirstRunNote, StoryPairLine, StoryPicker, type StoryPair } from "./StoryPicker.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Transport } from "./Transport.tsx";
 import { ViolationCard } from "./ViolationCard.tsx";
@@ -136,40 +136,54 @@ export function RecorderView() {
     setShare({ link, copied });
   };
 
+  const evidence = (
+    <EvidenceStrip
+      onWatchBug={
+        bug === null
+          ? null
+          : () => {
+              pickStory(bug);
+            }
+      }
+    />
+  );
+  const runControls = (
+    <div id="run-controls" className="min-w-0">
+      <RunControls
+        key={request === null ? "none" : `${request.seed}-${request.profile}-${request.mutations.join()}`}
+        initial={request}
+        busy={status.kind === "loading"}
+        onRun={(r) => {
+          run(r, { autoplay: true });
+        }}
+        onShare={() => void shareLink()}
+        shareLink={share?.link ?? null}
+        copied={share?.copied ?? false}
+      />
+    </div>
+  );
+  // On a phone the first screen is the story strip, the yard, and the start of its steps above the tab bar; the
+  // first visit's note, the seed controls (a disclosure), and the evidence board follow the yard's card.
+  const phoneMore = narrow ? (
+    <div className="space-y-3" data-testid="recorder-more">
+      {firstRun && <FirstRunNote onDismiss={dismiss} />}
+      <div className="flex flex-col items-start gap-2">
+        <Button size="sm" icon={runOpen ? "chevron-up" : "chevron-down"} aria-expanded={runOpen} aria-controls="run-controls" onClick={() => { setRunOpen(!runOpen); }}>
+          Run a seed
+        </Button>
+        {runOpen && runControls}
+      </div>
+      {evidence}
+    </div>
+  ) : null;
+
   return (
     <div className="space-y-3">
       <h1 className="sr-only">Recorder</h1>
-      <EvidenceStrip
-        onWatchBug={
-          bug === null
-            ? null
-            : () => {
-                pickStory(bug);
-              }
-        }
-      />
+      {!narrow && evidence}
       <div id="recorder-picker" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <StoryPicker stories={stories} firstRun={firstRun} current={currentStory?.id ?? null} onPick={pickStory} onDismiss={dismiss} reduced={reduced} />
-        {narrow && (
-          <Button size="sm" icon={runOpen ? "chevron-up" : "chevron-down"} aria-expanded={runOpen} aria-controls="run-controls" onClick={() => { setRunOpen(!runOpen); }}>
-            Run a seed
-          </Button>
-        )}
-        {(!narrow || runOpen) && (
-          <div id="run-controls" className="min-w-0">
-            <RunControls
-              key={request === null ? "none" : `${request.seed}-${request.profile}-${request.mutations.join()}`}
-              initial={request}
-              busy={status.kind === "loading"}
-              onRun={(r) => {
-                run(r, { autoplay: true });
-              }}
-              onShare={() => void shareLink()}
-              shareLink={share?.link ?? null}
-              copied={share?.copied ?? false}
-            />
-          </div>
-        )}
+        <StoryPicker stories={stories} firstRun={firstRun && !narrow} current={currentStory?.id ?? null} onPick={pickStory} onDismiss={dismiss} reduced={reduced} />
+        {!narrow && runControls}
       </div>
       {status.kind === "ready" ? (
         <ReadyRecorder
@@ -179,6 +193,7 @@ export function RecorderView() {
           onShareLink={shareLink}
           copied={share?.copied ?? false}
           pair={pair}
+          more={phoneMore}
         />
       ) : status.kind === "error" ? (
         <Card pad="lg" edge="warning" className="flex min-h-[420px] flex-col items-start justify-center gap-2" role="alert" data-testid="run-error">
@@ -198,6 +213,7 @@ export function RecorderView() {
           <div className="skeleton h-[320px] w-full rounded" />
         </Card>
       )}
+      {status.kind !== "ready" && phoneMore}
     </div>
   );
 }
@@ -220,9 +236,11 @@ interface ReadyProps {
   readonly copied: boolean;
   /** The bug story and its run without the bug, one click apart, with the story's steps and its freeze-frame. */
   readonly pair: StoryPair | null;
+  /** What a phone shows after the yard's card: the first visit's note, the seed controls, the evidence board. */
+  readonly more: ReactNode;
 }
 
-function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) {
+function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyProps) {
   const svc = useServices();
   const { recorder } = svc;
   const cursor = useStore(recorder.cursor);
@@ -384,7 +402,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
       </h2>
       {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
       {pair !== null && <StoryPairLine pair={pair} />}
-      <NarrationList txn={txn} captions={captions} current={current} onStep={stepCaption} flow={narrow} />
+      <NarrationList txn={txn} captions={captions} current={current} onStep={stepCaption} />
     </Card>
   );
 
@@ -422,8 +440,17 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
               to tap, the current one marked. The list is how a phone moves through a payment, so it comes before the
               caption row (the step counter and the buttons that step) and the transport, which scrub. */}
           {narrow && (
-            <section id={STEPS_ID} aria-label="Steps of the payment" className="flex flex-col" data-testid="story-steps">
-              {storyCard}
+            // The list scrolls in a box of its own, so playing keeps the current step in view without moving the page.
+            <section id={STEPS_ID} aria-labelledby="steps-title" className="flex flex-col gap-1 rounded-sm border border-border p-1" data-testid="story-steps">
+              <h2 id="steps-title" className="px-1 text-sm font-semibold">
+                {txn === null ? "Story" : `Story of txn ${txn.toString()}`}
+                {captions.length > 0 && <span className="num ml-2 font-normal text-muted">{captions.length} story steps</span>}
+              </h2>
+              <div className="flex h-60 flex-col" data-testid="story-steps-box">
+                <NarrationList txn={txn} captions={captions} current={current} onStep={stepCaption} />
+              </div>
+              {summary !== null && <p className="px-1 text-sm text-muted" data-testid="story-summary">{summary}</p>}
+              {pair !== null && <div className="px-1"><StoryPairLine pair={pair} /></div>}
             </section>
           )}
           {/* The caption of the step at the playhead, with the step counter, the buttons that step through the story,
@@ -512,6 +539,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
         </aside>
         )}
       </div>
+      {more}
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
         {!inspectorBeside && <Inspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
