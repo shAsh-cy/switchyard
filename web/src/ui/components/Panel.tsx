@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
+import type { Aspect as SignalAspect } from "../../engine/payment/types.ts";
 
 type PlateElement = "h1" | "h2" | "h3" | "p" | "span";
 
@@ -40,11 +41,12 @@ export function Board({ as: Tag = "section", className, children, ...rest }: Boa
 }
 
 /**
- * The yard's signal aspects: clear completed, caution in progress or
- * uncertain, danger failed or a violation, reversed money put back, lit
- * (white, as a lit track) happening now, dark not lit (nothing yet).
+ * A lamp's aspect: a signal's (the payment model's Aspect: clear completed,
+ * caution in progress or uncertain, danger failed or a violation, reversed
+ * money put back, dark nothing yet), or lit (white, as a lit track) for
+ * something happening now.
  */
-export type Aspect = "clear" | "caution" | "danger" | "reversed" | "lit" | "dark";
+export type Aspect = SignalAspect | "lit";
 
 export interface LampProps {
   readonly aspect: Aspect;
