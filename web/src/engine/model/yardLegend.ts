@@ -59,7 +59,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   loop: {
     name: "Passing loop",
-    text: "Where a message the network delays waits while later copies overtake it, so a delivery out of order is visible.",
+    text: "Where a message the network reordered or delayed waits while messages sent after it on its link may go first, so a delivery out of order is visible.",
   },
   guard: {
     name: "Deadline signal",
@@ -162,7 +162,7 @@ const ASPECT_TEXT: Readonly<Record<Aspect, string>> = {
 
 const PHASE_TEXT: Readonly<Record<CarPhase, string>> = {
   running: "On its way.",
-  held: "Held by the network while later copies overtake it.",
+  held: "Reordered or delayed: held by the network while messages sent after it may go first.",
   arrived: "Delivered.",
   lost: "Lost by the network: it never arrives, and the sender's retry is a new car.",
 };
