@@ -25,7 +25,7 @@ export interface BoardRow {
   /** Station names: "psp", "switch", "bank2", "client". */
   readonly from: string;
   readonly to: string;
-  /** "Credit", or "Credit, send 2" for a re-send. */
+  /** "Credit", "Credit, send 2" for a re-send, "Credit, duplicate" for a copy the network made. */
   readonly message: string;
 }
 
@@ -42,6 +42,12 @@ function arrival(c: Car): BoardStatus {
   const outcome = carText(c).outcome;
   if (outcome !== null) return { text: outcome, aspect: outcomeAspect(c.outcome) };
   return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
+}
+
+/** A row's message: its name, which send it is, and whether the network copied it. */
+export function rowMessage(c: Pick<Car, "name" | "trip" | "duplicate">): string {
+  const send = c.trip > 1 ? `, send ${String(c.trip)}` : "";
+  return `${c.name}${send}${c.duplicate ? ", duplicate" : ""}`;
 }
 
 function transit(c: Car, phase: CarPhase): BoardStatus {
@@ -61,7 +67,7 @@ export class DepartureBoard {
   constructor(model: PaymentModel) {
     this.model = model;
     const name = (node: number) => model.station(node)?.name ?? String(node);
-    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: car.trip > 1 ? `${car.name}, send ${String(car.trip)}` : car.name }));
+    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: rowMessage(car) }));
     this.arrivals = model.cars.map(arrival);
     const moves = model.cars.flatMap((c) => [
       [c.send, c.id],
