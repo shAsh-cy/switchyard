@@ -53,6 +53,21 @@ func value[K comparable, V any](e *list.Element) (V, bool) {
 	return ent.value, true
 }
 
+// getOrAdd returns the value of key, storing mk's result under it first if
+// it holds none, and marks it as the most recently used.
+func (c *lru[K, V]) getOrAdd(key K, mk func() V) V {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if e, ok := c.entries[key]; ok {
+		c.order.MoveToFront(e)
+		v, _ := value[K, V](e)
+		return v
+	}
+	v := mk()
+	c.add(key, v)
+	return v
+}
+
 // put stores value under key as the most recently used entry.
 func (c *lru[K, V]) put(key K, value V) {
 	c.mu.Lock()
@@ -63,6 +78,13 @@ func (c *lru[K, V]) put(key K, value V) {
 		c.order.MoveToFront(e)
 		return
 	}
+	c.add(key, value)
+}
+
+// add stores value under key, which holds none, as the most recently used
+// entry, forgetting the least recently used one if the map is full. The
+// caller holds c.mu.
+func (c *lru[K, V]) add(key K, value V) {
 	if len(c.entries) >= c.max {
 		if oldest := c.order.Back(); oldest != nil {
 			ent, _ := c.order.Remove(oldest).(*lruEntry[K, V])

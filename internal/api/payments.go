@@ -234,7 +234,7 @@ type execResult struct {
 	confirm  func()
 }
 
-// executePayment checks the sandbox's cap, submits the payment to the PSP,
+// executePayment admits the payment under the sandbox's cap, submits the payment to the PSP,
 // stores its row, and waits up to wait for a terminal status. The
 // row is queued with the Projector, so it rides the read model's write of
 // the payment's first observations, and the request waits for that write
@@ -244,12 +244,14 @@ type execResult struct {
 func (s *Server) executePayment(ctx context.Context, c caller, req paymentRequest, wait time.Duration,
 	t *paymentTiming) (execResult, error) {
 	at := t.now()
-	if err := s.checkPaymentCap(ctx, c.sandbox.ID, req); err != nil {
+	slot, err := s.admitPayment(ctx, c, req)
+	if err != nil {
 		return execResult{}, err
 	}
 	at = t.mark("cap", at)
 	txn, fresh, err := s.submit(ctx, c, req)
 	if err != nil {
+		slot.release()
 		return execResult{}, err
 	}
 	at = t.mark("submit", at)
@@ -261,6 +263,8 @@ func (s *Server) executePayment(ctx context.Context, c caller, req paymentReques
 	res := execResult{replayed: !fresh}
 	if fresh {
 		if res.body, res.confirm, err = s.awaitTrail(ctx, *p, wait); err != nil {
+			// The row is queued and its write is not awaited.
+			slot.release()
 			return execResult{}, err
 		}
 		at = t.mark("outcome", at)
@@ -269,8 +273,14 @@ func (s *Server) executePayment(ctx context.Context, c caller, req paymentReques
 	// repeat reads its body from the read model, which needs the row.
 	// It runs past ctx, like the waits after the execution it replaces.
 	s.catchUp(context.WithoutCancel(ctx))
-	if err := s.awaitStored(ctx, stored); err != nil {
-		return execResult{}, fmt.Errorf("api: create payment: %w", err)
+	storeErr := s.awaitStored(ctx, stored)
+	if fresh && storeErr == nil {
+		slot.keep()
+	} else {
+		slot.release()
+	}
+	if storeErr != nil {
+		return execResult{}, fmt.Errorf("api: create payment: %w", storeErr)
 	}
 	t.mark("read-model", at)
 	if !fresh {
@@ -292,28 +302,6 @@ func (s *Server) awaitStored(ctx context.Context, done <-chan error) error {
 	case <-ctx.Done():
 		return fmt.Errorf("api: store payment: %w", ctx.Err())
 	}
-}
-
-// checkPaymentCap refuses a new payment once the sandbox holds its cap of
-// payments. Only a key the PSP does not know is refused: a repeat of an
-// existing payment is answered even at the cap. The PSP is asked only when
-// the sandbox is at its cap.
-func (s *Server) checkPaymentCap(ctx context.Context, sandbox core.TenantID, req paymentRequest) error {
-	sctx, cancel := s.storeCtx(ctx)
-	n, err := s.deps.Payments.CountPayments(sctx, sandbox)
-	cancel()
-	if err != nil {
-		return fmt.Errorf("api: count payments: %w", err)
-	}
-	if n < s.cfg.PaymentsPerSandbox {
-		return nil
-	}
-	known, err := s.knownKey(ctx, req)
-	if err != nil || known {
-		return err
-	}
-	return problem(http.StatusTooManyRequests, CodeSandboxLimit,
-		"this sandbox has reached its limit of "+strconv.Itoa(s.cfg.PaymentsPerSandbox)+" payments")
 }
 
 // knownKey asks the PSP with ClientStatus whether it holds a record for
