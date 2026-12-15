@@ -502,7 +502,9 @@ interface Spot {
 
 /** The places for labels worked out for one scene, by the scene's key (CanvasTimelineRenderer.spotMemos). */
 interface SpotMemo {
-  readonly key: string;
+  /** Two hashes of what the places depend on (spotKey). */
+  readonly key: number;
+  readonly key2: number;
   readonly memo: Map<string, Iterable<Spot>>;
   readonly chips: Map<string, ChipPlaces>;
 }
@@ -763,6 +765,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * after another (a payment with and without the other traffic).
    */
   private spotMemos: SpotMemo[] = [];
+  private readonly spotHash = new Hash2();
   /** The places around each state chip's dot of the scene being drawn (spotMemos). */
   private chipSpots = new Map<string, ChipPlaces>();
   /** The axis breaks drawn in the last frame, by canvas x. */
@@ -2118,8 +2121,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // leave or enter the window, the narrated step's arrow and the payment's messages in flight, the bands, the
     // violation, state chips and deadlines, then the other arrows.
     const priority = this.priorityArrows(v, arrows);
-    const spotKey = [this.width, this.height, mode, v.palette.font, events.length, events[0] ?? 0, events.at(-1) ?? 0, this.pieces.map((q) => `${String(q.send)}:${q.x0.toFixed(1)},${q.y0.toFixed(1)},${q.x1.toFixed(1)},${q.y1.toFixed(1)}`).join(";"), breaks.map((b) => `${b.x0.toFixed(1)}-${b.x1.toFixed(1)}`).join(";"), (marks ?? []).map((b) => `${b.x.toFixed(1)},${b.y.toFixed(1)}`).join(";")].join("|");
-    const kept = this.spotMemos.find((e) => e.key === spotKey) ?? { key: spotKey, memo: new Map<string, Iterable<Spot>>(), chips: new Map<string, ChipPlaces>() };
+    // What the places depend on, to a tenth of a pixel, hashed twice rather than written out as a string.
+    const h = this.spotHash;
+    h.reset();
+    h.add(this.width).add(this.height).add(mode === "chain" ? 1 : 0).text(v.palette.font).add(events.length).add(events[0] ?? 0).add(events.at(-1) ?? 0);
+    for (const q of this.pieces) h.add(q.send).tenth(q.x0).tenth(q.y0).tenth(q.x1).tenth(q.y1);
+    h.add(-1);
+    for (const b of breaks) h.tenth(b.x0).tenth(b.x1);
+    h.add(-2);
+    for (const b of marks ?? []) h.tenth(b.x).tenth(b.y);
+    const kept = this.spotMemos.find((e) => e.key === h.a && e.key2 === h.b) ?? { key: h.a, key2: h.b, memo: new Map<string, Iterable<Spot>>(), chips: new Map<string, ChipPlaces>() };
     this.spotMemos = [kept, ...this.spotMemos.filter((e) => e !== kept)].slice(0, SPOT_MEMOS);
     const memo = kept.memo;
     this.chipSpots = kept.chips;
@@ -3854,6 +3865,34 @@ function crashText(m: TimelineModel, b: Band): BandText {
 export function offscreenLayer(): CanvasRenderingContext2D | null {
   if (typeof document === "undefined") return null;
   return document.createElement("canvas").getContext("2d");
+}
+
+/** Two 32-bit FNV-1a hashes with different seeds over a run of numbers, for a key built without strings. */
+class Hash2 {
+  a = 0;
+  b = 0;
+
+  reset(): void {
+    this.a = 0x811c9dc5;
+    this.b = 0x01000193;
+  }
+
+  add(n: number): this {
+    const x = n | 0;
+    this.a = Math.imul(this.a ^ x, 0x01000193) >>> 0;
+    this.b = Math.imul(this.b ^ x, 0x5bd1e995) >>> 0;
+    return this;
+  }
+
+  /** A coordinate to a tenth of a pixel. */
+  tenth(x: number): this {
+    return this.add(Math.round(x * 10));
+  }
+
+  text(t: string): this {
+    for (let i = 0; i < t.length; i++) this.add(t.charCodeAt(i));
+    return this.add(t.length);
+  }
 }
 
 const NO_STATS: RenderStats = { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0, before: 0, after: 0 };
