@@ -181,6 +181,11 @@ export class TimelineView {
     this.detach();
     this.renderer = renderer;
     this.host = host;
+    // A new renderer has no size yet, and the theme may have changed while detached.
+    this.width = 0;
+    this.height = 0;
+    this.dpr = 0;
+    this.palette = null;
     renderer.setModel(this.model);
     const s = this.src;
     this.stops = [

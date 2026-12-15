@@ -310,6 +310,18 @@ describe("TimelineView", () => {
     expect(u / v.nsPerPx).toBeGreaterThanOrEqual(0);
   });
 
+  it("sizes a renderer attached again, as a remounted canvas is", () => {
+    const t = setup();
+    t.frames.frame();
+    t.view.detach();
+    const again = new Recording();
+    t.view.attach(again, { palette: () => palette, usesFont: () => undefined });
+    t.view.resize(1200, 360, 1);
+    t.frames.frame();
+    expect(again.views).toHaveLength(1);
+    expect(again.r.layoutProbe().size).toEqual({ width: 1200, height: 360, dpr: 1 });
+  });
+
   it("stops drawing once detached", () => {
     const t = setup();
     t.frames.frame();
