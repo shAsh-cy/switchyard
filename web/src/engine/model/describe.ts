@@ -174,15 +174,6 @@ function messageLabel(d: TraceDecoder, seq: number): string {
   return label;
 }
 
-/**
- * An event's line without the leading node name, for a table whose node
- * column already names it: "posts credit ... to bank2/16" rather than
- * "bank2 posts credit ...", so the end of a long line is not cut.
- */
-export function withoutNode(text: string, node: string): string {
-  return text.startsWith(`${node} `) ? text.slice(node.length + 1) : text;
-}
-
 /** One line in plain language for an event, for the event table and inspector. */
 export function describeEvent(d: TraceDecoder, seq: number): string {
   const node = nodeName(d.node(seq));

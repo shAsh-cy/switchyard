@@ -38,10 +38,6 @@ export function mutationBits(names: readonly MutationName[]): bigint {
   return names.reduce((bits, n) => bits | (1n << BigInt(MutationID[n])), 0n);
 }
 
-export function mutationsFromBits(bits: bigint): MutationName[] {
-  return MUTATIONS.filter((n) => (bits >> BigInt(MutationID[n])) & 1n);
-}
-
 export const MAX_SEED = 2n ** 64n - 1n;
 
 /** Parses a decimal u64 seed. Returns null for anything else. */
