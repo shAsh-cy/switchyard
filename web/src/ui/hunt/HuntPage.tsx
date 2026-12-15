@@ -6,7 +6,7 @@ import { mutationTable } from "../../engine/model/mutationTable.ts";
 import { HANDOFF_MS, type FoundHunt, type HuntStatus } from "../../engine/session/huntSession.ts";
 import type { HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
-import { equivalentAdr, equivalentText, formatMs, undetected } from "../../engine/model/mutationFacets.ts";
+import { equivalentAdr, equivalentText, formatMs, undetected, withoutCode } from "../../engine/model/mutationFacets.ts";
 import { NotDetectedChip } from "../bugs/ChipKey.tsx";
 import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useStore } from "../hooks.ts";
@@ -337,7 +337,7 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Found
                     <>
                       {invariantLabel(v.invariant)}{" "}
                       <span className="block font-sans text-sm font-normal text-muted" data-testid="hunt-found-invariant-name">
-                        {invariantName(v.invariant).replace(/^I\d+\s*/, "")}
+                        {withoutCode(invariantName(v.invariant))}
                       </span>
                     </>
                   )

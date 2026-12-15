@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
+import { HowSession } from "../../engine/session/howSession.ts";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { checkedWhenText, invariantCards, type MutationHit } from "../../engine/model/invariantCards.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
+import { withoutCode } from "../../engine/model/mutationFacets.ts";
 import { happyPath, isNote, statusPush } from "../../engine/model/sequence.ts";
 import { diagramEdges } from "../../engine/model/stateDiagram.ts";
-import { transitionKey, transitionStories, type TransitionStory } from "../../engine/model/transitionStories.ts";
+import { transitionKey, type TransitionStory } from "../../engine/model/transitionStories.ts";
 import { formatUrlState, type UrlState } from "../../engine/url/urlState.ts";
-import { useReducedMotion } from "../hooks.ts";
+import { useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Card, Chip, Nameplate, Status } from "../components/index.ts";
 import { REPO } from "./links.ts";
@@ -22,30 +24,18 @@ function route(t: TransitionStory): UrlState {
   return { view: "recorder", seed: s.seed, profile: s.profile, mutations: s.mutations, at: t.from, txn: t.txn, ...workloadRoute(s.workload) };
 }
 
-/** Finds the bundled story that takes each switch transition, from the recorded traces. */
-function useTransitionStories(): ReadonlyMap<string, TransitionStory> | null {
-  const { engine } = useServices();
-  const [found, setFound] = useState<ReadonlyMap<string, TransitionStory> | null>(null);
+export function HowPage() {
+  const svc = useServices();
+  const [how] = useState(() => new HowSession(svc.engine));
+  const stories = useStore(how.transitions);
+  // The page's stories load while it is open; leaving it stops the load.
   useEffect(() => {
     const abort = new AbortController();
-    transitionStories(engine.stories(), async (s) => (await engine.replay(s, abort.signal)).trace).then(
-      (m) => {
-        if (!abort.signal.aborted) setFound(m);
-      },
-      () => {
-        if (!abort.signal.aborted) setFound(new Map());
-      },
-    );
+    void how.load(abort.signal);
     return () => {
       abort.abort();
     };
-  }, [engine]);
-  return found;
-}
-
-export function HowPage() {
-  const svc = useServices();
-  const stories = useTransitionStories();
+  }, [how]);
   const reduced = useReducedMotion();
   const items = happyPath();
   const push = statusPush();
@@ -80,7 +70,7 @@ export function HowPage() {
         </ul>
       </Card>
 
-      <YardLegendCard />
+      <YardLegendCard legend={how.legend} />
 
       <div className="grid grid-cols-1 gap-4">
         <Card aria-labelledby="sm-title" className="min-w-0">
@@ -139,7 +129,7 @@ export function HowPage() {
             <Card as="li" key={c.id} pad="md" elevation={2} className="flex min-w-0 flex-col gap-2" data-testid={`inv-${c.code}`}>
               <h3 className="flex flex-wrap items-baseline gap-2 font-semibold">
                 <span className="num">{c.code}</span>
-                <span>{c.name.replace(/^I\d+\s*/, "")}</span>
+                <span>{withoutCode(c.name)}</span>
               </h3>
               {c.statement !== null && <p className="text-sm text-muted">{c.statement}</p>}
               {c.when !== null && <p className="text-xs text-muted">{checkedWhenText[c.when]}</p>}
