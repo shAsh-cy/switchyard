@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { captureAll, collectErrors } from "./screens.ts";
+import { SHOTS, captureAll, collectErrors } from "./screens.ts";
 
 interface Story {
   readonly id: string;
@@ -253,6 +253,11 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   });
   expect(outside).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  // Choosing a part on a phone brings its words, under the yard, into view, clear of the tab bar.
+  await legend.locator("[data-testid='spot-station-2']").click();
+  await expect(title).toHaveText(/^Station: switch/);
+  await expect(page.getByTestId("legend-detail")).toBeInViewport({ ratio: 0.9 });
+  await page.screenshot({ path: `${SHOTS}/how-legend-chosen-390-dark.png` });
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const link = page.getByTestId("state-machine").locator("a[data-transition]").first();

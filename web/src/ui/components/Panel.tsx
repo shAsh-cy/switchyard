@@ -90,6 +90,8 @@ export interface HotspotProps {
   readonly layer: number;
   /** Called when the spot is pointed at, focused, or tapped. */
   readonly onShow: () => void;
+  /** Called after onShow when the spot is chosen: tapped, clicked, or pressed with Enter or Space. */
+  readonly onChoose?: () => void;
   readonly "data-testid"?: string;
 }
 
@@ -98,7 +100,7 @@ export interface HotspotProps {
  * or focused, then outlined, so a drawing can be explored by pointer, touch,
  * and keyboard alike.
  */
-export function Hotspot({ box, label, describedBy, selected, layer, onShow, "data-testid": testId }: HotspotProps) {
+export function Hotspot({ box, label, describedBy, selected, layer, onShow, onChoose, "data-testid": testId }: HotspotProps) {
   return (
     <button
       type="button"
@@ -109,7 +111,10 @@ export function Hotspot({ box, label, describedBy, selected, layer, onShow, "dat
       data-selected={selected ? "true" : undefined}
       onFocus={onShow}
       onPointerEnter={onShow}
-      onClick={onShow}
+      onClick={() => {
+        onShow();
+        onChoose?.();
+      }}
       data-testid={testId}
     />
   );

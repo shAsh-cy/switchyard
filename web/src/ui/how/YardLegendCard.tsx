@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ELEMENT_TEXT, YARD_ELEMENTS, type YardElement } from "../../engine/model/yardLegend.ts";
 import type { YardLegend } from "../../engine/model/yardLegendStage.ts";
-import { useStore } from "../hooks.ts";
+import { useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { attachYardCanvas } from "../yard/palette.ts";
 import { Board, Card, Hotspot, Nameplate, Select, Status, TextButton } from "../components/index.ts";
@@ -20,6 +20,12 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
   const view = useStore(legend.view);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const reduced = useReducedMotion();
+  // A part chosen by a tap or from the glossary: its words may be under the yard, off a phone's screen.
+  const bringDetail = () => {
+    detailRef.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -68,10 +74,13 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
               onShow={() => {
                 legend.select(s.key);
               }}
+              onChoose={bringDetail}
               data-testid={`spot-${s.key}`}
             />
           ))}
         </div>
+        {/* Clear of the phone's tab bar when scrolled into view. */}
+        <div ref={detailRef} className="scroll-mt-4 scroll-mb-20">
         <Board as="div" className="p-3 text-sm" data-testid="legend-detail">
           {selected === null ? (
             <p className="text-muted">Nothing chosen yet. Every lamp, track, car, and board of the panel above has a meaning.</p>
@@ -84,6 +93,7 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
             </>
           )}
         </Board>
+        </div>
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 xl:grid-cols-3" data-testid="legend-glossary">
         {YARD_ELEMENTS.map((e) => {
@@ -95,7 +105,7 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
             <div key={e} className="min-w-0">
               <dt className="font-semibold">
                 {shown ? (
-                  <TextButton variant="link" onClick={() => { legend.find(e); }} data-testid={`legend-find-${e}`}>{ELEMENT_TEXT[e].name}</TextButton>
+                  <TextButton variant="link" onClick={() => { legend.find(e); bringDetail(); }} data-testid={`legend-find-${e}`}>{ELEMENT_TEXT[e].name}</TextButton>
                 ) : (
                   <>
                     {ELEMENT_TEXT[e].name} <span className="text-xs font-normal text-muted">(not in these stories)</span>
@@ -109,7 +119,7 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
                   {drawnIn.map((i, n) => (
                     <span key={i}>
                       {n > 0 && "; "}
-                      <TextButton variant="link" onClick={() => { legend.find(e, i); }}>{ready.moments[i]?.title}</TextButton>
+                      <TextButton variant="link" onClick={() => { legend.find(e, i); bringDetail(); }}>{ready.moments[i]?.title}</TextButton>
                     </span>
                   ))}
                 </dd>
