@@ -99,3 +99,13 @@ func TestDetectRecoveredSendNeedsTheResend(t *testing.T) {
 		t.Fatal("detector matched a torn write, which loses the commit")
 	}
 }
+
+// storyByName returns the story called name.
+func storyByName(name string) (*story, bool) {
+	for i := range stories {
+		if stories[i].name == name {
+			return &stories[i], true
+		}
+	}
+	return nil, false
+}

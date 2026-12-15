@@ -116,15 +116,6 @@ func (q *queue) pop(dst *item) bool {
 	return true
 }
 
-// peekTime returns the time of the earliest item. It reports false when
-// empty.
-func (q *queue) peekTime() (core.Time, bool) {
-	if len(q.items) == 0 {
-		return 0, false
-	}
-	return q.items[0].at, true
-}
-
 // fix restores the heap order after arbitrary changes to item times.
 func (q *queue) fix() {
 	for i := len(q.items)/2 - 1; i >= 0; i-- {

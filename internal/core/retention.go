@@ -69,9 +69,6 @@ func (r *Retention[K]) Reserve(n int) {
 	r.head = 0
 }
 
-// Enabled reports whether the actor prunes at all.
-func (r *Retention[K]) Enabled() bool { return r.window > 0 }
-
 // Settle records that k is settled and that a message about it arrives
 // now, and arms the actor's prune timer on c if none is pending.
 func (r *Retention[K]) Settle(k K, c Clock) {
