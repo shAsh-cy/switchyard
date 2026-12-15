@@ -107,6 +107,11 @@ export function RecorderView() {
     run(s, { autoplay: true, opening: STORY_OPENING[s.id] ?? null });
   };
 
+  // On a phone the switch sits below the yard, so the yard comes back into view to show the other run's car.
+  const showYard = () => {
+    if (narrow) document.querySelector("[data-testid='yard']")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  };
+
   // A story with an injected bug and the same run without it are one click apart, each way.
   const pairing = pairingOf(stories, request);
   const pair: StoryPair | null =
@@ -119,9 +124,11 @@ export function RecorderView() {
             ? () => {
                 // The run without the bug opens paused where the bug's run broke: the delivery of the same car.
                 run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn, deliveryOf: recorder.violatingCar() });
+                showYard();
               }
             : () => {
                 pickStory(pairing.story);
+                showYard();
               },
           unavailable: pairing.withBug && wasmFailed ? WITHOUT_BUG_UNAVAILABLE : null,
         };

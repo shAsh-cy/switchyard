@@ -126,6 +126,25 @@ test("a phone at the bug's alarm shows the story strip, the whole yard, and the 
   await page.screenshot({ path: `${SHOTS}/yard-phone-alarm-390.png` });
 });
 
+test("a phone brings the yard back into view on the same run without the bug", async ({ page }) => {
+  test.setTimeout(120_000);
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(freezeFrameUrl(bug));
+  await expect(page.getByTestId("violation-card")).toBeAttached({ timeout: 20_000 });
+  const toggle = page.getByTestId("story-steps").getByTestId("story-pair-switch");
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.click();
+  await expect(page.getByTestId("violation-card")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByTestId("yard-description")).toContainText("refused by a tombstone", { timeout: 60_000 });
+  const yard = await page.getByTestId("yard").boundingBox();
+  expect(yard?.y ?? -1, "the yard's top in view").toBeGreaterThanOrEqual(-1);
+  expect((yard?.y ?? 0) + (yard?.height ?? 0) / 2, "the yard in view").toBeLessThanOrEqual(844);
+  await page.screenshot({ path: `${SHOTS}/yard-phone-without-bug-390.png` });
+});
+
 for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
   test(`at ${String(size.width)} px the yard opens its key in the How it works legend's words`, async ({ page }) => {
     await page.setViewportSize(size);
