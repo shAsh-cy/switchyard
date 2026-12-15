@@ -155,8 +155,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/sandboxes", s.adapt(s.createSandbox))
 	mux.Handle("POST /v1/payments", s.adapt(s.createPayment))
 	mux.Handle("GET /v1/payments/{id}", s.adapt(s.getPayment))
+	mux.Handle("GET /v1/accounts", s.adapt(s.listAccounts))
 	mux.Handle("GET /v1/accounts/{id}", s.adapt(s.getAccount))
-	for _, p := range []string{"/healthz", "/readyz", "/v1/sandboxes", "/v1/payments", "/v1/payments/{id}", "/v1/accounts/{id}"} {
+	for _, p := range []string{"/healthz", "/readyz", "/v1/sandboxes", "/v1/payments", "/v1/payments/{id}", "/v1/accounts",
+		"/v1/accounts/{id}"} {
 		mux.Handle(p, s.adapt(methodNotAllowed))
 	}
 	mux.Handle("/", s.adapt(notFound))

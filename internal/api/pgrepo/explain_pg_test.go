@@ -155,8 +155,8 @@ var hotStatements = []struct {
 	{"INSERT INTO api_payments", nil},
 	{"FROM api_payments p LEFT JOIN api_outcomes o", []string{"api_payments_pkey", "api_outcomes_pkey"}},
 	{"FROM api_transitions WHERE txn_id", []string{"api_transitions_txn"}},
-	{"FROM api_balances WHERE account_id", []string{"api_balances_pkey"}},
-	{"FROM api_entries", []string{"api_entries_pkey"}},
+	{"LEFT JOIN api_balances b ON b.account_id = $1", []string{"api_balances_pkey", "api_entries_pkey"}},
+	{"FROM api_accounts a LEFT JOIN api_balances b", []string{"api_accounts_sandbox", "api_balances_pkey"}},
 	{"INSERT INTO api_transitions", nil},
 	{"INSERT INTO api_outcomes", nil},
 	{"SELECT payer FROM api_payments", []string{"api_payments_pkey"}},
@@ -171,14 +171,14 @@ func exerciseRepo(t *testing.T, r *Repo) {
 	steps := []func() error{
 		func() error { _, err := r.CountActiveSandboxes(ctx, "origin7", now); return err },
 		func() error { _, _, err := r.LookupKey(ctx, "key5"); return err },
-		func() error { _, err := r.Account(ctx, acct); return err },
+		func() error { _, err := r.Accounts(ctx, []core.AccountID{acct, acct + 1}); return err },
+		func() error { _, err := r.SandboxAccounts(ctx, sandbox); return err },
 		func() error { _, err := r.CountPayments(ctx, sandbox); return err },
 		func() error {
 			return r.CreatePayment(ctx, api.Payment{ID: 1 << 40, Sandbox: sandbox, Payer: 1, Payee: 2, Amount: 1, CreatedAt: now})
 		},
 		func() error { _, err := r.Payment(ctx, txn); return err },
-		func() error { _, err := r.Balance(ctx, acct); return err },
-		func() error { _, err := r.Entries(ctx, acct, 4, 20); return err },
+		func() error { _, _, err := r.Ledger(ctx, acct, 4, 20); return err },
 		func() error {
 			return r.Apply(ctx, []api.Change{api.DeltaChange(fresh, api.Delta{Txn: txn, Step: api.StepReserve, Available: -1, Held: 1, At: now})})
 		},

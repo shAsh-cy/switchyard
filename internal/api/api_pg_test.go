@@ -21,6 +21,7 @@ func TestOnPostgreSQL(t *testing.T) {
 		"AccountPagination":                    checkAccountPagination,
 		"CleanupDeletesExpiredSandboxes":       checkCleanupDeletesExpiredSandboxes,
 		"AccountsOfAnotherSandboxAreForbidden": checkAccountsOfAnotherSandboxAreForbidden,
+		"ListAccounts":                         checkListAccounts,
 	}
 	for name, check := range checks {
 		t.Run(name, func(t *testing.T) { check(t, newEnvWith(t, api.Config{}, pgrepotest.Open(t))) })

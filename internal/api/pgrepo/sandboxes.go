@@ -11,20 +11,19 @@ import (
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
 
-// CreateSandbox implements api.SandboxRepo in one transaction.
+// CreateSandbox implements api.SandboxRepo with one pipelined batch, which
+// PostgreSQL runs as one implicit transaction: all rows or none, in one
+// round trip.
 func (r *Repo) CreateSandbox(ctx context.Context, s api.Sandbox, k api.KeyRecord, accts []api.Account) error {
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		b := &pgx.Batch{}
-		b.Queue(`INSERT INTO api_sandboxes (id, created_at, expires_at, origin) VALUES ($1, $2, $3, $4)`,
-			int64(s.ID), s.CreatedAt, s.ExpiresAt, s.Origin)
-		b.Queue(`INSERT INTO api_keys (id, sandbox_id, mac) VALUES ($1, $2, $3)`, k.ID, int64(k.Sandbox), k.MAC[:])
-		for _, a := range accts {
-			b.Queue(`INSERT INTO api_accounts (id, sandbox_id, label, opening) VALUES ($1, $2, $3, $4)`,
-				int64(a.ID), int64(a.Sandbox), a.Label, int64(a.Opening))
-		}
-		return tx.SendBatch(ctx, b).Close()
-	})
-	if err != nil {
+	b := &pgx.Batch{}
+	b.Queue(`INSERT INTO api_sandboxes (id, created_at, expires_at, origin) VALUES ($1, $2, $3, $4)`,
+		int64(s.ID), s.CreatedAt, s.ExpiresAt, s.Origin)
+	b.Queue(`INSERT INTO api_keys (id, sandbox_id, mac) VALUES ($1, $2, $3)`, k.ID, int64(k.Sandbox), k.MAC[:])
+	for i, a := range accts {
+		b.Queue(`INSERT INTO api_accounts (id, sandbox_id, label, opening, position) VALUES ($1, $2, $3, $4, $5)`,
+			int64(a.ID), int64(a.Sandbox), a.Label, int64(a.Opening), int16(i))
+	}
+	if err := r.pool.SendBatch(ctx, b).Close(); err != nil {
 		return fmt.Errorf("pgrepo: create sandbox: %w", mapErr(err))
 	}
 	return nil
@@ -89,17 +88,4 @@ func (r *Repo) LookupKey(ctx context.Context, id string) (api.KeyRecord, api.San
 	copy(k.MAC[:], mac)
 	k.Sandbox, s.ID = core.TenantID(sandbox), core.TenantID(sandbox)
 	return k, s, nil
-}
-
-// Account implements api.AccountRepo.
-func (r *Repo) Account(ctx context.Context, id core.AccountID) (api.Account, error) {
-	var sandbox, opening int64
-	a := api.Account{ID: id}
-	err := r.pool.QueryRow(ctx, `SELECT sandbox_id, label, opening FROM api_accounts WHERE id = $1`, int64(id)).
-		Scan(&sandbox, &a.Label, &opening)
-	if err != nil {
-		return a, fmt.Errorf("pgrepo: account: %w", mapErr(err))
-	}
-	a.Sandbox, a.Opening = core.TenantID(sandbox), core.Paise(opening)
-	return a, nil
 }

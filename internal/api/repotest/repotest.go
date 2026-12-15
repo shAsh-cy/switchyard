@@ -4,8 +4,10 @@
 package repotest
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +40,7 @@ var cases = []struct {
 	run  func(t *testing.T, r Repo)
 }{
 	{"SandboxLifecycle", testSandboxLifecycle},
+	{"SandboxAccounts", testSandboxAccounts},
 	{"SandboxConflicts", testSandboxConflicts},
 	{"Ledger", testLedger},
 	{"LedgerBatch", testLedgerBatch},
@@ -127,12 +130,12 @@ func testSandboxLifecycle(t *testing.T, r Repo) {
 	if _, _, err := r.LookupKey(ctx, "cccccccccccccccc"); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("missing key: %v", err)
 	}
-	a, err := r.Account(ctx, acctA1)
+	a, err := Account(ctx, r, acctA1)
 	must(t, err)
 	if a != (api.Account{ID: acctA1, Sandbox: tenantA, Label: "a1", Opening: openA1}) {
 		t.Fatalf("account = %+v", a)
 	}
-	if _, err := r.Account(ctx, core.NewAccountID(noBank, noNumber)); !errors.Is(err, api.ErrNotFound) {
+	if _, err := Account(ctx, r, core.NewAccountID(noBank, noNumber)); !errors.Is(err, api.ErrNotFound) {
 		t.Fatalf("missing account: %v", err)
 	}
 	n, err := r.CountActiveSandboxes(ctx, "o1", t0)
@@ -184,7 +187,7 @@ func testLedgerBatch(t *testing.T, r Repo) {
 			changes = append(changes, api.DeltaChange(acctA1, d), api.DeltaChange(acctA2, d))
 		}
 		must(t, r.Apply(ctx, append(changes, api.OutcomeChange(bigTxn, core.StatusCompleted))))
-		es, err := r.Entries(ctx, acctA2, 0, 10)
+		es, err := Entries(ctx, r, acctA2, 0, 10)
 		must(t, err)
 		if len(es) != len(ledgerDeltas) || es[0].Seq != 3 || es[0].BalanceAfter != opening-reserved {
 			t.Fatalf("entries of the second account = %+v", es)
@@ -195,22 +198,22 @@ func testLedgerBatch(t *testing.T, r Repo) {
 func checkLedger(t *testing.T, r Repo, apply func(ctx context.Context)) {
 	ctx := context.Background()
 	seed(t, r)
-	if b, err := r.Balance(ctx, acctA1); err != nil || b != (api.Balance{}) {
+	if b, err := Balance(ctx, r, acctA1); err != nil || b != (api.Balance{}) {
 		t.Fatalf("empty balance = %+v, %v", b, err)
 	}
 	apply(ctx)
-	b, err := r.Balance(ctx, acctA1)
+	b, err := Balance(ctx, r, acctA1)
 	must(t, err)
 	if b != (api.Balance{Available: opening - reserved}) {
 		t.Fatalf("balance = %+v", b)
 	}
-	es, err := r.Entries(ctx, acctA1, 0, 2)
+	es, err := Entries(ctx, r, acctA1, 0, 2)
 	must(t, err)
 	if len(es) != 2 || es[0].Seq != 3 || es[0].Step != api.StepCommit || es[1].BalanceAfter != opening-reserved ||
 		es[1].Txn != bigTxn || es[1].Amount != -reserved || !es[1].At.Equal(t0.Add(time.Second)) {
 		t.Fatalf("entries = %+v", es)
 	}
-	es, err = r.Entries(ctx, acctA1, 2, 10)
+	es, err = Entries(ctx, r, acctA1, 2, 10)
 	must(t, err)
 	if len(es) != 1 || es[0].Seq != 1 || es[0].BalanceAfter != opening {
 		t.Fatalf("second page = %+v", es)
@@ -339,10 +342,10 @@ func testDeleteExpired(t *testing.T, r Repo) {
 	if _, _, err := r.LookupKey(ctx, "aaaaaaaaaaaaaaaa"); !errors.Is(err, api.ErrNotFound) {
 		t.Fatal("key survived")
 	}
-	if _, err := r.Account(ctx, acctA1); !errors.Is(err, api.ErrNotFound) {
+	if _, err := Account(ctx, r, acctA1); !errors.Is(err, api.ErrNotFound) {
 		t.Fatal("account survived")
 	}
-	if es, _ := r.Entries(ctx, acctA1, 0, 10); len(es) != 0 {
+	if es, _ := Entries(ctx, r, acctA1, 0, 10); len(es) != 0 {
 		t.Fatal("ledger survived")
 	}
 	if _, err := r.Payment(ctx, smallTxn); !errors.Is(err, api.ErrNotFound) {
@@ -350,5 +353,60 @@ func testDeleteExpired(t *testing.T, r Repo) {
 	}
 	if _, _, err := r.LookupKey(ctx, "ffffffffffffffff"); err != nil {
 		t.Fatalf("live sandbox deleted: %v", err)
+	}
+}
+
+// Balance returns the balance of id, read with AccountRepo.Ledger.
+func Balance(ctx context.Context, r api.AccountRepo, id core.AccountID) (api.Balance, error) {
+	b, _, err := r.Ledger(ctx, id, 0, 0)
+	return b, err //nolint:wrapcheck // a test helper
+}
+
+// Entries returns a page of the entries of id, read with
+// AccountRepo.Ledger.
+func Entries(ctx context.Context, r api.AccountRepo, id core.AccountID, before uint64, limit int) ([]api.Entry, error) {
+	_, es, err := r.Ledger(ctx, id, before, limit)
+	return es, err //nolint:wrapcheck // a test helper
+}
+
+// Account returns the account id, read with AccountRepo.Accounts, or
+// api.ErrNotFound.
+func Account(ctx context.Context, r api.AccountRepo, id core.AccountID) (api.Account, error) {
+	got, err := r.Accounts(ctx, []core.AccountID{id})
+	if err != nil {
+		return api.Account{}, err //nolint:wrapcheck // a test helper
+	}
+	if len(got) != 1 {
+		return api.Account{}, api.ErrNotFound
+	}
+	return got[0], nil
+}
+
+// testSandboxAccounts lists each sandbox's accounts in creation order with
+// their balances, and reads several accounts at once.
+func testSandboxAccounts(t *testing.T, r Repo) {
+	ctx := context.Background()
+	seed(t, r)
+	must(t, r.Apply(ctx, []api.Change{api.DeltaChange(acctA2, ledgerDeltas[1])}))
+	got, err := r.SandboxAccounts(ctx, tenantA)
+	must(t, err)
+	want := []api.AccountBalance{
+		{Account: api.Account{ID: acctA1, Sandbox: tenantA, Label: "a1", Opening: openA1}},
+		{Account: api.Account{ID: acctA2, Sandbox: tenantA, Label: "a2", Opening: openA2},
+			Balance: api.Balance{Available: -reserved, Held: reserved}},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("accounts of A = %+v, want %+v", got, want)
+	}
+	if got, err := r.SandboxAccounts(ctx, tenantC); err != nil || len(got) != 0 {
+		t.Fatalf("accounts of a sandbox that does not exist = %+v, %v", got, err)
+	}
+	several, err := r.Accounts(ctx, []core.AccountID{acctB1, core.NewAccountID(noBank, noNumber), acctA1})
+	must(t, err)
+	slices.SortFunc(several, func(a, b api.Account) int { return cmp.Compare(a.ID, b.ID) })
+	wantSeveral := []api.Account{want[0].Account, {ID: acctB1, Sandbox: tenantB, Label: "b1", Opening: openB1}}
+	slices.SortFunc(wantSeveral, func(a, b api.Account) int { return cmp.Compare(a.ID, b.ID) })
+	if !slices.Equal(several, wantSeveral) {
+		t.Fatalf("accounts = %+v, want %+v", several, wantSeveral)
 	}
 }

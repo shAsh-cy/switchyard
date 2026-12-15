@@ -31,10 +31,12 @@ type posting struct {
 // Repo implements every repository interface of package api. It is safe
 // for concurrent use.
 type Repo struct {
-	mu          sync.Mutex
-	sandboxes   map[core.TenantID]api.Sandbox
-	keys        map[string]api.KeyRecord
-	accounts    map[core.AccountID]api.Account
+	mu        sync.Mutex
+	sandboxes map[core.TenantID]api.Sandbox
+	keys      map[string]api.KeyRecord
+	accounts  map[core.AccountID]api.Account
+	// lists holds each sandbox's accounts in the order they were created.
+	lists       map[core.TenantID][]core.AccountID
 	ledgers     map[core.AccountID]*ledger
 	payments    map[core.TxnID]api.Payment
 	counts      map[core.TenantID]int
@@ -48,6 +50,7 @@ func New() *Repo {
 	return &Repo{
 		sandboxes: map[core.TenantID]api.Sandbox{}, keys: map[string]api.KeyRecord{},
 		accounts: map[core.AccountID]api.Account{}, ledgers: map[core.AccountID]*ledger{},
+		lists:    map[core.TenantID][]core.AccountID{},
 		payments: map[core.TxnID]api.Payment{}, counts: map[core.TenantID]int{},
 		transitions: map[core.TxnID][]runtime.Transition{}, outcomes: map[core.TxnID]core.PaymentStatus{},
 		marks: map[core.NodeID]uint64{},
@@ -76,6 +79,7 @@ func (r *Repo) CreateSandbox(_ context.Context, s api.Sandbox, k api.KeyRecord, 
 	r.keys[k.ID] = k
 	for _, a := range accts {
 		r.accounts[a.ID] = a
+		r.lists[s.ID] = append(r.lists[s.ID], a.ID)
 	}
 	return nil
 }
@@ -111,6 +115,7 @@ func (r *Repo) DeleteExpired(_ context.Context, now time.Time) (int, error) {
 func (r *Repo) deleteSandbox(id core.TenantID) {
 	delete(r.sandboxes, id)
 	delete(r.counts, id)
+	delete(r.lists, id)
 	for k, key := range r.keys {
 		if key.Sandbox == id {
 			delete(r.keys, k)
@@ -142,40 +147,47 @@ func (r *Repo) LookupKey(_ context.Context, id string) (api.KeyRecord, api.Sandb
 	return k, r.sandboxes[k.Sandbox], nil
 }
 
-// Account implements api.AccountRepo.
-func (r *Repo) Account(_ context.Context, id core.AccountID) (api.Account, error) {
+// Accounts implements api.AccountRepo.
+func (r *Repo) Accounts(_ context.Context, ids []core.AccountID) ([]api.Account, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, ok := r.accounts[id]
-	if !ok {
-		return api.Account{}, api.ErrNotFound
+	var out []api.Account
+	for _, id := range ids {
+		if a, ok := r.accounts[id]; ok {
+			out = append(out, a)
+		}
 	}
-	return a, nil
+	return out, nil
 }
 
-// Balance implements api.AccountRepo.
-func (r *Repo) Balance(_ context.Context, id core.AccountID) (api.Balance, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if l, ok := r.ledgers[id]; ok {
-		return l.bal, nil
-	}
-	return api.Balance{}, nil
-}
-
-// Entries implements api.AccountRepo.
-func (r *Repo) Entries(_ context.Context, id core.AccountID, before uint64, limit int) ([]api.Entry, error) {
+// Ledger implements api.AccountRepo.
+func (r *Repo) Ledger(_ context.Context, id core.AccountID, before uint64, limit int) (api.Balance, []api.Entry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l, ok := r.ledgers[id]
 	if !ok {
-		return nil, nil
+		return api.Balance{}, nil, nil
 	}
 	var out []api.Entry
 	for i := len(l.entries) - 1; i >= 0 && len(out) < limit; i-- {
 		if e := l.entries[i]; before == 0 || e.Seq < before {
 			out = append(out, e)
 		}
+	}
+	return l.bal, out, nil
+}
+
+// SandboxAccounts implements api.AccountRepo.
+func (r *Repo) SandboxAccounts(_ context.Context, sandbox core.TenantID) ([]api.AccountBalance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]api.AccountBalance, 0, len(r.lists[sandbox]))
+	for _, id := range r.lists[sandbox] {
+		ab := api.AccountBalance{Account: r.accounts[id]}
+		if l, ok := r.ledgers[id]; ok {
+			ab.Balance = l.bal
+		}
+		out = append(out, ab)
 	}
 	return out, nil
 }

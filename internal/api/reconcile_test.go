@@ -146,13 +146,13 @@ func TestReconcilerReplaysJournalOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if b, _ := repo.Balance(ctx, repairPayer); b != (api.Balance{Available: recoveryOpening - repairAmount}) {
+	if b, _ := repotest.Balance(ctx, repo, repairPayer); b != (api.Balance{Available: recoveryOpening - repairAmount}) {
 		t.Fatalf("payer = %+v", b)
 	}
-	if b, _ := repo.Balance(ctx, repairPayee); b != (api.Balance{Available: repairAmount}) {
+	if b, _ := repotest.Balance(ctx, repo, repairPayee); b != (api.Balance{Available: repairAmount}) {
 		t.Fatalf("payee = %+v", b)
 	}
-	if es, _ := repo.Entries(ctx, expiredAcct, 0, entriesPerAccount); len(es) != 0 {
+	if es, _ := repotest.Entries(ctx, repo, expiredAcct, 0, entriesPerAccount); len(es) != 0 {
 		t.Fatalf("entries of an unknown account = %+v", es)
 	}
 	if m, _ := repo.JournalMark(ctx, repairBank); m != uint64(len(repairJournal.records)) {

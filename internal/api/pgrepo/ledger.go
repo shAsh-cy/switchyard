@@ -4,51 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
-
-// Balance implements api.AccountRepo.
-func (r *Repo) Balance(ctx context.Context, id core.AccountID) (api.Balance, error) {
-	var avail, held int64
-	err := r.pool.QueryRow(ctx, `SELECT available, held FROM api_balances WHERE account_id = $1`, int64(id)).
-		Scan(&avail, &held)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return api.Balance{}, nil
-	}
-	if err != nil {
-		return api.Balance{}, fmt.Errorf("pgrepo: balance: %w", err)
-	}
-	return api.Balance{Available: core.Paise(avail), Held: core.Paise(held)}, nil
-}
-
-// Entries implements api.AccountRepo.
-func (r *Repo) Entries(ctx context.Context, id core.AccountID, before uint64, limit int) ([]api.Entry, error) {
-	if before == 0 {
-		before = math.MaxInt64
-	}
-	rows, err := r.pool.Query(ctx, `SELECT seq, txn_id, step, amount, balance_after, at FROM api_entries
-		WHERE account_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT $3`, int64(id), int64(before), limit)
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: entries: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Entry, error) {
-		var e api.Entry
-		var seq, txn, amount, after int64
-		var step string
-		err := row.Scan(&seq, &txn, &step, &amount, &after, &e.At)
-		e.Seq, e.Txn, e.Step, e.Amount, e.BalanceAfter = uint64(seq), core.TxnID(txn), api.Step(step), core.Paise(amount), core.Paise(after)
-		return e, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: entries: %w", err)
-	}
-	return out, nil
-}
 
 // applyDeltaSQL updates a balance and appends the entry that records it in
 // one statement: the entry's sequence number and balance come from the

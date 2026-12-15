@@ -110,13 +110,24 @@ type KeyRepo interface {
 	LookupKey(ctx context.Context, id string) (KeyRecord, Sandbox, error)
 }
 
-// AccountRepo reads accounts and their projected ledgers.
+// AccountRepo reads accounts and their projected ledgers. Each method is
+// one read, so what it returns comes from one snapshot.
 type AccountRepo interface {
-	Account(ctx context.Context, id core.AccountID) (Account, error)
-	Balance(ctx context.Context, id core.AccountID) (Balance, error)
-	// Entries returns up to limit entries with Seq below before, newest
-	// first. before 0 means from the newest.
-	Entries(ctx context.Context, id core.AccountID, before uint64, limit int) ([]Entry, error)
+	// Accounts returns those of ids that are recorded, in any order.
+	Accounts(ctx context.Context, ids []core.AccountID) ([]Account, error)
+	// Ledger returns the balance of id, zero if it has none, and up to
+	// limit of its entries with Seq below before, newest first. before 0
+	// means from the newest.
+	Ledger(ctx context.Context, id core.AccountID, before uint64, limit int) (Balance, []Entry, error)
+	// SandboxAccounts returns every account of sandbox with its balance,
+	// in the order CreateSandbox was given them.
+	SandboxAccounts(ctx context.Context, sandbox core.TenantID) ([]AccountBalance, error)
+}
+
+// AccountBalance is an account with its projected balance.
+type AccountBalance struct {
+	Account
+	Balance
 }
 
 // PaymentRepo stores payments.

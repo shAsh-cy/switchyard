@@ -86,20 +86,48 @@ func (s *Server) lookupKey(r *http.Request, keyID string) (caller, error) {
 	return c, nil
 }
 
-// account returns the account id. An account never changes owner, so
-// found accounts are cached.
-func (s *Server) account(ctx context.Context, id core.AccountID) (Account, error) {
-	if a, ok := s.accounts.get(id); ok {
-		return a, nil
+// accountsOf returns the recorded accounts among ids, indexed like ids:
+// found[i] reports whether out[i] holds the account ids[i]. An account
+// never changes owner, so found accounts are cached, and those not cached
+// are read with one repository call.
+func (s *Server) accountsOf(ctx context.Context, ids []core.AccountID, out []Account, found []bool) error {
+	var missing []core.AccountID
+	for i, id := range ids {
+		if out[i], found[i] = s.accounts.get(id); !found[i] {
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
 	}
 	ctx, cancel := s.storeCtx(ctx)
 	defer cancel()
-	a, err := s.deps.Accounts.Account(ctx, id)
+	got, err := s.deps.Accounts.Accounts(ctx, missing)
 	if err != nil {
-		return a, err //nolint:wrapcheck // callers inspect ErrNotFound and wrap
+		return fmt.Errorf("api: accounts: %w", err)
 	}
-	s.accounts.put(id, a)
-	return a, nil
+	for _, a := range got {
+		s.accounts.put(a.ID, a)
+		for i, id := range ids {
+			if id == a.ID {
+				out[i], found[i] = a, true
+			}
+		}
+	}
+	return nil
+}
+
+// account returns the account id, or ErrNotFound.
+func (s *Server) account(ctx context.Context, id core.AccountID) (Account, error) {
+	var out [1]Account
+	var found [1]bool
+	if err := s.accountsOf(ctx, []core.AccountID{id}, out[:], found[:]); err != nil {
+		return Account{}, err
+	}
+	if !found[0] {
+		return Account{}, ErrNotFound
+	}
+	return out[0], nil
 }
 
 // parseWait reads the wait query parameter: 0 to 10 seconds, with an

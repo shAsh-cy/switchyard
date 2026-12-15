@@ -26,7 +26,7 @@ func testReplayedDelta(t *testing.T, r Repo) {
 	// The same transaction and step on another account is another entry.
 	ctx := context.Background()
 	must(t, r.Apply(ctx, []api.Change{api.DeltaChange(acctA2, ledgerDeltas[1])}))
-	if b, err := r.Balance(ctx, acctA2); err != nil || b.Held != reserved {
+	if b, err := Balance(ctx, r, acctA2); err != nil || b.Held != reserved {
 		t.Fatalf("balance of another account = %+v, %v", b, err)
 	}
 }
@@ -58,10 +58,10 @@ func testDeltaOfUnknownAccount(t *testing.T, r Repo) {
 	must(t, err)
 	for _, a := range []core.AccountID{unknown, acctA1} {
 		must(t, r.Apply(ctx, []api.Change{api.DeltaChange(a, ledgerDeltas[0])}))
-		if b, err := r.Balance(ctx, a); err != nil || b != (api.Balance{}) {
+		if b, err := Balance(ctx, r, a); err != nil || b != (api.Balance{}) {
 			t.Fatalf("balance of %x = %+v, %v", uint64(a), b, err)
 		}
-		if es, err := r.Entries(ctx, a, 0, 10); err != nil || len(es) != 0 {
+		if es, err := Entries(ctx, r, a, 0, 10); err != nil || len(es) != 0 {
 			t.Fatalf("entries of %x = %+v, %v", uint64(a), es, err)
 		}
 	}
