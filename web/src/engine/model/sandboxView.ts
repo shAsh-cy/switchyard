@@ -12,7 +12,8 @@ import { formatPaise } from "./units.ts";
 
 /** What caused a transition, parsed from its cause text ("ReserveReply RESERVED from bank1", "timer CreditDeadline"). */
 export type Cause =
-  | { readonly kind: "message"; readonly label: string; readonly from: string }
+  /** reply: the message answers a request (its kind ends in Reply), so it is drawn dashed. */
+  | { readonly kind: "message"; readonly label: string; readonly from: string; readonly reply: boolean }
   | { readonly kind: "timer"; readonly label: string }
   | { readonly kind: "other"; readonly label: string };
 
@@ -22,7 +23,10 @@ export function parseCause(cause: string | undefined): Cause | null {
   const timer = /^timer\s+(.+)$/.exec(text);
   if (timer !== null) return { kind: "timer", label: timer[1] ?? text };
   const msg = /^(.+?)\s+from\s+([a-z][a-z0-9]*)$/.exec(text);
-  if (msg !== null) return { kind: "message", label: msg[1] ?? text, from: msg[2] ?? "" };
+  if (msg !== null) {
+    const label = msg[1] ?? text;
+    return { kind: "message", label, from: msg[2] ?? "", reply: (label.split(/\s/, 1)[0] ?? "").endsWith("Reply") };
+  }
   return { kind: "other", label: text };
 }
 
@@ -124,17 +128,21 @@ export function timerWords(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
 }
 
-/** Offsets below this many ms are shown in microseconds; below ten ms, to a tenth of a ms. */
-const SUB_MS = 1;
-const TENTHS_BELOW_MS = 10;
+/** The switch's terminal states: a trail that reaches one is complete. */
+export const TERMINAL_STATES: ReadonlySet<SwitchStateName> = new Set<SwitchStateName>(["COMPLETED", "FAILED", "REVERSED"]);
 
-/** "+0 ms", "+412 µs", "+1.4 ms", "+12 ms", "+2.00 s": offsets under a millisecond are kept so that rows within one millisecond still differ. */
-export function formatOffset(ms: number): string {
-  const us = Math.round(ms * 1000);
-  if (!Number.isFinite(ms) || us <= 0) return "+0 ms";
-  if (us < SUB_MS * 1000) return `+${String(us)} µs`;
-  if (ms < TENTHS_BELOW_MS) return `+${ms.toFixed(1)} ms`;
-  return ms < 1000 ? `+${String(Math.round(ms))} ms` : `+${(ms / 1000).toFixed(2)} s`;
+/**
+ * The switch state a decided payment's trail stops at, when the trail has
+ * not reached a terminal state; null for a pending payment or a complete
+ * trail. The switch reports COMPLETED once the payee bank has posted the
+ * credit (ADR 0024), so an answer can come while its trail ends at
+ * CREDIT_POSTED, before the payer bank's commit of the debit; a later GET
+ * of the payment shows COMPLETED.
+ */
+export function trailBehind(p: Payment): SwitchStateName | null {
+  if (p.status === "PENDING") return null;
+  const last = p.transitions.at(-1)?.state;
+  return last === undefined || TERMINAL_STATES.has(last) ? null : last;
 }
 
 /** Decimals the column is written with, at the least and at the most (a microsecond, the API's resolution), by unit. */

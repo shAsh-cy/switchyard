@@ -1,9 +1,6 @@
 import type { CSSProperties } from "react";
-import type { AccountSummary, Payment, SwitchStateName } from "../../engine/api/sandbox.ts";
-import { formatOffsets, paymentSequence, timerWords, type Cause } from "../../engine/model/sandboxView.ts";
-
-/** Terminal states get the recorder's heavier chip outline. */
-const terminal: ReadonlySet<SwitchStateName> = new Set<SwitchStateName>(["COMPLETED", "FAILED", "REVERSED"]);
+import type { AccountSummary, Payment } from "../../engine/api/sandbox.ts";
+import { TERMINAL_STATES as terminal, formatOffsets, paymentSequence, timerWords, type Cause } from "../../engine/model/sandboxView.ts";
 
 /** Lane accents by node, as in the recorder; a third bank shares the extra accent. */
 function laneColor(lane: string): string {
@@ -53,9 +50,8 @@ function columns(first: number) {
  * only when the arrow is narrower. An inferred request is drawn faint, with
  * a normal-weight label that says so.
  */
-function Arrow({ from, to, label, sender, style, inferred = false }: { readonly from: number; readonly to: number; readonly label: string; readonly sender: string; readonly style: CSSProperties; readonly inferred?: boolean }) {
+function Arrow({ from, to, label, sender, style, reply, inferred = false }: { readonly from: number; readonly to: number; readonly label: string; readonly sender: string; readonly style: CSSProperties; readonly reply: boolean; readonly inferred?: boolean }) {
   const right = to > from;
-  const reply = /Reply\b/.test(label);
   return (
     <span className="relative flex min-w-0 flex-col self-end" style={style} data-reply={reply ? "true" : undefined} data-inferred={inferred ? "true" : undefined}>
       <span className={`num relative w-max max-w-full self-center bg-surface px-1 text-center text-xs leading-4 ${inferred ? "text-muted" : "font-semibold"}`}>
@@ -122,10 +118,10 @@ export function PaymentSequence({ payment, accounts, pending }: { readonly payme
               {lifelines(top + 1)}
               {showTime && <span className="num self-end pr-2 text-xs whitespace-nowrap text-muted" style={{ gridColumn: 1, gridRow: top }} data-testid="row-time">{times[i]}</span>}
               {r.inferred !== null && top === 2 && (
-                <Arrow from={sw} to={target} label={r.inferred.label} sender="switch" style={cols.span(sw, target, 1)} inferred />
+                <Arrow from={sw} to={target} label={r.inferred.label} sender="switch" style={cols.span(sw, target, 1)} reply={false} inferred />
               )}
               {c?.kind === "message" && from >= 0 && from !== sw ? (
-                <Arrow from={from} to={sw} label={c.label} sender={c.from} style={cols.span(from, sw, top)} />
+                <Arrow from={from} to={sw} label={c.label} sender={c.from} style={cols.span(from, sw, top)} reply={c.reply} />
               ) : (
                 c !== null && <CauseNote cause={c} style={{ gridColumn: cols.lane(sw), gridRow: top }} />
               )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SCENARIOS, type AccountSummary, type ApiCall, type Payment } from "../api/sandbox.ts";
-import { EXAMPLE_PAYMENT, EXAMPLE_REQUEST, LOCAL_API_URL, LOCAL_STEPS, accountOption, amountError, curlLog, defaultPayee, formatAmountField, formatOffset, formatOffsets, parseAmount, parseCause, paymentJson, paymentSequence, requestFor, scenarioNames, sentence, timerWords } from "./sandboxView.ts";
+import { SCENARIOS, type AccountSummary, type ApiCall, type Payment, type SwitchStateName } from "../api/sandbox.ts";
+import { EXAMPLE_PAYMENT, EXAMPLE_REQUEST, LOCAL_API_URL, LOCAL_STEPS, accountOption, amountError, curlLog, defaultPayee, formatAmountField, formatOffsets, parseAmount, parseCause, paymentJson, paymentSequence, requestFor, scenarioNames, sentence, timerWords, trailBehind } from "./sandboxView.ts";
 
 const acct = (id: string, bank: AccountSummary["bank"], label: string, available = 950000): AccountSummary => ({ id, bank, label, available });
 const accounts = [acct("a1", "bank1", "bank1 savings"), acct("a2", "bank1", "bank1 current"), acct("b1", "bank2", "bank2 savings"), acct("c1", "bank3", "current")];
@@ -15,8 +15,8 @@ describe("timerWords", () => {
 
 describe("parseCause", () => {
   it("reads a message with its sender, a timer, and anything else", () => {
-    expect(parseCause("ReserveReply RESERVED from bank1")).toEqual({ kind: "message", label: "ReserveReply RESERVED", from: "bank1" });
-    expect(parseCause("Pay from psp")).toEqual({ kind: "message", label: "Pay", from: "psp" });
+    expect(parseCause("ReserveReply RESERVED from bank1")).toEqual({ kind: "message", label: "ReserveReply RESERVED", from: "bank1", reply: true });
+    expect(parseCause("Pay from psp")).toEqual({ kind: "message", label: "Pay", from: "psp", reply: false });
     expect(parseCause("timer CreditDeadline")).toEqual({ kind: "timer", label: "CreditDeadline" });
     expect(parseCause("recovery")).toEqual({ kind: "other", label: "recovery" });
     expect(parseCause(undefined)).toBeNull();
@@ -96,17 +96,22 @@ describe("paymentSequence", () => {
   });
 });
 
-describe("formatOffset", () => {
-  it("uses ms below a second and seconds above", () => {
-    expect(formatOffset(0)).toBe("+0 ms");
-    expect(formatOffset(12.4)).toBe("+12 ms");
-    expect(formatOffset(2004)).toBe("+2.00 s");
+describe("trailBehind", () => {
+  const at = "2026-01-01T00:00:00Z";
+  const pay = (status: Payment["status"], states: SwitchStateName[]): Payment => ({
+    id: "txn_1", status, payer: "a", payee: "b", amount: 1, created_at: at, transitions: states.map((state) => ({ state, at })),
   });
 
-  it("keeps offsets under a millisecond", () => {
-    expect(formatOffset(0.412)).toBe("+412 µs");
-    expect(formatOffset(1.46)).toBe("+1.5 ms");
-    expect(formatOffset(0.0004)).toBe("+0 ms");
+  it("names the state a decided payment's trail stops at before a terminal state", () => {
+    expect(trailBehind(pay("COMPLETED", ["INITIATED", "DEBIT_RESERVED", "CREDIT_POSTED"]))).toBe("CREDIT_POSTED");
+  });
+
+  it("is null for a complete trail, a pending payment, or no trail", () => {
+    expect(trailBehind(pay("COMPLETED", ["INITIATED", "DEBIT_RESERVED", "CREDIT_POSTED", "COMPLETED"]))).toBeNull();
+    expect(trailBehind(pay("REVERSED", ["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSED"]))).toBeNull();
+    expect(trailBehind(pay("FAILED", ["INITIATED", "FAILED"]))).toBeNull();
+    expect(trailBehind(pay("PENDING", ["INITIATED", "DEBIT_RESERVED"]))).toBeNull();
+    expect(trailBehind(pay("COMPLETED", []))).toBeNull();
   });
 });
 
