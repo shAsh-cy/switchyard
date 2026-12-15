@@ -1,12 +1,8 @@
 import type { CSSProperties } from "react";
 import type { AccountSummary, Payment } from "../../engine/api/sandbox.ts";
+import { laneColor } from "../theme.ts";
 import { TERMINAL_STATES as terminal, formatOffsets, paymentSequence, timerWords, type Cause } from "../../engine/model/sandboxView.ts";
 
-/** Lane accents by node, as in the recorder; a third bank shares the extra accent. */
-function laneColor(lane: string): string {
-  if (lane === "psp" || lane === "switch" || lane === "bank1" || lane === "bank2") return `var(--lane-${lane})`;
-  return "var(--lane-bank-extra)";
-}
 
 /** The recorder's timer glyph: a clock in the lane's colour. */
 function Clock({ color }: { readonly color: string }) {

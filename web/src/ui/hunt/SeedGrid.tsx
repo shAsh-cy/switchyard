@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Cell, foundCellSeeds, huntGrid, laneNext, laneSeeds, type Grid } from "../../engine/model/huntGrid.ts";
 import type { HuntLane } from "../../engine/sim/engine.ts";
-import type { Theme } from "../theme.ts";
+import { LAMP_TOKENS, readTokens, type Theme } from "../theme.ts";
+import { useContainerWidth } from "../how/useContainerWidth.ts";
 import { Board, Chip, Lamp, Nameplate } from "../components/index.ts";
 
 /** Lamp geometry in CSS pixels: a square place per lamp, up to MAX_LINES lines of them per worker. */
@@ -12,19 +13,8 @@ const MAX_LINES = 8;
 
 const canvasHeight = (g: Grid) => g.lines * CELL + (g.lines - 1) * GAP;
 
-/** The lamps' colours: the yard's aspects (src/ui/tokens.css), so a seed's run reads as a run through the yard. */
-interface Palette {
-  readonly off: string;
-  readonly clear: string;
-  readonly lit: string;
-  readonly danger: string;
-}
-
-function readPalette(): Palette {
-  const css = getComputedStyle(document.documentElement);
-  const v = (name: string) => css.getPropertyValue(name).trim();
-  return { off: v("--yard-lamp-off"), clear: v("--yard-clear"), lit: v("--yard-track-on"), danger: v("--yard-danger") };
-}
+/** The lamps' colours (LAMP_TOKENS). */
+type Palette = Readonly<Record<keyof typeof LAMP_TOKENS, string>>;
 
 /** Lamp colour by cell: not run, ran clear, ran since the last report, the violating seed. */
 const ASPECT_OF: Readonly<Record<Cell, keyof Palette>> = {
@@ -62,22 +52,8 @@ function drawRow(ctx: CanvasRenderingContext2D, grid: Grid, row: number, p: Pale
  * for the violating seed. Names and counts are text beside it.
  */
 export function SeedGrid({ lanes, previous, theme }: { readonly lanes: readonly HuntLane[]; readonly previous: readonly HuntLane[] | undefined; readonly theme: Theme }) {
-  const wrap = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-
-  useEffect(() => {
-    const el = wrap.current;
-    if (el === null) return;
-    setWidth(el.clientWidth);
-    if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      setWidth(el.clientWidth);
-    });
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-    };
-  }, []);
+  // The first row's width; every row is as wide.
+  const [wrap, width] = useContainerWidth<HTMLDivElement>();
 
   const columns = Math.max(1, Math.floor((width + GAP) / (CELL + GAP)));
   const grid = huntGrid(lanes, previous, columns, MAX_LINES);
@@ -150,7 +126,7 @@ function RowCanvas({ grid, row, theme, width }: { readonly grid: Grid; readonly 
     if (ctx === null) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    drawRow(ctx, grid, row, readPalette());
+    drawRow(ctx, grid, row, readTokens(LAMP_TOKENS));
   }, [grid, row, theme, width]);
   return <canvas ref={ref} aria-hidden="true" className="block w-full" style={{ height: canvasHeight(grid) }} />;
 }

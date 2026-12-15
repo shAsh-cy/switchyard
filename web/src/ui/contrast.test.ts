@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { LAMP_TOKENS, LANE_TOKENS, TIMELINE_TOKENS, type Token } from "./theme.ts";
 
 const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 
@@ -141,6 +142,18 @@ describe("theme contrast (WCAG AA)", () => {
       expect(failures).toEqual([]);
     });
   }
+
+  it("defines every token a canvas reads in both themes, so no theme falls back to another's colour", () => {
+    const declared = (selector: string) => new Set([...block(selector).matchAll(/(--[\w-]+):/g)].map((m) => m[1] ?? ""));
+    // Tokens of the plain :root rule (type, spacing, motion) apply to both themes.
+    const shared = declared(":root");
+    const read: readonly Token[] = [...Object.values(TIMELINE_TOKENS), ...LANE_TOKENS, ...Object.values(LAMP_TOKENS)];
+    for (const theme of THEMES) {
+      const own = declared(theme);
+      const missing = read.filter((name) => !own.has(name) && !shared.has(name));
+      expect(missing, theme).toEqual([]);
+    }
+  });
 
   it("lane accents are distinct from each other in each theme", () => {
     for (const theme of THEMES) {
