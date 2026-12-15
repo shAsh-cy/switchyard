@@ -104,7 +104,7 @@ sheets.
 | `Select`, `TextInput`, `Checkbox` | Native controls with the field style. `label` with `layout` stacked (forms) or inline (toolbars). |
 | `Tabs` | WAI-ARIA tabs with automatic activation; the panel is a render function. |
 | `Card` | `as`, `pad`, `elevation` 1 or 2, `edge` violation or warning. |
-| `Stat` | Label, value, unit, delta. Renders dt and dd: put stats in a `<dl>`. |
+| `Stat` | Label, value, unit. Renders dt and dd: put stats in a `<dl>`. |
 | `Chip` | Tone ok, warning, violation, muted, or accent; `shape` adds the status shape. |
 | `Status` | Inline shape and coloured text for a status inside a sentence. |
 | `Tooltip` | Hover (400 ms) or keyboard focus; Escape dismisses; describes its trigger. Never put essential information only in a tooltip. |

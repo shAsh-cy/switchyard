@@ -323,15 +323,15 @@ describe("Card, Stat, Chip", () => {
     expect(card.className).toContain("ui-card-violation");
   });
 
-  it("stat reads as label then value, unit, and delta", () => {
+  it("stat reads as label then value and unit", () => {
     const el = render(
       <dl>
-        <Stat label="Elapsed" value="5.05" unit="s" delta="+1.2" deltaTone="ok" />
+        <Stat label="Elapsed" value="5.05" unit="s" />
       </dl>,
     );
     expect(q(el, "dt").textContent).toBe("Elapsed");
-    expect(q(el, "dd").textContent).toBe("5.05s+1.2");
-    expect(el.textContent).toBe("Elapsed5.05s+1.2");
+    expect(q(el, "dd").textContent).toBe("5.05s");
+    expect(el.textContent).toBe("Elapsed5.05s");
   });
 
   it("chip carries its tone and, when asked, a shape", () => {
