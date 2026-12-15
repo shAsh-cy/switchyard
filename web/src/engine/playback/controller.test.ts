@@ -105,6 +105,13 @@ describe("TracePlaybackController", () => {
     expect(c.frame.frozenOn).toBeNull();
     c.seek(v);
     expect(c.frame.frozenOn).toBe(v);
+    // Any event after the violation is past where the run stopped: the violation stays the one it stopped on.
+    c.step(1);
+    expect(c.frame).toMatchObject({ seq: v + 1, frozenOn: v });
+    c.seek(m05Index.decoder.length);
+    expect(c.frame.frozenOn).toBe(v);
+    c.play();
+    expect(c.frame.frozenOn).toBeNull();
   });
 
   it("steps through the selected payment's events only", () => {

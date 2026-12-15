@@ -7,7 +7,10 @@ import { formatUrlState } from "./urlState.ts";
 export interface RouteSyncOptions {
   /** The run a route that names none opens on when no run is shown yet: the first bundled story. */
   readonly fallback: ReplayRequest | null;
-  /** Whether the reader asks for reduced motion: a run then opens at its end instead of playing. */
+  /**
+   * Whether the reader asks for reduced motion: on a first visit a run then opens at its end as the checker saw it
+   * (its first violation, else its last event) instead of playing.
+   */
   readonly reduced: () => boolean;
 }
 

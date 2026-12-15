@@ -71,7 +71,6 @@ test("hunt: idle, mid-search, and a found violation that opens in the recorder",
   await page.getByTestId("hunt-open").click();
   await expect(page).toHaveURL(new RegExp(`profile=swarm&mut=${slow}`));
   await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 30_000 });
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -85,8 +84,6 @@ test("hunt: a found violation hands off to the recorder on its own", async ({ pa
   await expect(page.getByTestId("hunt-handoff")).toContainText("Opening in the recorder", { timeout: 60_000 });
   await expect(page).toHaveURL(/\?seed=\d+/, { timeout: 10_000 });
   await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 30_000 });
-  // The recorder opens at the top of the page, with the header in view, wherever the Hunt page was scrolled.
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test("bug gallery: filters, detection, undetected explanation, coloured diffs", async ({ page }) => {

@@ -55,8 +55,6 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
     svc.hunt.stay();
     svc.recorder.show(s.replay, { atFirstViolation: true });
     svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null, ...workloadRoute(req.workload) }, "push");
-    // The found card scrolled this page; the recorder opens at the top, with the header in view.
-    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   };
 
   // Leaving the page cancels a pending handoff, so the recorder does not open over another view.

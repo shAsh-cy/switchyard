@@ -21,9 +21,6 @@
    neutral stone. Status uses the semantic colours ok, warning, violation,
    and muted, always with a shape or a word as well.
 
-   Focus. The focus ring, and the ring around a chosen part of a drawing,
-   are magenta: no signal hue, so a ring never reads as an outcome.
-
    Motion rules.
    1. Durations are --dur-fast (150 ms), --dur-base (200 ms), and --dur-slow
       (250 ms). Nothing in the interface animates for longer.
@@ -105,7 +102,7 @@
   --accent: #5ec8ff;
   --accent-text: #04121c;
   --accent-bg: #0d2636;
-  --focus: #ff7ad9;
+  --focus: #ffd166;
 
   /* Semantic: text and shapes in the tone, on the surfaces or on the tone's own background. */
   --ok: #4fd18b;
@@ -183,7 +180,7 @@
   --accent: #0a5f9e;
   --accent-text: #ffffff;
   --accent-bg: #e1eefa;
-  --focus: #b0178a;
+  --focus: #b45309;
 
   --ok: #17733f;
   --ok-bg: #e2f3e9;

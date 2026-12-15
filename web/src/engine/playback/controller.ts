@@ -26,7 +26,10 @@ export interface PlaybackFrame {
   readonly playing: boolean;
   readonly speed: number;
   readonly selectedTxn: bigint | null;
-  /** The violation playback stopped on, while the playhead stays on it. */
+  /**
+   * The violation the run stopped on, while the playhead is on it or after it: the last violation at or before the
+   * playhead while paused, so its verdict stays up at any later event; null while playing.
+   */
   readonly frozenOn: number | null;
 }
 
@@ -161,11 +164,13 @@ export class TracePlaybackController implements PlaybackController {
     this.emit();
   }
 
+  /** The last violation at or before event `seq`, or null before the first. */
   private violationAt(seq: number): number | null {
-    return this.index.violations.includes(seq) ? seq : null;
+    const v = this.index.violations;
+    return v[upperBound(v, seq) - 1] ?? null;
   }
 
-  /** Pauses on event `seq`, frozen when it is a violation. */
+  /** Pauses on event `seq`, frozen when it is a violation or follows one. */
   private stopAt(seq: number): void {
     const s = clamp(Math.round(seq), 0, this.state.length);
     this.state.playing = false;
