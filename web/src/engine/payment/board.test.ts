@@ -9,7 +9,6 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { DepartureBoards, rowMessage } from "./board.ts";
 import type { PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./messageText.ts";
 
 // The departure board of every bundled story follows its payment model: a row per car that has left, its status
 // from the car's place in the model's frame, and only the rows that change at an event flap.
@@ -106,16 +105,14 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
         const at = m.frameAt(seq).cars.find((c) => c.car === car);
         if (seq < car.end && at !== undefined) {
           expect(s.text).toBe(at.phase === "held" ? (car.reordered ? "reordered" : "held") : "on the line");
-          expect(s.aspect).toBe("caution");
         } else if (car.lost) {
-          expect(s).toEqual({ text: "lost", aspect: "danger" });
+          expect(s).toEqual({ text: "lost" });
         } else if (car.refused) {
-          expect(s.aspect).toBe("reversed");
+          expect(s.text).toBe("refused, tombstone");
         } else if (car.ignored) {
           expect(s.text).toMatch(/ignored$/);
         } else if (car.outcome !== null) {
           expect(s.text.startsWith(car.outcome)).toBe(true);
-          expect(s.aspect).toBe(outcomeAspect(car.outcome));
         } else {
           expect(s.text).toMatch(/^delivered/);
         }

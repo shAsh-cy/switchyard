@@ -1,5 +1,4 @@
 import type { BoardStatus, DepartureBoard, DepartureBoards } from "../../engine/payment/board.ts";
-import { ASPECT_TEXT } from "./signals.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { TextButton } from "../components/index.ts";
@@ -22,17 +21,17 @@ export interface EventTableProps {
 }
 
 /** A word on the board in monospace tiles, flapping once when its row changes at the playhead's event. */
-function BoardWord({ text, changed, color }: { readonly text: string; readonly changed: boolean; readonly color?: string }) {
+function BoardWord({ text, changed }: { readonly text: string; readonly changed: boolean }) {
   // Keyed by its text, a word that changes is a new element, so its flap runs once, from CSS, and never again.
   return (
-    <span key={text} className="board-flap" data-changed={changed ? "true" : undefined} style={{ color }}>
+    <span key={text} className="board-flap" data-changed={changed ? "true" : undefined}>
       {text}
     </span>
   );
 }
 
 function Status({ status, changed }: { readonly status: BoardStatus; readonly changed: boolean }) {
-  return <BoardWord text={status.text} changed={changed} color={ASPECT_TEXT[status.aspect]} />;
+  return <BoardWord text={status.text} changed={changed} />;
 }
 
 /**

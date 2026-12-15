@@ -1,10 +1,9 @@
 import { upperBound } from "../state/traceIndex.ts";
 import type { PaymentModel } from "./model.ts";
 import type { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./messageText.ts";
 import { carText } from "./traffic.ts";
 import { tripText } from "./trips.ts";
-import type { Aspect, Car, CarPhase } from "./types.ts";
+import type { Car, CarPhase } from "./types.ts";
 
 /**
  * The departure board of a payment: one row per car of its shared model, in
@@ -13,11 +12,13 @@ import type { Aspect, Car, CarPhase } from "./types.ts";
  * model's frames: on the line, held, then its arrival's outcome or its loss.
  */
 
-/** A row's status: the words on the board and the signal aspect they are shown in. */
+/**
+ * A row's status: the words on the board. They are written in plain text: the signal colours belong to the yard's
+ * signals, points, buffer stops, and alarm, not to the words of a board.
+ */
 export interface BoardStatus {
   /** "on the line", "held", "lost", "CREDITED", "delivered". */
   readonly text: string;
-  readonly aspect: Aspect;
 }
 
 /** What a row shows of its car that does not change while it travels. */
@@ -30,19 +31,19 @@ export interface BoardRow {
   readonly message: string;
 }
 
-const ON_THE_LINE: BoardStatus = { text: "on the line", aspect: "caution" };
-const HELD: BoardStatus = { text: "held", aspect: "caution" };
+const ON_THE_LINE: BoardStatus = { text: "on the line" };
+const HELD: BoardStatus = { text: "held" };
 /** A car held while a car sent after it on its link overtakes it: reordered, the word every view uses (Car.reordered). */
-const REORDERED: BoardStatus = { text: "reordered", aspect: "caution" };
+const REORDERED: BoardStatus = { text: "reordered" };
 
 /** A car's status once it has reached its end: lost, refused, ignored, or delivered with its outcome. */
 function arrival(c: Car): BoardStatus {
-  if (c.lost) return { text: "lost", aspect: "danger" };
-  if (c.refused) return { text: "refused, tombstone", aspect: "reversed" };
-  if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored", aspect: "dark" };
+  if (c.lost) return { text: "lost" };
+  if (c.refused) return { text: "refused, tombstone" };
+  if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored" };
   const outcome = carText(c).outcome;
-  if (outcome !== null) return { text: outcome, aspect: outcomeAspect(c.outcome) };
-  return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
+  if (outcome !== null) return { text: outcome };
+  return { text: c.duplicate ? "delivered twice" : "delivered" };
 }
 
 /** A row's message: its name, which trip it is (tripText), and whether the network copied it. */

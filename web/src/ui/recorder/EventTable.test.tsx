@@ -119,6 +119,14 @@ describe("the departure board", () => {
     expect(el.querySelector("tbody tr")?.textContent).toMatch(/ to /);
   });
 
+  it("writes its words in the board's plain text, not in the signal colours", () => {
+    const model = payments.of(clean.focusTxn);
+    const el = render(model?.cars.at(-1)?.end ?? 1);
+    const words = [...el.querySelectorAll<HTMLElement>(".board-flap")];
+    expect(words.length).toBeGreaterThan(4);
+    for (const w of words) expect(w.style.color, w.textContent).toBe("");
+  });
+
   it("asks for a payment when none is selected", () => {
     const el = render(10, null);
     expect(el.querySelector("table")).toBeNull();
