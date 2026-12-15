@@ -41,6 +41,12 @@ const (
 	MsgOpenReply   MsgKind = 41 // OPENED
 )
 
+// IsClient reports whether k is exchanged between the client and the PSP.
+// Such messages carry an idempotency key and a fingerprint.
+func (k MsgKind) IsClient() bool {
+	return k == MsgClientPay || k == MsgClientStatus || k == MsgClientReply
+}
+
 // Result is the outcome carried by a bank reply.
 type Result uint8
 

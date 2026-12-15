@@ -46,7 +46,7 @@ func checkSwitchMove(e *core.Event, prev core.SwitchState, r *reporter) {
 // checkClientReply compares a terminal status sent to the client with the
 // switch's decided status of the transaction at that moment.
 func checkClientReply(e *core.Event, f *facts, r *reporter) {
-	status := core.PaymentStatus(e.StateTo)
+	status := e.MsgStatus()
 	if !status.Terminal() {
 		return
 	}

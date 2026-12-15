@@ -78,6 +78,41 @@ type Event struct {
 	Flags     uint8
 }
 
+// SetMessage fills the message fields of a Send, Deliver, or Drop event
+// from m (docs/TRACE_FORMAT.md): the message's kind, msg_id, transaction,
+// amount, and result, its reason in StateFrom and its status in StateTo,
+// and in Account and Account2 the idempotency key and fingerprint of a
+// client message or the payer and payee of any other. The accessors below
+// read the fields back.
+func (e *Event) SetMessage(m *Message) {
+	e.Msg = m.Kind
+	e.MsgID = m.ID
+	e.Txn = m.Txn
+	e.Amount = m.Amount
+	e.StateFrom = StateCode(m.Reason)
+	e.StateTo = StateCode(m.Status)
+	e.Result = m.Result
+	if m.Kind.IsClient() {
+		e.Account = AccountID(m.Key)
+		e.Account2 = AccountID(m.Fingerprint)
+	} else {
+		e.Account = m.Payer
+		e.Account2 = m.Payee
+	}
+}
+
+// MsgReason returns the reason of a message event (see SetMessage).
+func (e *Event) MsgReason() Reason { return Reason(e.StateFrom) }
+
+// MsgStatus returns the payment status of a message event.
+func (e *Event) MsgStatus() PaymentStatus { return PaymentStatus(e.StateTo) }
+
+// MsgKey returns the idempotency key of a client message event.
+func (e *Event) MsgKey() IdemKey { return IdemKey(e.Account) }
+
+// MsgFingerprint returns the fingerprint of a client message event.
+func (e *Event) MsgFingerprint() Fingerprint { return Fingerprint(e.Account2) }
+
 // Observer receives events. Core reports through it and never knows which
 // observers are attached. Implementations must not retain e.
 type Observer interface {

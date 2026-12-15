@@ -53,32 +53,13 @@ type nodeNet struct {
 // Send implements core.Network.
 func (n *nodeNet) Send(m *core.Message) { n.s.send(n.node, m) }
 
-// msgEvent fills the message fields of a Send, Deliver, or Drop event.
-// Client messages carry the idempotency key and fingerprint in Account and
-// Account2; other messages carry the payer and payee.
+// msgEvent returns a Send, Deliver, or Drop event for m
+// (core.Event.SetMessage).
 func (s *engine) msgEvent(kind core.EventKind, node, peer core.NodeID, m *core.Message) *core.Event {
 	ev := s.newEvent(kind, node)
 	ev.Peer = peer
-	ev.Msg = m.Kind
-	ev.MsgID = m.ID
-	ev.Txn = m.Txn
-	ev.Amount = m.Amount
-	ev.StateFrom = core.StateCode(m.Reason)
-	ev.StateTo = core.StateCode(m.Status)
-	ev.Result = m.Result
-	if isClientMsg(m.Kind) {
-		ev.Account = core.AccountID(m.Key)
-		ev.Account2 = core.AccountID(m.Fingerprint)
-	} else {
-		ev.Account = m.Payer
-		ev.Account2 = m.Payee
-	}
+	ev.SetMessage(m)
 	return ev
-}
-
-// isClientMsg reports whether k is exchanged between the client and the PSP.
-func isClientMsg(k core.MsgKind) bool {
-	return k == core.MsgClientPay || k == core.MsgClientStatus || k == core.MsgClientReply
 }
 
 // send puts m on the network from node from.
