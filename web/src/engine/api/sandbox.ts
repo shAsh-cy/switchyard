@@ -44,7 +44,7 @@ export class ApiError extends Error {
 }
 
 /** Parses a Retry-After header given in seconds (the form the server sends). */
-export function retryAfterSeconds(v: string | null): number | null {
+function retryAfterSeconds(v: string | null): number | null {
   if (v === null || !/^\d{1,9}$/.test(v.trim())) return null;
   return Number(v.trim());
 }

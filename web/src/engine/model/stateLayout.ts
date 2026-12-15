@@ -126,7 +126,7 @@ function narrowSpec(): Spec {
 export const WIDE_MIN_WIDTH = 860;
 
 /** Where the segment from a's centre towards b leaves a box of w by h centred on a. */
-export function boxEdge(a: Point, b: Point, w: number, h: number): Point {
+function boxEdge(a: Point, b: Point, w: number, h: number): Point {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const sx = dx === 0 ? Infinity : w / 2 / Math.abs(dx);
@@ -179,7 +179,7 @@ export const NUMBER_SIZE = 18;
 export const NUMBER_GAP = 2;
 
 /** The width of what is drawn beside a line: the number's circle, then the label when there is one. */
-export function markWidth(label: string | null, font: number): number {
+function markWidth(label: string | null, font: number): number {
   return label === null ? NUMBER_SIZE : NUMBER_SIZE + NUMBER_GAP + labelWidth(label, font);
 }
 
@@ -210,7 +210,7 @@ function candidates(p: Point, q: Point, w: number, h: number): Point[] {
 }
 
 /** The distance from a point to a segment. */
-export function distanceToSegment(c: Point, p: Point, q: Point): number {
+function distanceToSegment(c: Point, p: Point, q: Point): number {
   const dx = q.x - p.x;
   const dy = q.y - p.y;
   const len2 = dx * dx + dy * dy;

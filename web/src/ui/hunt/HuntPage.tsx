@@ -18,7 +18,7 @@ import { Sparkline } from "./Sparkline.tsx";
 const rows = new Map(mutationTable.mutations.map((m) => [m.id, m]));
 
 /** A mutation as the picker lists it; one that no measured search detected says so, as everywhere else. */
-export function mutationOption(m: MutationName): string {
+function mutationOption(m: MutationName): string {
   const row = rows.get(m);
   if (row === undefined) return m;
   return undetected(mutationTable, row) ? `${m} ${row.title} (not detected)` : `${m} ${row.title}`;

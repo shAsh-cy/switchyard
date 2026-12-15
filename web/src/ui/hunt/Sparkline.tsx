@@ -23,16 +23,16 @@ export function niceMax(max: number): number {
 }
 
 /** A scale value as the chart labels it: "200", "0.5", "20000". */
-export function scaleLabel(v: number, unit: string): string {
+function scaleLabel(v: number, unit: string): string {
   return `${String(v)}${unit}`;
 }
 
 /** The gutter left of the plot: room for the widest scale label and its gap, so no label is ever clipped. */
-export function scaleGutter(labels: readonly string[]): number {
+function scaleGutter(labels: readonly string[]): number {
   return Math.max(MIN_SCALE_W, Math.max(...labels.map((l) => l.length), 0) * LABEL_CHAR_PX + LABEL_GAP + 2);
 }
 /** Fewer samples than this draw no line: one or two points read as a broken chart. */
-export const MIN_SAMPLES = 3;
+const MIN_SAMPLES = 3;
 
 export interface SparklineProps {
   readonly values: readonly number[];
@@ -49,7 +49,7 @@ export interface SparklineProps {
 }
 
 /** What stands in the chart's place while it has too few samples to draw. */
-export function sparklineNote(done: boolean, finishedIn: string | null): string {
+function sparklineNote(done: boolean, finishedIn: string | null): string {
   if (!done) return "The rate chart starts after three samples.";
   // After a hunt, its real duration: never the note shown before any hunt.
   if (finishedIn !== null) return `Hunt finished in ${finishedIn} s, too short to chart.`;

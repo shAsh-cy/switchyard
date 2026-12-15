@@ -60,22 +60,22 @@ export interface SandboxState {
 }
 
 /** How long a health check may take before the UI says the server is waking. */
-export const WAKING_AFTER_MS = 1500;
+const WAKING_AFTER_MS = 1500;
 /**
  * How long failed health checks are retried before the server is reported
  * unreachable. A free-tier host refuses connections or answers with an
  * error for up to about a minute while it starts the server.
  */
-export const WAKE_WINDOW_MS = 75_000;
+const WAKE_WINDOW_MS = 75_000;
 /** The first retry delay; each later delay doubles, up to MAX_RETRY_MS. */
-export const FIRST_RETRY_MS = 2000;
-export const MAX_RETRY_MS = 15_000;
+const FIRST_RETRY_MS = 2000;
+const MAX_RETRY_MS = 15_000;
 /**
  * How long one health check may go unanswered before it is abandoned and
  * retried. A host that holds requests while it starts the server answers
  * within this; one that never answers still lets the window run out.
  */
-export const ATTEMPT_TIMEOUT_MS = 20_000;
+const ATTEMPT_TIMEOUT_MS = 20_000;
 
 /** Time source for health check retries and the seconds the page counts, replaceable in tests. */
 export interface RetryClock {
@@ -404,7 +404,7 @@ export function isSoftError(kind: SandboxError["kind"]): boolean {
  * error page), or a gateway error (502, 503, 504) without problem details.
  * The API's own errors always carry problem details.
  */
-export function noAnswer(e: unknown): boolean {
+function noAnswer(e: unknown): boolean {
   if (e instanceof ApiError) return e.problem === null && (e.status === 502 || e.status === 503 || e.status === 504);
   return e instanceof TypeError || e instanceof SyntaxError;
 }
@@ -413,7 +413,7 @@ export function noAnswer(e: unknown): boolean {
 const AGAIN = "The page checks the server again. Sending the same payment again reuses its Idempotency-Key, so the server does not make it twice.";
 
 /** Describes a failed request: its HTTP status, problem code, and Retry-After, if any. */
-export function describeError(e: unknown): SandboxError {
+function describeError(e: unknown): SandboxError {
   if (e instanceof ApiError && noAnswer(e)) {
     return {
       kind: "network",

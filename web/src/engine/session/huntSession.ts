@@ -44,9 +44,9 @@ const windowTimer: HandoffTimer = {
 const zero: HuntProgress = { seedsExplored: 0, seedsPerSecond: 0, workers: 0, elapsedMs: 0 };
 
 /** How many throughput samples the sparkline keeps. */
-export const RATE_SAMPLES = 60;
+const RATE_SAMPLES = 60;
 /** The shortest interval one throughput sample covers, so that bursts of reports do not spike it. */
-export const RATE_MIN_INTERVAL_MS = 200;
+const RATE_MIN_INTERVAL_MS = 200;
 
 /**
  * Seeds per second over successive intervals of a hunt, from its progress

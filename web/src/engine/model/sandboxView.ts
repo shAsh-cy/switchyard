@@ -77,7 +77,7 @@ export function requestFor(cause: Cause | null): InferredRequest | null {
  * Milliseconds since the epoch, to the microsecond: the API writes six
  * fractional digits, and Date.parse keeps only three.
  */
-export function parseMicros(iso: string): number {
+function parseMicros(iso: string): number {
   const frac = /\.(\d+)/.exec(iso)?.[1] ?? "";
   return Date.parse(iso.replace(/\.\d+/, "")) + Number(`0.${frac === "" ? "0" : frac}`) * 1000;
 }

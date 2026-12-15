@@ -121,7 +121,7 @@ export function throwIfAborted(signal: AbortSignal | undefined): void {
   }
 }
 
-export function sameWorkload(a: Workload, b: Workload): boolean {
+function sameWorkload(a: Workload, b: Workload): boolean {
   return a.payments === b.payments && a.accounts === b.accounts && a.banks === b.banks && a.faultPhaseMs === b.faultPhaseMs;
 }
 
