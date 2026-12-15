@@ -4,7 +4,7 @@ import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { checkedWhenText, invariantCards, type MutationHit } from "../../engine/model/invariantCards.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
 import { withoutCode } from "../../engine/model/mutationFacets.ts";
-import { happyPath, isNote, statusPush } from "../../engine/model/sequence.ts";
+import { happyPath, isNote } from "../../engine/model/sequence.ts";
 import { diagramEdges } from "../../engine/model/stateDiagram.ts";
 import { transitionKey, type TransitionStory } from "../../engine/model/transitionStories.ts";
 import { formatUrlState, type UrlState } from "../../engine/url/urlState.ts";
@@ -38,7 +38,6 @@ export function HowPage() {
   }, [how]);
   const reduced = useReducedMotion();
   const items = happyPath();
-  const push = statusPush();
   const cards = invariantCards(mutationTable);
 
   const play = (t: TransitionStory) => {
@@ -94,10 +93,11 @@ export function HowPage() {
           <div className="min-w-0">
             <Nameplate as="h2" id="seq-title">A payment that completes</Nameplate>
             <p className="mt-1 max-w-prose text-sm text-muted">
-              Requests are solid, replies dashed. The switch answers Pay at once with PENDING; the PSP polls with Status until the
-              status is terminal.
-              {/* The coloured arrow is named, so it does not read as unexplained. */}
-              {push !== null && " The switch also pushes the status to the PSP (the coloured StatusReply arrow). The PSP keeps polling anyway."}
+              Requests are solid, replies dashed, in the order the clean story&apos;s trace records them. The switch answers Pay
+              at once with PENDING. Once the credit is posted the outcome is decided: at CREDIT_POSTED the switch pushes
+              COMPLETED to the PSP (the coloured StatusReply arrow), and the PSP answers the client while the debit&apos;s
+              commit finishes and the switch reaches COMPLETED. The push is a hint: if it is lost, the PSP learns the
+              status by polling with Status.
             </p>
           </div>
           <SequenceDiagram items={items} label="Happy-path sequence between the client, the payer PSP, the switch, bank1 (the payer bank), and bank2 (the payee bank)" />
