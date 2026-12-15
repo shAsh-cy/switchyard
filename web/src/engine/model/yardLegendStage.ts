@@ -29,20 +29,26 @@ export type LegendView =
       readonly spots: readonly LegendSpot[];
       readonly height: number;
       readonly selected: LegendSpot | null;
-      /** The elements some moment shows; the glossary offers to show these. */
-      readonly shown: ReadonlySet<YardElement>;
+      /** The elements some moment shows, each with the moments that show it, as indexes into moments; the glossary offers to show these. */
+      readonly shown: ReadonlyMap<YardElement, readonly number[]>;
     };
 
 /**
- * The stories the legend draws, and which frame of each: the frame of a
- * clean or a recovering payment that shows the most kinds of element, and
- * the frame of a caught bug where the alarm sounds.
+ * The stories the legend draws, and which frame of each: the frame of the
+ * clean payment that shows the most kinds of element, the frames that show
+ * the buffer stop locked by a tombstone (the timeout) and open without one
+ * (the caught bug, before its late Credit lands), and the frame of the
+ * caught bug where the alarm sounds. A story drawn twice names its moment.
  */
-const MOMENTS: readonly { readonly story: StoryId; readonly pick: "most" | "alarm" }[] = [
+const MOMENTS: readonly { readonly story: StoryId; readonly pick: Pick; readonly at?: string }[] = [
   { story: "clean", pick: "most" },
-  { story: "timeout", pick: "most" },
-  { story: "bug", pick: "alarm" },
+  { story: "timeout", pick: "buffer" },
+  { story: "bug", pick: "buffer", at: "before the alarm" },
+  { story: "bug", pick: "alarm", at: "at the alarm" },
 ];
+
+/** most: the frame that shows the most kinds of element; buffer: the same among frames with a buffer stop; alarm: the first alarm. */
+type Pick = "most" | "buffer" | "alarm";
 
 /** The frames are chosen at the recorder's desktop width, so a moment shows the same event at every width. */
 const REFERENCE_WIDTH = YARD_SIZES[0].width;
@@ -59,8 +65,8 @@ function modelOf(story: StoryInfo, trace: ArrayBuffer): PaymentModel {
   return new PaymentModel({ decoder: d, index: new TraceIndex(d), model: new TimelineModel(d), checkpoints: new CheckpointIndex(d) }, story.focusTxn);
 }
 
-/** The frame of the scene that shows the most kinds of element, the earliest of equals; or the first alarm. */
-function pickFrame(scene: YardScene, pick: "most" | "alarm"): number {
+/** The frame of the scene a pick asks for, the earliest of equals; the frame with the most elements when none qualifies. */
+function pickFrame(scene: YardScene, pick: Pick): number {
   const frames = scene.all();
   if (pick === "alarm") {
     const alarm = frames.find((f) => f.alarm);
@@ -68,11 +74,15 @@ function pickFrame(scene: YardScene, pick: "most" | "alarm"): number {
   }
   let best = frames[0]?.seq ?? 0;
   let most = -1;
+  let found = false;
   for (const f of frames) {
-    const n = elementsAt(scene, f.seq).size;
-    if (n > most) {
-      most = n;
+    const elements = elementsAt(scene, f.seq);
+    const fits = pick === "buffer" && elements.has("buffer");
+    if (found && !fits) continue;
+    if (elements.size > most || (fits && !found)) {
+      most = elements.size;
       best = f.seq;
+      found = fits;
     }
   }
   return best;
@@ -88,7 +98,7 @@ export class YardLegend {
   readonly view = new Store<LegendView>({ kind: "loading" });
   private readonly engine: SimEngine;
   private moments: readonly Loaded[] = [];
-  private shown: ReadonlySet<YardElement> = new Set();
+  private shown: ReadonlyMap<YardElement, readonly number[]> = new Map();
   private current = 0;
   private selected: string | null = null;
   private scene: YardScene | null = null;
@@ -106,14 +116,17 @@ export class YardLegend {
     const stories = this.engine.stories();
     const loaded: Loaded[] = [];
     try {
+      // A story drawn twice is replayed once.
+      const models = new Map<StoryId, PaymentModel>();
       for (const m of MOMENTS) {
         const story = stories.find((s) => s.id === m.story);
         if (story === undefined) continue;
-        const model = modelOf(story, (await this.engine.replay(story, signal)).trace);
+        const model = models.get(story.id) ?? modelOf(story, (await this.engine.replay(story, signal)).trace);
+        models.set(story.id, model);
         const reference = new YardScene(model, REFERENCE_WIDTH);
         const seq = pickFrame(reference, m.pick);
         const elements = elementsAt(reference, seq);
-        loaded.push({ info: { id: story.id, title: story.title }, model, seq, elements });
+        loaded.push({ info: { id: story.id, title: m.at === undefined ? story.title : `${story.title}, ${m.at}` }, model, seq, elements });
       }
     } catch (e) {
       if (signal?.aborted === true || (e instanceof EngineError && e.code === "aborted")) return;
@@ -126,7 +139,11 @@ export class YardLegend {
       return;
     }
     this.moments = loaded;
-    this.shown = new Set(loaded.flatMap((m) => [...m.elements]));
+    const shown = new Map<YardElement, number[]>();
+    loaded.forEach((m, i) => {
+      for (const e of m.elements) shown.set(e, [...(shown.get(e) ?? []), i]);
+    });
+    this.shown = shown;
     this.current = 0;
     this.rebuild();
   }
@@ -169,10 +186,10 @@ export class YardLegend {
     this.publish();
   }
 
-  /** Shows the first moment that has the element and points at its first spot. */
-  find(element: YardElement): void {
-    const i = this.moments.findIndex((m) => m.elements.has(element));
-    if (i < 0) return;
+  /** Shows moment `at`, or the first moment that has the element, and points at the element's first spot there. */
+  find(element: YardElement, at?: number): void {
+    const i = at ?? this.moments.findIndex((m) => m.elements.has(element));
+    if (this.moments[i]?.elements.has(element) !== true) return;
     this.choose(i);
     const v = this.view.get();
     const spot = v.kind === "ready" ? v.spots.find((s) => s.element === element) : undefined;

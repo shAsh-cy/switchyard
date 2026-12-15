@@ -798,7 +798,10 @@ describe("views", () => {
     }
     // The stories drawn are named by their titles.
     const options = [...el.querySelectorAll<HTMLOptionElement>("#legend-moment option")].map((o) => o.textContent);
-    expect(options).toEqual(["clean", "timeout", "bug"].map((id) => STORIES.find((s) => s.id === id)?.title));
+    const title = (id: string) => STORIES.find((s) => s.id === id)?.title ?? "";
+    expect(options).toEqual([title("clean"), title("timeout"), `${title("bug")}, before the alarm`, `${title("bug")}, at the alarm`]);
+    // A part only some stories draw names them: the buffer stop, locked in the timeout and open in the bug.
+    expect(legend()?.querySelector("[data-testid='legend-drawn-buffer']")?.textContent).toBe(`Drawn in ${title("timeout")}; ${title("bug")}, before the alarm`);
     // Every part has its words once, by id, for the controls over the drawing to point at.
     const glossary = legend()?.querySelector("[data-testid='legend-glossary']");
     expect(glossary?.querySelectorAll("dd[id^='legend-text-']")).toHaveLength(15);

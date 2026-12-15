@@ -44,7 +44,7 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
               legend.choose(Number(e.target.value));
             }}
           >
-            {ready.moments.map((m, i) => <option key={m.id} value={String(i)}>{m.title}</option>)}
+            {ready.moments.map((m, i) => <option key={m.title} value={String(i)}>{m.title}</option>)}
           </Select>
         )}
       </div>
@@ -87,7 +87,10 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2 xl:grid-cols-3" data-testid="legend-glossary">
         {YARD_ELEMENTS.map((e) => {
-          const shown = ready?.shown.has(e) === true;
+          const drawnIn = ready?.shown.get(e) ?? [];
+          const shown = drawnIn.length > 0;
+          // A part only some moments draw names them, so a reader knows which story shows it.
+          const some = ready !== null && shown && drawnIn.length < ready.moments.length;
           return (
             <div key={e} className="min-w-0">
               <dt className="font-semibold">
@@ -100,6 +103,17 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
                 )}
               </dt>
               <dd id={textId(e)} className="text-muted">{ELEMENT_TEXT[e].text}</dd>
+              {some && (
+                <dd className="text-xs text-muted" data-testid={`legend-drawn-${e}`}>
+                  Drawn in{" "}
+                  {drawnIn.map((i, n) => (
+                    <span key={i}>
+                      {n > 0 && "; "}
+                      <TextButton variant="link" onClick={() => { legend.find(e, i); }}>{ready.moments[i]?.title}</TextButton>
+                    </span>
+                  ))}
+                </dd>
+              )}
             </div>
           );
         })}
