@@ -1,5 +1,6 @@
 import { curlDisplay, curlFor, failed, type AccountSummary, type ApiCall, type LoggedCall, type Payment, type Scenario, type SwitchStateName } from "../api/sandbox.ts";
 import { Paise, msgKindNames } from "../../gen/constants.ts";
+import { isReply } from "./describe.ts";
 import { formatPaise } from "./units.ts";
 
 /**
@@ -12,7 +13,7 @@ import { formatPaise } from "./units.ts";
 
 /** What caused a transition, parsed from its cause text ("ReserveReply RESERVED from bank1", "timer CreditDeadline"). */
 export type Cause =
-  /** reply: the message answers a request (its kind ends in Reply), so it is drawn dashed. */
+  /** reply: the message's kind answers a request (isReply), so it is drawn dashed. */
   | { readonly kind: "message"; readonly label: string; readonly from: string; readonly reply: boolean }
   | { readonly kind: "timer"; readonly label: string }
   | { readonly kind: "other"; readonly label: string };
@@ -25,9 +26,18 @@ export function parseCause(cause: string | undefined): Cause | null {
   const msg = /^(.+?)\s+from\s+([a-z][a-z0-9]*)$/.exec(text);
   if (msg !== null) {
     const label = msg[1] ?? text;
-    return { kind: "message", label, from: msg[2] ?? "", reply: (label.split(/\s/, 1)[0] ?? "").endsWith("Reply") };
+    const kind = kindOf(label);
+    return { kind: "message", label, from: msg[2] ?? "", reply: kind !== undefined && isReply(kind) };
   }
   return { kind: "other", label: text };
+}
+
+/** Message kind codes by name, from the generated table. */
+const kindByName = new Map(Object.entries(msgKindNames).map(([k, name]) => [name, Number(k)]));
+
+/** The message kind a cause label names first ("ReserveReply RESERVED" is ReserveReply), or undefined for no kind. */
+function kindOf(label: string): number | undefined {
+  return kindByName.get(label.split(/\s/, 1)[0] ?? "");
 }
 
 /** A request the switch must have sent for a reply to arrive: the API does not report it. */
@@ -57,20 +67,16 @@ export interface PaymentSequence {
 
 const bankOf = (accounts: readonly AccountSummary[], id: string) => accounts.find((a) => a.id === id)?.bank;
 
-/** Message kind codes by name, from the generated table. */
-const kindByName = new Map(Object.entries(msgKindNames).map(([k, name]) => [name, Number(k)]));
-
 /**
  * The request a reply answers. In the generated message kinds each reply's
  * code is its request's code plus one (DebitReserve 20, ReserveReply 21).
  */
 export function requestFor(cause: Cause | null): InferredRequest | null {
-  if (cause?.kind !== "message" || cause.from === "switch") return null;
-  const name = cause.label.split(/\s/, 1)[0] ?? "";
-  const kind = kindByName.get(name);
-  if (!name.endsWith("Reply") || kind === undefined) return null;
+  if (cause?.kind !== "message" || !cause.reply || cause.from === "switch") return null;
+  const kind = kindOf(cause.label);
+  if (kind === undefined || isReply(kind - 1)) return null;
   const request = msgKindNames[kind - 1];
-  return request === undefined || request.endsWith("Reply") ? null : { label: request, to: cause.from };
+  return request === undefined ? null : { label: request, to: cause.from };
 }
 
 /**

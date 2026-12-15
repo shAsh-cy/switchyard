@@ -17,6 +17,9 @@ describe("parseCause", () => {
   it("reads a message with its sender, a timer, and anything else", () => {
     expect(parseCause("ReserveReply RESERVED from bank1")).toEqual({ kind: "message", label: "ReserveReply RESERVED", from: "bank1", reply: true });
     expect(parseCause("Pay from psp")).toEqual({ kind: "message", label: "Pay", from: "psp", reply: false });
+    // A reply by its message kind, not by its wording: a name that is no message kind is no reply.
+    expect(parseCause("StatusReply COMPLETED from switch")).toMatchObject({ reply: true });
+    expect(parseCause("EarlyReply from bank1")).toMatchObject({ reply: false });
     expect(parseCause("timer CreditDeadline")).toEqual({ kind: "timer", label: "CreditDeadline" });
     expect(parseCause("recovery")).toEqual({ kind: "other", label: "recovery" });
     expect(parseCause(undefined)).toBeNull();
