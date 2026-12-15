@@ -1,5 +1,6 @@
-import { EventKind, NodeID, Result, resultNames, statusNames } from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName, type MessageResult } from "../model/describe.ts";
+import { EventKind, NodeID } from "../../gen/constants.ts";
+import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
+import { messageText, type MessageText } from "./messageText.ts";
 import type { TimelineModel } from "../timeline/model.ts";
 import type { PaymentModel } from "./model.ts";
 import { aspectOf } from "./parts.ts";
@@ -13,26 +14,6 @@ import type { Aspect, Car } from "./types.ts";
  * mode or on its own without a payment, has no payment model and is named
  * from the trace with the same derivations the model uses.
  */
-
-/**
- * A message as every view of the run writes it: the train graph's labels and the fits that make room for them, and
- * the departure board. Built by messageText alone.
- */
-export interface MessageText {
-  /** "CreditReply". */
-  readonly name: string;
-  /** "CREDITED", "DECLINED (INSUFFICIENT_FUNDS)", or null for a request. */
-  readonly outcome: string | null;
-  readonly reply: boolean;
-  /** The switch's unsolicited terminal StatusReply (ADR 0016). */
-  readonly notification: boolean;
-  /** The outcome's signal aspect, the same as the yard's for the state it reports; dark for a request. */
-  readonly aspect: Aspect;
-  /** The full form: its name and outcome, "CreditReply CREDITED". A view adds where it goes and its fate. */
-  readonly full: string;
-  /** The short form: its name, with its outcome for a notification, "StatusReply COMPLETED", whose outcome is its point. */
-  readonly short: string;
-}
 
 /** A state change, timer, or violation as the graph labels it. */
 export interface EventText {
@@ -50,36 +31,6 @@ export interface TrafficText {
   sent(seq: number): MessageText;
   /** The text of a transition, timer, or violation; null for any other kind of event. */
   event(seq: number): EventText | null;
-}
-
-/** The aspect of each result and status a reply carries, by the name the trace's constants give it. */
-const OUTCOME_ASPECTS: ReadonlyMap<string, Aspect> = new Map<string, Aspect>([
-  [resultNames[Result.ResultReserved] ?? "", "caution"],
-  [resultNames[Result.ResultOpened] ?? "", "caution"],
-  [resultNames[Result.ResultDeclined] ?? "", "danger"],
-  [resultNames[Result.ResultCommitted] ?? "", "clear"],
-  [resultNames[Result.ResultCredited] ?? "", "clear"],
-  [resultNames[Result.ResultAlreadyCredited] ?? "", "clear"],
-  [resultNames[Result.ResultVoided] ?? "", "reversed"],
-  [resultNames[Result.ResultCancelled] ?? "", "reversed"],
-  [statusNames[1] ?? "", "caution"],
-  [statusNames[2] ?? "", "clear"],
-  [statusNames[3] ?? "", "danger"],
-  [statusNames[4] ?? "", "reversed"],
-  [statusNames[5] ?? "", "danger"],
-]);
-
-/** The signal aspect of a reply's outcome; caution for one not listed (UNKNOWN), dark for a request's null. */
-export function outcomeAspect(outcome: string | null): Aspect {
-  return outcome === null ? "dark" : (OUTCOME_ASPECTS.get(outcome) ?? "caution");
-}
-
-/** The one place a message's words are put together, from its name, its result or status, and the reason of a refusal. */
-export function messageText(name: string, result: MessageResult, reply: boolean, notification: boolean): MessageText {
-  const { outcome: bare, reason } = result;
-  const outcome = bare !== null && reason !== null ? `${bare} (${reason})` : bare;
-  const full = outcome === null ? name : `${name} ${outcome}`;
-  return { name, outcome, reply, notification, aspect: outcomeAspect(bare), full, short: notification ? full : name };
 }
 
 /** Each car's text, built the first time a view asks for it and shared by every view of the payment. */

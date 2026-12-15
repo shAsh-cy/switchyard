@@ -9,7 +9,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { DepartureBoards } from "./board.ts";
 import type { PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./traffic.ts";
+import { outcomeAspect } from "./messageText.ts";
 
 // The departure board of every bundled story follows its payment model: a row per car that has left, its status
 // from the car's place in the model's frame, and only the rows that change at an event flap.
