@@ -1,4 +1,5 @@
-import { EngineError, type HuntProgress, type HuntRequest, type HuntViolation, type ReplayResult, type SimEngine } from "../sim/engine.ts";
+import { idleLanes } from "../model/huntGrid.ts";
+import { EngineError, type HuntLane, type HuntProgress, type HuntRequest, type HuntViolation, type ReplayResult, type SimEngine } from "../sim/engine.ts";
 import { Store } from "./store.ts";
 
 export type HuntStatus =
@@ -14,6 +15,31 @@ export type HuntStatus =
   | { readonly kind: "not-found"; readonly request: HuntRequest; readonly progress: HuntProgress; readonly reason: string }
   | { readonly kind: "cancelled"; readonly request: HuntRequest; readonly progress: HuntProgress }
   | { readonly kind: "error"; readonly request: HuntRequest; readonly message: string };
+
+export type FoundHunt = Extract<HuntStatus, { kind: "found" }>;
+
+/** The workers' lanes to draw, and those of the report before, which mark the seeds that ran since. */
+export interface HuntLanes {
+  readonly current: readonly HuntLane[];
+  readonly previous: readonly HuntLane[] | undefined;
+}
+
+/** How long a found violation stays on screen before it is handed on (to the recorder). */
+export const HANDOFF_MS = 2500;
+
+/** One-shot timers, replaceable in tests. */
+export interface HandoffTimer {
+  start(fn: () => void, ms: number): () => void;
+}
+
+const windowTimer: HandoffTimer = {
+  start: (fn, ms) => {
+    const id = setTimeout(fn, ms);
+    return () => {
+      clearTimeout(id);
+    };
+  },
+};
 
 const zero: HuntProgress = { seedsExplored: 0, seedsPerSecond: 0, workers: 0, elapsedMs: 0 };
 
@@ -50,20 +76,57 @@ export class RateHistory {
   }
 }
 
-/** Runs one hunt at a time and publishes its progress. */
+/**
+ * Runs one hunt at a time and publishes its progress, the workers' lanes,
+ * and the handoff of a found violation: started with a handoff, a hunt that
+ * finds one calls it HANDOFF_MS later, unless the reader stays first.
+ */
 export class HuntSession {
   readonly status = new Store<HuntStatus>({ kind: "idle" });
   /** Seeds per second of the current or last hunt, oldest first, at most RATE_SAMPLES. */
   readonly rates = new Store<readonly number[]>([]);
+  readonly lanes: Store<HuntLanes>;
+  /** The found hunt waiting to be handed on, or null. */
+  readonly handoff = new Store<FoundHunt | null>(null);
   private readonly engine: SimEngine;
+  private readonly timer: HandoffTimer;
   private readonly history = new RateHistory();
   private abort: AbortController | null = null;
+  private cancelHandoff: (() => void) | null = null;
 
-  constructor(engine: SimEngine) {
+  constructor(engine: SimEngine, timer: HandoffTimer = windowTimer) {
     this.engine = engine;
+    this.timer = timer;
+    this.lanes = new Store<HuntLanes>({ current: idleLanes(engine.capabilities.maxWorkers), previous: undefined });
+    // The idle lanes follow the worker count, which grows once the simulator loads.
+    engine.status.subscribe(() => {
+      this.showLanes();
+    });
+    this.status.subscribe(() => {
+      this.showLanes();
+    });
   }
 
-  async start(request: HuntRequest): Promise<HuntStatus> {
+  private showLanes(): void {
+    const s = this.status.get();
+    const reported = s.kind === "idle" || s.kind === "error" ? undefined : s.progress.lanes;
+    const was = this.lanes.get();
+    if (reported === undefined) {
+      const workers = this.engine.capabilities.maxWorkers;
+      if (was.previous === undefined && was.current.length === workers && was.current.every((l) => l.explored === 0)) return;
+      this.lanes.set({ current: idleLanes(workers), previous: undefined });
+    } else if (reported !== was.current) {
+      this.lanes.set({ current: reported, previous: was.current });
+    }
+  }
+
+  /**
+   * Starts a hunt, cancelling the one running and any pending handoff. When
+   * it finds a violation and `handoff` is given, `handoff` is called with it
+   * HANDOFF_MS later unless stay() is called first.
+   */
+  async start(request: HuntRequest, handoff?: (found: FoundHunt) => void): Promise<HuntStatus> {
+    this.stay();
     this.abort?.abort();
     const abort = new AbortController();
     this.abort = abort;
@@ -100,10 +163,29 @@ export class HuntSession {
     } finally {
       if (this.abort === abort) this.abort = null;
     }
-    return this.status.get();
+    const s = this.status.get();
+    if (s.kind === "found" && handoff !== undefined && this.abort === null) this.schedule(s, handoff);
+    return s;
+  }
+
+  private schedule(found: FoundHunt, handoff: (found: FoundHunt) => void): void {
+    this.handoff.set(found);
+    this.cancelHandoff = this.timer.start(() => {
+      this.cancelHandoff = null;
+      this.handoff.set(null);
+      handoff(found);
+    }, HANDOFF_MS);
+  }
+
+  /** Cancels the pending handoff, if any: the reader stays, opens the run now, or leaves the page. */
+  stay(): void {
+    this.cancelHandoff?.();
+    this.cancelHandoff = null;
+    this.handoff.set(null);
   }
 
   cancel(): void {
+    this.stay();
     this.abort?.abort();
   }
 }

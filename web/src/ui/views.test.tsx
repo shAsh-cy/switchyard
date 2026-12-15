@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HuntSession } from "../engine/session/huntSession.ts";
+import { HANDOFF_MS, HuntSession } from "../engine/session/huntSession.ts";
 import { RecorderSession } from "../engine/session/recorderSession.ts";
 import { SandboxSession } from "../engine/session/sandboxSession.ts";
 import { Store } from "../engine/session/store.ts";
@@ -13,7 +13,7 @@ import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
 import { actorOf, equivalentAdr, equivalentText, firedCounts, formatMs, neverFired } from "../engine/model/mutationFacets.ts";
 import { BugGalleryPage as BugGallery } from "./bugs/BugGalleryPage.tsx";
-import { HANDOFF_MS, HuntPage as HuntView } from "./hunt/HuntPage.tsx";
+import { HuntPage as HuntView } from "./hunt/HuntPage.tsx";
 import { LABEL_CHAR_PX, niceMax } from "./hunt/Sparkline.tsx";
 import { SandboxPage as SandboxView } from "./sandbox/SandboxPage.tsx";
 import { HowPage as HowItWorks } from "./how/HowPage.tsx";

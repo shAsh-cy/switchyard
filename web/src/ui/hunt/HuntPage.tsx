@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { workloadRoute } from "../../engine/model/workloadRoute.ts";
 import { describeWorkload, huntWorkload } from "../../engine/model/huntWorkload.ts";
 import { invariantLabel, invariantName } from "../../engine/model/describe.ts";
 import { mutationTable } from "../../engine/model/mutationTable.ts";
-import type { HuntStatus } from "../../engine/session/huntSession.ts";
-import type { HuntLane, HuntProgress } from "../../engine/sim/engine.ts";
+import { HANDOFF_MS, type FoundHunt, type HuntStatus } from "../../engine/session/huntSession.ts";
+import type { HuntProgress } from "../../engine/sim/engine.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
 import { equivalentAdr, equivalentText, formatMs, undetected } from "../../engine/model/mutationFacets.ts";
 import { NotDetectedChip } from "../bugs/ChipKey.tsx";
@@ -12,11 +12,8 @@ import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
 import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Nameplate, Select, Stat, Status } from "../components/index.ts";
-import { SeedGrid, idleLanes } from "./SeedGrid.tsx";
+import { SeedGrid } from "./SeedGrid.tsx";
 import { Sparkline } from "./Sparkline.tsx";
-
-/** How long the found violation stays on screen before the recorder opens it. */
-export const HANDOFF_MS = 2500;
 
 const rows = new Map(mutationTable.mutations.map((m) => [m.id, m]));
 
@@ -31,25 +28,19 @@ function progressOf(status: HuntStatus): HuntProgress | null {
   return status.kind === "idle" || status.kind === "error" ? null : status.progress;
 }
 
-/** Keeps the lanes of the report before the current one, to mark the cells that just ran. */
-function usePrevious(lanes: readonly HuntLane[]): readonly HuntLane[] | undefined {
-  const [pair, setPair] = useState<{ cur: readonly HuntLane[]; prev: readonly HuntLane[] | undefined }>({ cur: lanes, prev: undefined });
-  if (pair.cur !== lanes) setPair({ cur: lanes, prev: pair.cur });
-  return pair.prev;
-}
-
 export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   const svc = useServices();
   const status = useStore(svc.hunt.status);
   const rates = useStore(svc.hunt.rates);
+  const lanes = useStore(svc.hunt.lanes);
+  // The found hunt that this page will hand to the recorder unless the reader stays.
+  const handoff = useStore(svc.hunt.handoff);
   const theme = useStore(svc.theme.theme);
   const engineStatus = useStore(svc.engine.status);
   // The mutation of the bundled caught-bug story is known to be implemented.
   const caught = svc.engine.stories().find((s) => s.mutations.length > 0)?.mutations[0];
   const [mutation, setMutation] = useState<MutationName>(preset ?? caught ?? "M09");
   const [profile, setProfile] = useState<Profile>("swarm");
-  // The found hunt that this page will hand to the recorder unless the reader stays.
-  const [handoff, setHandoff] = useState<HuntStatus | null>(null);
   // The explanations and the mutation card, folded away below 768 px.
   const [details, setDetails] = useState(false);
   const running = status.kind === "running";
@@ -57,38 +48,26 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   const bundled = svc.engine.stories().filter((s) => s.profile === profile).length;
   const workload = huntWorkload(svc.engine.stories(), mutation, profile);
 
-  const open = (s: HuntStatus) => {
-    if (s.kind !== "found") return;
+  const open = (s: FoundHunt) => {
     const req = s.replay.request;
-    setHandoff(null);
+    svc.hunt.stay();
     svc.recorder.show(s.replay, { atFirstViolation: true });
     svc.nav.go({ view: "recorder", seed: req.seed, profile: req.profile, mutations: req.mutations, at: null, txn: null, ...workloadRoute(req.workload) }, "push");
   };
 
-  useEffect(() => {
-    if (handoff === null) return;
-    const t = setTimeout(() => {
-      open(handoff);
-    }, HANDOFF_MS);
-    return () => {
-      clearTimeout(t);
-    };
-    // open only reads services, which never change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handoff]);
+  // Leaving the page cancels a pending handoff, so the recorder does not open over another view.
+  useEffect(() => () => {
+    svc.hunt.stay();
+  }, [svc.hunt]);
 
-  const start = async () => {
-    setHandoff(null);
-    const r = await svc.hunt.start(workload === null ? { mutation, profile } : { mutation, profile, workload: workload.workload });
-    if (r.kind === "found") setHandoff(r);
+  const start = () => {
+    void svc.hunt.start(workload === null ? { mutation, profile } : { mutation, profile, workload: workload.workload }, open);
   };
 
   const progress = progressOf(status);
   const elapsed = ((progress?.elapsedMs ?? 0) / 1000).toFixed(2);
   // A finished hunt too short to chart names its duration in the chart's place.
   const finishedIn = status.kind === "found" || status.kind === "not-found" || status.kind === "cancelled" ? elapsed : null;
-  const lanes = useMemo(() => progress?.lanes ?? idleLanes(caps.maxWorkers), [progress, caps.maxWorkers]);
-  const previous = usePrevious(lanes);
   const row = rows.get(mutation);
   const equivalent = row === undefined ? null : equivalentAdr(row);
 
@@ -107,7 +86,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
             className="mt-4 flex flex-wrap items-end gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void start();
+              start();
             }}
           >
             <Select
@@ -213,7 +192,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           status={status}
           pending={handoff === status}
           onOpen={() => { open(status); }}
-          onStay={() => { setHandoff(null); }}
+          onStay={() => { svc.hunt.stay(); }}
         />
       )}
       <Card aria-labelledby="hunt-progress-title">
@@ -259,7 +238,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
           {status.kind === "error" && <p><Status tone="violation">Hunt failed</Status> <span className="text-muted">{status.message}</span></p>}
         </div>
         <div className="mt-4">
-          <SeedGrid lanes={lanes} previous={previous} theme={theme} />
+          <SeedGrid lanes={lanes.current} previous={lanes.previous} theme={theme} />
         </div>
       </Card>
     </div>
@@ -323,7 +302,7 @@ function EngineNote({ state, kind, workers, bundled, profile }: { readonly state
   );
 }
 
-function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extract<HuntStatus, { kind: "found" }>; readonly pending: boolean; readonly onOpen: () => void; readonly onStay: () => void }) {
+function FoundCard({ status, pending, onOpen, onStay }: { readonly status: FoundHunt; readonly pending: boolean; readonly onOpen: () => void; readonly onStay: () => void }) {
   const v = status.violation;
   const lane = status.progress.lanes?.findIndex((l) => l.found === v.seed) ?? -1;
   // Other workers can hit a higher violating seed before the search stops; the lowest is reported.
@@ -378,7 +357,8 @@ function FoundCard({ status, pending, onOpen, onStay }: { readonly status: Extra
               <Button variant="primary" icon="recorder" onClick={onOpen} data-testid="hunt-open">Open in the recorder</Button>
               {pending && <Button onClick={onStay} data-testid="hunt-stay">Stay here</Button>}
             </div>
-            <p className="text-sm text-muted" data-testid="hunt-handoff">
+            {/* A live region, so a screen reader hears that the view is about to change. */}
+            <p className="text-sm text-muted" role="status" data-testid="hunt-handoff">
               {pending ? `Opening in the recorder in ${String(HANDOFF_MS / 1000)} s.` : "The run replays from the seed, frozen on the violation."}
             </p>
           </div>

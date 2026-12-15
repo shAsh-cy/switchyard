@@ -6,7 +6,9 @@ import { SwitchState } from "../../gen/constants.ts";
 import type { FrameScheduler } from "../playback/controller.ts";
 import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
 import type { FetchFn, Payment, PaymentRequest } from "../api/sandbox.ts";
-import { HuntSession } from "./huntSession.ts";
+import { HANDOFF_MS, HuntSession, type FoundHunt, type HandoffTimer } from "./huntSession.ts";
+import { Store } from "./store.ts";
+import type { EngineStatus, HuntProgress, HuntRequest, HuntResult, SimEngine } from "../sim/engine.ts";
 import { RecorderSession } from "./recorderSession.ts";
 import { SandboxSession } from "./sandboxSession.ts";
 
@@ -100,6 +102,126 @@ describe("HuntSession", () => {
     const p = h.start({ mutation: bugMutation, profile: bug.profile });
     h.cancel();
     expect((await p).kind).toBe("cancelled");
+  });
+
+  /** A timer that runs only when told, recording its delays. */
+  function manualTimer(): HandoffTimer & { readonly delays: number[]; fire(): void; readonly pending: number } {
+    const due: (() => void)[] = [];
+    const delays: number[] = [];
+    return {
+      delays,
+      get pending() {
+        return due.length;
+      },
+      start(fn, ms) {
+        delays.push(ms);
+        due.push(fn);
+        return () => {
+          const i = due.indexOf(fn);
+          if (i >= 0) due.splice(i, 1);
+        };
+      },
+      fire() {
+        for (const fn of due.splice(0)) fn();
+      },
+    };
+  }
+
+  it("hands a found violation on after HANDOFF_MS, once", async () => {
+    const timer = manualTimer();
+    const h = new HuntSession(engine(), timer);
+    const opened: FoundHunt[] = [];
+    const r = await h.start({ mutation: bugMutation, profile: bug.profile }, (f) => opened.push(f));
+    expect(h.handoff.get()).toBe(r);
+    expect(timer.delays).toEqual([HANDOFF_MS]);
+    expect(opened).toEqual([]);
+    timer.fire();
+    expect(opened).toEqual([r]);
+    expect(h.handoff.get()).toBeNull();
+  });
+
+  it("cancels the handoff when the reader stays, cancels, or starts another hunt", async () => {
+    for (const leave of ["stay", "cancel", "restart"] as const) {
+      const timer = manualTimer();
+      const h = new HuntSession(engine(), timer);
+      const opened: FoundHunt[] = [];
+      await h.start({ mutation: bugMutation, profile: bug.profile }, (f) => opened.push(f));
+      if (leave === "stay") h.stay();
+      if (leave === "cancel") h.cancel();
+      const again = leave === "restart" ? h.start({ mutation: bugMutation, profile: "calm" }) : null;
+      expect(h.handoff.get(), leave).toBeNull();
+      expect(timer.pending, leave).toBe(0);
+      await again;
+      timer.fire();
+      expect(opened, leave).toEqual([]);
+    }
+  });
+
+  it("finds without a handoff when none is given", async () => {
+    const timer = manualTimer();
+    const h = new HuntSession(engine(), timer);
+    expect((await h.start({ mutation: bugMutation, profile: bug.profile })).kind).toBe("found");
+    expect(h.handoff.get()).toBeNull();
+    expect(timer.delays).toEqual([]);
+  });
+
+  /** An engine whose hunts report the lanes given, one report per call of next(), and whose worker count can grow. */
+  function laneEngine() {
+    const status = new Store<EngineStatus>({ state: "loading" });
+    let workers = 1;
+    let report: ((p: HuntProgress) => void) | null = null;
+    let finish: ((r: HuntResult) => void) | null = null;
+    const e: SimEngine = {
+      get capabilities() {
+        return { kind: "wasm", anySeed: true, maxWorkers: workers } as const;
+      },
+      status,
+      stories: () => [],
+      replay: () => Promise.reject(new Error("unused")),
+      hunt: (_req: HuntRequest, onProgress) =>
+        new Promise((resolve) => {
+          report = onProgress;
+          finish = resolve;
+        }),
+    };
+    return {
+      e,
+      grow(n: number) {
+        workers = n;
+        status.set({ state: "ready", detail: "grown" });
+      },
+      next(explored: number) {
+        const lanes = [{ first: 1n, step: 1n, explored, found: null, foundIndex: null, done: false }];
+        report?.({ seedsExplored: explored, seedsPerSecond: 1, workers: 1, elapsedMs: explored, lanes });
+        return lanes;
+      },
+      end(lanes: HuntProgress["lanes"]) {
+        finish?.({ found: false, progress: { seedsExplored: 9, seedsPerSecond: 1, workers: 1, elapsedMs: 9, lanes }, reason: "none" });
+      },
+    };
+  }
+
+  it("publishes idle lanes per worker, then each report's lanes with the report before", async () => {
+    const x = laneEngine();
+    const h = new HuntSession(x.e);
+    expect(h.lanes.get().current).toHaveLength(1);
+    const idle = h.lanes.get();
+    // Unrelated status changes keep the same idle lanes.
+    x.grow(1);
+    expect(h.lanes.get()).toBe(idle);
+    x.grow(3);
+    expect(h.lanes.get().current.map((l) => l.first)).toEqual([1n, 2n, 3n]);
+    expect(h.lanes.get().previous).toBeUndefined();
+
+    const run = h.start({ mutation: bugMutation, profile: "swarm" });
+    const first = x.next(5);
+    expect(h.lanes.get().current).toBe(first);
+    const second = x.next(9);
+    expect(h.lanes.get()).toEqual({ current: second, previous: first });
+    x.end(second);
+    await run;
+    // A finished hunt keeps its last lanes on the board.
+    expect(h.lanes.get().current).toBe(second);
   });
 });
 
