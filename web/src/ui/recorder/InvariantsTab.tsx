@@ -1,4 +1,4 @@
-import type { Inspection, InvariantStanding } from "../../engine/state/inspection.ts";
+import { CHECKED_WHEN, type Inspection, type InvariantStanding } from "../../engine/state/inspection.ts";
 import { Status, TextButton, type Tone } from "../components/index.ts";
 
 export interface InvariantsTabProps {
@@ -17,9 +17,7 @@ const STANDING: Readonly<Record<Exclude<InvariantStanding, "violated">, [Tone, s
 export function InvariantsTab({ ledger, onSeek }: InvariantsTabProps) {
   return (
     <div>
-      <p className="mb-2 text-xs text-muted">
-        I1 to I6 are checked after every event. I7 to I9 are checked at quiescence, after the heal phase.
-      </p>
+      <p className="mb-2 text-xs text-muted">{CHECKED_WHEN}</p>
       <ul className="space-y-2">
         {ledger.invariants.map((r) => {
           const seq = r.seq;

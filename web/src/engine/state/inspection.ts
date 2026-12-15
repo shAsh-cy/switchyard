@@ -46,6 +46,10 @@ export interface Inspection {
 }
 
 const INVARIANTS = Object.values(InvariantID).filter((v) => v !== 0);
+
+/** When each invariant is checked, as docs/INVARIANTS.md has it: the Invariants tab says it above the list. */
+export const CHECKED_WHEN =
+  "I1 to I6 and I11 are checked after every event. I7 to I9 are checked at quiescence, after the heal phase. I10 is checked by the simulated client.";
 /** I7 to I9 are checked once the run is quiet, after the heal phase (docs/INVARIANTS.md). */
 const QUIESCENCE = new Set<number>([InvariantID.InvI7, InvariantID.InvI8, InvariantID.InvI9]);
 
