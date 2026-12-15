@@ -1,6 +1,6 @@
 import type { Inspection } from "../../engine/state/inspection.ts";
 import { formatDelta } from "../../engine/model/units.ts";
-import { beamTilt, meterFraction, weighbridgeText, withMinus } from "./ledgerDisplay.ts";
+import { beamTilt, meterFraction, weighbridgeShortText, weighbridgeText, withMinus } from "./ledgerDisplay.ts";
 import "./boards.css";
 
 export interface ConservationMeterProps {
@@ -49,7 +49,7 @@ export function ConservationMeter({ ledger, compact = false }: ConservationMeter
       <circle cx={PIVOT_X} cy={PIVOT_Y} r="2.5" fill="var(--yard-panel)" stroke="var(--yard-track-on)" />
     </svg>
   );
-  const words = weighbridgeText(drift, ledger.conservation.status);
+  const words = (compact ? weighbridgeShortText : weighbridgeText)(drift, ledger.conservation.status);
   const meter = (
     <div
       className={`board-weighbridge ${compact ? "flex min-w-0 flex-1 items-center gap-2" : "flex items-center gap-3"}`}
@@ -64,7 +64,7 @@ export function ConservationMeter({ ledger, compact = false }: ConservationMeter
       data-tilt={String(tilt)}
     >
       {scaleSvg}
-      <span className={`num text-xs ${compact ? "truncate" : ""}`} style={{ color: bad ? "var(--yard-danger)" : undefined }}>
+      <span className="num min-w-0 text-xs" style={{ color: bad ? "var(--yard-danger)" : undefined }}>
         {words}
       </span>
     </div>

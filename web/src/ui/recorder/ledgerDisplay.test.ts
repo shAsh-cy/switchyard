@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beamTilt, conservationNote, customersFirst, inFlightText, manifests, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, weighbridgeText, withMinus } from "./ledgerDisplay.ts";
+import { beamTilt, conservationNote, customersFirst, inFlightText, manifests, mergeByAccount, meterFraction, otherAccountsLabel, rolesText, weighbridgeShortText, weighbridgeText, withMinus } from "./ledgerDisplay.ts";
 import { newAccountID } from "../../engine/model/ids.ts";
 import { NodeID } from "../../gen/constants.ts";
 import { bracketX } from "./Scrubber.tsx";
@@ -116,6 +116,11 @@ describe("weighbridge", () => {
     expect(weighbridgeText(500_00n, "unbalanced")).toBe("Tipped: +500.00\u00a0INR created");
     expect(weighbridgeText(-500_00n, "unbalanced")).toBe("Tipped: −500.00\u00a0INR destroyed");
     expect(weighbridgeText(0n, "unbalanced")).toBe("Tipped: the ledgers do not balance");
+  });
+
+  it("reads the amount alone in the freeze-frame card, so nothing is cut", () => {
+    expect(weighbridgeShortText(10_531_223n, "unbalanced")).toBe("Tipped: +105,312.23\u00a0INR");
+    expect(weighbridgeShortText(0n, "balanced")).toBe("Level: money conserved");
   });
 });
 

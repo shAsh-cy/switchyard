@@ -23,6 +23,15 @@ export function weighbridgeText(drift: bigint, status: ConservationStatus): stri
   return `Tipped: ${amount} ${drift > 0n ? "created" : "destroyed"}`;
 }
 
+/**
+ * The weighbridge's words in the freeze-frame card's header, beside the card's own line that says what was created
+ * or destroyed: the amount alone, so the whole reading fits beside the scale.
+ */
+export function weighbridgeShortText(drift: bigint, status: ConservationStatus): string {
+  if (status !== "unbalanced" || drift === 0n) return weighbridgeText(drift, status);
+  return `Tipped: ${withMinus(formatDelta(drift))}\u00a0INR`;
+}
+
 const DEBIT_ROLES = new Set<AccountRole>(["payer", "holds", "payable"]);
 
 /** A bank's manifest: the payment's accounts it holds, in the order the money flows, and the side of the payment it is on. */

@@ -381,6 +381,9 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
       await expect(card.getByRole("heading", { name: "Conservation" }), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toHaveAttribute("data-fill", "imbalance");
+      // Its reading whole, not cut with an ellipsis.
+      const reading = card.getByTestId("card-meter").locator("span.num");
+      expect(await reading.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height < 20), where).toBe(true);
       // Under the card the inspector shows its ledger whole, meter and all, or gives way to a link to the
       // inspector below the timeline; never tabs with nothing under them, nor a meter cut at the box's foot.
       const link = page.getByTestId("inspector-below-link");
