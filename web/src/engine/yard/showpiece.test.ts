@@ -52,11 +52,14 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     expect(scene.at((cancel?.send ?? 1) - 1).links[link]?.clamp).toBe("none");
   });
 
-  it("never clamps the buffer stop: open from the cancel until the late Credit is applied", () => {
+  it("never clamps the buffer stop: open from the cancel on, the alarm included, with the tag that says why", () => {
     for (const f of scene.all()) {
       if (f.seq < (cancel?.send ?? 0)) continue;
-      expect(f.links[link]?.clamp, `event ${String(f.seq)}`).not.toBe("locked");
-      if (f.seq <= (late?.end ?? 0)) expect(f.links[link]?.clamp, `event ${String(f.seq)}`).toBe("open");
+      expect(f.links[link]?.clamp, `event ${String(f.seq)}`).toBe("open");
+      const tag = f.texts.find((t) => t.kind === "tag" && t.lines.includes("CANCELLED, no tombstone"));
+      expect(tag, `event ${String(f.seq)}`).toBeDefined();
+      // The bug's cause is drawn over the alarm's veil.
+      expect(tag?.lift).toBe(true);
     }
   });
 

@@ -34,6 +34,8 @@ export interface TextItem {
 
 export interface CarItem {
   readonly car: Car;
+  /** Arrived and refused by a tombstone at the buffer stop: drawn turned back and marked. */
+  readonly refused: boolean;
   readonly phase: CarPhase;
   readonly box: Box;
   /** The message name, then its outcome or load, then what else is true of it. */
@@ -228,6 +230,7 @@ function carWords(c: CarAt): string[] {
   if (car.redispatched) words.push("from outbox");
   if (car.notification) words.push("notification");
   if (c.phase === "arrived" && car.ignored) words.push("ignored");
+  if (c.phase === "arrived" && car.refused) words.push("refused");
   return words;
 }
 
@@ -305,6 +308,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
       dx: vertical ? 0 : sign * Math.sign(b.x - a.x),
       dy: vertical ? sign * Math.sign(b.y - a.y) : 0,
       offending: p.car.car === v?.car,
+      refused: p.car.phase === "arrived" && p.car.car.refused,
     };
   });
   const signals: SignalItem[] = [];
@@ -314,12 +318,14 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     const st = fr.stations[i];
     if (st === undefined) return { down: false, committing: false };
     const lift = v?.node === pg.node;
+    const open = openStop(st, fr.seq, unguarded);
     st.signals.forEach((sig, j) => {
       const b = pg.signals[j];
       if (b !== undefined) signals.push({ box: b, aspect: st.down ? "dark" : sig.aspect, name: sig.name, lift });
     });
-    const tag = tagOf(st);
-    if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift });
+    const tag = tagOf(st, open);
+    // The bug's cause, a cancel answered without a tombstone, stays drawn over an alarm's veil.
+    if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift: lift || open });
     if (pg.manifest !== null && fr.ledger !== null) {
       const rows = fr.ledger.filter((r) => accountBankOf(r, model) === pg.node);
       texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...rows.map(manifestLine)], tone: "text", lift });
@@ -342,7 +348,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
     const down = fr.stations.find((s) => s.station.node === lg.down);
     return {
-      clamp: down?.tombstone === true ? "locked" : down?.cancelledWithoutTombstone === true ? "open" : "none",
+      clamp: down === undefined ? "none" : down.tombstone ? "locked" : openStop(down, fr.seq, unguarded) ? "open" : "none",
       requestLit: here.some((c) => c.car.kind === "request"),
       replyLit: here.some((c) => c.car.kind === "reply"),
       blocked: block !== undefined,
@@ -403,12 +409,21 @@ function manifestLine(r: PaymentLedgerRow): string {
   return `${r.role.padEnd(10)} ${formatDelta(r.change)}`;
 }
 
-function tagOf(st: StationAt): { text: string; tone: Tone } | null {
+/**
+ * Whether a station's buffer stop stands open: it answered a cancel CANCELLED without a tombstone, and none stands
+ * since. It stays open after a late request rolls through it, so the alarm that follows still shows its cause.
+ */
+function openStop(st: StationAt, seq: number, unguarded: ReadonlyMap<number, number>): boolean {
+  const answered = unguarded.get(st.station.node);
+  return !st.tombstone && answered !== undefined && answered <= seq;
+}
+
+function tagOf(st: StationAt, open: boolean): { text: string; tone: Tone } | null {
   if (st.down) return { text: "DOWN", tone: "danger" };
   if (st.restarted) return { text: "restarted", tone: "caution" };
   if (st.clockJumpNs !== 0) return { text: `clock ${st.clockJumpNs > 0 ? "+" : ""}${formatTimeNs(st.clockJumpNs)}`, tone: "caution" };
   if (st.tombstone) return { text: "TOMBSTONED", tone: "reversed" };
-  if (st.cancelledWithoutTombstone) return { text: "CANCELLED, no tombstone", tone: "danger" };
+  if (open) return { text: "CANCELLED, no tombstone", tone: "danger" };
   if (st.committing) return { text: "committed", tone: "muted" };
   return null;
 }
@@ -475,7 +490,9 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
       st.committing ? "commit lock closed" : "",
       st.tombstone ? "tombstone, buffer stop clamped and locked" : "",
       st.cancelledWithoutTombstone ? "answered CANCELLED, buffer stop open, no tombstone" : "",
-      !st.cancelledWithoutTombstone && cancelled !== undefined && cancelled <= fr.seq ? `answered CANCELLED at event ${String(cancelled)} without a tombstone` : "",
+      !st.cancelledWithoutTombstone && !st.tombstone && cancelled !== undefined && cancelled <= fr.seq
+        ? `answered CANCELLED at event ${String(cancelled)} without a tombstone, buffer stop still open`
+        : "",
     ].filter((x) => x !== "");
     out.push(`${st.station.name}${role}: ${sig === "" ? "no state" : sig}${flags.length > 0 ? `, ${flags.join(", ")}` : ""}.`);
   });

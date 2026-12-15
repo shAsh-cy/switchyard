@@ -32,6 +32,7 @@ function item(phase: CarPhase, x: number, y: number, car: Partial<Car> = {}): Ca
     dx: 1,
     dy: 0,
     offending: false,
+    refused: phase === "arrived" && car.refused === true,
   };
 }
 

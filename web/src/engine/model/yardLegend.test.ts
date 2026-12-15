@@ -184,8 +184,9 @@ describe("YardLegend", () => {
     expect(v.spots).toEqual([]);
     expect(v.shown.has("alarm")).toBe(true);
     expect(v.shown.get("station")).toEqual([0, 1, 2, 3]);
-    // The buffer stop: locked in the timeout, open in the caught bug before its alarm.
-    expect(v.shown.get("buffer")).toEqual([1, 2]);
+    // The buffer stop: locked in the timeout, open in the caught bug before
+    // its alarm, and still open at the alarm, where it is the bug's cause.
+    expect(v.shown.get("buffer")).toEqual([1, 2, 3]);
     expect(v.shown.get("alarm")).toEqual([3]);
 
     const r = new Recorder();

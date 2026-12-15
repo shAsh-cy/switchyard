@@ -848,7 +848,8 @@ describe("views", () => {
     const title = (id: string) => STORIES.find((s) => s.id === id)?.title ?? "";
     expect(options).toEqual([title("clean"), title("timeout"), `${title("bug")}, before the alarm`, `${title("bug")}, at the alarm`]);
     // A part only some stories draw names them: the buffer stop, locked in the timeout and open in the bug.
-    expect(legend()?.querySelector("[data-testid='legend-drawn-buffer']")?.textContent).toBe(`Drawn in ${title("timeout")}; ${title("bug")}, before the alarm`);
+    // The open buffer stop, the caught bug's cause, stays drawn at its alarm.
+    expect(legend()?.querySelector("[data-testid='legend-drawn-buffer']")?.textContent).toBe(`Drawn in ${title("timeout")}; ${title("bug")}, before the alarm; ${title("bug")}, at the alarm`);
     // Every part has its words once, by id, for the controls over the drawing to point at.
     const glossary = legend()?.querySelector("[data-testid='legend-glossary']");
     expect(glossary?.querySelectorAll("dd[id^='legend-text-']")).toHaveLength(15);
