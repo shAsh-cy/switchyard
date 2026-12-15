@@ -43,8 +43,10 @@ deletes a settled record once no message about it has arrived for `W`.
 - `Storage.Prune` gives back the space of deleted and overwritten keys and
   changes nothing that `Load` or `Journal` visit. The simulator's
   write-ahead log rewrites itself as one record of the live keys and the
-  journal (it replays every record at start, so without this a deleted key
-  still costs replay time); memstore rebuilds its maps; PostgreSQL deletes
+  journal once it has grown to twice that compacted size (it replays every
+  record at start, so without this a deleted key still costs replay time;
+  waiting for twice the size keeps a sweep that deletes a few records from
+  copying every live byte); memstore rebuilds its maps; PostgreSQL deletes
   the row in the deleting transaction and autovacuum reuses the space, so
   pgstore does nothing and no migration is needed. Group commit forwards a
   step's `Prune` after the group's write succeeds. The conformance suite
