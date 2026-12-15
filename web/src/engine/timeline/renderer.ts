@@ -4,7 +4,7 @@ import type { Aspect } from "../payment/types.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
 import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
-import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
+import { FlightStatus, type Band, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
 export interface TimelinePalette {
@@ -94,6 +94,12 @@ export interface TimelineViewState {
   /** Show messages in flight at the playhead; off under reduced motion. */
   readonly inFlight: boolean;
   /**
+   * The playback controller's fractional playhead (PlaybackFrame.position), at or past `position`: a message in
+   * flight is drawn where its arrow is at the time between the events either side of it, so while playing it moves
+   * along its arrow from one event to the next. `position` when absent. Only the messages in flight read it.
+   */
+  readonly moving?: number;
+  /**
    * The event of the story step the caption narrates, or null: its arrow's label is placed first, with those of the
    * payment's messages in flight.
    */
@@ -133,6 +139,10 @@ export function laneColor(p: TimelinePalette, lane: Lane | undefined): string {
 }
 
 const RULER = 32;
+/** Text widths kept before the cache starts again. */
+const WIDTH_CACHE = 4000;
+/** More than any timer kind's number, so a node and a timer kind make one key. */
+const TIMER_KINDS = 256;
 /** Height of the ruler's lower row, which holds the tick labels; the playhead's time sits above it. */
 const TICK_ROW = 14;
 const RIGHT_PAD = 12;
@@ -492,7 +502,9 @@ interface Spot {
 
 /** The places for labels worked out for one scene, by the scene's key (CanvasTimelineRenderer.spotMemos). */
 interface SpotMemo {
-  readonly key: string;
+  /** Two hashes of what the places depend on (spotKey). */
+  readonly key: number;
+  readonly key2: number;
   readonly memo: Map<string, Iterable<Spot>>;
   readonly chips: Map<string, ChipPlaces>;
 }
@@ -663,6 +675,8 @@ const faultSuffix: Readonly<Record<FlightStatus, string>> = {
   [FlightStatus.Delayed]: " (delayed)",
   [FlightStatus.Undelivered]: " (not delivered)",
 };
+/** A held message that arrived after one sent later on its link: one word for it in every view, as in Car.reordered. */
+const REORDERED_SUFFIX = " (reordered)";
 
 /**
  * Canvas 2D swimlane renderer over a linear time axis. It draws only the
@@ -671,32 +685,40 @@ const faultSuffix: Readonly<Record<FlightStatus, string>> = {
  * payment's flights from a per-payment list. There is no DOM node per event.
  */
 export class CanvasTimelineRenderer implements TimelineRenderer {
-  /** The context being drawn on: the visible canvas, or one of the scene layers. */
+  /** The context being drawn on: the visible canvas, or the scene's layer. */
   private ctx: CanvasRenderingContext2D;
   private readonly main: CanvasRenderingContext2D;
   /**
-   * Off-screen layers for the parts of a frame that change only when an
-   * event is passed or the window moves: the lanes and grid below the
-   * playhead, and the messages, glyphs, and labels above it. Playback frames
-   * between two events only copy them and draw the playhead, the messages in
-   * flight, and the ruler. Off unless the caller passes a layer factory
-   * (offscreenLayer): the recorder draws only when the current event
-   * changes, so each of its draws is a new scene and layers would only add
-   * copies. Without layers every frame draws everything.
+   * An off-screen layer (offscreenLayer) holding the scene: everything a
+   * frame draws but the messages in flight, which is the same until the
+   * playhead reaches another event or the view changes. A frame of the same
+   * scene copies it and draws the moving messages over it, with no layout
+   * and nothing allocated. Without a layer every frame draws everything.
    */
-  private layers: { readonly below: CanvasRenderingContext2D; readonly above: CanvasRenderingContext2D } | null;
-  /** The view the layers were drawn for, and what that draw reported. */
-  private scene: { readonly v: TimelineViewState; readonly stats: LayerStats & { readonly from: number; readonly to: number } } | null = null;
+  private readonly layer: CanvasRenderingContext2D | null;
+  /** What the scene on the layer was drawn for (null when there is none), its geometry, and what it reported. */
+  private readonly scene = new SceneKey();
+  private sceneGeometry: Geometry | null = null;
+  private stats: RenderStats = NO_STATS;
   private model: TimelineModel | null = null;
   private width = 0;
   private height = 0;
   private dpr = 1;
   private readonly laneOfNode = new Int8Array(256).fill(-1);
-  private readonly widths = new Map<string, number>();
+  /** Measured text widths, by font and then by text, so a lookup builds no key. */
+  private readonly widths = new Map<string, Map<string, number>>();
+  private widthCount = 0;
+  /** The names and tooltips of the model's node-down and partition bands, built once per model (bandsInView). */
+  private bandTexts = new Map<Band, BandText>();
   /** Chips drawn in the last frame, so a click on one picks its event. */
   private chips: PlacedText[] = [];
   /** The other payments' messages drawn behind the selected one in this frame, for the note that counts them. */
   private others: { messages: number; payments: number } | null = null;
+  /** The other payments' arrowheads of the last draw, three numbers each (drawBackground). */
+  private readonly headPool = new Float64Array(3 * BACKGROUND_HEADS);
+  /** Marks of the payments counted in a draw, by paymentOf: a payment is counted once when it holds the draw's stamp. */
+  private paymentSeen = new Int32Array(0);
+  private paymentStamp = 0;
   /** Freeze-frame step badges drawn in the last frame. */
   private badges: readonly Badge[] = [];
   /** The arrows' ends drawn in this frame (HEAD_ZONE_PX each, from the tip back), which step badges keep off. */
@@ -743,14 +765,20 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * after another (a payment with and without the other traffic).
    */
   private spotMemos: SpotMemo[] = [];
+  private readonly spotHash = new Hash2();
   /** The places around each state chip's dot of the scene being drawn (spotMemos). */
   private chipSpots = new Map<string, ChipPlaces>();
   /** The axis breaks drawn in the last frame, by canvas x. */
   private breakSpans: readonly { readonly x0: number; readonly x1: number }[] = [];
   /** Boxes of the glyphs of the last frame (events, arrowheads, crosses, clocks), which no label covers. */
   private glyphBoxes: readonly Box[] = [];
-  /** The in-flight dots of the last frame, by the message's send. */
-  private dots: { readonly send: number; readonly x: number; readonly y: number }[] = [];
+  /** The in-flight dots of the last frame, by the message's send: the first `dotCount` of a pool kept from frame to frame. */
+  private readonly dots: { send: number; x: number; y: number }[] = [];
+  private dotCount = 0;
+  /** Messages in flight at the last frame's playhead, drawn or under a label. */
+  private flyingCount = 0;
+  /** The geometry of one message, filled again for each message in flight. */
+  private readonly flightGeo: MutableFlightGeo = { x0: 0, y0: 0, x1: 0, y1: 0, a: 0, b: 0, leaves: false, arrives: false };
   /** The node-down bands of the last frame, which labels of other arrows keep out of. */
   private strokeOf = new Map<number, Stroke>();
   /** The lanes' extents in the last frame (Geometry.rows), for laneAt and laneCentre. */
@@ -766,17 +794,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** The playhead of the last frame: the x of its line and the time its label reads, or null when it is off the plot. */
   private head: { readonly x: number; readonly ns: number; readonly text: string } | null = null;
 
-  constructor(ctx: CanvasRenderingContext2D, layers: (() => CanvasRenderingContext2D | null) | null = null) {
+  constructor(ctx: CanvasRenderingContext2D, layer: CanvasRenderingContext2D | null = null) {
     this.ctx = ctx;
     this.main = ctx;
-    const below = layers?.() ?? null;
-    const above = below === null ? null : (layers?.() ?? null);
-    this.layers = below !== null && above !== null ? { below, above } : null;
+    this.layer = layer;
   }
 
   setModel(model: TimelineModel | null): void {
     this.model = model;
-    this.scene = null;
+    this.scene.clear();
+    this.bandTexts.clear();
   }
 
   /**
@@ -786,7 +813,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    */
   clearTextCache(): void {
     this.widths.clear();
-    this.scene = null;
+    this.widthCount = 0;
+    this.scene.clear();
     // The places worked out for labels were sized with the old widths: kept, a label measured in the fallback face
     // would be drawn in the web font on a pill too narrow for it, and the arrows and crosses beside it would cut
     // its first and last letters.
@@ -873,7 +901,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   /** The dots of the messages in flight at the playhead in the last frame. */
   get inFlightDots(): readonly { readonly send: number; readonly x: number; readonly y: number }[] {
-    return this.dots;
+    return this.dots.slice(0, this.dotCount);
   }
 
   /** The playhead of the last frame: the x its line is drawn at and the time its label reads, or null off the plot. */
@@ -922,8 +950,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     this.width = cssWidth;
     this.height = cssHeight;
     this.dpr = dpr;
-    this.scene = null;
-    for (const c of [this.main, this.layers?.below, this.layers?.above]) {
+    this.scene.clear();
+    for (const c of [this.main, this.layer]) {
       const canvas = c?.canvas as HTMLCanvasElement | OffscreenCanvas | undefined;
       if (canvas !== undefined) {
         canvas.width = Math.round(cssWidth * dpr);
@@ -1029,14 +1057,23 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   private textWidth(text: string, font: string): number {
-    const key = `${font}|${text}`;
-    let w = this.widths.get(key);
+    let byText = this.widths.get(font);
+    let w = byText?.get(text);
     if (w === undefined) {
       this.ctx.font = font;
       const m = this.ctx.measureText(text) as TextMetrics | undefined;
       w = m?.width ?? text.length * 6.6;
-      if (this.widths.size > 4000) this.widths.clear();
-      this.widths.set(key, w);
+      if (this.widthCount > WIDTH_CACHE) {
+        this.widths.clear();
+        this.widthCount = 0;
+        byText = undefined;
+      }
+      if (byText === undefined) {
+        byText = new Map();
+        this.widths.set(font, byText);
+      }
+      byText.set(text, w);
+      this.widthCount++;
     }
     return w;
   }
@@ -1050,44 +1087,50 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       this.chips = [];
       this.badges = [];
       this.flights = [];
-      this.scene = null;
-      return { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0, before: 0, after: 0 };
+      this.dotCount = 0;
+      this.flyingCount = 0;
+      this.scene.clear();
+      this.stats = NO_STATS;
+      return NO_STATS;
+    }
+    const layer = this.layer;
+    const kept = this.sceneGeometry;
+    if (layer !== null && kept !== null && this.scene.matches(v)) {
+      this.copyScene(layer);
+      this.drawInFlight(kept, v, model);
+      return this.stats;
     }
     this.mapLanes(v.lanes);
     const g = this.geometry(v);
-    const layers = this.layers;
-    let stats: LayerStats & { from: number; to: number };
-    if (layers === null) {
-      this.ctx = main;
-      this.clear(v.palette, true);
-      this.drawBackdrop(g, v, model);
-      this.drawPlayheadLine(g, v);
-      stats = this.drawScene(g, v, model);
-    } else {
-      const cached = this.scene;
-      if (cached !== null && sameScene(cached.v, v)) {
-        stats = cached.stats;
-      } else {
-        this.ctx = layers.below;
-        this.clear(v.palette, true);
-        this.drawBackdrop(g, v, model);
-        this.ctx = layers.above;
-        this.clear(v.palette, false);
-        stats = this.drawScene(g, v, model);
-        this.scene = { v, stats };
-      }
-      this.ctx = main;
-      main.setTransform(1, 0, 0, 1, 0, 0);
-      main.globalAlpha = 1;
-      main.drawImage(layers.below.canvas, 0, 0);
-      main.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this.drawPlayheadLine(g, v);
-      main.setTransform(1, 0, 0, 1, 0, 0);
-      main.drawImage(layers.above.canvas, 0, 0);
-      main.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx = layer ?? main;
+    this.clear(v.palette, true);
+    this.drawBackdrop(g, v, model);
+    this.drawPlayheadLine(g, v);
+    const stats = this.drawScene(g, v, model);
+    this.drawRuler(g, v, model);
+    this.stats = { ...stats, from: g.from, to: g.to };
+    if (layer !== null) {
+      this.scene.take(v);
+      this.sceneGeometry = g;
+      this.copyScene(layer);
     }
-    this.drawOverlay(g, v, model);
-    return { ...stats, from: g.from, to: g.to };
+    this.drawInFlight(g, v, model);
+    return this.stats;
+  }
+
+  /** Copies the scene's layer onto the canvas. */
+  private copyScene(layer: CanvasRenderingContext2D): void {
+    const main = this.main;
+    this.ctx = main;
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.globalAlpha = 1;
+    main.drawImage(layer.canvas, 0, 0);
+    main.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+
+  /** Messages in flight at the last frame's playhead: while there are some, a frame between two events moves them. */
+  get flying(): number {
+    return this.flyingCount;
   }
 
   /** Fills the canvas with the background, or with transparency for the layer above the playhead. */
@@ -1129,18 +1172,6 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.restore();
     this.drawLabels(g, v);
     return { ...fg, events: fg.events + background, from: g.from, to: g.to };
-  }
-
-  /** Drawn on every frame: messages in flight at the playhead, and the ruler with the playhead's time. */
-  private drawOverlay(g: Geometry, v: TimelineViewState, model: TimelineModel): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(g.gutter, RULER, g.right - g.gutter, this.height - RULER);
-    ctx.clip();
-    this.drawInFlight(g, v, model, this.flights);
-    ctx.restore();
-    this.drawRuler(g, v, model);
   }
 
   private drawPlayheadLine(g: Geometry, v: TimelineViewState): void {
@@ -1284,10 +1315,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     return `${text.slice(0, n)}…`;
   }
 
+  /** A band's name, its label, and its tooltip: they depend on the model alone, so each is written once. */
+  private bandText(m: TimelineModel, b: Band, crash: boolean): BandText {
+    let t = this.bandTexts.get(b);
+    if (t === undefined) {
+      t = crash ? crashText(m, b) : partitionText(m, b);
+      this.bandTexts.set(b, t);
+    }
+    return t;
+  }
+
   /** Node-down and partition periods in view, with their extent and a name. */
   private bandsInView(g: Geometry, m: TimelineModel): BandView[] {
     const out: BandView[] = [];
-    const when = (seq: number) => formatAxisPoint(m.timeOf(seq), g.runEnd);
     const span = (start: number, end: number): [number, number] | null => {
       const x0 = Math.max(g.gutter, this.x(g, m.timeOf(start)));
       const x1 = Math.min(this.width, this.x(g, m.timeOf(end)));
@@ -1300,21 +1340,17 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (a < 0 || c < 0 || s === null) continue;
       const top = this.laneY(g, Math.min(a, c));
       const h = Math.max(8, this.laneY(g, Math.max(a, c)) - top);
-      const name = (b.flags & FlagAsymmetric) !== 0 ? "one-way partition" : "partition";
-      const tip = `A ${name} between ${nodeName(b.node)} and ${nodeName(b.peer)} from ${when(b.start)} to ${when(b.end)}: messages ${(b.flags & FlagAsymmetric) !== 0 ? "one way" : "either way"} between them are lost.`;
-      out.push({ x0: s[0], x1: s[1], top, h, label: name, name, tip });
+      const t = this.bandText(m, b, false);
+      out.push({ x0: s[0], x1: s[1], top, h, label: t.label, name: t.name, tip: t.tip });
     }
     for (const b of m.crashes) {
       const lane = this.lane(b.node);
       const s = span(b.start, b.end);
       if (lane < 0 || s === null) continue;
-      // How long the whole outage lasts; a break that cuts part of it says how much of the axis it skips (placeBreakNotes).
-      const length = b.end > m.length ? null : formatAxisSpan(m.timeOf(b.end) - m.timeOf(b.start), g.runEnd);
       const restart = b.end > m.length ? undefined : this.x(g, m.timeOf(b.end));
       const row = this.laneBand(g, lane);
-      const name = `${nodeName(b.node)} down`;
-      const tip = `${nodeName(b.node)} is down from ${when(b.start)} ${length === null ? "to the end of the run" : `to ${when(b.end)}, ${length} in all`}.`;
-      out.push({ x0: s[0], x1: s[1], top: row.top + 2, h: row.bottom - row.top - 4, label: length === null ? name : `${name} for ${length}`, name, tip, crash: this.x(g, m.timeOf(b.start)), restart });
+      const t = this.bandText(m, b, true);
+      out.push({ x0: s[0], x1: s[1], top: row.top + 2, h: row.bottom - row.top - 4, label: t.label, name: t.name, tip: t.tip, crash: this.x(g, m.timeOf(b.start)), restart });
     }
     return out;
   }
@@ -1744,7 +1780,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const ctx = this.ctx;
     const p = v.palette;
     const d = m.decoder;
-    const txn = v.selectedTxn;
+    const mine = v.selectedTxn === null ? -1 : m.paymentNumber(v.selectedTxn);
     if (g.to - g.from > BACKGROUND_BUDGET) return this.drawDensity(g, v, m);
     ctx.globalAlpha = BACKGROUND_ALPHA;
     ctx.strokeStyle = p.textDim;
@@ -1752,14 +1788,18 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.lineWidth = BACKGROUND_WIDTH;
     this.bgStroke = { color: p.textDim, width: BACKGROUND_WIDTH, alpha: BACKGROUND_ALPHA };
     ctx.beginPath();
-    const heads: { x: number; y: number; angle: number }[] = [];
+    // The heads, three numbers each (x, y, angle), and the payments counted, in arrays kept from draw to draw.
+    const heads = this.headPool;
+    let headCount = 0;
     const ticks = this.width < NARROW;
-    const payments = new Set<bigint>();
+    if (this.paymentSeen.length < m.paymentCount) this.paymentSeen = new Int32Array(m.paymentCount);
+    const seen = this.paymentSeen;
+    const stamp = ++this.paymentStamp;
+    let payments = 0;
     let messages = 0;
     m.forEachFlight(g.from, g.to, (i) => {
-      const send = m.flightSend[i] ?? 0;
-      const t = d.txn(send);
-      if (t === txn) return;
+      const t = m.paymentOf(i);
+      if (t >= 0 && t === mine) return;
       const geo = this.flightGeometry(g, m, i);
       if (geo === null) return;
       if (ticks) {
@@ -1778,19 +1818,30 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         ctx.lineTo(geo.x1, geo.y1);
       }
       // Each with a small head, so the other payments' traffic reads as messages, with a direction.
-      if (!ticks && heads.length < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) heads.push({ x: geo.x1, y: geo.y1, angle: Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0) });
+      if (!ticks && headCount < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) {
+        heads[3 * headCount] = geo.x1;
+        heads[3 * headCount + 1] = geo.y1;
+        heads[3 * headCount + 2] = Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0);
+        headCount++;
+      }
       messages++;
-      if (t !== 0n) payments.add(t);
+      if (t >= 0 && seen[t] !== stamp) {
+        seen[t] = stamp;
+        payments++;
+      }
     });
     ctx.stroke();
     ctx.beginPath();
-    for (const h of heads) {
-      ctx.moveTo(h.x - 5 * Math.cos(h.angle - 0.45), h.y - 5 * Math.sin(h.angle - 0.45));
-      ctx.lineTo(h.x, h.y);
-      ctx.lineTo(h.x - 5 * Math.cos(h.angle + 0.45), h.y - 5 * Math.sin(h.angle + 0.45));
+    for (let k = 0; k < headCount; k++) {
+      const x = heads[3 * k] ?? 0;
+      const y = heads[3 * k + 1] ?? 0;
+      const angle = heads[3 * k + 2] ?? 0;
+      ctx.moveTo(x - 5 * Math.cos(angle - 0.45), y - 5 * Math.sin(angle - 0.45));
+      ctx.lineTo(x, y);
+      ctx.lineTo(x - 5 * Math.cos(angle + 0.45), y - 5 * Math.sin(angle + 0.45));
     }
     ctx.stroke();
-    this.others = messages > 0 ? { messages, payments: payments.size } : null;
+    this.others = messages > 0 ? { messages, payments } : null;
     if (messages === 0) this.bgStroke = null;
     ctx.fillStyle = p.textDim;
     let n = 0;
@@ -1847,24 +1898,38 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * one of its own lanes, never on a lane it passes.
    */
   private flightGeometry(g: Geometry, m: TimelineModel, i: number): Omit<FlightGeo, "i"> | null {
+    const out: MutableFlightGeo = { x0: 0, y0: 0, x1: 0, y1: 0, a: 0, b: 0, leaves: false, arrives: false };
+    return this.flightGeometryInto(g, m, i, out) ? out : null;
+  }
+
+  /** flightGeometry into `out`, for the frame loop, which allocates nothing: whether the message has a line in view. */
+  private flightGeometryInto(g: Geometry, m: TimelineModel, i: number, out: MutableFlightGeo): boolean {
     const d = m.decoder;
     const send = m.flightSend[i] ?? 0;
     const end = m.flightEnd[i] ?? 0;
     // The client's messages start or end on the client lane.
     const a = this.laneOrClient(d.node(send));
     const b = this.laneOrClient(d.peer(send));
-    if (a === null || b === null || (a < 0 && b < 0)) return null;
+    if (a === null || b === null || (a < 0 && b < 0)) return false;
     let x0 = this.x(g, m.timeOf(send));
     let x1 = this.x(g, end > m.length ? m.endNs : m.timeOf(end));
     if (x1 - x0 < MIN_ARROW_PX) x1 = x0 + MIN_ARROW_PX;
-    if (x1 < g.gutter - MIN_ARROW_PX || x0 > this.width + MIN_ARROW_PX) return null;
+    if (x1 < g.gutter - MIN_ARROW_PX || x0 > this.width + MIN_ARROW_PX) return false;
     // Sent inside the plot and delivered past its edge, however near the edge: cut there, with a note. One
     // sent within a few pixels of the edge keeps a stub of MIN_STUB_PX, into the plot's margin.
     const leaves = x1 > g.right && x0 < g.right;
     const arrives = x0 < g.gutter && x1 > g.gutter;
     if (leaves) x1 = Math.max(g.right - EDGE_INSET_PX, x0 + MIN_STUB_PX);
     if (arrives) x0 = Math.min(g.gutter + EDGE_INSET_PX, x1 - MIN_STUB_PX);
-    return { x0, y0: this.laneY(g, a), x1, y1: this.laneY(g, b), a, b, leaves, arrives };
+    out.x0 = x0;
+    out.y0 = this.laneY(g, a);
+    out.x1 = x1;
+    out.y1 = this.laneY(g, b);
+    out.a = a;
+    out.b = b;
+    out.leaves = leaves;
+    out.arrives = arrives;
+    return true;
   }
 
   /** Every message in view, drawn and labelled, when no payment is selected. */
@@ -1943,8 +2008,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private retryBursts(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[], events: readonly number[]): { flights: Set<number>; events: Set<number>; counts: Map<number, number> } {
     const d = m.decoder;
     const out = { flights: new Set<number>(), events: new Set<number>(), counts: new Map<number, number>() };
-    const fold = (items: readonly { id: number; seq: number; key: string; x: number }[], hide: Set<number>) => {
-      const runs = new Map<string, { id: number; seq: number; x: number }[][]>();
+    const fold = (items: readonly { id: number; seq: number; key: string | number; x: number }[], hide: Set<number>) => {
+      const runs = new Map<string | number, { id: number; seq: number; x: number }[][]>();
       for (const it of [...items].sort((a, b) => a.seq - b.seq)) {
         const list = runs.get(it.key) ?? [];
         const run = list.at(-1);
@@ -1974,7 +2039,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       messages.push({ id: i, seq: send, key: `${String(d.node(send))}>${String(d.peer(send))}:${String(d.msg(send))}:${outcome}:${String(m.flightStatus[i] ?? 0)}`, x: x0 });
     }
     fold(messages, out.flights);
-    const timers = events.filter((q) => d.kind(q) === EventKind.EvTimer).map((q) => ({ id: q, seq: q, key: `${String(d.node(q))}:${String(d.result(q))}`, x: this.x(g, m.timeOf(q)) }));
+    // A timer's key is its node and its kind, as one number.
+    const timers = events.filter((q) => d.kind(q) === EventKind.EvTimer).map((q) => ({ id: q, seq: q, key: d.node(q) * TIMER_KINDS + d.result(q), x: this.x(g, m.timeOf(q)) }));
     fold(timers, out.events);
     return out;
   }
@@ -2055,8 +2121,16 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // leave or enter the window, the narrated step's arrow and the payment's messages in flight, the bands, the
     // violation, state chips and deadlines, then the other arrows.
     const priority = this.priorityArrows(v, arrows);
-    const spotKey = [this.width, this.height, mode, v.palette.font, events.length, events[0] ?? 0, events.at(-1) ?? 0, this.pieces.map((q) => `${String(q.send)}:${q.x0.toFixed(1)},${q.y0.toFixed(1)},${q.x1.toFixed(1)},${q.y1.toFixed(1)}`).join(";"), breaks.map((b) => `${b.x0.toFixed(1)}-${b.x1.toFixed(1)}`).join(";"), (marks ?? []).map((b) => `${b.x.toFixed(1)},${b.y.toFixed(1)}`).join(";")].join("|");
-    const kept = this.spotMemos.find((e) => e.key === spotKey) ?? { key: spotKey, memo: new Map<string, Iterable<Spot>>(), chips: new Map<string, ChipPlaces>() };
+    // What the places depend on, to a tenth of a pixel, hashed twice rather than written out as a string.
+    const h = this.spotHash;
+    h.reset();
+    h.add(this.width).add(this.height).add(mode === "chain" ? 1 : 0).text(v.palette.font).add(events.length).add(events[0] ?? 0).add(events.at(-1) ?? 0);
+    for (const q of this.pieces) h.add(q.send).tenth(q.x0).tenth(q.y0).tenth(q.x1).tenth(q.y1);
+    h.add(-1);
+    for (const b of breaks) h.tenth(b.x0).tenth(b.x1);
+    h.add(-2);
+    for (const b of marks ?? []) h.tenth(b.x).tenth(b.y);
+    const kept = this.spotMemos.find((e) => e.key === h.a && e.key2 === h.b) ?? { key: h.a, key2: h.b, memo: new Map<string, Iterable<Spot>>(), chips: new Map<string, ChipPlaces>() };
     this.spotMemos = [kept, ...this.spotMemos.filter((e) => e !== kept)].slice(0, SPOT_MEMOS);
     const memo = kept.memo;
     this.chipSpots = kept.chips;
@@ -2800,15 +2874,14 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // A burst of identical retries drawn as this one arrow (retryBursts).
     const repeated = this.repeats.get(send) ?? 1;
     const times = repeated > 1 ? ` ×${String(repeated)}` : "";
-    const outcome = text.outcome;
-    // The switch's terminal push to the PSP is a StatusReply, as docs/PROTOCOL.md names it, with its result in full.
-    const notice = text.notification;
     // A message that passes a lane on its way, or is lost, names where it was going; so does one to the client.
     const peer = d.peer(send);
     const to = peer === NodeID.NodeClient ? " to client" : lost || span >= 2 ? ` to ${nodeName(peer)}` : "";
     const arrives = status === FlightStatus.Undelivered ? "never delivered" : formatAxisPoint(tEnd, g.runEnd);
-    const flight = crossed.length > 0 && status !== FlightStatus.Undelivered ? flightNote(status, tEnd - m.timeOf(send), g.runEnd) : null;
-    const suffix = flight === null ? faultSuffix[status] : `, ${flight}`;
+    const reordered = m.isReordered(i);
+    const fault = reordered ? REORDERED_SUFFIX : faultSuffix[status];
+    const flight = crossed.length > 0 && status !== FlightStatus.Undelivered ? flightNote(status, reordered, tEnd - m.timeOf(send), g.runEnd) : null;
+    const suffix = flight === null ? fault : `, ${flight}`;
     const la = at(nearLo);
     const lb = at(nearHi);
     return {
@@ -2823,13 +2896,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       originTip: `${name} comes in from past the left edge: ${nodeName(d.node(send))} sent it at ${formatAxisPoint(m.timeOf(send), g.runEnd)}.`,
       origin: arriveAt === null ? null : `${name} from ${nodeName(d.node(send))}, ${formatAxisPoint(m.timeOf(send), g.runEnd)}`,
       originAt: arriveAt === null ? null : at(arriveAt),
-      full: `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}${times}`,
-      // A lost message names where it was going in its short form too, its arrow ending short of the receiver.
-      // Shorter, the name keeps its fault ("CancelReply (delayed)") before it is
-      // the name alone.
-      short: `${name}${notice && outcome !== null ? ` ${outcome}` : ""}${lost ? to : ""}${suffix}${times}`,
-      faulted: `${name}${faultSuffix[status]}${times}`,
-      bare: `${name}${times}`,
+      // The message's forms (MessageText) with where it goes and its fate. A lost message names where it was going
+      // in its short form too, its arrow ending short of the receiver. Shorter, the name keeps its fault
+      // ("CancelReply (delayed)") before it is the name alone.
+      full: to === "" && suffix === "" && times === "" ? text.full : `${text.full}${to}${suffix}${times}`,
+      short: !lost && suffix === "" && times === "" ? text.short : `${text.short}${lost ? to : ""}${suffix}${times}`,
+      faulted: fault === "" && times === "" ? name : `${name}${fault}${times}`,
+      bare: times === "" ? name : `${name}${times}`,
       color: onChain ? p.text : status === FlightStatus.Delivered ? p.text : color,
       dim: alpha < 1,
       x0: la.x,
@@ -3461,37 +3534,67 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * line the arrow is drawn on at the playhead's x; a lost message's dot
    * stops at its cross.
    */
-  private drawInFlight(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[]): void {
-    this.dots = [];
+  private drawInFlight(g: Geometry, v: TimelineViewState, m: TimelineModel): void {
+    this.dotCount = 0;
+    this.flyingCount = 0;
     if (!v.inFlight || v.chain !== null) return;
     const ctx = this.ctx;
+    const flights = this.flights;
+    const geo = this.flightGeo;
+    // The time the messages are drawn at: the playhead's event's, or on the way to the next event while playing.
+    const at = Math.max(v.position, v.moving ?? v.position);
+    const base = Math.floor(at);
+    const share = at - base;
+    const t = share === 0 && base === Math.floor(v.position) ? v.playheadNs : m.timeOf(base) + share * (m.timeOf(base + 1) - m.timeOf(base));
+    const px = this.x(g, t);
+    let clipped = false;
     for (const i of flights) {
       const send = m.flightSend[i] ?? 0;
       const end = m.flightEnd[i] ?? 0;
-      if (!(send <= v.position && v.position < end)) continue;
-      const geo = this.flightGeometry(g, m, i);
-      if (geo === null) continue;
+      if (!(send <= at && at < end)) continue;
+      if (!this.flightGeometryInto(g, m, i, geo)) continue;
+      this.flyingCount++;
       const status = (m.flightStatus[i] ?? 0) as FlightStatus;
       const span = geo.x1 - geo.x0;
-      const px = this.x(g, v.playheadNs);
       let f = span <= 0 ? 1 : (px - geo.x0) / span;
       if (status === FlightStatus.Dropped && !geo.leaves) f = Math.min(f, lostStop(geo));
       f = Math.max(0, Math.min(1, f));
-      const dot = { send, x: geo.x0 + span * f, y: geo.y0 + (geo.y1 - geo.y0) * f };
-      // Labels are drawn over everything: a dot that would show on one, even at its rim, stays
-      // under it.
-      const under: Box = { x: dot.x - DOT_OUTER_PX, y: dot.y - DOT_OUTER_PX, w: 2 * DOT_OUTER_PX, h: 2 * DOT_OUTER_PX };
-      if (this.chips.some((c) => overlaps(c.box, under))) continue;
+      const x = geo.x0 + span * f;
+      const y = geo.y0 + (geo.y1 - geo.y0) * f;
+      // Labels are drawn over everything: a dot that would show on one, even at its rim, stays under it.
+      if (this.underText(x, y)) continue;
+      if (!clipped) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(g.gutter, RULER, g.right - g.gutter, this.height - RULER);
+        ctx.clip();
+        clipped = true;
+      }
       ctx.globalAlpha = 1;
       ctx.fillStyle = colorFor(v.palette, status);
       ctx.strokeStyle = v.palette.bg;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(dot.x, dot.y, 5, 0, Math.PI * 2);
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      this.dots.push(dot);
+      const dot = this.dots[this.dotCount] ?? { send: 0, x: 0, y: 0 };
+      dot.send = send;
+      dot.x = x;
+      dot.y = y;
+      this.dots[this.dotCount++] = dot;
     }
+    if (clipped) ctx.restore();
+  }
+
+  /** Whether an in-flight dot at (x, y), with its halo, would show on a label of the frame. */
+  private underText(x: number, y: number): boolean {
+    const r = DOT_OUTER_PX;
+    for (const c of this.chips) {
+      const b = c.box;
+      if (x - r < b.x + b.w && b.x < x + r && y - r < b.y + b.h && b.y < y + r) return true;
+    }
+    return false;
   }
 
   /**
@@ -3733,35 +3836,146 @@ interface LayerStats {
   readonly after: number;
 }
 
+/** What a node-down or partition band is called on the plot (BandView). */
+interface BandText {
+  readonly label: string;
+  readonly name: string;
+  readonly tip: string;
+}
+
+/** A partition's name and tooltip. */
+function partitionText(m: TimelineModel, b: Band): BandText {
+  const when = (seq: number) => formatAxisPoint(m.timeOf(seq), m.endNs);
+  const oneWay = (b.flags & FlagAsymmetric) !== 0;
+  const name = oneWay ? "one-way partition" : "partition";
+  const tip = `A ${name} between ${nodeName(b.node)} and ${nodeName(b.peer)} from ${when(b.start)} to ${when(b.end)}: messages ${oneWay ? "one way" : "either way"} between them are lost.`;
+  return { label: name, name, tip };
+}
+
+/** A node-down band's name, with how long the whole outage lasts, and its tooltip; a break that cuts part of it says how much of the axis it skips (placeBreakNotes). */
+function crashText(m: TimelineModel, b: Band): BandText {
+  const when = (seq: number) => formatAxisPoint(m.timeOf(seq), m.endNs);
+  const length = b.end > m.length ? null : formatAxisSpan(m.timeOf(b.end) - m.timeOf(b.start), m.endNs);
+  const name = `${nodeName(b.node)} down`;
+  const tip = `${nodeName(b.node)} is down from ${when(b.start)} ${length === null ? "to the end of the run" : `to ${when(b.end)}, ${length} in all`}.`;
+  return { label: length === null ? name : `${name} for ${length}`, name, tip };
+}
+
 /** An off-screen canvas for a scene layer, or null outside a browser. */
 export function offscreenLayer(): CanvasRenderingContext2D | null {
   if (typeof document === "undefined") return null;
   return document.createElement("canvas").getContext("2d");
 }
 
+/** Two 32-bit FNV-1a hashes with different seeds over a run of numbers, for a key built without strings. */
+class Hash2 {
+  a = 0;
+  b = 0;
+
+  reset(): void {
+    this.a = 0x811c9dc5;
+    this.b = 0x01000193;
+  }
+
+  add(n: number): this {
+    const x = n | 0;
+    this.a = Math.imul(this.a ^ x, 0x01000193) >>> 0;
+    this.b = Math.imul(this.b ^ x, 0x5bd1e995) >>> 0;
+    return this;
+  }
+
+  /** A coordinate to a tenth of a pixel. */
+  tenth(x: number): this {
+    return this.add(Math.round(x * 10));
+  }
+
+  text(t: string): this {
+    for (let i = 0; i < t.length; i++) this.add(t.charCodeAt(i));
+    return this.add(t.length);
+  }
+}
+
+const NO_STATS: RenderStats = { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0, before: 0, after: 0 };
+
+/** A message's line, filled in place (flightGeometryInto). */
+type MutableFlightGeo = { -readonly [K in keyof Omit<FlightGeo, "i">]: Omit<FlightGeo, "i">[K] };
+
 /**
- * Whether two views draw the same scene: everything but the playhead's
- * position between two events, the messages in flight, and the ruler.
- * Events are dimmed by whether the playhead has passed them, which changes
- * only when it crosses a whole event.
+ * What the scene on the layer was drawn for: every part of a view but the
+ * messages in flight and the fractional playhead they move with. The caller
+ * may fill one view object again for each frame, so the parts are copied,
+ * not the object kept.
  */
-function sameScene(a: TimelineViewState, b: TimelineViewState): boolean {
-  return (
-    Math.floor(a.position) === Math.floor(b.position) &&
-    a.t0 === b.t0 &&
-    a.nsPerPx === b.nsPerPx &&
-    a.warp === b.warp &&
-    a.lanes === b.lanes &&
-    a.selectedTxn === b.selectedTxn &&
-    a.paymentEvents === b.paymentEvents &&
-    a.window?.first === b.window?.first &&
-    a.window?.last === b.window?.last &&
-    a.allTraffic === b.allTraffic &&
-    a.focus === b.focus &&
-    a.chain === b.chain &&
-    a.steps === b.steps &&
-    a.palette === b.palette
-  );
+class SceneKey {
+  private drawn = false;
+  private position = 0;
+  private playheadNs = 0;
+  private t0 = 0;
+  private nsPerPx = 0;
+  private warp: TimeWarp | undefined;
+  private lanes: readonly Lane[] = [];
+  private selectedTxn: bigint | null = null;
+  private paymentEvents: readonly number[] | null = null;
+  private first: number | undefined;
+  private last: number | undefined;
+  private allTraffic = false;
+  private focus: number | null = null;
+  private chain: ReadonlySet<number> | null = null;
+  private steps: ReadonlyMap<number, number> | null = null;
+  private narrated: number | null | undefined;
+  private inFlight = false;
+  private traffic: TrafficText | null = null;
+  private palette: TimelinePalette | null = null;
+
+  clear(): void {
+    this.drawn = false;
+  }
+
+  take(v: TimelineViewState): void {
+    this.drawn = true;
+    this.position = v.position;
+    this.playheadNs = v.playheadNs;
+    this.t0 = v.t0;
+    this.nsPerPx = v.nsPerPx;
+    this.warp = v.warp;
+    this.lanes = v.lanes;
+    this.selectedTxn = v.selectedTxn;
+    this.paymentEvents = v.paymentEvents;
+    this.first = v.window?.first;
+    this.last = v.window?.last;
+    this.allTraffic = v.allTraffic;
+    this.focus = v.focus;
+    this.chain = v.chain;
+    this.steps = v.steps;
+    this.narrated = v.narrated;
+    this.inFlight = v.inFlight;
+    this.traffic = v.traffic;
+    this.palette = v.palette;
+  }
+
+  matches(v: TimelineViewState): boolean {
+    return (
+      this.drawn &&
+      this.position === v.position &&
+      this.playheadNs === v.playheadNs &&
+      this.t0 === v.t0 &&
+      this.nsPerPx === v.nsPerPx &&
+      this.warp === v.warp &&
+      this.lanes === v.lanes &&
+      this.selectedTxn === v.selectedTxn &&
+      this.paymentEvents === v.paymentEvents &&
+      this.first === v.window?.first &&
+      this.last === v.window?.last &&
+      this.allTraffic === v.allTraffic &&
+      this.focus === v.focus &&
+      this.chain === v.chain &&
+      this.steps === v.steps &&
+      this.narrated === v.narrated &&
+      this.inFlight === v.inFlight &&
+      this.traffic === v.traffic &&
+      this.palette === v.palette
+    );
+  }
 }
 
 /** Where along its line a lost message's cross sits: inside its destination's lane, before the lane's line. */
@@ -3781,10 +3995,14 @@ function shorter(a: ArrowLabel): string[] {
   return [...new Set([a.short, a.faulted, a.bare])];
 }
 
-/** How a message that crosses an axis break was in flight: "delayed 1.02 s", "lost after 0.300 s", "arrives after 0.520 s". */
-function flightNote(status: FlightStatus, ns: number, maxNs: number): string {
+/**
+ * How a message that crosses an axis break was in flight: "delayed 1.02 s", "reordered after 1.02 s", "lost after
+ * 0.300 s", "arrives after 0.520 s".
+ */
+function flightNote(status: FlightStatus, reordered: boolean, ns: number, maxNs: number): string {
   // In the ruler's unit, to three digits, so a delay reads against the times on the ruler.
   const span = formatAxisSpan(ns, maxNs);
+  if (reordered) return `reordered after ${span}`;
   if (status === FlightStatus.Delayed) return `delayed ${span}`;
   if (status === FlightStatus.Dropped) return `lost after ${span}`;
   return `arrives after ${span}`;

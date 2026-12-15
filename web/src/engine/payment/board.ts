@@ -1,7 +1,7 @@
 import { upperBound } from "../state/traceIndex.ts";
 import type { PaymentModel } from "./model.ts";
 import type { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./traffic.ts";
+import { carText, outcomeAspect } from "./traffic.ts";
 import type { Aspect, Car, CarPhase } from "./types.ts";
 
 /**
@@ -30,18 +30,22 @@ export interface BoardRow {
 
 const ON_THE_LINE: BoardStatus = { text: "on the line", aspect: "caution" };
 const HELD: BoardStatus = { text: "held", aspect: "caution" };
+/** A car held while a car sent after it on its link overtakes it: reordered, the word every view uses (Car.reordered). */
+const REORDERED: BoardStatus = { text: "reordered", aspect: "caution" };
 
 /** A car's status once it has reached its end: lost, refused, ignored, or delivered with its outcome. */
 function arrival(c: Car): BoardStatus {
   if (c.lost) return { text: "lost", aspect: "danger" };
   if (c.refused) return { text: "refused, tombstone", aspect: "reversed" };
   if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored", aspect: "dark" };
-  if (c.outcome !== null) return { text: c.reason === null ? c.outcome : `${c.outcome} (${c.reason})`, aspect: outcomeAspect(c.outcome) };
+  const outcome = carText(c).outcome;
+  if (outcome !== null) return { text: outcome, aspect: outcomeAspect(c.outcome) };
   return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
 }
 
-function transit(phase: CarPhase): BoardStatus {
-  return phase === "held" ? HELD : ON_THE_LINE;
+function transit(c: Car, phase: CarPhase): BoardStatus {
+  if (phase !== "held") return ON_THE_LINE;
+  return c.reordered ? REORDERED : HELD;
 }
 
 export class DepartureBoard {
@@ -78,7 +82,7 @@ export class DepartureBoard {
     if (car === undefined) return ON_THE_LINE;
     for (const at of this.model.frameAt(seq).cars) {
       if (at.car !== car) continue;
-      return at.phase === "running" || at.phase === "held" ? transit(at.phase) : (this.arrivals[i] ?? ON_THE_LINE);
+      return at.phase === "running" || at.phase === "held" ? transit(car, at.phase) : (this.arrivals[i] ?? ON_THE_LINE);
     }
     return seq >= car.end ? (this.arrivals[i] ?? ON_THE_LINE) : ON_THE_LINE;
   }

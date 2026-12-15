@@ -56,7 +56,7 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
         const s = board.status(i, seq);
         const at = m.frameAt(seq).cars.find((c) => c.car === car);
         if (seq < car.end && at !== undefined) {
-          expect(s.text).toBe(at.phase === "held" ? "held" : "on the line");
+          expect(s.text).toBe(at.phase === "held" ? (car.reordered ? "reordered" : "held") : "on the line");
           expect(s.aspect).toBe("caution");
         } else if (car.lost) {
           expect(s).toEqual({ text: "lost", aspect: "danger" });

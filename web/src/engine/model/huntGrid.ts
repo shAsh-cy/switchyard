@@ -25,6 +25,23 @@ export function idleLanes(workers: number): HuntLane[] {
   }));
 }
 
+/** Who found a hunt's reported seed: the worker (from 1), and the other workers' higher violating seeds. */
+export interface Finders {
+  /** The worker that found the reported seed, from 1, or null when no lane holds it. */
+  readonly worker: number | null;
+  /** Workers that hit another violating seed before the search stopped; the lowest is the one reported. */
+  readonly others: readonly { readonly worker: number; readonly seed: bigint }[];
+}
+
+export function finders(lanes: readonly HuntLane[] | undefined, seed: bigint): Finders {
+  const all = lanes ?? [];
+  const i = all.findIndex((l) => l.found === seed);
+  return {
+    worker: i < 0 ? null : i + 1,
+    others: all.flatMap((l, w) => (l.found === null || l.found === seed ? [] : [{ worker: w + 1, seed: l.found }])),
+  };
+}
+
 export interface GridRow {
   /** One value per cell, length `columns * lines`, line by line. */
   readonly cells: Uint8Array;

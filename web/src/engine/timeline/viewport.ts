@@ -34,19 +34,10 @@ export const READABLE_BIN_PX = 100;
 /** Most labelled marks (messages sent, state changes) a strip that wide can carry legibly. */
 export const READABLE_MARKS = 8;
 
-
 /** A range of events by sequence number, both ends included. */
-
 export interface SeqRange {
   readonly from: number;
   readonly to: number;
-}
-
-/** The virtual times of a range's first and last event, in order, for fitting it into view. */
-export function seqRange(times: { timeOf(seq: number): number }, r: SeqRange): [number, number] {
-  const a = times.timeOf(r.from);
-  const b = times.timeOf(r.to);
-  return a <= b ? [a, b] : [b, a];
 }
 
 

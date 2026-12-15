@@ -28,8 +28,7 @@ import type { SeqRange } from "../../engine/timeline/viewport.ts";
 import { formatAmountsIn, formatDelta } from "../../engine/model/units.ts";
 import { conservation } from "../../engine/state/ledgerView.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
-import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
-import { plotWidthFor } from "../../engine/timeline/renderer.ts";
+import { TimelineView } from "../../engine/timeline/view.ts";
 import { PaymentModels } from "../../engine/payment/models.ts";
 import { YardStage } from "../../engine/yard/stage.ts";
 import { Yard } from "../yard/Yard.tsx";
@@ -62,8 +61,6 @@ const BELOW_TIMELINE = 216;
  * (the canvas labels the narrated step alone). CANVAS_SIZES holds the canvas it gives.
  */
 const PHONE_HEIGHT = 280;
-/** A phone's timeline is the screen less the page's and the card's padding. */
-const PHONE_INSET = 50;
 /**
  * Where arrows may go unlabelled (the fit's rules, fit.ts): payments of this
  * many events or more, and plots narrower than this many pixels.
@@ -395,8 +392,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
   const topRef = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
-  // The timeline's width, for the legend's axis-break entry.
-  const [timelineWidth, setTimelineWidth] = useState(() => window.innerWidth);
   useLayoutEffect(() => {
     // A phone's timeline has a fixed height, so nothing needs measuring;
     // skipping it saves a forced layout of the whole page while it loads.
@@ -406,7 +401,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
       if (el === null) return;
       setTop(Math.round(el.getBoundingClientRect().top + window.scrollY));
       setViewportHeight(window.innerHeight);
-      setTimelineWidth(el.clientWidth);
     };
     measure();
     // Only what sits above the timeline moves it: the header, a status banner,
@@ -422,32 +416,46 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
     };
   }, [narrow]);
 
-  // Both legends list only what the view draws; a phone shows no key while the legend is closed.
-  const legendView = useMemo(() => {
+  // The train graph's engine: it holds the window, draws from the playback loop, and publishes its axis.
+  const [timeline] = useState(
+    () =>
+      new TimelineView({
+        model: run.model,
+        index: run.index,
+        controller: run.controller,
+        focus: recorder.focus,
+        chain: recorder.chain,
+        zoom: recorder.zoom,
+        theme: svc.theme.theme,
+        payments: models,
+        allTraffic: allTrafficStore,
+        fitRequests: fitStore,
+        visible: visibleStore,
+        select: (seq) => {
+          recorder.select(seq);
+        },
+      }),
+  );
+  const axis = useStore(timeline.layout);
+  // Both legends list only what the view draws, read from the axis the timeline drew; a phone shows no key while
+  // the legend is closed.
+  const legendFor = (): { keys: ReturnType<typeof legendKeys>; faint: string } | null => {
     if (!legend && narrow) return null;
     const view = { frozen: steps !== null, allTraffic };
     const events = txn === null ? null : run.index.eventsOf(txn);
-    const source = onLanes(run.model, lanes, txn);
-    // The same fits the timeline makes (Timeline.tsx), to learn whether its axis has breaks.
-    const plotPx = plotWidthFor(narrow ? window.innerWidth - PHONE_INSET : timelineWidth);
-    const chainSeqs = steps?.map((s) => s.seq) ?? [];
-    const fit =
-      events === null ? null : chainSeqs.length > 0 ? chainFit(source, chainSeqs, plotPx, events) : wholeFit(source, events, plotPx);
-    const first = events?.[0] ?? 0;
-    const last = events?.at(-1) ?? 0;
-    const bands = [...(source.crashes ?? []), ...(source.partitions ?? [])].some((b) => b.start <= last && b.end >= first);
     const keys = legendKeys(run.model, {
       ...view,
       events,
       flights: txn === null ? null : run.model.flightsOf(txn),
-      bands,
+      bands: axis.bands,
       tones: new Set(captions.map((c) => c.tone)),
       chain: chainOn && focus !== null,
-      breaks: (fit?.warp.breaks.length ?? 0) > 0,
-      crowded: allTraffic || (events?.length ?? 0) >= SHORT_PAYMENT || plotPx < NARROW_PLOT,
+      breaks: axis.breaks,
+      crowded: allTraffic || (events?.length ?? 0) >= SHORT_PAYMENT || axis.plotWidth < NARROW_PLOT,
     });
     return { keys, faint: faintMeaning(view) };
-  }, [legend, steps, allTraffic, txn, run, lanes, narrow, timelineWidth, captions, chainOn, focus]);
+  };
+  const legendView = legendFor();
 
   const violationCard =
     frozen === null || steps === null ? null : (
@@ -566,26 +574,15 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
           {/* The scrubber follows the transport: at 1366 x 768 the yard, its caption, and the transport fit above the fold. */}
           <Scrubber run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} theme={svc.theme.theme} visible={visibleStore} />
           <Timeline
-            model={run.model}
-            index={run.index}
-            controller={run.controller}
-            focus={recorder.focus}
-            chain={recorder.chain}
-            zoom={recorder.zoom}
-            theme={svc.theme.theme}
-            payments={models}
+            view={timeline}
             lanes={lanes}
             label={label}
             describedBy={TABLE_ID}
             height={height}
-            allTraffic={allTrafficStore}
-            fit={fitStore}
             steps={stepNumbers}
             fitTo={chainRange}
-            visible={visibleStore}
             animate={!reduced}
             storySteps={storySeqs}
-            onPick={goTo}
           />
 
           {/* The legend is a disclosure, closed at first; while it is closed a one-line key beside its button names

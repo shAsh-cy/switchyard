@@ -9,6 +9,7 @@ export const FlightStatus = {
   Delivered: 0,
   Dropped: 1,
   Duplicate: 2,
+  /** Held on the network: delivered late (FlagDelayed), or after a message sent later on its link (FlagReordered, isReordered). */
   Delayed: 3,
   /** Sent, and the trace ended before delivery or drop. */
   Undelivered: 4,
@@ -52,6 +53,9 @@ export class TimelineModel {
   /** Virtual time of each event, index seq - 1, for the time axis. */
   readonly times: Float64Array;
   private byTxn: Map<bigint, Int32Array> | null = null;
+  /** Each flight's payment as a number (paymentOf), or -1 for a message of no payment; built with byTxn. */
+  private payment: Int32Array = EMPTY;
+  private ordinals = new Map<bigint, number>();
 
   constructor(d: TraceDecoder) {
     this.decoder = d;
@@ -161,8 +165,34 @@ export class TimelineModel {
 
   /** Indices of the flights whose message names txn, in send order. */
   flightsOf(txn: bigint): Int32Array {
+    return this.payments().get(txn) ?? EMPTY;
+  }
+
+  /**
+   * The payment of flight `i` as a number from 0 (paymentNumber), or -1 for a message of no payment: a view that
+   * sorts every message in its window by payment compares numbers, with no txn read from the trace per message.
+   */
+  paymentOf(flight: number): number {
+    this.payments();
+    return this.payment[flight] ?? -1;
+  }
+
+  /** The number paymentOf gives the flights of payment `txn`, or -1 when no message names it. */
+  paymentNumber(txn: bigint): number {
+    this.payments();
+    return this.ordinals.get(txn) ?? -1;
+  }
+
+  /** How many payments have messages: paymentOf is below it. */
+  get paymentCount(): number {
+    this.payments();
+    return this.ordinals.size;
+  }
+
+  private payments(): Map<bigint, Int32Array> {
     if (this.byTxn === null) {
       const lists = new Map<bigint, number[]>();
+      this.payment = new Int32Array(this.flightSend.length).fill(-1);
       for (let i = 0; i < this.flightSend.length; i++) {
         const t = this.decoder.txn(this.flightSend[i] ?? 1);
         if (t === 0n) continue;
@@ -170,12 +200,23 @@ export class TimelineModel {
         if (l === undefined) {
           l = [];
           lists.set(t, l);
+          this.ordinals.set(t, this.ordinals.size);
         }
+        this.payment[i] = this.ordinals.get(t) ?? -1;
         l.push(i);
       }
       this.byTxn = new Map([...lists].map(([t, l]) => [t, Int32Array.from(l)]));
     }
-    return this.byTxn.get(txn) ?? EMPTY;
+    return this.byTxn;
+  }
+
+  /**
+   * Whether a held message (FlightStatus.Delayed) arrived after a message sent later on its link: the train graph
+   * calls it reordered, as the payment's model does (Car.reordered), and every other held message delayed.
+   */
+  isReordered(flight: number): boolean {
+    const end = this.flightEnd[flight] ?? 0;
+    return this.flightStatus[flight] === FlightStatus.Delayed && end <= this.length && (this.decoder.flags(end) & FlagReordered) !== 0;
   }
 
   get flightCount(): number {

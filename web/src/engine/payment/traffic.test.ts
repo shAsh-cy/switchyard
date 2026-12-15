@@ -11,7 +11,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import type { PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
 import { aspectOf } from "./parts.ts";
-import { outcomeAspect, RunTraffic } from "./traffic.ts";
+import { carText, outcomeAspect, RunTraffic } from "./traffic.ts";
 
 // The train graph's names for the run's traffic agree with the payment model for the selected payment and with the
 // trace's own derivations for the rest, in every bundled story.
@@ -40,6 +40,16 @@ describe.each(runs)("the traffic of $id", ({ story, src }) => {
       expect(m.notification).toBe(c.notification);
       expect(m.outcome).toBe(c.outcome === null || c.reason === null ? c.outcome : `${c.outcome} (${c.reason})`);
       expect(m.aspect).toBe(outcomeAspect(c.outcome));
+    }
+  });
+
+  it("writes each message once, in its full and short forms, shared by every view", () => {
+    for (const c of payment?.cars ?? []) {
+      const m = withPayment.message(c.flight);
+      expect(carText(c)).toStrictEqual(m);
+      expect(withPayment.sent(c.send)).toBe(m);
+      expect(m.full).toBe(m.outcome === null ? m.name : `${m.name} ${m.outcome}`);
+      expect(m.short).toBe(m.notification ? m.full : m.name);
     }
   });
 

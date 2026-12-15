@@ -29,17 +29,36 @@ export function formatDelta(paise: bigint): string {
   return paise > 0n ? `+${formatPaise(paise)}` : formatPaise(paise);
 }
 
+/** A unit virtual time is written in: its length in nanoseconds and its suffix. */
+export interface TimeUnit {
+  readonly ns: number;
+  readonly suffix: string;
+}
+
+const NANOSECONDS: TimeUnit = { ns: Duration.Nanosecond, suffix: "ns" };
+const TIME_UNITS: readonly TimeUnit[] = [
+  { ns: Duration.Second, suffix: "s" },
+  { ns: Duration.Millisecond, suffix: "ms" },
+  { ns: Duration.Microsecond, suffix: "us" },
+  NANOSECONDS,
+];
+
+/** The unit for times up to `maxNs`: the largest unit not above it, nanoseconds below one. */
+export function timeUnit(maxNs: number): TimeUnit {
+  const abs = Math.abs(maxNs);
+  return TIME_UNITS.find((u) => abs >= u.ns) ?? NANOSECONDS;
+}
+
+/**
+ * Writes virtual nanoseconds in `unit` with `decimals` decimals: "1.500 ms". Every time the app shows, on the
+ * timeline's ruler, its playhead and notes, and in the views' text, is written by this one function.
+ */
+export function formatTimeIn(ns: number, unit: TimeUnit, decimals: number): string {
+  return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
+}
+
 /** Formats virtual nanoseconds with a unit chosen for legibility. */
 export function formatTimeNs(ns: number): string {
-  const abs = Math.abs(ns);
-  if (abs >= Duration.Second) {
-    return `${(ns / Duration.Second).toFixed(3)} s`;
-  }
-  if (abs >= Duration.Millisecond) {
-    return `${(ns / Duration.Millisecond).toFixed(3)} ms`;
-  }
-  if (abs >= Duration.Microsecond) {
-    return `${(ns / Duration.Microsecond).toFixed(1)} us`;
-  }
-  return `${ns} ns`;
+  const unit = timeUnit(ns);
+  return formatTimeIn(ns, unit, unit.ns >= Duration.Millisecond ? 3 : unit.ns === Duration.Microsecond ? 1 : 0);
 }

@@ -1,4 +1,5 @@
 import { Duration } from "../../gen/constants.ts";
+import { formatTimeIn, timeUnit, type TimeUnit } from "../model/units.ts";
 
 /** One labelled tick of the time axis. */
 export interface Tick {
@@ -21,36 +22,18 @@ export function niceStep(rawNs: number): number {
   }
 }
 
-interface Unit {
-  readonly ns: number;
-  readonly suffix: string;
-}
-
-const UNITS: readonly Unit[] = [
-  { ns: Duration.Second, suffix: "s" },
-  { ns: Duration.Millisecond, suffix: "ms" },
-  { ns: Duration.Microsecond, suffix: "us" },
-  { ns: Duration.Nanosecond, suffix: "ns" },
-];
-
 /** The finest tick step a ruler reaching `maxNs` labels: a thousandth of its unit, three decimals. */
 export function finestStep(maxNs: number): number {
-  return unitFor(maxNs).ns / 1000;
+  return timeUnit(maxNs).ns / 1000;
 }
 
 /** The suffix of the unit labels of a window reaching `maxNs` are in: "s", "ms", "us", or "ns". */
 export function unitSuffix(maxNs: number): string {
-  return unitFor(maxNs).suffix;
-}
-
-/** The unit for labels of a window that reaches `maxNs`: the largest unit not above it. */
-function unitFor(maxNs: number): Unit {
-  const abs = Math.abs(maxNs);
-  return UNITS.find((u) => abs >= u.ns) ?? { ns: Duration.Nanosecond, suffix: "ns" };
+  return timeUnit(maxNs).suffix;
 }
 
 /** Decimals needed so that multiples of `step` print differently in `unit`. */
-function decimalsFor(stepNs: number, unit: Unit): number {
+function decimalsFor(stepNs: number, unit: TimeUnit): number {
   const inUnit = stepNs / unit.ns;
   return inUnit >= 1 ? 0 : Math.max(0, -Math.floor(Math.log10(inUnit) + 1e-9));
 }
@@ -61,9 +44,8 @@ function decimalsFor(stepNs: number, unit: Unit): number {
  * because the label carries as many decimals as the step needs.
  */
 export function formatAxisTime(ns: number, stepNs: number, maxNs: number = ns): string {
-  const unit = unitFor(Math.max(Math.abs(ns), Math.abs(maxNs)));
-  const decimals = decimalsFor(stepNs, unit);
-  return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
+  const unit = timeUnit(Math.max(Math.abs(ns), Math.abs(maxNs)));
+  return formatTimeIn(ns, unit, decimalsFor(stepNs, unit));
 }
 
 /**
@@ -73,8 +55,7 @@ export function formatAxisTime(ns: number, stepNs: number, maxNs: number = ns): 
  * milliseconds.
  */
 export function formatAxisPoint(ns: number, maxNs: number = ns): string {
-  const unit = unitFor(Math.max(Math.abs(ns), Math.abs(maxNs)));
-  return `${(ns / unit.ns).toFixed(3)} ${unit.suffix}`;
+  return formatTimeIn(ns, timeUnit(Math.max(Math.abs(ns), Math.abs(maxNs))), 3);
 }
 
 /**
@@ -84,19 +65,9 @@ export function formatAxisPoint(ns: number, maxNs: number = ns): string {
  * beside ticks in seconds; "35.2 ms" beside ticks in milliseconds.
  */
 export function formatAxisSpan(ns: number, maxNs: number): string {
-  const unit = unitFor(maxNs);
+  const unit = timeUnit(maxNs);
   const v = Math.abs(ns) / unit.ns;
-  const decimals = v === 0 ? 0 : Math.max(0, Math.min(3, 2 - Math.floor(Math.log10(v) + 1e-9)));
-  return `${(ns / unit.ns).toFixed(decimals)} ${unit.suffix}`;
-}
-
-/** Formats a length of time to about two significant digits: "2.0 s", "0.45 s", "36 ms", "4.2 ms". */
-export function formatSpan(ns: number): string {
-  const unit = unitFor(ns);
-  const v = ns / unit.ns;
-  // Hundreds of milliseconds read in seconds, as the ruler does.
-  if (unit.ns === Duration.Millisecond && v >= 100) return `${(ns / Duration.Second).toFixed(2)} s`;
-  return `${v.toFixed(v >= 10 ? 0 : 1)} ${unit.suffix}`;
+  return formatTimeIn(ns, unit, v === 0 ? 0 : Math.max(0, Math.min(3, 2 - Math.floor(Math.log10(v) + 1e-9))));
 }
 
 /**
@@ -111,10 +82,9 @@ export function formatSpans(ns: readonly number[], maxNs?: number): string[] {
   const longest = Math.max(...ns);
   const shortest = Math.max(1, Math.min(...ns));
   // In the ruler's unit when there is a ruler; else hundreds of milliseconds read in seconds, as the ruler does.
-  const unit = maxNs !== undefined ? unitFor(maxNs) : longest >= 100 * Duration.Millisecond ? UNITS[0] : unitFor(longest);
-  const u = unit ?? { ns: Duration.Second, suffix: "s" };
-  const decimals = Math.max(0, Math.min(3, 1 - Math.floor(Math.log10(shortest / u.ns) + 1e-9)));
-  return ns.map((x) => `${(x / u.ns).toFixed(decimals)} ${u.suffix}`);
+  const unit = timeUnit(maxNs ?? (longest >= 100 * Duration.Millisecond ? Duration.Second : longest));
+  const decimals = Math.max(0, Math.min(3, 1 - Math.floor(Math.log10(shortest / unit.ns) + 1e-9)));
+  return ns.map((x) => formatTimeIn(x, unit, decimals));
 }
 
 /** The next smaller round step: 5 to 2, 2 to 1, 1 to 0.5 of the decade. */
