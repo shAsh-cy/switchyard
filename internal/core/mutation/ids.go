@@ -33,7 +33,7 @@ const (
 	M13 ID = 13 // simulator WAL store lets a write made before recovery land
 	M14 ID = 14 // bank ignores the payment's tenant
 	M15 ID = 15 // bank answers OPENED to a conflicting OpenAccount
-	M16 ID = 16 // switch notifies the PSP before its terminal commit is durable
+	M16 ID = 16 // switch notifies the PSP before the commit that decides the outcome is durable
 	M17 ID = 17 // group commit sends messages before the group is durable
 	M18 ID = 18 // actors prune settled records after a tenth of the retention window
 	M19 ID = 19 // switch reports COMPLETED from CREDIT_UNCERTAIN, before the outcome is decided
