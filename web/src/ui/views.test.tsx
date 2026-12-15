@@ -902,6 +902,16 @@ describe("views", () => {
     expect(seen).toEqual(["light", "dark"]);
   });
 
+  it("names each view once, the same in the top bar and the phone's tab bar", () => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const app = render(<App />);
+    const links = [...app.querySelectorAll("nav[aria-label='Views'] a")];
+    expect(links.map((a) => a.textContent)).toEqual(["Recorder", "Hunt", "Bugs", "Sandbox", "Guide"]);
+    // One label per link, shown at every width: no class hides it at some widths.
+    for (const a of links) expect([...a.querySelectorAll("span")].map((s) => s.className)).toEqual([""]);
+    app.remove();
+  });
+
   it("moves focus to the main content on every change of view, from a view, the navigation, or history", () => {
     window.history.replaceState(null, "", "/?view=bugs");
     window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
