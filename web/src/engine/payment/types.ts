@@ -120,11 +120,20 @@ export interface StationAt {
   readonly clockJumpNs: number;
 }
 
+/** One transition of the switch: its event and the states it went from and to. */
+export interface RouteStep {
+  readonly seq: number;
+  readonly from: number;
+  readonly to: number;
+}
+
 /** The switch's route through its states (docs/PROTOCOL.md section 4). */
 export interface RouteAt {
   readonly state: number;
   /** Indices into diagramEdges (model/stateDiagram.ts) of the transitions taken so far, in order. */
   readonly taken: readonly number[];
+  /** The transitions taken so far, in order. */
+  readonly transitions: readonly RouteStep[];
 }
 
 /** A deadline the trace shows firing: armed by one event, fired by a timer event. */

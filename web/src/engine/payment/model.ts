@@ -24,6 +24,7 @@ import type {
   Link,
   PaymentFrame,
   RouteAt,
+  RouteStep,
   Signal,
   SignalSide,
   Station,
@@ -429,11 +430,15 @@ function signal(side: SignalSide, state: number): Signal {
 
 /** The switch's route: its state and the transitions it took, as edges of the state diagram. */
 function routeOf(d: TraceDecoder, t: TxnView | undefined): RouteAt {
-  if (t === undefined) return { state: 0, taken: [] };
+  if (t === undefined) return { state: 0, taken: [], transitions: [] };
   const taken: number[] = [];
+  const transitions: RouteStep[] = [];
   for (const s of t.transitions) {
-    const i = diagramEdges.findIndex((e) => e.from === d.stateFrom(s) && e.to === d.stateTo(s));
+    const from = d.stateFrom(s);
+    const to = d.stateTo(s);
+    transitions.push({ seq: s, from, to });
+    const i = diagramEdges.findIndex((e) => e.from === from && e.to === to);
     if (i >= 0) taken.push(i);
   }
-  return { state: t.switchState, taken };
+  return { state: t.switchState, taken, transitions };
 }
