@@ -63,7 +63,7 @@ describe("the departure board", () => {
     const el = render(seq);
     const table = el.querySelector("table");
     expect(table?.querySelector("caption")?.textContent).toContain(`4 of ${String(model.cars.length)} messages sent`);
-    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "From", "To", "Message", "Outcome"]);
+    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "From", "To", "Message", "Status"]);
     const rows = [...el.querySelectorAll("tbody tr")];
     expect(rows).toHaveLength(4);
     expect(rows.map((r) => r.getAttribute("aria-rowindex"))).toEqual(["5", "4", "3", "2"]);
@@ -115,8 +115,16 @@ describe("the departure board", () => {
   it("puts the stations under the message on a narrow screen", () => {
     const model = payments.of(clean.focusTxn);
     const el = render(model?.cars[0]?.send ?? 1, clean.focusTxn, true);
-    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "Message, from and to", "Outcome"]);
+    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "Message, from and to", "Status"]);
     expect(el.querySelector("tbody tr")?.textContent).toMatch(/ to /);
+  });
+
+  it("writes its words in the board's plain text, not in the signal colours", () => {
+    const model = payments.of(clean.focusTxn);
+    const el = render(model?.cars.at(-1)?.end ?? 1);
+    const words = [...el.querySelectorAll<HTMLElement>(".board-flap")];
+    expect(words.length).toBeGreaterThan(4);
+    for (const w of words) expect(w.style.color, w.textContent).toBe("");
   });
 
   it("asks for a payment when none is selected", () => {

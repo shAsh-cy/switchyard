@@ -47,7 +47,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   lock: {
     name: "Commit lock",
-    text: "Closed while the actor's step is committed: state, postings, and the outbox entry are written in one atomic update, and no message leaves before that commit (effects after commit).",
+    text: "Closed while the actor's step is committed: state, postings, and the outbox entry are written in one atomic update, and no message leaves before that commit (effects after commit). It is drawn in caution amber because the step is in progress until the commit lands.",
   },
   section: {
     name: "Sections",
@@ -162,7 +162,7 @@ const ASPECT_TEXT: Readonly<Record<Aspect, string>> = {
 
 const PHASE_TEXT: Readonly<Record<CarPhase, string>> = {
   running: "On its way.",
-  held: "Reordered or delayed: held by the network while messages sent after it may go first.",
+  held: "Reordered or delayed by the network: it waits on the passing loop while messages sent after it may go first.",
   arrived: "Delivered.",
   lost: "Lost by the network: it never arrives, and the sender's retry is a new car.",
 };
@@ -225,7 +225,7 @@ function carDetail(c: CarItem, name: (node: number) => string): string {
   if (car.notification) words.push("The switch's terminal notification: it answers no request and nothing answers it.");
   if (car.trip > 1) words.push(`A retry: trip ${String(car.trip)} of the same message id.`);
   if (car.duplicate) words.push("A copy the network made of a send.");
-  if (c.phase === "arrived" && car.ignored) words.push("Ignored on arrival: fenced, or a duplicate.");
+  if (c.phase === "arrived" && car.ignored) words.push("Ignored on arrival: at its station, or a duplicate.");
   if (car.refused) words.push("Refused by a tombstone.");
   if (c.offending) words.push("Its delivery broke the invariant.");
   return words.join(" ");
@@ -253,7 +253,7 @@ export function legendSpots(scene: YardScene, seq: number): LegendSpot[] {
       add("buffer", `buffer-${String(i)}`, `Buffer stop at ${name(lg.down)}`, bufferDetail(s, name(lg.down)), hitBehind(lg.clamp.box, lg.clamp.ux, lg.clamp.uy));
     }
   });
-  add("points", "points", "Points: the switch's route", `Current state ${stateNames[f.route.state] ?? "none"}.`, g.junction.box);
+  add("points", "points", "Points", `Current state ${stateNames[f.route.state] ?? "none"}.`, g.junction.box);
   g.plates.forEach((pg, i) => {
     const st = scene.model.station(pg.node);
     const title = st === undefined ? nodeName(pg.node) : st.role === "" ? st.name : `${st.name}, ${st.role}`;

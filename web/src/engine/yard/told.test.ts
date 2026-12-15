@@ -53,3 +53,36 @@ describe.each(YARD_SIZES)("the yard's words at $name px", (size) => {
     expect(misses.slice(0, 20)).toEqual([]);
   });
 });
+
+/** Words the yard's key does not use for what it names: points, a locked buffer stop, a delayed or reordered car. */
+const OFF_KEY = /\bheld\b|clamp|fenced|switch's route/;
+
+describe("the yard's words", () => {
+  it.each(stories.map((s) => [s.story.id, s] as const))("are the key's words in every frame of %s", (_, { model: m }) => {
+    const scene = new YardScene(m, YARD_SIZES[0].width);
+    const misses: string[] = [];
+    for (const f of scene.all()) {
+      const said = [scene.lead(f.seq), ...f.description, ...f.cars.flatMap((c) => c.lines), ...f.texts.flatMap((t) => t.lines)];
+      for (const s of said) if (OFF_KEY.test(s)) misses.push(`event ${String(f.seq)}: ${s}`);
+      // A reply to a retry is the answer to that trip, on its car as in its caption.
+      for (const c of f.cars) {
+        if (c.car.kind === "reply" && c.car.answers > 1 && !c.lines.join(" ").includes(`answering trip ${String(c.car.answers)}`)) misses.push(`event ${String(f.seq)}: ${c.car.label} without the trip it answers`);
+      }
+    }
+    for (const c of m.captions) {
+      if (OFF_KEY.test(c.text)) misses.push(`caption at event ${String(c.seq)}: ${c.text}`);
+      if (/, trip \d/.test(c.text)) misses.push(`caption at event ${String(c.seq)} names a trip without what it answers: ${c.text}`);
+    }
+    expect(misses.slice(0, 20)).toEqual([]);
+  });
+
+  it("tells the answers to a request and to the network's copy of it apart", () => {
+    const bug = stories.find((s) => s.story.id === "bug")?.model;
+    const texts = bug?.captions.map((c) => c.text) ?? [];
+    expect(texts.some((t) => t.includes("(StatusReply, answering a duplicate of trip 2)"))).toBe(true);
+    for (let i = 1; i < texts.length; i++) {
+      const same = texts[i] === texts[i - 1] && (texts[i] ?? "").includes("answering");
+      expect(same, texts[i]).toBe(false);
+    }
+  });
+});

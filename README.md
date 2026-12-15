@@ -19,28 +19,40 @@ exactly from its seed, and checks eleven invariants on every event.
 The same code runs in three places: the simulator, a sandbox server backed
 by PostgreSQL, and your browser, compiled to WebAssembly.
 
-![Recorder view](docs/images/recorder-desktop.png)
+![The recorder: a payment drawn as traffic on a signalling panel](docs/images/recorder-desktop.png)
+
+The recorder draws one payment at a time as traffic on a railway
+signalling panel, the yard. Each actor is a station whose signal shows
+the payment's state there; each pair of actors that talk is joined by a
+section with a track for requests and one for replies; each copy of a
+message on the network is a car, so a lost, duplicated, delayed or
+reordered message is a car of its own. The switch's state machine is
+drawn as its points, and a bank's tombstone as a buffer stop that turns
+a late request back. Every label uses the protocol's own names, and the
+key beside the yard explains each mark.
 
 ## What to click first
 
-1. **The caught bug.** Open the demo and pick the bug story in the story
-   strip. It plays a payment on a build with an injected bug (a bank
-   cancels a credit without leaving a tombstone) until a late Credit
-   arrives after the payer's debit was voided and creates money; the
-   recorder freezes on the step where the atomicity invariant breaks and
-   explains it.
-2. **Hunt a bug yourself.** Open **Hunt**, pick an injected bug from the
-   list, and start a search. The browser runs seeds on several workers until
-   one breaks an invariant; open that seed in the recorder to watch it.
-3. **The bug gallery** lists every injected bug, which invariant catches
-   it, and how quickly.
+1. **Watch a bug get caught.** The first button on the recorder plays a
+   payment on a build with an injected bug: a bank answers a cancelled
+   credit without leaving a tombstone, so its buffer stop stays open. A
+   late copy of the Credit arrives after the payer's debit was voided,
+   nothing turns it back, and money is created. The yard stops on the
+   event where the atomicity invariant (I3) breaks and names the cause.
+   **Same run without the bug** then opens the same seed at the same late
+   Credit, which meets a locked buffer stop and moves no money.
+2. **Hunt.** Pick an injected bug and start a search. The browser runs
+   seeds on several workers until one breaks an invariant; open that seed
+   in the recorder to watch it.
+3. **Bugs** lists every injected bug, which invariant catches it, and how
+   quickly. **Guide** explains the protocol and every part of the yard.
 
 ## What the evidence is
 
 | Claim | Evidence | Command |
 |---|---|---|
 | Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (29.3 billion events, about 309 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
-| The checkers catch realistic bugs | 16 of 17 injected bugs detected in 20 of 20 searches; the undetected one (M01) is an equivalent mutation, explained in [ADR 0017](docs/adr/0017-keep-the-bank-inbox.md) | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
+| The checkers catch realistic bugs | 18 of 19 injected bugs detected in 20 of 20 searches; the undetected one (M01) is an equivalent mutation, explained in [ADR 0017](docs/adr/0017-keep-the-bank-inbox.md) | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
 | The simulator finds real bugs | a late-write bug in the storage contract, found and fixed | [docs/FOUND_BUGS.md](docs/FOUND_BUGS.md) |
 | Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and golden hashes checked on Linux, macOS and Windows | `make determinism`, `make wasm-parity` |
 | Production storage behaves like the simulated one | identical traces with the simulator's log, an in-memory store, and PostgreSQL under crash-before-commit faults | `make pg-parity` |
@@ -72,7 +84,7 @@ go run -tags mutation ./cmd/switchyard-sim run --seed 2 --mutations M05   # an i
 go run ./cmd/switchyard-sim replay --seed 42          # the timeline of a seed
 ```
 
-Run the web app (recorder, hunt, bug gallery, sandbox):
+Run the web app (Recorder, Hunt, Bugs, Sandbox, Guide):
 
 ```sh
 make wasm           # build the simulator for the browser
@@ -99,7 +111,9 @@ go run ./cmd/switchyard-server audit      # verify every bank's journal chain
 A payment moves through three kinds of actors. The PSP accepts a client's
 payment with an idempotency key. The switch reserves the amount at the
 payer's bank, credits the payee's bank, then commits the debit, or voids it
-if the credit fails. Banks keep a double-entry ledger with a hash-chained
+if the credit fails. Once the credit is posted the outcome is decided, so
+the switch reports the payment completed then, and the debit's commit
+follows. Banks keep a double-entry ledger with a hash-chained
 journal. Every actor is a serial state machine that writes its state, outbox,
 inbox, and ledger postings in one atomic batch, so a crash at any point
 leaves either all of a step or none of it. Messages carry derived ids, so
@@ -145,7 +159,8 @@ production, and [docs/adr/](docs/adr/) for the decisions.
 - One injected bug (M01, the bank skipping its inbox deduplication) is not
   detected, because other state already refuses a second apply
   ([ADR 0017](docs/adr/0017-keep-the-bank-inbox.md)).
-- Settled state is never pruned, and performance figures come from one
+- Settled records are pruned only when a retention window is set, which
+  the deployment leaves off, and performance figures come from one
   shared developer machine.
 
 [docs/STATUS.md](docs/STATUS.md) lists every known limitation.

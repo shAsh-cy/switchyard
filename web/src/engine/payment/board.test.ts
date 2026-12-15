@@ -9,7 +9,7 @@ import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { DepartureBoards, rowMessage } from "./board.ts";
 import type { PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./messageText.ts";
+import { carText } from "./traffic.ts";
 
 // The departure board of every bundled story follows its payment model: a row per car that has left, its status
 // from the car's place in the model's frame, and only the rows that change at an event flap.
@@ -37,7 +37,12 @@ describe("a board row's message", () => {
 
   it("names a reply by the trip of the request it answers", () => {
     expect(rowMessage(reply(1))).toBe("StatusReply");
-    expect(rowMessage(reply(5))).toBe("StatusReply, trip 5");
+    expect(rowMessage(reply(5))).toBe("StatusReply, answering trip 5");
+  });
+
+  it("carries the result a reply brings, so the status says only where the car is", () => {
+    expect(rowMessage(reply(5), "CREDITED")).toBe("StatusReply CREDITED, answering trip 5");
+    expect(rowMessage(reply(1), "DECLINED (TOMBSTONED)")).toBe("StatusReply DECLINED (TOMBSTONED)");
   });
 });
 
@@ -91,7 +96,7 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
     for (const r of board.rows) {
       expect(r.from).toBe(m.station(r.car.from)?.name);
       expect(r.to).toBe(m.station(r.car.to)?.name);
-      expect(r.message).toBe(rowMessage(r.car));
+      expect(r.message).toBe(rowMessage(r.car, carText(r.car).outcome));
     }
   });
 
@@ -105,17 +110,17 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
         const s = board.status(i, seq);
         const at = m.frameAt(seq).cars.find((c) => c.car === car);
         if (seq < car.end && at !== undefined) {
-          expect(s.text).toBe(at.phase === "held" ? (car.reordered ? "reordered" : "held") : "on the line");
-          expect(s.aspect).toBe("caution");
+          expect(s.text).toBe(at.phase === "held" ? (car.reordered ? "reordered" : "delayed") : "on the line");
         } else if (car.lost) {
-          expect(s).toEqual({ text: "lost", aspect: "danger" });
+          expect(s).toEqual({ text: "lost" });
         } else if (car.refused) {
-          expect(s.aspect).toBe("reversed");
+          expect(s.text).toBe("refused, tombstone");
         } else if (car.ignored) {
           expect(s.text).toMatch(/ignored$/);
         } else if (car.outcome !== null) {
-          expect(s.text.startsWith(car.outcome)).toBe(true);
-          expect(s.aspect).toBe(outcomeAspect(car.outcome));
+          // The result is the message's; the status says the car was delivered.
+          expect(s.text).toMatch(/^delivered/);
+          expect(board.rows[i]?.message).toContain(car.outcome);
         } else {
           expect(s.text).toMatch(/^delivered/);
         }

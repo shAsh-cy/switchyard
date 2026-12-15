@@ -207,13 +207,16 @@ function fixedLabels(g: YardGeometry, stations: readonly Station[]): TextItem[] 
   return out;
 }
 
-/** Packs words into lines of at most `chars`, joined by ", "; returns the lines and how many words found no room. */
+/**
+ * Packs words into lines of at most `chars`, joined by ", ", each word on the first line with room for it, so a short
+ * word after a long one still finds room beside an earlier one; returns the lines and how many words found no room.
+ */
 export function pack(words: readonly string[], chars: number, lines: number): { lines: string[]; left: number } {
   const out: string[] = [];
   let left = 0;
   for (const w of words) {
-    const last = out.at(-1);
-    if (last !== undefined && last.length + 2 + w.length <= chars) out[out.length - 1] = `${last}, ${w}`;
+    const i = out.findIndex((l) => l.length + 2 + w.length <= chars);
+    if (i >= 0) out[i] = `${out[i] ?? ""}, ${w}`;
     else if (out.length < lines && w.length <= chars) out.push(w);
     else left++;
   }
@@ -232,7 +235,7 @@ function carWords(c: CarAt): string[] {
   if (trip !== null) words.push(trip);
   if (car.duplicate) words.push("duplicate");
   if (c.phase === "lost") words.push("lost");
-  else if (c.phase === "held") words.push(car.reordered ? "reordered" : "held");
+  else if (c.phase === "held") words.push(car.reordered ? "reordered" : "delayed");
   if (car.redispatched) words.push("from outbox");
   if (car.notification) words.push("notification");
   if (c.phase === "arrived" && car.ignored) words.push("ignored");
@@ -444,7 +447,7 @@ export function carText(c: CarItem): string {
   if (c.car.load !== null) words.push(`carrying ${formatPaise(c.car.load)} INR`);
   if (c.car.reason !== null) words.push(`reason ${c.car.reason}`);
   const trip = tripText(c.car);
-  if (trip !== null) words.push(c.car.kind === "reply" ? `answering ${trip}` : trip);
+  if (trip !== null) words.push(trip);
   if (c.car.duplicate) words.push("duplicate");
   if (c.car.redispatched) words.push("re-sent from the outbox after a restart");
   if (c.car.notification) words.push("unsolicited notification");
@@ -468,7 +471,7 @@ export function carText(c: CarItem): string {
  */
 export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
   none: "nothing",
-  signal: "signals and the switch's route",
+  signal: "signals and the points",
   ledger: "manifests and the weighbridge",
   fence: "cars: a car that reached its station is ignored there",
   car: "cars on the sections",
@@ -502,7 +505,7 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
       st.down ? "down" : "",
       st.restarted ? "restarted" : "",
       st.committing ? "commit lock closed" : "",
-      st.tombstone ? "tombstone, buffer stop clamped and locked" : "",
+      st.tombstone ? "tombstone, buffer stop locked" : "",
       st.cancelledWithoutTombstone ? "answered CANCELLED, buffer stop open, no tombstone" : "",
       !st.cancelledWithoutTombstone && !st.tombstone && cancelled !== undefined && cancelled <= fr.seq
         ? `answered CANCELLED at event ${String(cancelled)} without a tombstone, buffer stop still open`
@@ -526,9 +529,12 @@ function consequence(fr: PaymentFrame): boolean {
   return fr.violation !== null && fr.violation.invariant !== InvariantID.InvI7 && fr.conservation === "unbalanced";
 }
 
-/** What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left. */
+/**
+ * What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left,
+ * with ", stale" once its station has moved on and will ignore it.
+ */
 function deadlineNote(da: DeadlineAt, nowNs: number): string {
-  if (!da.fired) return `${formatTimeNs(remainingNs(da.deadline, nowNs))} left`;
+  if (!da.fired) return `${formatTimeNs(remainingNs(da.deadline, nowNs))} left${da.stale ? ", stale" : ""}`;
   return da.deadline.stale ? "fires, stale" : "fires now";
 }
 

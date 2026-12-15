@@ -26,6 +26,7 @@ import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { TimelineView } from "../../engine/timeline/view.ts";
+import { graphLabel } from "../../engine/timeline/model.ts";
 import { Yard } from "../yard/Yard.tsx";
 
 const TABLE_ID = "event-table";
@@ -106,6 +107,11 @@ export function RecorderView() {
     run(s, { autoplay: true, opening: STORY_OPENING[s.id] ?? null });
   };
 
+  // On a phone the switch sits below the yard, so the yard comes back into view to show the other run's car.
+  const showYard = () => {
+    if (narrow) document.querySelector("[data-testid='yard']")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+  };
+
   // A story with an injected bug and the same run without it are one click apart, each way.
   const pairing = pairingOf(stories, request);
   const pair: StoryPair | null =
@@ -118,9 +124,11 @@ export function RecorderView() {
             ? () => {
                 // The run without the bug opens paused where the bug's run broke: the delivery of the same car.
                 run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn, deliveryOf: recorder.violatingCar() });
+                showYard();
               }
             : () => {
                 pickStory(pairing.story);
+                showYard();
               },
           unavailable: pairing.withBug && wasmFailed ? WITHOUT_BUG_UNAVAILABLE : null,
         };
@@ -393,7 +401,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
   // Beside the timeline, unless a freeze-frame's card leaves it no room to show its ledger whole (Inspector).
   const [inspectorBelow, setInspectorBelow] = useState(false);
   const inspectorBeside = wide && !(inspectorBelow && violationCard !== null);
-  const label = `Train graph of ${txn === null ? "every payment" : `payment ${txn.toString()}`} over virtual time, with lanes ${lanes.map((l) => (l.role === "" ? l.label : `${l.label} (${l.role})`)).join(", ")}. Playhead at event ${cursor.seq}.`;
+  const label = graphLabel(txn, lanes, cursor.seq);
   // The timeline takes the height the page has left above the fold, with the
   // scrubber, transport, and caption, and the legend's room, under it.
   const below = BELOW_TIMELINE + LEGEND_LINE;
@@ -536,6 +544,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
               // freeze-frame's card goes above it and the inspector folds to its tabs.
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
+                {/* The run without the bug says what it is and offers the way back above the inspector, as the
+                    phone's step list does. */}
+                {violationCard === null && pair?.withBug === false && <div data-testid="inspector-pair"><StoryPairLine pair={pair} /></div>}
                 <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
               </div>
             ) : (

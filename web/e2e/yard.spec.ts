@@ -126,6 +126,25 @@ test("a phone at the bug's alarm shows the story strip, the whole yard, and the 
   await page.screenshot({ path: `${SHOTS}/yard-phone-alarm-390.png` });
 });
 
+test("a phone brings the yard back into view on the same run without the bug", async ({ page }) => {
+  test.setTimeout(120_000);
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(freezeFrameUrl(bug));
+  await expect(page.getByTestId("violation-card")).toBeAttached({ timeout: 20_000 });
+  const toggle = page.getByTestId("story-steps").getByTestId("story-pair-switch");
+  await toggle.scrollIntoViewIfNeeded();
+  await toggle.click();
+  await expect(page.getByTestId("violation-card")).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByTestId("yard-description")).toContainText("refused by a tombstone", { timeout: 60_000 });
+  const yard = await page.getByTestId("yard").boundingBox();
+  expect(yard?.y ?? -1, "the yard's top in view").toBeGreaterThanOrEqual(-1);
+  expect((yard?.y ?? 0) + (yard?.height ?? 0) / 2, "the yard in view").toBeLessThanOrEqual(844);
+  await page.screenshot({ path: `${SHOTS}/yard-phone-without-bug-390.png` });
+});
+
 for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
   test(`at ${String(size.width)} px the yard opens its key in the How it works legend's words`, async ({ page }) => {
     await page.setViewportSize(size);
@@ -282,9 +301,12 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   await expect(page.getByTestId("play")).toHaveAccessibleName("Play", { timeout: 60_000 });
   await expect(page.getByTestId("position")).not.toHaveAttribute("data-seq", "0");
   await expect(page.getByTestId("yard-description")).toContainText(/Credit[^;]*arrived at bank\d[^;]*refused by a tombstone/);
+  // Above the inspector it says what the run is and offers the way back, as a phone's step list does.
+  await expect(page.getByTestId("inspector-pair")).toContainText("no bug injected");
+  await expect(page.getByTestId("inspector-pair").getByTestId("story-pair-switch")).toHaveText("Back to the bug");
   await page.screenshot({ path: `${SHOTS}/yard-without-bug-opened-1440.png` });
   await page.getByTestId("all-steps").click({ timeout: 60_000 });
-  await expect(page.getByTestId("story-pair")).toContainText("no bug injected");
+  await expect(page.getByTestId("story-steps").getByTestId("story-pair")).toContainText("no bug injected");
   const url = new URL(page.url());
   expect(url.searchParams.get("seed")).toBe(bug.seed);
   expect(url.searchParams.get("mut")).toBeNull();
@@ -296,7 +318,7 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   // Stepped to the refusal, the yard shows the clamp locked and the Credit refused.
   await steps.getByRole("button", { name: /answers DECLINED, reason TOMBSTONED/ }).first().click();
   const description = page.getByTestId("yard-description");
-  await expect(description).toContainText("buffer stop clamped and locked");
+  await expect(description).toContainText("buffer stop locked");
   await page.getByTestId("caption-prev").click();
   await expect(description).toContainText("refused by a tombstone");
   await page.screenshot({ path: `${SHOTS}/yard-without-bug-1440.png` });
@@ -305,7 +327,7 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   await page.getByRole("slider", { name: "Playhead" }).press("End");
   await expect(page.getByTestId("violation-card")).toHaveCount(0);
   // And back to the bug in one click.
-  await page.getByTestId("story-pair-switch").click();
+  await page.getByTestId("inspector-pair").getByTestId("story-pair-switch").click();
   await expect(page).toHaveURL(new RegExp(`mut=${bug.mutations.join(",")}`));
 });
 

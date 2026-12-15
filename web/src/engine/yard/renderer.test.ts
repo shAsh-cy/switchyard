@@ -43,6 +43,8 @@ interface Recording {
   readonly ctx: CanvasRenderingContext2D;
   readonly texts: string[];
   readonly calls: Map<string, number>;
+  /** The stroke colour of every rectangle outlined, and whether a dash was set for it. */
+  readonly outlines: { readonly colour: unknown; readonly dashed: boolean; readonly x: number; readonly y: number }[];
   readonly canvas: { width: number; height: number; style: Record<string, string> };
 }
 
@@ -50,14 +52,17 @@ interface Recording {
 function recording(): Recording {
   const texts: string[] = [];
   const calls = new Map<string, number>();
+  const outlines: { colour: unknown; dashed: boolean; x: number; y: number }[] = [];
   const canvas = { width: 0, height: 0, style: {} as Record<string, string> };
-  const state: Record<string | symbol, unknown> = { canvas };
+  const state: Record<string | symbol, unknown> = { canvas, dash: [] };
   const ctx = new Proxy(state, {
     get(t, k) {
       if (k in t) return t[k];
       return (...args: unknown[]) => {
         calls.set(String(k), (calls.get(String(k)) ?? 0) + 1);
         if (k === "fillText") texts.push(String(args[0]));
+        if (k === "setLineDash") t.dash = args[0];
+        if (k === "strokeRect") outlines.push({ colour: t.strokeStyle, dashed: Array.isArray(t.dash) && t.dash.length > 0, x: Number(args[0]), y: Number(args[1]) });
       };
     },
     set(t, k, v) {
@@ -65,7 +70,7 @@ function recording(): Recording {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, texts, calls, canvas };
+  return { ctx, texts, calls, outlines, canvas };
 }
 
 function layerOf(r: Recording): Layer {
@@ -109,6 +114,26 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
       for (const w of want) expect(main.texts, `event ${String(f.seq)}`).toContain(w);
     }
     for (const t of scene.fixed) for (const l of t.lines) expect(fixed.texts).toContain(l);
+  });
+
+  it("outlines lost and waiting cars in a neutral colour, keeping the signal colours for signals and the alarm", () => {
+    const main = recording();
+    const r = new CanvasYardRenderer(main.ctx, layerOf(recording()));
+    r.setScene(scene);
+    r.setPalette(PALETTE);
+    r.resize(890, scene.geometry.height, 1);
+    for (const f of scene.all()) {
+      if (!f.cars.some((c) => c.phase === "lost" || c.onLoop)) continue;
+      main.outlines.length = 0;
+      r.render(f, null, 1);
+      for (const o of main.outlines.filter((x) => x.dashed)) expect(o.colour, `event ${String(f.seq)}`).toBe("muted");
+      // The outline of a car stands half a pixel outside its box.
+      for (const c of f.cars) {
+        if (c.offending || c.refused) continue;
+        const edges = main.outlines.filter((o) => o.x === c.box.x - 0.5 && o.y === c.box.y - 0.5);
+        for (const o of edges) expect(o.colour, `event ${String(f.seq)}: ${c.car.label}`).toBe("muted");
+      }
+    }
   });
 
   it("sizes the canvas in device pixels and the element in CSS pixels", () => {

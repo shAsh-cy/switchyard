@@ -33,6 +33,18 @@ describe("shortcutFor", () => {
     expect(shortcutFor(key("ArrowRight", tab))).toBeNull();
   });
 
+  it("plays or pauses on Space on the playhead slider, which keeps its arrow keys", () => {
+    const slider = document.createElement("input");
+    slider.type = "range";
+    expect(shortcutFor(key(" ", slider))).toBe("toggle");
+    expect(shortcutFor(key("ArrowRight", slider))).toBeNull();
+    expect(shortcutFor(key("/", slider))).toBe("focus-seed");
+    const custom = document.createElement("div");
+    custom.setAttribute("role", "slider");
+    expect(shortcutFor(key(" ", custom))).toBe("toggle");
+    expect(shortcutFor(key("ArrowLeft", custom))).toBeNull();
+  });
+
   it("ignores modified keys", () => {
     expect(shortcutFor({ ...key("ArrowLeft"), ctrlKey: true })).toBeNull();
   });

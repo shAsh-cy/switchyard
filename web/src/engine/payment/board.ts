@@ -1,23 +1,24 @@
 import { upperBound } from "../state/traceIndex.ts";
 import type { PaymentModel } from "./model.ts";
 import type { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./messageText.ts";
 import { carText } from "./traffic.ts";
 import { tripText } from "./trips.ts";
-import type { Aspect, Car, CarPhase } from "./types.ts";
+import type { Car, CarPhase } from "./types.ts";
 
 /**
  * The departure board of a payment: one row per car of its shared model, in
  * send order, as a station's board lists trains. A row appears when its car
  * leaves (PaymentModel.departed) and its status follows the car through the
- * model's frames: on the line, held, then its arrival's outcome or its loss.
+ * model's frames: on the line, delayed or reordered, then its arrival's outcome or its loss.
  */
 
-/** A row's status: the words on the board and the signal aspect they are shown in. */
+/**
+ * A row's status: the words on the board. They are written in plain text: the signal colours belong to the yard's
+ * signals, points, buffer stops, and alarm, not to the words of a board.
+ */
 export interface BoardStatus {
-  /** "on the line", "held", "lost", "CREDITED", "delivered". */
+  /** Where the car is, never what it says: "on the line", "delayed", "lost", "delivered". */
   readonly text: string;
-  readonly aspect: Aspect;
 }
 
 /** What a row shows of its car that does not change while it travels. */
@@ -26,34 +27,39 @@ export interface BoardRow {
   /** Station names: "psp", "switch", "bank2", "client". */
   readonly from: string;
   readonly to: string;
-  /** "Credit", "Credit, trip 2" for a re-send and "CreditReply, trip 2" for the reply to it, ", duplicate" for a copy the network made. */
+  /**
+   * "Credit", "Credit, trip 2" for a re-send and "CreditReply CREDITED, answering trip 2" for the reply to it with the
+   * result it carries, ", duplicate" for a copy the network made.
+   */
   readonly message: string;
 }
 
-const ON_THE_LINE: BoardStatus = { text: "on the line", aspect: "caution" };
-const HELD: BoardStatus = { text: "held", aspect: "caution" };
+const ON_THE_LINE: BoardStatus = { text: "on the line" };
+/** A car the network holds for a later delivery: delayed, the word every view uses, unless later cars pass it. */
+const DELAYED: BoardStatus = { text: "delayed" };
 /** A car held while a car sent after it on its link overtakes it: reordered, the word every view uses (Car.reordered). */
-const REORDERED: BoardStatus = { text: "reordered", aspect: "caution" };
+const REORDERED: BoardStatus = { text: "reordered" };
 
-/** A car's status once it has reached its end: lost, refused, ignored, or delivered with its outcome. */
+/** A car's status once it has reached its end: lost, refused, ignored, or delivered. The result is the message's. */
 function arrival(c: Car): BoardStatus {
-  if (c.lost) return { text: "lost", aspect: "danger" };
-  if (c.refused) return { text: "refused, tombstone", aspect: "reversed" };
-  if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored", aspect: "dark" };
-  const outcome = carText(c).outcome;
-  if (outcome !== null) return { text: outcome, aspect: outcomeAspect(c.outcome) };
-  return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
+  if (c.lost) return { text: "lost" };
+  if (c.refused) return { text: "refused, tombstone" };
+  if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored" };
+  return { text: c.duplicate ? "delivered twice" : "delivered" };
 }
 
-/** A row's message: its name, which trip it is (tripText), and whether the network copied it. */
-export function rowMessage(c: Pick<Car, "name" | "kind" | "trip" | "answers" | "duplicate">): string {
+/**
+ * A row's message: its name with the result a reply carries ("CreditReply CREDITED"), which trip it is (tripText),
+ * and whether the network copied it.
+ */
+export function rowMessage(c: Pick<Car, "name" | "kind" | "trip" | "answers" | "duplicate">, outcome: string | null = null): string {
   const trip = tripText(c);
-  return `${c.name}${trip === null ? "" : `, ${trip}`}${c.duplicate ? ", duplicate" : ""}`;
+  return `${c.name}${outcome === null ? "" : ` ${outcome}`}${trip === null ? "" : `, ${trip}`}${c.duplicate ? ", duplicate" : ""}`;
 }
 
 function transit(c: Car, phase: CarPhase): BoardStatus {
   if (phase !== "held") return ON_THE_LINE;
-  return c.reordered ? REORDERED : HELD;
+  return c.reordered ? REORDERED : DELAYED;
 }
 
 export class DepartureBoard {
@@ -68,7 +74,7 @@ export class DepartureBoard {
   constructor(model: PaymentModel) {
     this.model = model;
     const name = (node: number) => model.station(node)?.name ?? String(node);
-    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: rowMessage(car) }));
+    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: rowMessage(car, carText(car).outcome) }));
     this.arrivals = model.cars.map(arrival);
     const moves = model.cars.flatMap((c) => [
       [c.send, c.id],

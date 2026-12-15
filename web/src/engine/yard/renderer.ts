@@ -1,6 +1,6 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
-import { CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
+import { CAR_PAD, CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
 import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, reachedBy, restPose, shown, type CarPose, type Ends } from "./motion.ts";
 import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";
 
@@ -377,25 +377,27 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.fillStyle = p.car;
     ctx.fillRect(x, y, w, h);
     if (pose.dark > 0) {
-      // A lost car goes dark where it was lost: the panel shows through, outlined by a broken line.
+      // A lost car goes dark where it was lost: the panel shows through, outlined by a broken line in a neutral
+      // colour, since the signal colours belong to signals, points, buffer stops, and the alarm.
       ctx.globalAlpha = pose.alpha * pose.dark;
       ctx.fillStyle = p.panel;
       ctx.fillRect(x, y, w, h);
       ctx.setLineDash(DASH);
-      ctx.strokeStyle = p.danger;
+      ctx.strokeStyle = p.muted;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
       ctx.setLineDash(NO_DASH);
       ctx.globalAlpha = pose.alpha;
     }
     if (c.offending || c.refused || (c.onLoop && c.phase !== "lost")) {
-      // The car that broke an invariant in danger; one a tombstone turned back in the tombstone's colour.
-      ctx.strokeStyle = c.offending ? p.danger : c.refused ? p.reversed : p.caution;
+      // The car that broke an invariant in the alarm's colour; one a tombstone turned back in the buffer stop's; one
+      // waiting on the passing loop in a neutral colour.
+      ctx.strokeStyle = c.offending ? p.danger : c.refused ? p.reversed : p.muted;
       ctx.lineWidth = c.offending || c.refused ? 3 : 1.5;
       ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
     }
     const ink = pose.dark >= 0.5 ? p.muted : p.carText;
-    this.lines(ctx, c.lines, x + PAD, y + 2, ink, ink);
+    this.lines(ctx, c.lines, x + CAR_PAD, y + 2, ink, ink);
     // Direction of travel: an arrowhead just outside the leading edge, in the gap before the next place.
     const cx = x + w / 2 + (c.dx * w) / 2;
     const cy = y + h / 2 + (c.dy * h) / 2;

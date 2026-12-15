@@ -31,17 +31,24 @@ function element(t: EventTarget | null): HTMLElement | null {
   return t !== null && typeof (t as Partial<HTMLElement>).tagName === "string" ? (t as HTMLElement) : null;
 }
 
+/** A range input: a slider, which moves on the arrow keys and does nothing on Space. */
+function isRange(el: HTMLElement): boolean {
+  return el.tagName === "INPUT" && el.getAttribute("type") === "range";
+}
+
 function takesText(el: HTMLElement | null): boolean {
   if (el === null) return false;
   const tag = el.tagName;
-  return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el.isContentEditable;
+  return (tag === "INPUT" && !isRange(el)) || tag === "SELECT" || tag === "TEXTAREA" || el.isContentEditable;
 }
 
-// Buttons activate on Space; tabs and sliders also use the arrow keys.
+// Buttons activate on Space; tabs also use the arrow keys. A slider moves on the arrow keys only, so Space on the
+// playhead plays or pauses, as it does anywhere else.
 function handlesKeys(el: HTMLElement | null, key: string): boolean {
   if (el === null) return false;
   const role = el.getAttribute("role");
-  if (role === "tab" || role === "slider") return key === " " || key.startsWith("Arrow");
+  if (role === "slider" || isRange(el)) return key.startsWith("Arrow");
+  if (role === "tab") return key === " " || key.startsWith("Arrow");
   return key === " " && (el.tagName === "BUTTON" || el.tagName === "SUMMARY" || el.tagName === "A");
 }
 

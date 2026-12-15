@@ -5,7 +5,7 @@ import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
 import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, segmentHitsBox, segmentsCross, type Badge, type Segment } from "./labels.ts";
 import { overlaps, type Box } from "../geometry.ts";
-import { FlightStatus, type Band, type Lane, type TimelineModel } from "./model.ts";
+import { CLIENT_LANE, FlightStatus, type Band, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
 export interface TimelinePalette {
@@ -1239,7 +1239,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.fillStyle = p.text;
     const clientFont = `600 11px ${p.font}`;
     ctx.font = clientFont;
-    ctx.fillText(this.fit("client", clientFont, room), 16, thinClient ? cy : cy - 4);
+    ctx.fillText(this.fit(CLIENT_LANE.label, clientFont, room), 16, thinClient ? cy : cy - 4);
     ctx.fillStyle = p.textDim;
     const roleFont = `${String(SMALL_FONT)}px ${p.font}`;
     ctx.font = roleFont;
@@ -1291,7 +1291,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const thin = (lane: number) => this.laneH(g, lane) < 30;
     // The client's lane is NARROW_CLIENT_H tall, room for its role under its name: "app".
     const thinClient = this.laneH(g, -1) < NARROW_CLIENT_H;
-    name(this.laneY(g, -1), p.textDim, "client", thinClient ? "" : "payer app", thinClient ? 14 : 20);
+    name(this.laneY(g, -1), p.textDim, CLIENT_LANE.label, thinClient ? "" : CLIENT_LANE.role, thinClient ? 14 : 20);
     v.lanes.forEach((lane, i) => {
       name(this.laneY(g, i), laneColor(p, lane), lane.label, thin(i) ? "" : lane.role, thin(i) ? 14 : 24);
     });

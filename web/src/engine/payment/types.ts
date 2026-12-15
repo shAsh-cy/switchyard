@@ -161,12 +161,19 @@ export interface Deadline {
   readonly link: number;
   /** Ignored when it fired: the payment had moved on. */
   readonly stale: boolean;
+  /**
+   * For a stale deadline, the event from which it is stale: its station's last change of state before it fires, after
+   * which the station no longer waits on it. 0 for a deadline that is not stale.
+   */
+  readonly staleFrom: number;
 }
 
 export interface DeadlineAt {
   readonly deadline: Deadline;
   /** The frame's event is the deadline firing. */
   readonly fired: boolean;
+  /** Still armed, but its station has moved on and will ignore it (Deadline.staleFrom). */
+  readonly stale: boolean;
 }
 
 /** A partitioned link: no car crosses from `from` to `to` (and back, unless one-way). */

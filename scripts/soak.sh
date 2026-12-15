@@ -9,7 +9,10 @@
 #   repeated exactly.
 #   SOAK_OUT sets the output directory (default: $TMPDIR/switchyard-soak).
 #   SOAK_MUTATIONS, for example M09 or M03,M04, injects those bugs into the
-#   search and the replay (the binary is always built with -tags mutation).
+#   search and the replay (the binary is then built with -tags mutation).
+#   SOAK_COUNT, if set, runs exactly that many seeds instead of SECONDS
+#   (`search --count`), prints the result as JSON, and keeps it as
+#   result.json: the form of web/src/gen/soak.json's result.
 #   A search with an injected bug is expected to fail quickly; it checks
 #   that a failing seed and its trace come out as they should.
 #
@@ -22,9 +25,10 @@ set -euo pipefail
 
 secs="${1:?usage: soak.sh SECONDS [START_SEED]}"
 start="${2:-$(date -u +%Y%m%d)000000}"
-for n in "${secs}" "${start}"; do
+count="${SOAK_COUNT:-}"
+for n in "${secs}" "${start}" ${count:+"${count}"}; do
   if [[ ! "${n}" =~ ^[0-9]+$ ]]; then
-    echo "soak: SECONDS and START_SEED must be decimal integers, got ${n}" >&2
+    echo "soak: SECONDS, START_SEED and SOAK_COUNT must be decimal integers, got ${n}" >&2
     exit 2
   fi
 done
@@ -48,23 +52,42 @@ if [[ ! -d cmd/switchyard-sim ]]; then
 fi
 mkdir -p "${out}"
 
+# Injected bugs need the mutation hooks; without them the binary is the
+# production simulator, as the recorded soak in web/src/gen/soak.json is.
+tags=()
+if [[ -n "${mutations}" ]]; then
+  tags=(-tags mutation)
+fi
 bin="${out}/.bin"
 mkdir -p "${bin}"
-"${GO}" build -tags mutation -o "${bin}/switchyard-sim" ./cmd/switchyard-sim
+"${GO}" build "${tags[@]}" -o "${bin}/switchyard-sim" ./cmd/switchyard-sim
 sim="${bin}/switchyard-sim"
 
-echo "soak: search --duration ${secs}s --start ${start} ${mutation_args[*]}" | tee "${out}/search.log"
+if [[ -n "${count}" ]]; then
+  limit=(--count "${count}" --json)
+else
+  limit=(--duration "${secs}s")
+fi
+echo "soak: search ${limit[*]} --start ${start} ${mutation_args[*]}" | tee "${out}/search.log"
 set +e
-"${sim}" search --duration "${secs}s" --start "${start}" "${mutation_args[@]}" 2>&1 | tee -a "${out}/search.log"
-status="${PIPESTATUS[0]}"
+if [[ -n "${count}" ]]; then
+  "${sim}" search "${limit[@]}" --start "${start}" "${mutation_args[@]}" >"${out}/result.json" 2>>"${out}/search.log"
+  status="$?"
+  cat "${out}/result.json" >>"${out}/search.log"
+  cat "${out}/result.json"
+else
+  "${sim}" search "${limit[@]}" --start "${start}" "${mutation_args[@]}" 2>&1 | tee -a "${out}/search.log"
+  status="${PIPESTATUS[0]}"
+fi
 set -e
 if [[ "${status}" -eq 0 ]]; then
   echo "soak: no violation"
   exit 0
 fi
 
-# Skip the first log line, which is this script's own echo of --start.
-seed="$(tail -n +2 "${out}/search.log" | grep -Eio 'seed[ =:]+[0-9]+' | tail -n 1 | grep -Eo '[0-9]+$' || true)"
+# Skip the first log line, which is this script's own echo of --start. The
+# JSON form names the failing seed as "seed": N in its violation.
+seed="$(tail -n +2 "${out}/search.log" | grep -Eio '"?seed"?[ =:]+[0-9]+' | tail -n 1 | grep -Eo '[0-9]+$' || true)"
 if [[ -z "${seed}" ]]; then
   echo "soak: search exited with ${status} and printed no seed; see ${out}/search.log" >&2
   exit "${status}"

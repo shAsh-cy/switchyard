@@ -34,6 +34,34 @@ describe("the yard's elements", () => {
         expect(text).toContain(`${da.deadline.name} of `);
         expect(text).toContain(da.deadline.stale ? ": fires, stale." : ": fires now.");
       }
+      // An armed deadline its station has moved past says it is stale before it fires.
+      for (const da of f.deadlines) {
+        if (da.fired) continue;
+        const dl = da.deadline;
+        expect(da.stale).toBe(dl.stale && f.seq >= dl.staleFrom);
+        const text = scene.at(f.seq).description.join(" ");
+        expect(text).toMatch(new RegExp(`${dl.name} of \\S+: [^,:]*? left${da.stale ? ", stale" : ""}\\.`));
+      }
     }
+  });
+
+  it("marks a deadline stale from its station's last change of state before it fires", () => {
+    let seen = 0;
+    for (const story of STORIES) {
+      const d = new BinaryTraceDecoder(new Uint8Array(readFileSync(fileURLToPath(storyUrl(story)))).buffer);
+      const m = new PaymentModel({ decoder: d, index: new TraceIndex(d), model: new TimelineModel(d), checkpoints: new CheckpointIndex(d) }, story.focusTxn);
+      for (const dl of m.deadlines) {
+        if (!dl.stale) {
+          expect(dl.staleFrom).toBe(0);
+          continue;
+        }
+        expect(dl.staleFrom).toBeGreaterThan(dl.armed);
+        expect(dl.staleFrom).toBeLessThan(dl.seq);
+        expect(d.kind(dl.staleFrom)).toBe(EventKind.EvTransition);
+        expect(d.node(dl.staleFrom)).toBe(dl.node);
+        seen++;
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
   });
 });
