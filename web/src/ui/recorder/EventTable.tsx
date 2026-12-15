@@ -91,7 +91,7 @@ function Rows({ board, session, endNs, last, seq, stacked }: RowsProps) {
           {!stacked && <th scope="col">From</th>}
           {!stacked && <th scope="col">To</th>}
           <th scope="col">{stacked ? "Message, from and to" : "Message"}</th>
-          <th scope="col">Outcome</th>
+          <th scope="col">Status</th>
         </tr>
       </thead>
       <tbody>

@@ -17,7 +17,7 @@ import type { Car, CarPhase } from "./types.ts";
  * signals, points, buffer stops, and alarm, not to the words of a board.
  */
 export interface BoardStatus {
-  /** "on the line", "delayed", "lost", "CREDITED", "delivered". */
+  /** Where the car is, never what it says: "on the line", "delayed", "lost", "delivered". */
   readonly text: string;
 }
 
@@ -27,7 +27,10 @@ export interface BoardRow {
   /** Station names: "psp", "switch", "bank2", "client". */
   readonly from: string;
   readonly to: string;
-  /** "Credit", "Credit, trip 2" for a re-send and "CreditReply, answering trip 2" for the reply to it, ", duplicate" for a copy the network made. */
+  /**
+   * "Credit", "Credit, trip 2" for a re-send and "CreditReply CREDITED, answering trip 2" for the reply to it with the
+   * result it carries, ", duplicate" for a copy the network made.
+   */
   readonly message: string;
 }
 
@@ -37,20 +40,21 @@ const DELAYED: BoardStatus = { text: "delayed" };
 /** A car held while a car sent after it on its link overtakes it: reordered, the word every view uses (Car.reordered). */
 const REORDERED: BoardStatus = { text: "reordered" };
 
-/** A car's status once it has reached its end: lost, refused, ignored, or delivered with its outcome. */
+/** A car's status once it has reached its end: lost, refused, ignored, or delivered. The result is the message's. */
 function arrival(c: Car): BoardStatus {
   if (c.lost) return { text: "lost" };
   if (c.refused) return { text: "refused, tombstone" };
   if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored" };
-  const outcome = carText(c).outcome;
-  if (outcome !== null) return { text: outcome };
   return { text: c.duplicate ? "delivered twice" : "delivered" };
 }
 
-/** A row's message: its name, which trip it is (tripText), and whether the network copied it. */
-export function rowMessage(c: Pick<Car, "name" | "kind" | "trip" | "answers" | "duplicate">): string {
+/**
+ * A row's message: its name with the result a reply carries ("CreditReply CREDITED"), which trip it is (tripText),
+ * and whether the network copied it.
+ */
+export function rowMessage(c: Pick<Car, "name" | "kind" | "trip" | "answers" | "duplicate">, outcome: string | null = null): string {
   const trip = tripText(c);
-  return `${c.name}${trip === null ? "" : `, ${trip}`}${c.duplicate ? ", duplicate" : ""}`;
+  return `${c.name}${outcome === null ? "" : ` ${outcome}`}${trip === null ? "" : `, ${trip}`}${c.duplicate ? ", duplicate" : ""}`;
 }
 
 function transit(c: Car, phase: CarPhase): BoardStatus {
@@ -70,7 +74,7 @@ export class DepartureBoard {
   constructor(model: PaymentModel) {
     this.model = model;
     const name = (node: number) => model.station(node)?.name ?? String(node);
-    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: rowMessage(car) }));
+    this.rows = model.cars.map((car) => ({ car, from: name(car.from), to: name(car.to), message: rowMessage(car, carText(car).outcome) }));
     this.arrivals = model.cars.map(arrival);
     const moves = model.cars.flatMap((c) => [
       [c.send, c.id],
