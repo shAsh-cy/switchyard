@@ -114,7 +114,7 @@ describe("WasmSimEngine", () => {
   it("reports a ready status and its pool size", async () => {
     const { engine } = await pool([new FakeApi([]), new FakeApi([])]);
     expect(engine.capabilities).toEqual({ kind: "wasm", anySeed: true, maxWorkers: 2 });
-    expect(engine.status()).toEqual({ state: "ready", detail: "The Go simulator (go-test) runs in WebAssembly on 2 workers." });
+    expect(engine.status.get()).toEqual({ state: "ready", detail: "The Go simulator (go-test) runs in WebAssembly on 2 workers." });
     expect(engine.stories()).toBe(STORIES);
   });
 

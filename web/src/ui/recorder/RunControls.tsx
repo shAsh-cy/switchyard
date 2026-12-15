@@ -3,7 +3,7 @@ import mutationsTable from "../../gen/mutations.json";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, parseSeed, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
 import type { ReplayRequest } from "../../engine/sim/engine.ts";
 import { Button, Select, TextInput } from "../components/index.ts";
-import { useWasmFailed } from "../hooks.ts";
+import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 
 export interface RunControlsProps {
@@ -28,7 +28,7 @@ export function RunControls({ initial, busy, onRun, onShare, shareLink, copied }
   const [mutation, setMutation] = useState<MutationName | "none">(initial?.mutations[0] ?? "none");
   const parsed = parseSeed(seed);
   // Without WebAssembly the form could only fail; it is shown disabled with the reason instead.
-  const failed = useWasmFailed(useServices().engine);
+  const failed = useStore(useServices().engine.status).state === "wasm-failed";
 
   const submit = (e: SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault();

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { zoomStep } from "../engine/timeline/viewport.ts";
 import { formatUrlState, type View } from "../engine/url/urlState.ts";
 import { REPO } from "./how/links.ts";
-import { HUNT_UNAVAILABLE, useEngineStatus, useStore, useWasmFailed } from "./hooks.ts";
+import { HUNT_UNAVAILABLE, useStore } from "./hooks.ts";
 import { SEED_INPUT_ID } from "./recorder/RunControls.tsx";
 import { RecorderView } from "./recorder/RecorderView.tsx";
 import { useServices } from "./services.ts";
@@ -26,7 +26,7 @@ const NAV: readonly { view: View; label: string; short: string; icon: IconName }
 
 export function App() {
   const svc = useServices();
-  const wasmFailed = useWasmFailed(svc.engine);
+  const wasmFailed = useStore(svc.engine.status).state === "wasm-failed";
   const route = useStore(svc.nav.route);
   const theme = useStore(svc.theme.theme);
   const announcement = useStore(svc.announcer);
@@ -205,7 +205,7 @@ function Logo() {
  */
 function EngineIndicator() {
   const { engine } = useServices();
-  const s = useEngineStatus(engine);
+  const s = useStore(engine.status);
   if (s.state !== "loading" && s.state !== "ready") return null;
   const ready = s.state === "ready";
   const label = ready ? "Simulator ready" : "Loading the simulator";
@@ -225,7 +225,7 @@ function EngineIndicator() {
 /** A banner under the header, only when the simulator is not available as normal. */
 function EngineBanner() {
   const { engine } = useServices();
-  const s = useEngineStatus(engine);
+  const s = useStore(engine.status);
   if (s.state !== "wasm-failed" && s.state !== "fixture-only") return null;
   return (
     <div className="border-b border-border bg-surface-2" data-testid="engine-status" data-state={s.state} role="status">

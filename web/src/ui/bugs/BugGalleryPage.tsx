@@ -23,7 +23,7 @@ import { mutationTable, type MutationRow, type MutationTable } from "../../engin
 import { isMutationName } from "../../engine/sim/params.ts";
 import { defaultUrlState, formatUrlState } from "../../engine/url/urlState.ts";
 import { useServices } from "../services.ts";
-import { HUNT_UNAVAILABLE, useWasmFailed } from "../hooks.ts";
+import { HUNT_UNAVAILABLE, useStore } from "../hooks.ts";
 import { Button, Card, Chip, Lamp, Nameplate, Select, Stat, Status, type Aspect } from "../components/index.ts";
 import { formatUtcDay } from "../../engine/model/dates.ts";
 import { NeverFiredChip, NotDetectedChip, firedText } from "./ChipKey.tsx";
@@ -279,7 +279,7 @@ function FiredChips({ row, fired }: { readonly row: MutationRow; readonly fired:
 function BugRow({ row, table }: { readonly row: MutationRow; readonly table: MutationTable }) {
   const { nav, engine } = useServices();
   // Hunting needs the WebAssembly simulator, as the Hunt tab says.
-  const huntOff = useWasmFailed(engine);
+  const huntOff = useStore(engine.status).state === "wasm-failed";
   const [open, setOpen] = useState(false);
   const missed = undetected(table, row);
   const fired = firedCounts(row);

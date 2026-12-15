@@ -14,6 +14,7 @@ import {
   type ReplayResult,
   type SimEngine,
 } from "./engine.ts";
+import { Store } from "../session/store.ts";
 import { mutationBits } from "./params.ts";
 
 /** Loads the bytes of a bundled story. */
@@ -50,25 +51,17 @@ export class FixtureSimEngine implements SimEngine {
   private readonly catalog: readonly StoryInfo[];
   private readonly now: () => number;
   private readonly cache = new Map<string, Promise<ArrayBuffer>>();
-  private readonly current: EngineStatus;
+  /** The status of a fixture engine never changes. */
+  readonly status: Store<EngineStatus>;
 
   constructor(opts: FixtureEngineOptions) {
     this.source = opts.source;
     this.catalog = opts.stories ?? STORIES;
     this.now = opts.now ?? (() => performance.now());
-    this.current = {
+    this.status = new Store<EngineStatus>({
       state: "fixture-only",
       detail: `Bundled recorded traces only (${this.catalog.length} seeds).`,
-    };
-  }
-
-  status(): EngineStatus {
-    return this.current;
-  }
-
-  subscribe(): () => void {
-    // The status of a fixture engine never changes.
-    return () => undefined;
+    });
   }
 
   stories(): readonly StoryInfo[] {

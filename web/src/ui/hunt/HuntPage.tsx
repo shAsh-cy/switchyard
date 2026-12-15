@@ -9,7 +9,7 @@ import { MUTATIONS, PROFILES, isMutationName, isProfile, profileDescriptions, ty
 import { equivalentAdr, equivalentText, formatMs, undetected } from "../../engine/model/mutationFacets.ts";
 import { NotDetectedChip } from "../bugs/ChipKey.tsx";
 import { HUNT_MAX_SEEDS } from "../../engine/wasm/wasmEngine.ts";
-import { useEngineStatus, useStore } from "../hooks.ts";
+import { useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { Button, Card, Chip, Nameplate, Select, Stat, Status } from "../components/index.ts";
 import { SeedGrid, idleLanes } from "./SeedGrid.tsx";
@@ -43,7 +43,7 @@ export function HuntPage({ preset }: { readonly preset: MutationName | null }) {
   const status = useStore(svc.hunt.status);
   const rates = useStore(svc.hunt.rates);
   const theme = useStore(svc.theme.theme);
-  const engineStatus = useEngineStatus(svc.engine);
+  const engineStatus = useStore(svc.engine.status);
   // The mutation of the bundled caught-bug story is known to be implemented.
   const caught = svc.engine.stories().find((s) => s.mutations.length > 0)?.mutations[0];
   const [mutation, setMutation] = useState<MutationName>(preset ?? caught ?? "M09");

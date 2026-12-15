@@ -1,4 +1,5 @@
 import type { StoryInfo, Workload } from "../../fixtures/catalog.ts";
+import type { Store } from "../session/store.ts";
 
 export type { Workload };
 import type { MutationName, Profile } from "./params.ts";
@@ -98,12 +99,10 @@ export class EngineError extends Error {
  * and keeps serving them if it fails. Views depend on this interface only.
  */
 export interface SimEngine {
-  /** Changes when status() changes. */
+  /** Changes when the status changes. */
   readonly capabilities: EngineCapabilities;
-  /** The current status; the same object until it changes. */
-  status(): EngineStatus;
-  /** Calls listener whenever status() or capabilities change. Returns an unsubscribe function. */
-  subscribe(listener: () => void): () => void;
+  /** The current status, the same object until it changes; its listeners also hear of a change of capabilities. */
+  readonly status: ReadonlyStore<EngineStatus>;
   /** Curated stories available without running anything. */
   stories(): readonly StoryInfo[];
   /** Runs one seed in record mode and returns its trace. */
@@ -111,6 +110,9 @@ export interface SimEngine {
   /** Searches seeds until one violates an invariant. */
   hunt(req: HuntRequest, onProgress: (p: HuntProgress) => void, signal?: AbortSignal): Promise<HuntResult>;
 }
+
+/** A store that the holder only reads. */
+export type ReadonlyStore<T> = Pick<Store<T>, "get" | "subscribe">;
 
 /** Throws EngineError "aborted" once signal is aborted. */
 export function throwIfAborted(signal: AbortSignal | undefined): void {

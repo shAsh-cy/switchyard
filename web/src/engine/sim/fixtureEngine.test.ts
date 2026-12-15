@@ -49,8 +49,8 @@ describe("FixtureSimEngine", () => {
 
   it("reports a fixture-only status that does not change", () => {
     const e = engine();
-    expect(e.status().state).toBe("fixture-only");
-    expect(e.status()).toBe(e.status());
+    expect(e.status.get().state).toBe("fixture-only");
+    expect(e.status.get()).toBe(e.status.get());
   });
 
   it("hunts the bug story's mutation to its bundled violating seed and reports progress", async () => {

@@ -7,7 +7,7 @@ import { RecorderSession } from "../engine/session/recorderSession.ts";
 import { SandboxSession } from "../engine/session/sandboxSession.ts";
 import { Store } from "../engine/session/store.ts";
 import { FixtureSimEngine } from "../engine/sim/fixtureEngine.ts";
-import type { SimEngine } from "../engine/sim/engine.ts";
+import type { EngineStatus, SimEngine } from "../engine/sim/engine.ts";
 import { AppNavigator } from "../engine/url/navigator.ts";
 import { BrowserUrlStore } from "../engine/url/urlState.ts";
 import { mutationTable } from "../engine/model/mutationTable.ts";
@@ -448,8 +448,7 @@ describe("views", () => {
       const engine: SimEngine = {
         ...svc.engine,
         capabilities: svc.engine.capabilities,
-        status: () => svc.engine.status(),
-        subscribe: () => () => undefined,
+        status: svc.engine.status,
         stories: () => svc.engine.stories(),
         replay: () => Promise.resolve(replay),
         hunt: () => Promise.resolve({ found: true, progress, replay, violation: { seed: 14n, invariant: 3 } }),
@@ -762,12 +761,9 @@ describe("views", () => {
   it("shows the run form, the Hunt tab, and the gallery's Hunt buttons disabled with the reason when WebAssembly failed", () => {
     window.history.replaceState(null, "", "/?view=bugs");
     const svc = services();
-    // useSyncExternalStore needs the same object on every read.
-    const status = { state: "wasm-failed", error: "Simulated failure" } as const;
     const engine: SimEngine = {
       capabilities: svc.engine.capabilities,
-      status: () => status,
-      subscribe: () => () => undefined,
+      status: new Store<EngineStatus>({ state: "wasm-failed", error: "Simulated failure" }),
       stories: () => svc.engine.stories(),
       replay: (r, s) => svc.engine.replay(r, s),
       hunt: (r, p, s) => svc.engine.hunt(r, p, s),
