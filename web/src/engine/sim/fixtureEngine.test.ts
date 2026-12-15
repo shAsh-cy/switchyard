@@ -13,7 +13,7 @@ class FileSource implements FixtureSource {
   }
 }
 
-function engine(source = new FileSource()) {
+function engine(source: FixtureSource = new FileSource()) {
   let t = 0;
   return new FixtureSimEngine({ source, now: () => (t += 10) });
 }
@@ -45,7 +45,7 @@ describe("FixtureSimEngine", () => {
     const source: FixtureSource = {
       load: () => new Promise((resolve) => pending.push(() => { resolve(bytes); })),
     };
-    const e = engine(source as FileSource);
+    const e = engine(source);
     const clean = STORIES[0];
     if (clean === undefined) throw new Error("no stories");
     const r = e.replay(clean);
@@ -66,7 +66,7 @@ describe("FixtureSimEngine", () => {
         return fail ? Promise.reject(new EngineError("load-failed", "offline")) : Promise.resolve(new Uint8Array([2]).buffer);
       },
     };
-    const e = engine(source as FileSource);
+    const e = engine(source);
     const clean = STORIES[0];
     if (clean === undefined) throw new Error("no stories");
     await expect(e.replay(clean)).rejects.toThrow("offline");
