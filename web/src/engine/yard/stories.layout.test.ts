@@ -29,9 +29,10 @@ interface Label {
   readonly box: Box;
 }
 
-/** The box a text item's lines take, from the top left of its box. */
-function inked(t: TextItem): Box {
-  return { x: t.box.x, y: t.box.y, w: Math.max(...t.lines.map((l) => l.length)) * ADVANCE_PX, h: t.lines.length * LINE_PX };
+/** The box a text item's lines take, from the top left of its box: the route's states in the junction's type. */
+function inked(t: TextItem, advance = ADVANCE_PX): Box {
+  const a = t.kind === "route" ? advance : ADVANCE_PX;
+  return { x: t.box.x, y: t.box.y, w: Math.max(...t.lines.map((l) => l.length)) * a, h: t.lines.length * LINE_PX };
 }
 
 function labels(scene: YardScene, f: SceneFrame): Label[] {
@@ -58,7 +59,7 @@ describe.each(YARD_SIZES)("the yard at $name px", (size) => {
         for (const c of all.slice(i + 1)) if (overlaps(a.box, c.box)) misses.push(`event ${f.seq}: ${a.what} overlaps ${c.what}`);
       }
       for (const t of [...scene.fixed, ...f.texts]) {
-        const ink = inked(t);
+        const ink = inked(t, g.junction.advance);
         if (ink.w > t.box.w || ink.h > t.box.h) misses.push(`event ${f.seq}: ${t.kind} ${t.lines.join(" ")} does not fit its box`);
       }
       for (const c of f.cars) if (c.lines[0] !== c.car.name) misses.push(`event ${f.seq}: a car without its name`);

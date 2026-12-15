@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NodeID } from "../../gen/constants.ts";
+import { NodeID, stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
 import { overlaps, type Box } from "../geometry.ts";
 import { ADVANCE_PX, CAR_H, CAR_W, KEY_W, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
@@ -136,7 +136,11 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
     expect(inside(g, j.box)).toBe(true);
     for (const n of j.nodes) {
       expect(inside(g, n.box)).toBe(true);
-      expect(Math.max(...n.lines.map((l) => l.length)) * ADVANCE_PX).toBeLessThanOrEqual(n.box.w);
+      // Each name whole on one line, never broken inside it, in the junction's type.
+      expect(n.lines).toHaveLength(1);
+      expect(n.lines[0]).toBe(stateNames[n.state]);
+      expect(Math.max(...n.lines.map((l) => l.length)) * j.advance).toBeLessThanOrEqual(n.box.w);
+      expect(j.fontPx).toBeGreaterThanOrEqual(8);
     }
     for (const [i, a] of j.nodes.entries()) for (const b of j.nodes.slice(i + 1)) expect(overlaps(a.box, b.box)).toBe(false);
   });

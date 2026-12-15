@@ -78,13 +78,16 @@ export interface LinkGeo {
 export interface JunctionNode {
   readonly state: number;
   readonly box: Box;
-  /** The state's name, on one line or broken after an underscore. */
+  /** The state's name, whole on one line: never broken inside the name. */
   readonly lines: readonly string[];
 }
 
 /** The switch's route: one place per switch state and one line per transition (diagramEdges order). */
 export interface JunctionGeo {
   readonly box: Box;
+  /** The states' type: FONT_PX and ADVANCE_PX where the longest name fits its column, smaller on a phone. */
+  readonly fontPx: number;
+  readonly advance: number;
   readonly nodes: readonly JunctionNode[];
   readonly edges: readonly { readonly from: Point; readonly to: Point }[];
 }
@@ -116,6 +119,8 @@ export interface YardGeometry {
 export const FONT_PX = 10;
 export const ADVANCE_PX = 6;
 export const LINE_PX = 12;
+/** The switch's states on a phone's route, where a whole name at FONT_PX is wider than its column. */
+const ROUTE_SMALL_PX = 8;
 /** A car holds three lines of at most CAR_CHARS characters. */
 export const CAR_CHARS = 18;
 export const CAR_LINES = 3;
@@ -328,14 +333,18 @@ function sidePlate(node: number, plate: Box, signals: number): PlateGeo {
   return { node, box: plate, signals: boxes, tag: box(x, plate.y + signals * (SIGNAL_H + 2), SIGNAL_W, TAG_H), manifest: null, lock: { x: plate.x + plate.w, y: plate.y } };
 }
 
-function junction(cx: number, top: number, colW: number, rowH: number, wrap: boolean): JunctionGeo {
+function junction(cx: number, top: number, colW: number, rowH: number): JunctionGeo {
   const cols = 1 + Math.max(...diagramNodes.map((n) => n.col));
   const rows = 1 + Math.max(...diagramNodes.map((n) => n.row));
   const left = cx - (cols * colW) / 2;
+  const longest = Math.max(...diagramNodes.map((n) => (stateNames[n.state] ?? "").length));
+  // A narrow column takes the smaller type rather than breaking a state's name.
+  const small = textWidth(longest) + PAD + GAP > colW;
+  const fontPx = small ? ROUTE_SMALL_PX : FONT_PX;
+  const advance = (fontPx * ADVANCE_PX) / FONT_PX;
   const nodes = diagramNodes.map((n) => {
-    const name = stateNames[n.state] ?? "";
-    const lines = wrap ? breakName(name) : [name];
-    const w = textWidth(Math.max(...lines.map((l) => l.length))) + PAD;
+    const lines = [stateNames[n.state] ?? ""];
+    const w = Math.ceil(advance * Math.max(...lines.map((l) => l.length))) + PAD;
     const h = lines.length * LINE_PX + 2;
     const x = left + n.col * colW + colW / 2;
     const y = top + n.row * rowH + rowH / 2;
@@ -347,15 +356,11 @@ function junction(cx: number, top: number, colW: number, rowH: number, wrap: boo
   };
   return {
     box: box(left, top, cols * colW, rows * rowH),
+    fontPx,
+    advance,
     nodes,
     edges: diagramEdges.map((e) => ({ from: centre(e.from), to: centre(e.to) })),
   };
-}
-
-/** "REVERSAL_PENDING" as "REVERSAL_" over "PENDING"; a name without an underscore stays whole. */
-function breakName(name: string): string[] {
-  const i = name.indexOf("_");
-  return i < 0 ? [name] : [name.slice(0, i + 1), name.slice(i + 1)];
 }
 
 function wide(spec: YardSpec): YardGeometry {
@@ -427,7 +432,7 @@ function wide(spec: YardSpec): YardGeometry {
     height: WIDE_HEIGHT,
     plates: inOrder(spec, plates),
     links: byId(links),
-    junction: junction(cx, 236, textWidth(SIGNAL_CHARS) + 12, ROUTE_ROW_WIDE, false),
+    junction: junction(cx, 236, textWidth(SIGNAL_CHARS) + 12, ROUTE_ROW_WIDE),
     alarm: box(W - M - ALARM_W, M, ALARM_W, ALARM_H),
     phase: box(W - M - PHASE_W, M + ALARM_H + 4, PHASE_W, LINE_PX + 2),
     weighbridge: box(M, 100, WEIGH_W, WEIGH_H),
@@ -523,7 +528,7 @@ function tall(spec: YardSpec): YardGeometry {
     );
   });
   const colWidth = (W - 2 * M) / (1 + Math.max(...diagramNodes.map((n) => n.col)));
-  const route = junction(cx, below + 8, colWidth, ROUTE_ROW_TALL, true);
+  const route = junction(cx, below + 8, colWidth, ROUTE_ROW_TALL);
   const key = keyCorner(W, route.box.y + route.box.h, route);
   // The route's first row holds only its last states, on the right: the weighbridge takes the corner on the left.
   const weighbridge = box(M, route.box.y + 2, Math.min(WEIGH_W, 2 * colWidth - GAP), WEIGH_H);

@@ -137,6 +137,9 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
     const yard = await page.getByTestId("yard").boundingBox();
     const key = await control.boundingBox();
     expect(key !== null && yard !== null && key.x >= yard.x && key.x + key.width <= yard.x + yard.width + 0.5 && key.y >= yard.y && key.y + key.height <= yard.y + yard.height + 0.5).toBe(true);
+    // Inside the corner the yard keeps free for it, clear of the route's states (geometry.test.ts).
+    const corner = await control.locator("xpath=..").boundingBox();
+    expect(corner !== null && key !== null && key.x >= corner.x - 0.5 && key.x + key.width <= corner.x + corner.width + 0.5).toBe(true);
     await control.click();
     const sheet = page.getByRole("dialog", { name: "What am I looking at?" });
     await expect(sheet).toBeVisible();
