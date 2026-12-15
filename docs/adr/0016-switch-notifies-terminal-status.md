@@ -24,6 +24,10 @@ StepNotify)` (step 8), so a trace tells it apart from an answer to `Pay`
   notification with a status that is not terminal is ignored.
 - Polling is unchanged and remains the liveness mechanism: if the
   notification is lost, the PSP's next poll finds the outcome.
+- A `Pay` that fails at once, from no state, is not notified:
+  the reply to that `Pay` already carries `FAILED`. Since ADR 0024 the
+  notification is sent at the commit that decides the outcome, which for
+  `COMPLETED` is `CREDIT_POSTED`.
 
 Why this avoids what 0006 rejected: 0006 assumed the push had to be
 reliable, which is what needs the outbox entry, the acknowledgement, and
