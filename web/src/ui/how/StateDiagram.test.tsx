@@ -38,6 +38,16 @@ describe("StateDiagram", () => {
     el.remove();
   });
 
+  it("draws the terminal states in their lamps' aspects, as the yard does", () => {
+    const el = draw(<StateDiagram label="x" />);
+    const edge = (s: number) => el.querySelector(`g[data-state='${String(s)}'] rect`)?.getAttribute("stroke");
+    expect(edge(SwitchState.SwitchCompleted)).toBe("var(--yard-clear)");
+    expect(edge(SwitchState.SwitchFailed)).toBe("var(--yard-danger)");
+    expect(edge(SwitchState.SwitchReversed)).toBe("var(--yard-reversed)");
+    expect(edge(SwitchState.SwitchInitiated)).toBe("var(--lane-switch)");
+    el.remove();
+  });
+
   it("lets the caller wrap a transition, as a link", () => {
     const key = transitionKey(SwitchState.SwitchInitiated, SwitchState.SwitchFailed);
     const el = draw(

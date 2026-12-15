@@ -81,7 +81,8 @@ export function HowPage() {
           </div>
           <p className="mt-1 max-w-prose text-sm text-muted">
             The yard draws this machine as the switch&apos;s points. Select a transition to play a bundled run that takes it,
-            from the payment&apos;s step before. Terminal states have a double border. Dashed transitions are in no bundled
+            from the payment&apos;s step before. Terminal states have a double border in their signal colour: green COMPLETED,
+            red FAILED, blue REVERSED. Dashed transitions are in no bundled
             story.
           </p>
           <div className="mt-3">
