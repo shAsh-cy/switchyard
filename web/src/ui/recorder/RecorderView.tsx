@@ -333,7 +333,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
     const keys = legendKeys(run.model, {
       ...view,
       events,
-      flights: txn === null ? null : run.model.flightsOf(txn),
+      cars: txn === null ? null : (payment?.cars ?? []),
       bands: axis.bands,
       tones: new Set(captions.map((c) => c.tone)),
       chain: chainOn && focus !== null,

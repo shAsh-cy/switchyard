@@ -4,7 +4,7 @@ import { SYNTHETIC_PARAMS, benchmarkTrace, m05Story, timeoutStory } from "../fix
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { RunTraffic } from "../payment/traffic.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
-import { overlaps } from "./labels.ts";
+import { overlaps } from "../geometry.ts";
 import { FlightStatus, TimelineModel } from "./model.ts";
 import { CanvasTimelineRenderer, plotWidthFor, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
 import { TimelineViewport } from "./viewport.ts";

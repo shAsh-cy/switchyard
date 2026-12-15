@@ -53,7 +53,7 @@ view of the payment draws. `PaymentModels.of(txn)` returns the shared
   reasons (`messageResult` in `model/describe.ts`) moved out of the
   narration so the model and the narration share them. The recorder's
   caption strip and step list now read `captions` and `steps` from the
-  shared model.
+  shared model, which tells them in `payment/captions.ts` (ADR 0029).
 
 ### Geometry
 

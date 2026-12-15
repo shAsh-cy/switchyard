@@ -97,6 +97,24 @@ describe("RouteSync", () => {
     expect(url.read().at).toBe(9);
   });
 
+  it("writes the frame of a run another view showed once the route reaches the recorder", async () => {
+    const { url, nav, recorder, sync } = setup();
+    await sync.start();
+    const bug = story("bug");
+    nav.go({ view: "hunt" });
+    await recorder.load(bug, { atFirstViolation: true });
+    const at = recorder.cursor.get().seq;
+    expect(url.read().view).toBe("hunt");
+    nav.go({ ...recorderRoute(bug, null, null) }, "push");
+    await settle();
+    expect(url.read()).toMatchObject({ view: "recorder", at, ...routeOf(bug) });
+    const entries = url.entries.length;
+    nav.go({ view: "recorder" }, "replace");
+    await settle();
+    expect(url.entries).toHaveLength(entries);
+    expect(url.read().at).toBe(at);
+  });
+
   it("loads the run of an entry the reader goes back or forward to", async () => {
     const { url, nav, recorder, sync } = setup(linkTo(story("clean")));
     await sync.start();

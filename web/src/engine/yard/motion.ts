@@ -1,4 +1,4 @@
-import type { Box } from "../timeline/labels.ts";
+import type { Box } from "../geometry.ts";
 import type { Point } from "./geometry.ts";
 import type { CarItem } from "./scene.ts";
 

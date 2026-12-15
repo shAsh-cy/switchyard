@@ -1,6 +1,6 @@
 import { NodeID, stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
-import type { Box } from "../timeline/labels.ts";
+import type { Box } from "../geometry.ts";
 
 /**
  * Where everything of the yard sits, in CSS pixels: a pure function of the

@@ -1,19 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { EventKind, MsgKind } from "../../gen/constants.ts";
-import { FlightStatus } from "../timeline/model.ts";
-import { COMPACT_ENTRIES, compactEntries, faintMeaning, legendEntries, legendKeys, type LegendSource, type LegendView } from "./legend.ts";
+import { EventKind } from "../../gen/constants.ts";
+import { COMPACT_ENTRIES, compactEntries, faintMeaning, legendEntries, legendKeys, type LegendCar, type LegendSource, type LegendView } from "./legend.ts";
 
 // Seqs 1 to 4: a Pay sent and delivered, a ReserveReply sent and lost, a state change, a timer.
 const kinds = [EventKind.EvSend, EventKind.EvSend, EventKind.EvTransition, EventKind.EvTimer];
-const msgs = [MsgKind.MsgPay, MsgKind.MsgReserveReply, 0, 0];
-const source: LegendSource = {
-  decoder: { kind: (s) => kinds[s - 1] ?? 0, msg: (s) => msgs[s - 1] ?? 0 },
-  flightSend: [1, 2],
-  flightStatus: [FlightStatus.Delivered, FlightStatus.Dropped],
-};
+const source: LegendSource = { decoder: { kind: (s) => kinds[s - 1] ?? 0 } };
+const car: LegendCar = { kind: "request", lost: false, duplicate: false, delayed: false, reordered: false };
 const base: LegendView = {
   events: [1, 2, 3, 4],
-  flights: [0, 1],
+  cars: [car, { ...car, kind: "reply", lost: true }],
   bands: false,
   tones: new Set(["info"]),
   frozen: false,
@@ -35,8 +30,15 @@ describe("legendKeys", () => {
     }
   });
 
+  it("names a reordered message delayed, and a lost one lost alone", () => {
+    const keys = legendKeys(source, { ...base, cars: [{ ...car, reordered: true }, { ...car, lost: true, duplicate: true }] });
+    expect(keys.has("delayed")).toBe(true);
+    expect(keys.has("lost")).toBe(true);
+    expect(keys.has("duplicated")).toBe(false);
+  });
+
   it("keeps every entry without a payment", () => {
-    expect(legendKeys(source, { ...base, events: null, flights: null }).size).toBe(21);
+    expect(legendKeys(source, { ...base, events: null, cars: null }).size).toBe(21);
   });
 });
 

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { STORIES, storyUrl, type StoryId, type StoryInfo } from "../../fixtures/catalog.ts";
+import { EventKind, MsgKind } from "../../gen/constants.ts";
 import type { FrameScheduler } from "../playback/controller.ts";
 import { stepAt } from "../narration/position.ts";
 import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
@@ -92,5 +93,51 @@ describe("RecorderSession's composition", () => {
     const other = s.inspection(40, 1n);
     expect(other).not.toBe(s.inspection(40, st.focusTxn));
     expect(other.rows).toEqual(a.rows);
+  });
+
+  it("opens a run at its first violation, its end, or its story's first send of a kind", async () => {
+    const { s, run, st } = await open("bug");
+    const result = { request: st, trace: await source.load(st), focusTxn: st.focusTxn };
+    s.show(result, { atFirstViolation: true });
+    expect(s.cursor.get().seq).toBe(run.index.violations[0]);
+    s.show(result, { atEnd: true });
+    expect(s.cursor.get().seq).toBe(run.decoder.length);
+    s.show(result, { atFirstSend: MsgKind.MsgCredit });
+    const shown = s.run;
+    const seq = s.cursor.get().seq;
+    expect(shown?.decoder.kind(seq)).toBe(EventKind.EvSend);
+    expect(shown?.decoder.msg(seq)).toBe(MsgKind.MsgCredit);
+    expect(shown?.decoder.txn(seq)).toBe(st.focusTxn);
+  });
+
+  it("reports a trace it cannot read as an error, and keeps no run", async () => {
+    const { s, st } = await open("clean");
+    s.show({ request: st, trace: new ArrayBuffer(8), focusTxn: null });
+    const status = s.status.get();
+    expect(status.kind).toBe("error");
+    if (status.kind === "error") expect(status.message).toMatch(/^The trace is not valid: /);
+    expect(s.run).toBeNull();
+  });
+
+  it("replays from the start, steps back to a cause, and stops following the run when disposed", async () => {
+    const { s, run } = await open("bug");
+    run.controller.seek(60);
+    s.setFocus(60);
+    s.showChain(true);
+    s.replay();
+    expect(s.focus.get()).toBeNull();
+    expect(s.chain.get()).toBe(false);
+    expect(s.cursor.get().playing).toBe(true);
+    run.controller.pause();
+    s.select(60);
+    s.stepToCause();
+    expect(s.cursor.get().seq).toBe(run.decoder.causeSeq(60));
+    expect(s.chain.get()).toBe(true);
+    s.setFocus(null);
+    expect(s.chain.get()).toBe(false);
+    const before = s.cursor.get();
+    s.dispose();
+    run.controller.seek(5);
+    expect(s.cursor.get()).toBe(before);
   });
 });

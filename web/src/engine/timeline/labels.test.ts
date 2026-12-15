@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LabelPlacer, layoutBadges, moveOffLines, overlaps, segmentHitsBox, type Box } from "./labels.ts";
+import { overlaps, type Box } from "../geometry.ts";
+import { LabelPlacer, layoutBadges, moveOffLines, segmentHitsBox } from "./labels.ts";
 
 describe("segmentHitsBox", () => {
   const box = { x: 10, y: 10, w: 20, h: 10 };

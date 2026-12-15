@@ -1,5 +1,5 @@
 import type { Aspect } from "../payment/types.ts";
-import type { Box } from "../timeline/labels.ts";
+import type { Box } from "../geometry.ts";
 import { FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
 import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, restPose, shown, type CarPose, type Ends } from "./motion.ts";
 import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";

@@ -1,14 +1,13 @@
-import { useId } from "react";
 import type { LoadedRun } from "../../engine/session/recorderSession.ts";
-import { diagramEdges, diagramNodes } from "../../engine/model/stateDiagram.ts";
 import { stateName } from "../../engine/model/describe.ts";
+import { transitionKey } from "../../engine/model/transitionStories.ts";
 import { accountLabel } from "../../engine/model/ids.ts";
 import { formatPaise } from "../../engine/model/units.ts";
 import type { PaymentModel } from "../../engine/payment/model.ts";
-import { aspectOf } from "../../engine/payment/parts.ts";
 import type { Signal as SignalAt, StationAt } from "../../engine/payment/types.ts";
 import { formatAxisPoint } from "../../engine/timeline/axis.ts";
 import { TextButton } from "../components/index.ts";
+import { StateDiagram } from "../how/StateDiagram.tsx";
 import { ASPECT_LAMP, ASPECT_TEXT } from "./signals.ts";
 import "./boards.css";
 
@@ -18,16 +17,6 @@ export interface TransactionTabProps {
   readonly payment: PaymentModel | null;
   /** The event shown: the tab draws the payment's frame in effect there. */
   readonly seq: number;
-}
-
-const W = 132;
-const H = 30;
-const GX = 150;
-const GY = 62;
-
-function pos(state: number): { x: number; y: number } {
-  const n = diagramNodes.find((d) => d.state === state);
-  return { x: 8 + (n?.col ?? 0) * GX, y: 8 + (n?.row ?? 0) * GY };
 }
 
 /** One actor's nameplate: its name, its signal lamp, and its state in the lamp's colour. */
@@ -55,11 +44,10 @@ function signalName(st: StationAt, sig: SignalAt): string {
  * The selected payment's signals and the switch's route, as the yard shows
  * them, from the payment's frame in effect at the event shown: each actor's
  * state on a nameplate in its signal colour, and the switch's state machine
- * with the transitions taken lit and its current state outlined in its
- * aspect.
+ * (the one drawing of it, StateDiagram) with the transitions taken lit, the
+ * states visited drawn whole, and the current state outlined.
  */
 export function TransactionTab({ run, payment, seq }: TransactionTabProps) {
-  const ids = useId();
   if (payment === null) {
     return <p className="text-muted">Select a payment in the transport bar to see its state machine.</p>;
   }
@@ -69,11 +57,8 @@ export function TransactionTab({ run, payment, seq }: TransactionTabProps) {
     return <p className="text-muted">Txn {payment.txn.toString()} has not appeared yet at this point in the run.</p>;
   }
   const route = frame.route;
-  const visited = new Set(route.transitions.map((t) => t.to));
-  const taken = new Set(route.taken);
-  const current = ASPECT_LAMP[aspectOf(route.state)];
-  const arrow = `${ids}-arrow`;
-  const arrowOn = `${ids}-arrow-on`;
+  const visited = new Set([route.state, ...route.transitions.flatMap((t) => [t.from, t.to])]);
+  const lit = new Set(route.transitions.map((t) => transitionKey(t.from, t.to)));
   const signals = frame.stations.flatMap((st) => st.signals.map((sig) => ({ key: `${String(st.station.node)}-${sig.side}`, name: signalName(st, sig), sig })));
   return (
     <div className="space-y-3">
@@ -90,80 +75,14 @@ export function TransactionTab({ run, payment, seq }: TransactionTabProps) {
       <ul className="board num space-y-1 p-2 text-xs" aria-label="Signals of the payment">
         {signals.map((x) => <Signal key={x.key} name={x.name} signal={x.sig} />)}
       </ul>
-      <div className="board overflow-x-auto">
-        <svg
-          viewBox={`0 0 ${8 * 2 + GX * 3 + W} ${8 * 2 + GY * 2 + H}`}
-          className="w-full min-w-[520px]"
-          role="img"
-          aria-label={`Switch state machine. Current state ${stateName(route.state)}. Visited: ${[...visited].map(stateName).join(", ") || "none"}.`}
-        >
-          <defs>
-            <marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 10 5 0 10Z" fill="var(--yard-track-off)" />
-            </marker>
-            <marker id={arrowOn} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M0 0 10 5 0 10Z" fill="var(--yard-track-on)" />
-            </marker>
-          </defs>
-          {diagramEdges.map((e, i) => {
-            const a = pos(e.from);
-            const b = pos(e.to);
-            const on = taken.has(i);
-            const x1 = a.x + W / 2;
-            const y1 = a.y + H / 2;
-            const x2 = b.x + W / 2;
-            const y2 = b.y + H / 2;
-            // Stop the line at the target box edge.
-            const dx = x2 - x1;
-            const dy = y2 - y1;
-            const k = Math.min(Math.abs(dx) > 0 ? (W / 2) / Math.abs(dx) : Infinity, Math.abs(dy) > 0 ? (H / 2) / Math.abs(dy) : Infinity);
-            return (
-              <line
-                key={`${e.from}-${e.to}`}
-                x1={x1 + dx * k}
-                y1={y1 + dy * k}
-                x2={x2 - dx * k}
-                y2={y2 - dy * k}
-                stroke={on ? "var(--yard-track-on)" : "var(--yard-track-off)"}
-                strokeWidth={on ? 2.5 : 1.5}
-                markerEnd={`url(#${on ? arrowOn : arrow})`}
-              >
-                <title>{e.label}</title>
-              </line>
-            );
-          })}
-          {diagramNodes.map((n) => {
-            const p = pos(n.state);
-            const here = route.state === n.state;
-            const seen = visited.has(n.state);
-            return (
-              <g key={n.state}>
-                <rect
-                  x={p.x}
-                  y={p.y}
-                  width={W}
-                  height={H}
-                  rx={4}
-                  fill="var(--yard-plate)"
-                  stroke={here ? current : seen ? "var(--yard-track-on)" : "var(--yard-track-off)"}
-                  strokeWidth={here ? 3 : seen ? 2 : 1}
-                  strokeDasharray={seen || here ? undefined : "4 3"}
-                />
-                <text
-                  x={p.x + W / 2}
-                  y={p.y + H / 2 + 4}
-                  textAnchor="middle"
-                  fontSize="11"
-                  fontFamily="var(--font-code)"
-                  fontWeight={here ? 700 : 500}
-                  fill={here ? ASPECT_TEXT[aspectOf(n.state)] : seen ? "var(--text)" : "var(--text-muted)"}
-                >
-                  {stateName(n.state)}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+      <div className="board p-2">
+        <StateDiagram
+          label={`Switch state machine of txn ${payment.txn.toString()}. Current state ${stateName(route.state)}. Visited: ${[...visited].map(stateName).join(", ")}.`}
+          testId="payment-state-machine"
+          lit={lit}
+          current={route.state}
+          visited={visited}
+        />
       </div>
       <ol className="num space-y-0.5 text-xs">
         {route.transitions.map((t) => (

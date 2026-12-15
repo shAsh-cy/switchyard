@@ -6,7 +6,7 @@ import { aspectOf } from "../payment/parts.ts";
 import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
-import type { Box } from "../timeline/labels.ts";
+import type { Box } from "../geometry.ts";
 import { ADVANCE_PX, CAR_CHARS, CAR_LINES, LINE_PX, layoutYard, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
 
 /**
@@ -193,7 +193,7 @@ function carWords(c: CarAt): string[] {
   if (car.trip > 1) words.push(`trip ${String(car.trip)}`);
   if (car.duplicate) words.push("duplicate");
   if (c.phase === "lost") words.push("lost");
-  else if (c.phase === "held") words.push(car.reordered ? "overtaken" : "held");
+  else if (c.phase === "held") words.push(car.reordered ? "reordered" : "held");
   if (car.redispatched) words.push("from outbox");
   if (car.notification) words.push("notification");
   if (c.phase === "arrived" && car.ignored) words.push("ignored");
@@ -371,7 +371,7 @@ function carText(c: CarItem): string {
   if (c.car.notification) words.push("unsolicited notification");
   const where: Record<CarPhase, string> = {
     running: `on its way to ${nodeName(c.car.to)}`,
-    held: `held on the passing loop${c.car.reordered ? " while later cars overtake" : ""}`,
+    held: `held on the passing loop${c.car.reordered ? ", reordered: later cars pass it" : ""}`,
     arrived: `arrived at ${nodeName(c.car.to)}${c.car.ignored ? ", ignored" : ""}${c.car.refused ? ", refused by a tombstone" : ""}`,
     lost: "lost",
   };

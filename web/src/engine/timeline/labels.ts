@@ -1,14 +1,4 @@
-/** An axis-aligned box in CSS pixels. */
-export interface Box {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-export function overlaps(a: Box, b: Box, gap = 0): boolean {
-  return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
-}
+import { overlaps, type Box } from "../geometry.ts";
 
 /** Width of a column of the placer's index, in pixels. */
 const COLUMN_PX = 32;

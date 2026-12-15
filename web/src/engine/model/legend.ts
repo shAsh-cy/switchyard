@@ -1,8 +1,7 @@
 import { EventKind } from "../../gen/constants.ts";
 import type { CaptionTone } from "../payment/captions.ts";
+import type { Car } from "../payment/types.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
-import { FlightStatus } from "../timeline/model.ts";
-import { isReply } from "./describe.ts";
 
 /** The entries of the timeline legend, by the glyph each explains. */
 export type LegendKey =
@@ -30,16 +29,17 @@ export type LegendKey =
 
 /** What the legend reads to decide which glyphs the current view draws. */
 export interface LegendSource {
-  readonly decoder: Pick<TraceDecoder, "kind" | "msg">;
-  readonly flightSend: ArrayLike<number>;
-  readonly flightStatus: ArrayLike<number>;
+  readonly decoder: Pick<TraceDecoder, "kind">;
 }
+
+/** What the legend reads of a payment's car (PaymentModel.cars): its kind and its fate. */
+export type LegendCar = Pick<Car, "kind" | "lost" | "duplicate" | "delayed" | "reordered">;
 
 /** The view the legend describes. */
 export interface LegendView {
-  /** The selected payment's events and flight indices; null for every payment, where every glyph may show. */
+  /** The selected payment's events and cars (PaymentModel.cars); null for every payment, where every glyph may show. */
   readonly events: readonly number[] | null;
-  readonly flights: Iterable<number> | null;
+  readonly cars: readonly LegendCar[] | null;
   /** Whether a node-down or partition band overlaps the payment on its lanes. */
   readonly bands: boolean;
   readonly tones: ReadonlySet<CaptionTone>;
@@ -110,16 +110,16 @@ export function compactEntries(present: ReadonlySet<LegendKey> | undefined): Leg
  * breaks). Without a payment every entry may apply.
  */
 export function legendKeys(m: LegendSource, v: LegendView): Set<LegendKey> {
-  if (v.events === null || v.flights === null) return new Set(ALL);
+  if (v.events === null || v.cars === null) return new Set(ALL);
   const keys = new Set<LegendKey>(["faint", "overview"]);
   const d = m.decoder;
-  for (const i of v.flights) {
+  for (const c of v.cars) {
     keys.add("in flight");
-    keys.add(isReply(d.msg(m.flightSend[i] ?? 1)) ? "reply" : "request");
-    const status = m.flightStatus[i];
-    if (status === FlightStatus.Dropped) keys.add("lost");
-    if (status === FlightStatus.Duplicate) keys.add("duplicated");
-    if (status === FlightStatus.Delayed) keys.add("delayed");
+    keys.add(c.kind);
+    // One fate per message, ranked as the train graph draws them: lost, then duplicated, then reordered or delayed.
+    if (c.lost) keys.add("lost");
+    else if (c.duplicate) keys.add("duplicated");
+    else if (c.delayed || c.reordered) keys.add("delayed");
   }
   for (const s of v.events) {
     const kind = d.kind(s);
