@@ -95,6 +95,8 @@ export interface SceneFrame {
   readonly alarm: boolean;
   /** Cars with no free place, and car words with no room on their car: zero in a legible frame. */
   readonly overflow: number;
+  /** What can be selected in the frame, each where it is drawn: the stations, then the cars. */
+  readonly spots: readonly YardSpot[];
   /**
    * The text alternative: what is on every section, at every station, and on the panel. What the event at the
    * playhead did is its lead (YardScene.lead), since several events can share a frame.
@@ -104,6 +106,15 @@ export interface SceneFrame {
 
 /** A car or a station under the pointer. */
 export type YardHit = { readonly kind: "car"; readonly car: Car } | { readonly kind: "station"; readonly node: number };
+
+/** A station or a car of a frame as a control: its box, its accessible name, and what selecting it selects. */
+export interface YardSpot {
+  /** Unique within a frame and stable across frames: "station-3", "car-12". */
+  readonly key: string;
+  readonly label: string;
+  readonly box: Box;
+  readonly hit: YardHit;
+}
 
 function inside(b: Box, x: number, y: number): boolean {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -350,6 +361,13 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
   if (fr.phase !== 0) texts.push({ kind: "phase", box: g.phase, lines: [`phase ${phaseNames[fr.phase] ?? String(fr.phase)}`], tone: "muted", lift: false });
   if (v !== null) texts.push({ kind: "alarm", box: g.alarm, lines: [`${v.name} broken`, `at ${nodeName(v.node)}, event ${String(v.seq)}`], tone: "danger", lift: true });
   const lit = g.junction.edges.map((_, i) => fr.route.taken.includes(i));
+  const spots: YardSpot[] = [];
+  for (const pg of g.plates) {
+    const s = model.station(pg.node);
+    if (s === undefined) continue;
+    spots.push({ key: `station-${String(pg.node)}`, label: `Station ${s.name}${s.role === "" ? "" : `, ${s.role}`}`, box: pg.box, hit: { kind: "station", node: pg.node } });
+  }
+  for (const c of carItems) spots.push({ key: `car-${String(c.car.id)}`, label: `Car ${carText(c)}`, box: c.box, hit: { kind: "car", car: c.car } });
   return {
     seq: fr.seq,
     cars: carItems,
@@ -360,6 +378,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     route: { state: fr.route.state, aspect: aspectOf(fr.route.state), lit },
     alarm,
     overflow,
+    spots,
     description: describe(model, fr, carItems, unguarded),
   };
 }

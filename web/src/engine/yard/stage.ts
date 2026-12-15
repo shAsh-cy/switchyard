@@ -4,7 +4,7 @@ import { Store } from "../session/store.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { MAX_MOTION_FRAMES, transitionMs } from "./motion.ts";
 import { NO_SELECTION, type YardPalette, type YardRenderer, type YardSelection } from "./renderer.ts";
-import { YardScene, type SceneFrame } from "./scene.ts";
+import { YardScene, type SceneFrame, type YardHit, type YardSpot } from "./scene.ts";
 
 /** What the yard's view shows around the canvas: the payment drawn, and the text alternative of the frame drawn. */
 export interface YardView {
@@ -14,6 +14,8 @@ export interface YardView {
   readonly lead: string;
   /** What is on every section, at every station, and on the panel. */
   readonly description: readonly string[];
+  /** The stations and cars of the frame drawn, each a control over the canvas for the keyboard. */
+  readonly spots: readonly YardSpot[];
 }
 
 /** What the yard reads besides the playback controller and the payment models. */
@@ -26,6 +28,7 @@ export interface YardSources {
 }
 
 const NONE: readonly string[] = [];
+const NO_SPOTS: readonly YardSpot[] = [];
 
 /**
  * Drives the yard from the playback controller, whose frame loop is the
@@ -39,7 +42,7 @@ const NONE: readonly string[] = [];
  * message or actor. Views subscribe to `view`; nothing here reads the DOM.
  */
 export class YardStage {
-  readonly view = new Store<YardView>({ txn: null, lead: "", description: NONE });
+  readonly view = new Store<YardView>({ txn: null, lead: "", description: NONE, spots: NO_SPOTS });
   private readonly controller: PlaybackController;
   private readonly models: PaymentModels;
   private readonly src: YardSources;
@@ -105,15 +108,21 @@ export class YardStage {
    * the payment at the playhead. Empty track selects nothing.
    */
   select(x: number, y: number): void {
-    const seq = this.pick(x, y);
+    const scene = this.scene;
+    if (scene === null) return;
+    const hit = scene.hit(scene.all()[this.target] ?? scene.at(this.controller.frame.seq), x, y);
+    if (hit !== null) this.selectHit(hit);
+  }
+
+  /** Selects a car or a station as a click on it does: the view's controls over the canvas call it from the keyboard. */
+  selectHit(hit: YardHit): void {
+    const seq = this.resolve(hit);
     if (seq !== null) this.src.select(seq);
   }
 
-  private pick(x: number, y: number): number | null {
+  private resolve(hit: YardHit): number | null {
     const scene = this.scene;
     if (scene === null) return null;
-    const hit = scene.hit(scene.all()[this.target] ?? scene.at(this.controller.frame.seq), x, y);
-    if (hit === null) return null;
     if (hit.kind === "car") return hit.car.send;
     const frames = scene.model.frames;
     for (let i = scene.indexAt(this.controller.frame.seq); i > 0; i--) {
@@ -206,10 +215,12 @@ export class YardStage {
 
   private publish(): void {
     const seq = this.controller.frame.seq;
-    const description = this.scene?.all()[this.target]?.description ?? NONE;
+    const frame = this.scene?.all()[this.target];
+    const description = frame?.description ?? NONE;
+    const spots = frame?.spots ?? NO_SPOTS;
     const lead = this.scene?.lead(seq) ?? "";
     this.told = seq;
     const v = this.view.get();
-    if (v.txn !== this.txn || v.description !== description || v.lead !== lead) this.view.set({ txn: this.txn, lead, description });
+    if (v.txn !== this.txn || v.description !== description || v.lead !== lead || v.spots !== spots) this.view.set({ txn: this.txn, lead, description, spots });
   }
 }

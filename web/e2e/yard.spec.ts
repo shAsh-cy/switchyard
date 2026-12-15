@@ -86,7 +86,47 @@ test("a phone draws the compact yard with the step list directly under it", asyn
   expect(at("yard").bottom - at("yard").top).toBeLessThan(700);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // A first visit's first screen, unscrolled: every station of the yard, the banks included, and the start of the
+  // step list sit above the bottom tab bar; the evidence board and the first visit's note follow the yard's card.
+  const first = await page.evaluate(() => {
+    const bar = document.querySelector("nav[aria-label='Views']")?.getBoundingClientRect().top ?? 0;
+    const bottoms = [...document.querySelectorAll("[data-testid^='yard-station-']")].map((e) => e.getBoundingClientRect().bottom);
+    const step = document.querySelector("[data-testid='narration-step-1']")?.getBoundingClientRect().top ?? Infinity;
+    return { scrollY: window.scrollY, bar, bottoms, step };
+  });
+  expect(first.scrollY).toBe(0);
+  expect(first.bottoms).toHaveLength(5);
+  for (const b of first.bottoms) expect(b, "a station under the tab bar").toBeLessThanOrEqual(first.bar);
+  expect(first.step, "the first step under the tab bar").toBeLessThan(first.bar);
+  expect(at("yard").top).toBeLessThan((await boxes(page, ["evidence"])).at.evidence?.top ?? 0);
+  await expect(page.getByTestId("first-run")).toBeAttached();
   await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
+});
+
+test("the yard's stations and cars are reachable and selectable from the keyboard", async ({ page }) => {
+  const clean = story("clean");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=20&txn=${clean.focusTxn}`);
+  const spots = page.getByTestId("yard-spots");
+  await expect(spots.getByRole("button", { name: /^Station bank2/ })).toBeVisible({ timeout: 20_000 });
+  // Tab from the first station to the next: the focus is drawn on the yard.
+  await spots.getByRole("button", { name: /^Station client/ }).focus();
+  await page.keyboard.press("Tab");
+  const psp = spots.getByRole("button", { name: /^Station psp/ });
+  await expect(psp).toBeFocused();
+  expect(await psp.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
+  // A car, from the keyboard, selects its send as a click does: the playhead moves to it.
+  const car = spots.getByRole("button", { name: /^Car / }).first();
+  await car.focus();
+  const before = await page.getByTestId("position").getAttribute("data-seq");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("position")).not.toHaveAttribute("data-seq", before ?? "");
+  // A station selects its latest event at the playhead.
+  await page.getByTestId("position").scrollIntoViewIfNeeded();
+  await spots.getByRole("button", { name: /^Station bank1/ }).press("Enter");
+  await expect(page.getByTestId("caption")).toContainText("bank1");
+  await page.screenshot({ path: `${SHOTS}/yard-keyboard-1366.png` });
 });
 
 test("a phone keeps the page still while the story plays, scrolling only its step list", async ({ page }) => {

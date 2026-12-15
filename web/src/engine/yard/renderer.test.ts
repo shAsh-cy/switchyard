@@ -397,7 +397,7 @@ describe("the yard stage", () => {
     stage.resize(890, 1);
     controller.selectTxn(null);
     expect(spy.scenes.at(-1)).toBeNull();
-    expect(stage.view.get()).toEqual({ txn: null, lead: "", description: [] });
+    expect(stage.view.get()).toEqual({ txn: null, lead: "", description: [], spots: [] });
     stage.select(10, 10);
     controller.selectTxn(story.focusTxn);
     expect(spy.scenes.at(-1)).not.toBeNull();
@@ -457,5 +457,33 @@ describe("the yard stage", () => {
     const first = scene.geometry.plates.find((p) => p.node >= 3);
     if (first !== undefined) stage.select(first.box.x + 1, first.box.y + 1);
     expect(focus.get()).toBeNull();
+  });
+
+  it("publishes a control for every station and car of the frame, each selecting what a click on it does", () => {
+    const { controller, stage, spy, focus } = setup();
+    stage.attach(spy);
+    stage.resize(890, 1);
+    const scene = spy.scenes.at(-1);
+    if (scene === null || scene === undefined) throw new Error("no scene");
+    const mid = scene.all().find((f) => f.cars.length > 0 && f.seq > 0);
+    if (mid === undefined) throw new Error("no frame with a car");
+    controller.seek(mid.seq);
+    const spots = stage.view.get().spots;
+    expect(spots).toBe(mid.spots);
+    // The stations in the geometry's order, then the cars, each in the box it is drawn in, each named.
+    expect(spots.map((s) => s.box)).toEqual([...scene.geometry.plates.map((p) => p.box), ...mid.cars.map((c) => c.box)]);
+    expect(new Set(spots.map((s) => s.key)).size).toBe(spots.length);
+    for (const s of spots) expect(s.label).toMatch(/^(Station|Car) \S/);
+    for (const s of spots) {
+      focus.set(null);
+      const [x, y] = [s.box.x + 1, s.box.y + 1];
+      controller.seek(mid.seq);
+      stage.select(x, y);
+      const clicked = focus.get();
+      focus.set(null);
+      controller.seek(mid.seq);
+      stage.selectHit(s.hit);
+      expect(focus.get(), s.key).toBe(clicked);
+    }
   });
 });
