@@ -1,4 +1,4 @@
-import { AccountKind, EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagMidStep, FlagReordered, FlagTorn, MsgKind, NodeID, resultNames } from "../../gen/constants.ts";
+import { AccountKind, EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagMidStep, FlagReordered, FlagTorn, MsgKind, NodeID, PaymentStatus, SwitchState, resultNames, statusNames } from "../../gen/constants.ts";
 import { invariantName, isDeadline, isNotification, isReply, isTerminal, messageResult, msgName, stateName, timerPhrase } from "../model/describe.ts";
 import { accountKind, accountLabel, nodeName, postingStep } from "../model/ids.ts";
 import { formatPaise } from "../model/units.ts";
@@ -16,6 +16,13 @@ export const AFTER_OUTAGE = ", back after its outage,";
 
 /** The clause a caption adds after a delivery a tombstone refuses. */
 export const REFUSED = " and is refused by the tombstone";
+
+/**
+ * What the switch's COMPLETED means at CREDIT_POSTED (ADR 0024): the credit is applied and the payer's debit is
+ * reserved, which only a void releases and CREDIT_POSTED never sends one, so the outcome cannot change; the debit's
+ * commit and the move to COMPLETED follow.
+ */
+export const DECIDED = " The credit is applied, so the payment is decided: the switch reports it COMPLETED now, and the debit's commit follows.";
 
 export interface Caption {
   /** The event the caption describes; stepping to it moves the playhead there. */
@@ -213,15 +220,28 @@ class Teller {
     const from = actor(d.node(s));
     const to = object(d.peer(s));
     const r = messageResult(d, s);
-    if (isNotification(d, s)) return `${from} notifies ${to} without being asked: the payment is ${r.outcome ?? "UNKNOWN"} (StatusReply notification).`;
+    const decided = this.decidedEarly(s, r.outcome) ? DECIDED : "";
+    if (isNotification(d, s)) return `${from} notifies ${to} without being asked: the payment is ${r.outcome ?? "UNKNOWN"} (StatusReply notification).${decided}`;
     // A reply to a retry names the trip it answers, as the yard and the departure board do; a reply to a copy the
     // network made of a request says so, so the answers to a request and to its duplicate read apart.
     const n = this.src.trips.answers(s);
     const trip = n > 1 ? ` of trip ${String(n)}` : "";
     const name = this.answersDuplicate(s) ? `${msgName(msg)}, answering a duplicate${trip}` : n > 1 ? `${msgName(msg)}, answering trip ${String(n)}` : msgName(msg);
-    if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) return `${from} tells ${to} the payment is ${r.outcome ?? "UNKNOWN"} (${name}).`;
+    if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) return `${from} tells ${to} the payment is ${r.outcome ?? "UNKNOWN"} (${name}).${decided}`;
     const why = r.reason === null ? "" : `, reason ${r.reason}`;
     return `${from} answers ${r.outcome ?? "NONE"}${why} (${name}).`;
+  }
+
+  /** Whether the switch reports COMPLETED at `s` while it stands at CREDIT_POSTED, before the debit's commit. */
+  private decidedEarly(s: number, outcome: string | null): boolean {
+    const d = this.d;
+    if (d.node(s) !== NodeID.NodeSwitch || outcome !== statusNames[PaymentStatus.StatusCompleted]) return false;
+    let state = 0;
+    for (const e of this.src.events) {
+      if (e >= s) break;
+      if (d.kind(e) === EventKind.EvTransition && d.node(e) === NodeID.NodeSwitch) state = d.stateTo(e);
+    }
+    return state === SwitchState.SwitchCreditPosted;
   }
 
   /** Whether the reply sent at `s` answers a delivery the network flagged as a duplicate. */
@@ -249,7 +269,7 @@ class Teller {
     const node = d.node(s);
     const to = d.stateTo(s);
     const tone = isTerminal(to) ? "outcome" : "info";
-    if (node === NodeID.NodeSwitch) return { seq: s, text: `The switch moves the payment to ${stateName(to)}.`, tone };
+    if (node === NodeID.NodeSwitch) return { seq: s, text: `The switch moves the payment to ${stateName(to)}.${to === SwitchState.SwitchCreditPosted ? DECIDED : ""}`, tone };
     if (node === NodeID.NodePSP) return { seq: s, text: `The PSP records the payment as ${stateName(to)}.`, tone };
     return { seq: s, text: `${actor(node)} records ${stateName(to)}.`, tone };
   }

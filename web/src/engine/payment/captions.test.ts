@@ -11,7 +11,7 @@ import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { explainViolation } from "../model/explain.ts";
 import { freezeSteps } from "../narration/steps.ts";
-import { REFUSED, storyCaptions, type Caption } from "./captions.ts";
+import { DECIDED, REFUSED, storyCaptions, type Caption } from "./captions.ts";
 import { environmentOf } from "./facts.ts";
 import { SendTrips } from "./trips.ts";
 import { PaymentModels } from "./models.ts";
@@ -39,6 +39,22 @@ describe("story captions", () => {
     expect(t.indexOf("The switch moves the payment to DEBIT_RESERVED.")).toBeLessThan(t.indexOf("The switch moves the payment to COMPLETED."));
     // Ordinary deliveries are drawn, not narrated.
     expect(t.some((s) => s.includes("reaches"))).toBe(false);
+  });
+
+  it("says why the switch reports COMPLETED at CREDIT_POSTED, before the debit's commit (ADR 0024)", () => {
+    const clean = STORIES.find((s) => s.id === "clean");
+    if (clean === undefined) throw new Error("no clean story");
+    const t = texts(new Uint8Array(readFileSync(fileURLToPath(storyUrl(clean)))).buffer, clean.focusTxn);
+    const posted = t.findIndex((s) => s.startsWith("The switch moves the payment to CREDIT_POSTED."));
+    expect(t[posted]).toBe(`The switch moves the payment to CREDIT_POSTED.${DECIDED}`);
+    // The switch's report of COMPLETED before its own COMPLETED says the same, and the commit comes after it.
+    const report = t.findIndex((s) => s.startsWith("The switch") && s.includes("the payment is COMPLETED"));
+    expect(t[report]).toContain(DECIDED);
+    const commit = t.findIndex((s) => s.includes("(DebitCommit)"));
+    expect(report).toBeLessThan(commit);
+    expect(t.findIndex((s) => s === "The switch moves the payment to COMPLETED.")).toBeGreaterThan(commit);
+    expect(DECIDED).toMatch(/credit is applied/);
+    expect(DECIDED).toMatch(/debit's commit follows/);
   });
 
   it("orders captions by seq and anchors each to an event of the payment or its nodes", () => {
@@ -161,7 +177,9 @@ describe("the captions of the bundled stories", () => {
       // The switch's terminal push to the PSP reads as a notification, not as a poll answer.
       for (const c of captions) {
         if (d.kind(c.seq) === EventKind.EvSend && isNotification(d, c.seq)) {
-          expect(c.text).toMatch(/^The switch notifies the PSP without being asked: the payment is [A-Z_]+ \(StatusReply notification\)\.$/);
+          expect(c.text).toMatch(/^The switch notifies the PSP without being asked: the payment is [A-Z_]+ \(StatusReply notification\)\./);
+          // Sent at CREDIT_POSTED, a notification of COMPLETED says why the payment is decided before the debit's commit.
+          expect(c.text.endsWith(DECIDED) || c.text.endsWith("(StatusReply notification).")).toBe(true);
         }
       }
       if (story.recorded.violation !== null) expect(captions.at(-1)?.tone).toBe("violation");
