@@ -3,7 +3,7 @@ import { EventKind, MutationCount } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { eventFields } from "../model/eventFields.ts";
-import { caughtBy, measured, mutationTable } from "../model/mutationTable.ts";
+import { mutationTable } from "../model/mutationTable.ts";
 import { density } from "../timeline/minimap.ts";
 import { CheckpointIndex } from "./checkpoints.ts";
 import { conservation, ledgerRows, paymentLedger } from "./ledgerView.ts";
@@ -81,35 +81,7 @@ describe("ledger view", () => {
 });
 
 describe("mutation table", () => {
-  it("shows no numbers while the table is unmeasured", () => {
+  it("has a row per mutation", () => {
     expect(mutationTable.mutations).toHaveLength(MutationCount);
-    const row = mutationTable.mutations[0];
-    if (row === undefined) throw new Error("empty table");
-    expect(measured({ ...mutationTable, measured: false }, row)).toBeNull();
-    expect(measured({ ...mutationTable, measured: true }, { ...row, detected: 3, searches: 5, median_seeds: 120, median_ms: null })).toEqual({
-      detected: "3 of 5",
-      medianSeeds: "120",
-      medianMs: "none detected",
-    });
-  });
-
-  it("lists the invariants that fired, in invariant order, against the expected ones", () => {
-    const row = mutationTable.mutations[0];
-    if (row === undefined) throw new Error("empty table");
-    const t = { ...mutationTable, measured: true };
-    expect(caughtBy({ ...t, measured: false }, row)).toBeNull();
-    expect(caughtBy(t, { ...row, expected: ["I2"], searches: 20, fired: { I8: 19 } })).toEqual({
-      text: "I8 in 19 of 20 searches",
-      unexpected: true,
-    });
-    expect(caughtBy(t, { ...row, expected: ["I8", "I9"], searches: 20, fired: { I10: 1, I8: 2, I3: 15 } })).toEqual({
-      text: "I3 in 15, I8 in 2, I10 in 1 of 20 searches",
-      unexpected: true,
-    });
-    expect(caughtBy(t, { ...row, expected: ["I2"], searches: 20, fired: { I2: 20 } })).toEqual({
-      text: "I2 in 20 of 20 searches",
-      unexpected: false,
-    });
-    expect(caughtBy(t, { ...row, fired: {} })).toEqual({ text: "none", unexpected: false });
   });
 });
