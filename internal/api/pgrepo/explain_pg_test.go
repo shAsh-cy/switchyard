@@ -1,13 +1,10 @@
 //go:build pg
 
-package pgrepo
+package pgrepo_test
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -18,7 +15,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
+	"github.com/shAsh-cy/switchyard/internal/api/pgrepo"
+	"github.com/shAsh-cy/switchyard/internal/api/pgrepo/pgrepotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/pgstore"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
@@ -68,40 +68,22 @@ func (s *statementTracer) set(on bool) {
 }
 
 // openTraced opens a Repo in a new schema on a pool whose statements t
-// records, and drops the schema when the test ends.
-func openTraced(t *testing.T, tracer *statementTracer) *Repo {
+// records, and returns the pool too.
+func openTraced(t *testing.T, tracer *statementTracer) (*pgrepo.Repo, *pgxpool.Pool) {
 	t.Helper()
-	ctx := context.Background()
-	url := os.Getenv("SWITCHYARD_TEST_DATABASE_URL")
-	if url == "" {
-		t.Fatal("SWITCHYARD_TEST_DATABASE_URL is not set; run under scripts/with-postgres.sh")
-	}
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	schema := "x_" + hex.EncodeToString(b[:])
-	if err := createSchema(ctx, cfg.ConnConfig, schema); err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	cfg.ConnConfig.Tracer = tracer
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
-		pool.Close()
+	pool := pgrepotest.EmptySchema(t, func(cfg *pgxpool.Config) {
+		cfg.ConnConfig.Tracer = tracer
+		// Populating the tables takes longer than a request may.
+		cfg.ConnConfig.RuntimeParams["statement_timeout"] = populateTimeout
 	})
-	r := &Repo{pool: pool}
-	if err := r.Migrate(ctx); err != nil {
+	if err := pgstore.Migrate(context.Background(), pool, pgrepo.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	return r
+	return pgrepo.New(pool), pool
 }
+
+// populateTimeout bounds each statement of populateRepo.
+const populateTimeout = "120s"
 
 // populateRepo fills every table with rows of many sandboxes, so that the
 // planner's statistics describe a shared, busy database. Test rows use
@@ -162,7 +144,7 @@ var hotStatements = []struct {
 }
 
 // exerciseRepo sends every hot statement once, against populated tables.
-func exerciseRepo(t *testing.T, r *Repo) {
+func exerciseRepo(t *testing.T, r *pgrepo.Repo) {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now()
@@ -200,10 +182,10 @@ func exerciseRepo(t *testing.T, r *Repo) {
 // sequentially and that each uses the indexes listed in hotStatements.
 func TestHotStatementsUseIndexes(t *testing.T) {
 	tracer := &statementTracer{}
-	r := openTraced(t, tracer)
+	r, pool := openTraced(t, tracer)
 	ctx := context.Background()
 	for _, sql := range populateRepo {
-		if _, err := r.pool.Exec(ctx, sql); err != nil {
+		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
@@ -227,7 +209,7 @@ func TestHotStatementsUseIndexes(t *testing.T) {
 			continue
 		}
 		seen[i] = true
-		checkPlan(t, r.pool, st, hotStatements[i].indexes)
+		checkPlan(t, pool, st, hotStatements[i].indexes)
 	}
 	for i, ok := range seen {
 		if !ok {

@@ -209,7 +209,7 @@ func TestConcurrentMigrate(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = Migrate(ctx, pool)
+			errs[i] = Migrate(ctx, pool, StorageMigrations())
 		}()
 	}
 	wg.Wait()
@@ -217,7 +217,7 @@ func TestConcurrentMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	pool := newPool(t, inSchema)
-	if err := Migrate(ctx, pool); err != nil {
+	if err := Migrate(ctx, pool, StorageMigrations()); err != nil {
 		t.Fatalf("second Migrate: %v", err)
 	}
 	ms, _ := loadMigrations(migrationFiles)
@@ -230,7 +230,7 @@ func TestConcurrentMigrate(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO schema_migrations (version, name) VALUES (9999, 'future')`); err != nil {
 		t.Fatal(err)
 	}
-	if err := Migrate(ctx, pool); !errors.Is(err, ErrMigration) {
+	if err := Migrate(ctx, pool, StorageMigrations()); !errors.Is(err, ErrMigration) {
 		t.Fatalf("Migrate on a newer schema = %v, want ErrMigration", err)
 	}
 }

@@ -37,7 +37,7 @@ func PGStores(t testing.TB) runtime.StoreFor {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if err := pgstore.Migrate(context.Background(), pool); err != nil {
+	if err := pgstore.Migrate(context.Background(), pool, pgstore.StorageMigrations()); err != nil {
 		t.Fatal(err)
 	}
 	var b [8]byte

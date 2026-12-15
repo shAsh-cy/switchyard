@@ -92,7 +92,7 @@ func TestRunRejectsUnknownCommand(t *testing.T) {
 }
 
 func TestBadDatabaseURL(t *testing.T) {
-	if _, err := openActorStorage(context.Background(), config{DatabaseURL: "postgres://%zz"}); err == nil {
+	if _, err := openDatabase(context.Background(), config{DatabaseURL: "postgres://%zz"}); err == nil {
 		t.Fatal("bad database URL accepted")
 	}
 }
@@ -102,10 +102,7 @@ func TestAudit(t *testing.T) {
 	if err := audit(context.Background(), env(nil), &out); !errors.Is(err, errAuditNeedsDatabase) {
 		t.Fatalf("audit without database: %v", err)
 	}
-	stores, err := openActorStorage(context.Background(), config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	stores := actorStorageOn(nil)
 	if err := auditBanks(stores, ledger.VerifyJournal, &out); err != nil || strings.Count(out.String(), ": ok") != sandboxBanks {
 		t.Fatalf("audit = %v, %q", err, out.String())
 	}

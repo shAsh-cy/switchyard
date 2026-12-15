@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
-	"github.com/shAsh-cy/switchyard/internal/api/pgrepo"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/bank"
 	"github.com/shAsh-cy/switchyard/internal/core/psp"
@@ -49,21 +48,14 @@ type app struct {
 // (epoch allocation); the actors start with start.
 func newApp(ctx context.Context, cfg config, roles runtime.Roles, log *slog.Logger) (*app, error) {
 	a := &app{log: log}
-	if err := migrateSchema(ctx, cfg); err != nil {
-		return nil, err
-	}
-	repo, closeRepo, err := openRepository(ctx, cfg, pgrepo.Options{StatementTimeout: statementTimeout})
+	pool, err := openDatabase(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	a.closers = append(a.closers, closeRepo)
-	stores, err := openActorStorage(ctx, cfg)
-	if err != nil {
-		a.close()
-		return nil, err
+	if pool != nil {
+		a.closers = append(a.closers, pool.Close)
 	}
-	a.closers = append(a.closers, stores.close)
-	if err := a.compose(ctx, cfg, roles, repo, stores); err != nil {
+	if err := a.compose(ctx, cfg, roles, repositoryOn(pool), actorStorageOn(pool)); err != nil {
 		a.close()
 		return nil, err
 	}
