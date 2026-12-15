@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NodeID } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
-import { overlaps, type Box } from "../timeline/labels.ts";
+import { overlaps, type Box } from "../geometry.ts";
 import { ADVANCE_PX, CAR_H, CAR_W, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
 import { YARD_SIZES } from "./sizes.ts";
 

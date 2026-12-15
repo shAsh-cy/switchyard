@@ -5,7 +5,7 @@ import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
 import { PaymentModel } from "../payment/model.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
-import { overlaps, type Box } from "../timeline/labels.ts";
+import { overlaps, type Box } from "../geometry.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { ADVANCE_PX, LINE_PX } from "./geometry.ts";

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EventKind, MsgKind, SwitchState } from "../../gen/constants.ts";
 import { formatAxisPoint, formatAxisTime, niceStep, timeTicks } from "./axis.ts";
 import { paymentFit, wholeFit } from "./fit.ts";
-import { LabelPlacer, clampInto, overlaps } from "./labels.ts";
+import { overlaps } from "../geometry.ts";
+import { LabelPlacer, clampInto } from "./labels.ts";
 import { FIT_ZOOM, MAX_ZOOM, MIN_ZOOM, TimelineViewport, zoomStep } from "./viewport.ts";
 import { TimeWarp } from "./warp.ts";
 

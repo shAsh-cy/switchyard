@@ -6,7 +6,7 @@ import { aspectOf } from "../payment/parts.ts";
 import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
-import type { Box } from "../timeline/labels.ts";
+import type { Box } from "../geometry.ts";
 import { ADVANCE_PX, CAR_CHARS, CAR_LINES, LINE_PX, layoutYard, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
 
 /**

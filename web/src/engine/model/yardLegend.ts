@@ -1,6 +1,6 @@
 import { NodeID, stateNames } from "../../gen/constants.ts";
 import type { Aspect, CarPhase } from "../payment/types.ts";
-import type { Box } from "../timeline/labels.ts";
+import type { Box } from "../geometry.ts";
 import type { CarItem, LabelKind, LinkState, YardScene } from "../yard/scene.ts";
 import { nodeName } from "./ids.ts";
 
