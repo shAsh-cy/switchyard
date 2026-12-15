@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NodeID } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
 import { overlaps, type Box } from "../geometry.ts";
-import { ADVANCE_PX, CAR_H, CAR_W, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
+import { ADVANCE_PX, CAR_H, CAR_W, KEY_W, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
 import { YARD_SIZES } from "./sizes.ts";
 
 const BANK1 = NodeID.FirstBank;
@@ -55,6 +55,28 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
       boxes.push(...own);
     }
     for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+  });
+
+  it("keeps a corner free for the key's control, clear of everything the yard draws", () => {
+    expect(inside(g, g.key)).toBe(true);
+    // Wide enough for its words from a tablet up; a phone's says less.
+    if (width >= 700) expect(g.key.w).toBe(KEY_W);
+    expect(g.key.w).toBeGreaterThanOrEqual(64);
+    const drawn: Box[] = [
+      g.alarm,
+      g.phase,
+      g.weighbridge,
+      ...g.plates.flatMap((p) => [p.box, ...p.signals, p.tag, ...(p.manifest === null ? [] : [p.manifest])]),
+      ...g.links.flatMap((l) => [...l.slots, ...(l.loop === null ? [] : [l.loop]), l.note, l.clamp.box]),
+      ...g.junction.nodes.map((n) => n.box),
+    ];
+    for (const b of drawn) expect(overlaps(b, g.key), JSON.stringify(b)).toBe(false);
+    // No track or route line runs under it.
+    const lines = [...g.junction.edges, ...g.links.flatMap((l) => l.track.slice(1).map((to, i) => ({ from: l.track[i] ?? to, to })))];
+    for (const e of lines) {
+      const seg = { x: Math.min(e.from.x, e.to.x), y: Math.min(e.from.y, e.to.y), w: Math.abs(e.to.x - e.from.x) + 1, h: Math.abs(e.to.y - e.from.y) + 1 };
+      expect(overlaps(seg, g.key), JSON.stringify(e)).toBe(false);
+    }
   });
 
   it("keeps each buffer stop's clamp clear of every car place and a car's arrowhead", () => {

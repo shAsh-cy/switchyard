@@ -1,6 +1,7 @@
 import type { PaymentModels } from "../payment/models.ts";
 import type { PlaybackController, PlaybackFrame } from "../playback/controller.ts";
 import { Store } from "../session/store.ts";
+import type { Box } from "../geometry.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { MAX_MOTION_FRAMES, transitionMs } from "./motion.ts";
 import { NO_SELECTION, type YardPalette, type YardRenderer, type YardSelection } from "./renderer.ts";
@@ -16,6 +17,8 @@ export interface YardView {
   readonly description: readonly string[];
   /** The stations and cars of the frame drawn, each a control over the canvas for the keyboard. */
   readonly spots: readonly YardSpot[];
+  /** The corner the yard keeps free for the control that opens its key (YardGeometry.key), or null without a scene. */
+  readonly key: Box | null;
 }
 
 /** What the yard reads besides the playback controller and the payment models. */
@@ -42,7 +45,7 @@ const NO_SPOTS: readonly YardSpot[] = [];
  * message or actor. Views subscribe to `view`; nothing here reads the DOM.
  */
 export class YardStage {
-  readonly view = new Store<YardView>({ txn: null, lead: "", description: NONE, spots: NO_SPOTS });
+  readonly view = new Store<YardView>({ txn: null, lead: "", description: NONE, spots: NO_SPOTS, key: null });
   private readonly controller: PlaybackController;
   private readonly models: PaymentModels;
   private readonly src: YardSources;
@@ -219,8 +222,9 @@ export class YardStage {
     const description = frame?.description ?? NONE;
     const spots = frame?.spots ?? NO_SPOTS;
     const lead = this.scene?.lead(seq) ?? "";
+    const key = this.scene?.geometry.key ?? null;
     this.told = seq;
     const v = this.view.get();
-    if (v.txn !== this.txn || v.description !== description || v.lead !== lead || v.spots !== spots) this.view.set({ txn: this.txn, lead, description, spots });
+    if (v.txn !== this.txn || v.description !== description || v.lead !== lead || v.spots !== spots || v.key !== key) this.view.set({ txn: this.txn, lead, description, spots, key });
   }
 }

@@ -103,6 +103,29 @@ test("a phone draws the compact yard with the step list directly under it", asyn
   await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
 });
 
+for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+  test(`at ${String(size.width)} px the yard opens its key in the How it works legend's words`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+    const control = page.getByTestId("yard-key");
+    await expect(control).toHaveText(size.width > 700 ? "What am I looking at?" : "Key");
+    // On the yard, inside its drawing, and above the fold.
+    const yard = await page.getByTestId("yard").boundingBox();
+    const key = await control.boundingBox();
+    expect(key !== null && yard !== null && key.x >= yard.x && key.x + key.width <= yard.x + yard.width + 0.5 && key.y >= yard.y && key.y + key.height <= yard.y + yard.height + 0.5).toBe(true);
+    await control.click();
+    const sheet = page.getByRole("dialog", { name: "What am I looking at?" });
+    await expect(sheet).toBeVisible();
+    const list = sheet.getByTestId("yard-key-list");
+    for (const name of ["Station", "Car", "Buffer stop", "Points", "Weighbridge", "Alarm"]) await expect(list.getByText(name, { exact: true })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/yard-key-${String(size.width)}.png` });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(control).toBeFocused();
+  });
+}
+
 test("the yard's stations and cars are reachable and selectable from the keyboard", async ({ page }) => {
   const clean = story("clean");
   await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });

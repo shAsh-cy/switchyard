@@ -397,7 +397,7 @@ describe("the yard stage", () => {
     stage.resize(890, 1);
     controller.selectTxn(null);
     expect(spy.scenes.at(-1)).toBeNull();
-    expect(stage.view.get()).toEqual({ txn: null, lead: "", description: [], spots: [] });
+    expect(stage.view.get()).toEqual({ txn: null, lead: "", description: [], spots: [], key: null });
     stage.select(10, 10);
     controller.selectTxn(story.focusTxn);
     expect(spy.scenes.at(-1)).not.toBeNull();
@@ -470,6 +470,7 @@ describe("the yard stage", () => {
     controller.seek(mid.seq);
     const spots = stage.view.get().spots;
     expect(spots).toBe(mid.spots);
+    expect(stage.view.get().key).toBe(scene.geometry.key);
     // The stations in the geometry's order, then the cars, each in the box it is drawn in, each named.
     expect(spots.map((s) => s.box)).toEqual([...scene.geometry.plates.map((p) => p.box), ...mid.cars.map((c) => c.box)]);
     expect(new Set(spots.map((s) => s.key)).size).toBe(spots.length);
