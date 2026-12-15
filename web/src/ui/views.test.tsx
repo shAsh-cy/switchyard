@@ -21,7 +21,7 @@ import { HowPage as HowItWorks } from "./how/HowPage.tsx";
 import { App } from "./App.tsx";
 import { RunControls, RUN_UNAVAILABLE } from "./recorder/RunControls.tsx";
 import { HUNT_UNAVAILABLE } from "./hooks.ts";
-import { InvariantID } from "../gen/constants.ts";
+import { InvariantID, SwitchState } from "../gen/constants.ts";
 import { isMutationName } from "../engine/sim/params.ts";
 import { formatUtcDay } from "../engine/model/dates.ts";
 import { STORIES, type StoryInfo } from "../fixtures/catalog.ts";
@@ -736,6 +736,24 @@ describe("views", () => {
     expect(payer.value).toBe(before);
     expect(payee.value).not.toBe(before);
     expect([...payee.options].map((o) => o.value)).not.toContain(before);
+  });
+
+  it.each([
+    ["unconfigured", undefined, false],
+    ["configured", "http://localhost:8080", true],
+  ])("how it works suggests the sandbox only when one is configured: %s", async (_name, baseUrl, suggests) => {
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
+    const sandbox = new SandboxSession({ baseUrl, fetch: () => Promise.reject(new Error("unused")) });
+    const el = render(<HowItWorks />, { ...services(), engine: new FixtureSimEngine({ source: diskFixtures }), sandbox });
+    const decline = `injected-${String(SwitchState.SwitchInitiated)}>${String(SwitchState.SwitchFailed)}`;
+    const note = () => el.querySelector(`[data-testid='${decline}']`);
+    for (let i = 0; i < 100 && note() === null; i++) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 50));
+      });
+    }
+    expect(note()?.textContent).toMatch(/^No clean bundled story/);
+    expect(note()?.textContent.includes("try the sandbox")).toBe(suggests);
   });
 
   it("how it works links each transition a bundled story takes to that story in the recorder", async () => {

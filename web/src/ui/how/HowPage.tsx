@@ -39,6 +39,8 @@ export function HowPage() {
   const reduced = useReducedMotion();
   const items = happyPath();
   const cards = invariantCards(mutationTable);
+  // Whether a sandbox API is configured is fixed when the app starts.
+  const sandbox = svc.sandbox.state.get().connection.kind !== "unconfigured";
 
   const play = (t: TransitionStory) => {
     const r = route(t);
@@ -86,7 +88,7 @@ export function HowPage() {
             story.
           </p>
           <div className="mt-3">
-            <StateMachine stories={stories} hrefFor={hrefFor} onPlay={play} />
+            <StateMachine stories={stories} hrefFor={hrefFor} onPlay={play} sandbox={sandbox} />
           </div>
         </Card>
 
