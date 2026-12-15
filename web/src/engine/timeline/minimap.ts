@@ -19,9 +19,12 @@ export function density(d: TraceDecoder, bins: number, txn: bigint | null): Dens
   const sel = new Uint32Array(n);
   const faults = new Uint32Array(n);
   const per = Math.max(1, d.length) / n;
+  let max = 1;
   for (let s = 1; s <= d.length; s++) {
     const b = Math.min(n - 1, Math.floor((s - 1) / per));
-    all[b] = (all[b] ?? 0) + 1;
+    const count = (all[b] ?? 0) + 1;
+    all[b] = count;
+    if (count > max) max = count;
     if (txn !== null && d.txn(s) === txn) sel[b] = (sel[b] ?? 0) + 1;
     const k = d.kind(s);
     const faulty =
@@ -32,5 +35,5 @@ export function density(d: TraceDecoder, bins: number, txn: bigint | null): Dens
       (k === EventKind.EvDeliver && (d.flags(s) & (FlagDuplicate | FlagDelayed)) !== 0);
     if (faulty) faults[b] = (faults[b] ?? 0) + 1;
   }
-  return { bins: n, all, txn: sel, faults, max: Math.max(1, ...all) };
+  return { bins: n, all, txn: sel, faults, max };
 }

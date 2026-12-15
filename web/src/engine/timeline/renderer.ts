@@ -4,7 +4,7 @@ import type { Aspect } from "../payment/types.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
 import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, overlaps, segmentHitsBox, segmentsCross, type Badge, type Box, type Segment } from "./labels.ts";
-import { FlightStatus, type Lane, type TimelineModel } from "./model.ts";
+import { FlightStatus, type Band, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
 
 export interface TimelinePalette {
@@ -133,6 +133,10 @@ export function laneColor(p: TimelinePalette, lane: Lane | undefined): string {
 }
 
 const RULER = 32;
+/** Text widths kept before the cache starts again. */
+const WIDTH_CACHE = 4000;
+/** More than any timer kind's number, so a node and a timer kind make one key. */
+const TIMER_KINDS = 256;
 /** Height of the ruler's lower row, which holds the tick labels; the playhead's time sits above it. */
 const TICK_ROW = 14;
 const RIGHT_PAD = 12;
@@ -692,7 +696,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private height = 0;
   private dpr = 1;
   private readonly laneOfNode = new Int8Array(256).fill(-1);
-  private readonly widths = new Map<string, number>();
+  /** Measured text widths, by font and then by text, so a lookup builds no key. */
+  private readonly widths = new Map<string, Map<string, number>>();
+  private widthCount = 0;
+  /** The names and tooltips of the model's node-down and partition bands, built once per model (bandsInView). */
+  private bandTexts = new Map<Band, BandText>();
   /** Chips drawn in the last frame, so a click on one picks its event. */
   private chips: PlacedText[] = [];
   /** The other payments' messages drawn behind the selected one in this frame, for the note that counts them. */
@@ -777,6 +785,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   setModel(model: TimelineModel | null): void {
     this.model = model;
     this.scene = null;
+    this.bandTexts.clear();
   }
 
   /**
@@ -786,6 +795,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    */
   clearTextCache(): void {
     this.widths.clear();
+    this.widthCount = 0;
     this.scene = null;
     // The places worked out for labels were sized with the old widths: kept, a label measured in the fallback face
     // would be drawn in the web font on a pill too narrow for it, and the arrows and crosses beside it would cut
@@ -1029,14 +1039,23 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   }
 
   private textWidth(text: string, font: string): number {
-    const key = `${font}|${text}`;
-    let w = this.widths.get(key);
+    let byText = this.widths.get(font);
+    let w = byText?.get(text);
     if (w === undefined) {
       this.ctx.font = font;
       const m = this.ctx.measureText(text) as TextMetrics | undefined;
       w = m?.width ?? text.length * 6.6;
-      if (this.widths.size > 4000) this.widths.clear();
-      this.widths.set(key, w);
+      if (this.widthCount > WIDTH_CACHE) {
+        this.widths.clear();
+        this.widthCount = 0;
+        byText = undefined;
+      }
+      if (byText === undefined) {
+        byText = new Map();
+        this.widths.set(font, byText);
+      }
+      byText.set(text, w);
+      this.widthCount++;
     }
     return w;
   }
@@ -1284,10 +1303,19 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     return `${text.slice(0, n)}…`;
   }
 
+  /** A band's name, its label, and its tooltip: they depend on the model alone, so each is written once. */
+  private bandText(m: TimelineModel, b: Band, crash: boolean): BandText {
+    let t = this.bandTexts.get(b);
+    if (t === undefined) {
+      t = crash ? crashText(m, b) : partitionText(m, b);
+      this.bandTexts.set(b, t);
+    }
+    return t;
+  }
+
   /** Node-down and partition periods in view, with their extent and a name. */
   private bandsInView(g: Geometry, m: TimelineModel): BandView[] {
     const out: BandView[] = [];
-    const when = (seq: number) => formatAxisPoint(m.timeOf(seq), g.runEnd);
     const span = (start: number, end: number): [number, number] | null => {
       const x0 = Math.max(g.gutter, this.x(g, m.timeOf(start)));
       const x1 = Math.min(this.width, this.x(g, m.timeOf(end)));
@@ -1300,21 +1328,17 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       if (a < 0 || c < 0 || s === null) continue;
       const top = this.laneY(g, Math.min(a, c));
       const h = Math.max(8, this.laneY(g, Math.max(a, c)) - top);
-      const name = (b.flags & FlagAsymmetric) !== 0 ? "one-way partition" : "partition";
-      const tip = `A ${name} between ${nodeName(b.node)} and ${nodeName(b.peer)} from ${when(b.start)} to ${when(b.end)}: messages ${(b.flags & FlagAsymmetric) !== 0 ? "one way" : "either way"} between them are lost.`;
-      out.push({ x0: s[0], x1: s[1], top, h, label: name, name, tip });
+      const t = this.bandText(m, b, false);
+      out.push({ x0: s[0], x1: s[1], top, h, label: t.label, name: t.name, tip: t.tip });
     }
     for (const b of m.crashes) {
       const lane = this.lane(b.node);
       const s = span(b.start, b.end);
       if (lane < 0 || s === null) continue;
-      // How long the whole outage lasts; a break that cuts part of it says how much of the axis it skips (placeBreakNotes).
-      const length = b.end > m.length ? null : formatAxisSpan(m.timeOf(b.end) - m.timeOf(b.start), g.runEnd);
       const restart = b.end > m.length ? undefined : this.x(g, m.timeOf(b.end));
       const row = this.laneBand(g, lane);
-      const name = `${nodeName(b.node)} down`;
-      const tip = `${nodeName(b.node)} is down from ${when(b.start)} ${length === null ? "to the end of the run" : `to ${when(b.end)}, ${length} in all`}.`;
-      out.push({ x0: s[0], x1: s[1], top: row.top + 2, h: row.bottom - row.top - 4, label: length === null ? name : `${name} for ${length}`, name, tip, crash: this.x(g, m.timeOf(b.start)), restart });
+      const t = this.bandText(m, b, true);
+      out.push({ x0: s[0], x1: s[1], top: row.top + 2, h: row.bottom - row.top - 4, label: t.label, name: t.name, tip: t.tip, crash: this.x(g, m.timeOf(b.start)), restart });
     }
     return out;
   }
@@ -1943,8 +1967,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private retryBursts(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[], events: readonly number[]): { flights: Set<number>; events: Set<number>; counts: Map<number, number> } {
     const d = m.decoder;
     const out = { flights: new Set<number>(), events: new Set<number>(), counts: new Map<number, number>() };
-    const fold = (items: readonly { id: number; seq: number; key: string; x: number }[], hide: Set<number>) => {
-      const runs = new Map<string, { id: number; seq: number; x: number }[][]>();
+    const fold = (items: readonly { id: number; seq: number; key: string | number; x: number }[], hide: Set<number>) => {
+      const runs = new Map<string | number, { id: number; seq: number; x: number }[][]>();
       for (const it of [...items].sort((a, b) => a.seq - b.seq)) {
         const list = runs.get(it.key) ?? [];
         const run = list.at(-1);
@@ -1974,7 +1998,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       messages.push({ id: i, seq: send, key: `${String(d.node(send))}>${String(d.peer(send))}:${String(d.msg(send))}:${outcome}:${String(m.flightStatus[i] ?? 0)}`, x: x0 });
     }
     fold(messages, out.flights);
-    const timers = events.filter((q) => d.kind(q) === EventKind.EvTimer).map((q) => ({ id: q, seq: q, key: `${String(d.node(q))}:${String(d.result(q))}`, x: this.x(g, m.timeOf(q)) }));
+    // A timer's key is its node and its kind, as one number.
+    const timers = events.filter((q) => d.kind(q) === EventKind.EvTimer).map((q) => ({ id: q, seq: q, key: d.node(q) * TIMER_KINDS + d.result(q), x: this.x(g, m.timeOf(q)) }));
     fold(timers, out.events);
     return out;
   }
@@ -3731,6 +3756,31 @@ interface LayerStats {
   readonly unlabelled: number;
   readonly before: number;
   readonly after: number;
+}
+
+/** What a node-down or partition band is called on the plot (BandView). */
+interface BandText {
+  readonly label: string;
+  readonly name: string;
+  readonly tip: string;
+}
+
+/** A partition's name and tooltip. */
+function partitionText(m: TimelineModel, b: Band): BandText {
+  const when = (seq: number) => formatAxisPoint(m.timeOf(seq), m.endNs);
+  const oneWay = (b.flags & FlagAsymmetric) !== 0;
+  const name = oneWay ? "one-way partition" : "partition";
+  const tip = `A ${name} between ${nodeName(b.node)} and ${nodeName(b.peer)} from ${when(b.start)} to ${when(b.end)}: messages ${oneWay ? "one way" : "either way"} between them are lost.`;
+  return { label: name, name, tip };
+}
+
+/** A node-down band's name, with how long the whole outage lasts, and its tooltip; a break that cuts part of it says how much of the axis it skips (placeBreakNotes). */
+function crashText(m: TimelineModel, b: Band): BandText {
+  const when = (seq: number) => formatAxisPoint(m.timeOf(seq), m.endNs);
+  const length = b.end > m.length ? null : formatAxisSpan(m.timeOf(b.end) - m.timeOf(b.start), m.endNs);
+  const name = `${nodeName(b.node)} down`;
+  const tip = `${nodeName(b.node)} is down from ${when(b.start)} ${length === null ? "to the end of the run" : `to ${when(b.end)}, ${length} in all`}.`;
+  return { label: length === null ? name : `${name} for ${length}`, name, tip };
 }
 
 /** An off-screen canvas for a scene layer, or null outside a browser. */
