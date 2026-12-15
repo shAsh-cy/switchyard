@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from "react";
-import mutationsTable from "../../gen/mutations.json";
+import { mutationTable } from "../../engine/model/mutationTable.ts";
 import { MUTATIONS, PROFILES, isMutationName, isProfile, parseSeed, profileDescriptions, type MutationName, type Profile } from "../../engine/sim/params.ts";
 import type { ReplayRequest } from "../../engine/sim/engine.ts";
 import { Button, Select, TextInput } from "../components/index.ts";
@@ -15,7 +15,7 @@ export interface RunControlsProps {
   readonly copied: boolean;
 }
 
-const titles = new Map(mutationsTable.mutations.map((m) => [m.id, m.title]));
+const titles = new Map(mutationTable.mutations.map((m) => [m.id, m.title]));
 
 export const SEED_INPUT_ID = "seed-input";
 
