@@ -373,8 +373,8 @@ func appendTransition(o *runtime.Observation, changes []Change) []Change {
 // the Reconciler both write a switch state through it.
 func appendSwitchState(changes []Change, txn core.TxnID, t runtime.Transition) []Change {
 	changes = append(changes, TransitionChange(txn, t))
-	if st := t.State.Status(); st.Terminal() {
-		changes = append(changes, OutcomeChange(txn, st))
+	if t.State.Decided() {
+		changes = append(changes, OutcomeChange(txn, t.State.Status()))
 	}
 	return changes
 }

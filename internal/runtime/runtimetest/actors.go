@@ -135,16 +135,11 @@ func pspStateFor(st core.PaymentStatus) core.PSPState {
 	return core.PSPPending
 }
 
-// pspStatus maps a PSP state to the status reported to the client.
+// pspStatus maps a PSP state to the status reported to the client: a
+// submitted payment the PSP has not recorded yet is PENDING.
 func pspStatus(s core.PSPState) core.PaymentStatus {
-	switch s {
-	case core.PSPCompleted:
-		return core.StatusCompleted
-	case core.PSPFailed:
-		return core.StatusFailed
-	case core.PSPReversed:
-		return core.StatusReversed
-	case core.PSPNone, core.PSPSubmitted, core.PSPPending:
+	if s == core.PSPNone {
+		return core.StatusPending
 	}
-	return core.StatusPending
+	return s.Status()
 }

@@ -156,7 +156,7 @@ func (r *Reconciler) repairOutcomes(ctx context.Context, view core.SwitchView) e
 		case !ok || st == core.SwitchNone:
 		case st != u.Last:
 			changes = appendSwitchState(changes, txn, runtime.Transition{State: st, At: at, Cause: cause})
-		case st.Status().Terminal() && !u.HasOutcome:
+		case st.Decided() && !u.HasOutcome:
 			changes = append(changes, OutcomeChange(txn, st.Status()))
 		}
 	})

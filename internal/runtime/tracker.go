@@ -26,18 +26,15 @@ type Trail struct {
 	PSP         core.PSPState
 }
 
-// Status returns the payment status the PSP would report.
+// Status returns the payment status the PSP would report. A trail exists
+// only for a payment that was submitted, so before the PSP's record is
+// durable the payment is PENDING, not the UNKNOWN the PSP gives a key it
+// has never seen.
 func (t *Trail) Status() core.PaymentStatus {
-	switch t.PSP {
-	case core.PSPCompleted:
-		return core.StatusCompleted
-	case core.PSPFailed:
-		return core.StatusFailed
-	case core.PSPReversed:
-		return core.StatusReversed
-	case core.PSPNone, core.PSPSubmitted, core.PSPPending:
+	if t.PSP == core.PSPNone {
+		return core.StatusPending
 	}
-	return core.StatusPending
+	return t.PSP.Status()
 }
 
 // Settled returns the terminal status of the payment once the switch has
