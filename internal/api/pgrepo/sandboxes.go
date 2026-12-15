@@ -54,20 +54,25 @@ var deleteExpired = []string{
 		JOIN api_sandboxes s ON s.id = p.sandbox_id WHERE s.expires_at <= $1)`,
 }
 
-// DeleteExpired implements api.SandboxRepo in one transaction.
+// DeleteExpired implements api.SandboxRepo with one pipelined batch, one
+// implicit transaction in one round trip.
 func (r *Repo) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
+	b := &pgx.Batch{}
+	for _, q := range deleteExpired {
+		b.Queue(q, now)
+	}
+	b.Queue(`DELETE FROM api_sandboxes WHERE expires_at <= $1`, now)
+	br := r.pool.SendBatch(ctx, b)
 	var n int64
-	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
-		for _, q := range deleteExpired {
-			if _, err := tx.Exec(ctx, q, now); err != nil {
-				return err
-			}
+	for range b.Len() {
+		tag, err := br.Exec()
+		if err != nil {
+			_ = br.Close()
+			return 0, fmt.Errorf("pgrepo: delete expired: %w", err)
 		}
-		tag, err := tx.Exec(ctx, `DELETE FROM api_sandboxes WHERE expires_at <= $1`, now)
 		n = tag.RowsAffected()
-		return err
-	})
-	if err != nil {
+	}
+	if err := br.Close(); err != nil {
 		return 0, fmt.Errorf("pgrepo: delete expired: %w", err)
 	}
 	return int(n), nil
