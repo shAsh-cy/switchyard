@@ -7,7 +7,6 @@ import { msgName, timerName } from "../model/describe.ts";
 import { narratedAt } from "../narration/position.ts";
 import { nodeName } from "../model/ids.ts";
 import { explainViolation } from "../model/explain.ts";
-import { narrate } from "../narration/narrate.ts";
 import { freezeSteps } from "../narration/steps.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { PaymentModels } from "../payment/models.ts";
@@ -422,11 +421,12 @@ function load(s: StoryInfo) {
   const d = new BinaryTraceDecoder(new Uint8Array(b).buffer);
   const index = new TraceIndex(d);
   const model = new TimelineModel(d);
-  // The story's steps, as the caption bar narrates them.
-  const steps = narrate(d, index, s.focusTxn).map((c) => c.seq);
-  // The names drawn, from the payment's shared model as the recorder reads them.
-  const traffic = new RunTraffic(model, new PaymentModels({ decoder: d, index, model, checkpoints: new CheckpointIndex(d) }).of(s.focusTxn));
-  return { d, index, model, txn: s.focusTxn, events: index.eventsOf(s.focusTxn), lanes: model.lanesFor(s.focusTxn), steps, traffic };
+  // The names drawn and the story's steps, from the payment's shared model as the recorder reads them.
+  const payment = new PaymentModels({ decoder: d, index, model, checkpoints: new CheckpointIndex(d) }).of(s.focusTxn);
+  const captions = payment?.captions ?? [];
+  const steps = captions.map((c) => c.seq);
+  const traffic = new RunTraffic(model, payment);
+  return { d, index, model, txn: s.focusTxn, events: index.eventsOf(s.focusTxn), lanes: model.lanesFor(s.focusTxn), steps, captions, traffic };
 }
 
 type Loaded = ReturnType<typeof load>;
@@ -1454,7 +1454,7 @@ describe("the caught bug's freeze-frame", () => {
   const v = state.violations.find((x) => x.seq === vseq);
   if (v === undefined) throw new Error("no violation");
   const text = explainViolation(v, state, l.index);
-  const steps = freezeSteps(l.d, narrate(l.d, l.index, s.focusTxn), l.index.causalChain(vseq), text.cites);
+  const steps = freezeSteps(l.d, l.captions, l.index.causalChain(vseq), text.cites);
   const seqs = steps.map((x) => x.seq);
   // The recorder highlights every link between the steps (Timeline).
   const chain = l.index.linkingChain(seqs);
@@ -1475,7 +1475,7 @@ describe("the caught bug's freeze-frame", () => {
     const { r } = frozen(size);
     const cancel = steps.find((x) => l.d.kind(x.seq) === EventKind.EvSend && msgName(l.d.msg(x.seq)) === "CancelReply");
     expect(cancel?.text).toBe("bank2 answers CANCELLED (CancelReply).");
-    expect(narrate(l.d, l.index, s.focusTxn).find((c) => c.seq === cancel?.seq)?.text).toContain("back after its outage");
+    expect(l.captions.find((c) => c.seq === cancel?.seq)?.text).toContain("back after its outage");
     if (steps.some((x) => x.text.includes("outage"))) expect(r.downBands.length).toBeGreaterThan(0);
     if (r.downBands.length === 0) for (const x of steps) expect(x.text).not.toContain("outage");
   });

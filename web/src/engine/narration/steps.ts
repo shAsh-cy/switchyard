@@ -1,7 +1,7 @@
 import { EventKind } from "../../gen/constants.ts";
 import { describeEvent } from "../model/describe.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
-import { AFTER_OUTAGE, type Caption, type CaptionTone } from "./narrate.ts";
+import { AFTER_OUTAGE, type Caption, type CaptionTone } from "../payment/captions.ts";
 
 
 /** One numbered step of a violation freeze-frame. */

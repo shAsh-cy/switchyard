@@ -1,15 +1,16 @@
 import { EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagReordered, MsgKind, NodeID, Reason, Result, TimerKind } from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
+import { invariantName, isDeadline, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
 import { postingStep } from "../model/ids.ts";
 import { diagramEdges } from "../model/stateDiagram.ts";
-import { captionIndexAt, narrate, type Caption } from "../narration/narrate.ts";
 import type { CheckpointIndex } from "../state/checkpoints.ts";
-import { conservation, paymentLedger } from "../state/ledgerView.ts";
+import { conservation } from "../state/ledgerView.ts";
 import type { ReplayState, TxnView } from "../state/replay.ts";
 import { lowerBound, upperBound, type TraceIndex } from "../state/traceIndex.ts";
 import type { Band, TimelineModel } from "../timeline/model.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
-import { paymentFacts, type PaymentFacts } from "./facts.ts";
+import { storyCaptions, type Caption } from "./captions.ts";
+import { environmentOf, paymentFacts, paymentStations, type PaymentFacts } from "./facts.ts";
+import { paymentLedger } from "./ledger.ts";
 import { aspectOf, isTombstone, partOf } from "./parts.ts";
 import { storyPace } from "./pace.ts";
 import { SendTrips } from "./trips.ts";
@@ -38,8 +39,6 @@ export interface PaymentSources {
   readonly model: TimelineModel;
   readonly checkpoints: CheckpointIndex;
 }
-
-const DEADLINES = new Set<number>([TimerKind.TimerReserveDeadline, TimerKind.TimerCreditDeadline, TimerKind.TimerClientDeadline]);
 
 /**
  * The shared model of one payment (types.ts): its stations, links, cars,
@@ -78,11 +77,11 @@ export class PaymentModel {
     this.links = b.links;
     this.cars = b.cars;
     this.deadlines = b.deadlines;
-    this.captions = narrate(src.decoder, src.index, txn);
+    this.captions = b.captions();
     this.steps = this.captions.map((c) => c.seq);
     this.pace = storyPace(this.captions);
-    this.frames = b.frames(this.captions);
-    this.before = this.frames[0] ?? b.frame(0, null, this.captions);
+    this.frames = b.frames(this.steps);
+    this.before = this.frames[0] ?? b.frame(0, null, this.steps);
     this.frameSeqs = Int32Array.from(this.frames, (f) => f.seq);
     this.sendSeqs = Int32Array.from(this.cars, (c) => c.send);
   }
@@ -120,6 +119,9 @@ class Builder {
   private readonly txn: bigint;
   private readonly events: readonly number[];
   private readonly nodes: Set<number>;
+  /** What happens to the stations while the payment is open (environmentOf): steps and frames both take it. */
+  private readonly environment: readonly number[];
+  private readonly trips: SendTrips;
   /** The first CancelReply CANCELLED each station sent for the payment, by node. */
   private readonly cancels = new Map<number, number>();
 
@@ -129,17 +131,13 @@ class Builder {
     this.txn = txn;
     this.events = src.index.eventsOf(txn);
     this.facts = paymentFacts(this.d, this.events, txn);
-    this.stations = [
-      { node: NodeID.NodeClient, name: "client", role: "" },
-      ...src.model.lanesFor(txn).map((l) => {
-        const node = l.nodes[0] ?? NodeID.NodePSP;
-        return { node, name: l.label, role: l.role };
-      }),
-    ];
+    this.stations = paymentStations(this.facts, this.d.header.bankCount);
     this.nodes = new Set(this.stations.map((s) => s.node));
+    this.trips = new SendTrips(this.d, this.events);
     // Each station after the client hangs off the one before it on the way from the client: the PSP off the
     // client, the switch off the PSP, every bank off the switch.
     this.links = this.stations.slice(1).map((s, id) => ({ id, up: upstream(s.node), down: s.node }));
+    this.environment = environmentOf(this.d, this.events, this.nodes, this.links);
     this.cars = this.buildCars();
     this.deadlines = this.buildDeadlines();
     for (const s of this.events) {
@@ -171,7 +169,7 @@ class Builder {
       for (let i = lowerBound(tl.flightSend, client); tl.flightSend[i] === client; i++) flights.push(i);
     }
     flights.sort((a, b) => a - b);
-    const trips = new SendTrips(d, this.events);
+    const trips = this.trips;
     const fenced = new Set<number>();
     const tombstoned = new Set<number>();
     for (const s of this.events) {
@@ -228,7 +226,7 @@ class Builder {
     const d = this.d;
     const out: Deadline[] = [];
     for (const s of this.events) {
-      if (d.kind(s) !== EventKind.EvTimer || !DEADLINES.has(d.result(s))) continue;
+      if (d.kind(s) !== EventKind.EvTimer || !isDeadline(d.result(s))) continue;
       const timer = d.result(s);
       const node = d.node(s);
       const next = s + 1;
@@ -254,40 +252,53 @@ class Builder {
     return this.linkOf(NodeID.NodeSwitch, timer === TimerKind.TimerReserveDeadline ? f.remitter : f.beneficiary);
   }
 
-  /** Every event that changes the payment's picture: its own, its client request's, and what happens to its stations while it is open. */
+  /** The story's captions, told from the parts built here (captions.ts). */
+  captions(): Caption[] {
+    return storyCaptions({
+      decoder: this.d,
+      events: this.events,
+      environment: this.environment,
+      facts: this.facts,
+      trips: this.trips,
+      cars: this.cars,
+      deadlines: this.deadlines,
+    });
+  }
+
+  /**
+   * Every event that changes the payment's picture: its own, its cars', its
+   * environment's (the same events its story tells), and the run's phases
+   * while it is open.
+   */
   private frameSeqs(): number[] {
     const d = this.d;
     const seqs = new Set<number>(this.events);
+    for (const s of this.environment) seqs.add(s);
     for (const c of this.cars) {
       seqs.add(c.send);
       if (c.end <= d.length) seqs.add(c.end);
     }
     const first = this.events[0] ?? 1;
     const last = this.events.at(-1) ?? 0;
-    for (let s = first; s <= last; s++) {
-      const k = d.kind(s);
-      const station = this.nodes.has(d.node(s));
-      if (k === EventKind.EvPhase) seqs.add(s);
-      else if ((k === EventKind.EvCrash || k === EventKind.EvRestart || k === EventKind.EvClockJump) && station) seqs.add(s);
-      else if ((k === EventKind.EvPartition || k === EventKind.EvHeal) && station && this.linkOf(d.node(s), d.peer(s)) >= 0) seqs.add(s);
-    }
+    for (let s = first; s <= last; s++) if (d.kind(s) === EventKind.EvPhase) seqs.add(s);
     return [...seqs].sort((a, b) => a - b);
   }
 
-  frames(captions: readonly Caption[]): PaymentFrame[] {
+  /** The frames: frames[0] before the payment, then one per event of frameSeqs, in order. `steps` are the story's step events. */
+  frames(steps: readonly number[]): PaymentFrame[] {
     const d = this.d;
     const seqs = this.frameSeqs();
-    const out: PaymentFrame[] = [this.frame(0, null, captions)];
+    const out: PaymentFrame[] = [this.frame(0, null, steps)];
     if (seqs.length === 0) return out;
     const state = this.src.checkpoints.stateAt((seqs[0] ?? 1) - 1);
     for (const seq of seqs) {
       for (let s = state.seq + 1; s <= seq; s++) state.apply(d, s);
-      out.push(this.frame(seq, state, captions));
+      out.push(this.frame(seq, state, steps));
     }
     return out;
   }
 
-  frame(seq: number, state: ReplayState | null, captions: readonly Caption[]): PaymentFrame {
+  frame(seq: number, state: ReplayState | null, steps: readonly number[]): PaymentFrame {
     const d = this.d;
     const t = state?.txns.get(this.txn);
     const c = state === null ? null : conservation(state);
@@ -295,14 +306,14 @@ class Builder {
       seq,
       timeNs: seq >= 1 ? d.timeNs(seq) : 0,
       part: seq >= 1 ? partOf(d.kind(seq)) : "none",
-      step: captionIndexAt(captions, seq),
+      step: upperBound(steps, seq) - 1,
       phase: state?.phase ?? 0,
       cars: this.carsAt(seq),
       stations: this.stations.map((s) => this.stationAt(s, seq, t)),
       route: routeOf(d, t),
       deadlines: this.deadlinesAt(seq),
       blocked: seq >= 1 ? this.blockedAt(seq) : [],
-      ledger: state === null ? null : paymentLedger(state, d, this.events, seq, this.txn),
+      ledger: state === null || this.facts === null ? null : paymentLedger(state, d, this.events, seq, this.facts),
       conservation: c?.status ?? "balanced",
       drift: c?.summary.customerDrift ?? 0n,
       violation: this.violationAt(seq),

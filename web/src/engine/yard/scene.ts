@@ -4,7 +4,7 @@ import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
 import { aspectOf } from "../payment/parts.ts";
 import type { Aspect, Car, CarAt, CarPhase, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
-import type { PaymentLedgerRow } from "../state/ledgerView.ts";
+import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
 import type { Box } from "../timeline/labels.ts";
 import { ADVANCE_PX, CAR_CHARS, CAR_LINES, LINE_PX, layoutYard, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";

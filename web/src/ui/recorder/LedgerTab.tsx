@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { AccountKind } from "../../gen/constants.ts";
 import type { LoadedRun } from "../../engine/session/recorderSession.ts";
-import { conservation, ledgerRows, paymentLedger, type AccountRole } from "../../engine/state/ledgerView.ts";
+import { conservation, ledgerRows } from "../../engine/state/ledgerView.ts";
+import { paymentLedger, type AccountRole } from "../../engine/payment/ledger.ts";
+import { paymentFacts } from "../../engine/payment/facts.ts";
 import type { ReplayState } from "../../engine/state/replay.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { afterText, type StoryStep } from "../../engine/narration/position.ts";
@@ -55,9 +57,11 @@ function customerRoles(roles: readonly AccountRole[]): string {
  */
 export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerTabProps) {
   const [showAll, setShowAll] = useState(false);
-  const payment = selectedTxn === null ? null : paymentLedger(state, run.decoder, run.index.eventsOf(selectedTxn), seq, selectedTxn);
+  const events = selectedTxn === null ? [] : run.index.eventsOf(selectedTxn);
+  const facts = selectedTxn === null ? null : paymentFacts(run.decoder, events, selectedTxn);
+  const payment = facts === null ? null : paymentLedger(state, run.decoder, events, seq, facts);
   const mine = new Set(payment?.map((r) => r.account) ?? []);
-  const rest = ledgerRows(state, run.decoder, seq, selectedTxn).filter((r) => !mine.has(r.account));
+  const rest = ledgerRows(state, run.decoder, seq).filter((r) => !mine.has(r.account));
   const expanded = payment === null || showAll;
   const toggle = payment === null ? null : otherAccountsLabel(rest.length, showAll);
   return (

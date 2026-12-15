@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Caption, CaptionTone } from "../../engine/narration/narrate.ts";
+import type { Caption, CaptionTone } from "../../engine/payment/captions.ts";
 import { flowWindow, FLOW_STEPS, stepAt, stepCounter } from "../../engine/narration/position.ts";
 import { Button, IconButton, ScrollFade, Shape, TextButton, type Tone } from "../components/index.ts";
 

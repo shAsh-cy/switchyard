@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
-import type { Caption } from "../../engine/narration/narrate.ts";
+import type { Caption } from "../../engine/payment/captions.ts";
 import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
 

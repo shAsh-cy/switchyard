@@ -1,6 +1,7 @@
 import { accountBank, nodeName } from "../../engine/model/ids.ts";
 import { formatDelta } from "../../engine/model/units.ts";
-import type { AccountRole, ConservationStatus } from "../../engine/state/ledgerView.ts";
+import type { AccountRole } from "../../engine/payment/ledger.ts";
+import type { ConservationStatus } from "../../engine/state/ledgerView.ts";
 
 /** The smallest share of a full tip a non-zero drift gives the weighbridge, so any imbalance is visible. */
 const MIN_FILL = 0.06;

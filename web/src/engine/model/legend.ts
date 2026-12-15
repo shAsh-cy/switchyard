@@ -1,5 +1,5 @@
 import { EventKind } from "../../gen/constants.ts";
-import type { CaptionTone } from "../narration/narrate.ts";
+import type { CaptionTone } from "../payment/captions.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { FlightStatus } from "../timeline/model.ts";
 import { isReply } from "./describe.ts";

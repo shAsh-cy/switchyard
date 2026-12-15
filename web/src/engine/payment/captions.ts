@@ -1,29 +1,12 @@
-import {
-  AccountKind,
-  EventKind,
-  FlagAsymmetric,
-  FlagDelayed,
-  FlagDuplicate,
-  FlagMidStep,
-  FlagReordered,
-  FlagTorn,
-  MsgKind,
-  NodeID,
-  PSPState,
-  SwitchState,
-  TimerKind,
-  reasonNames,
-  resultNames,
-  statusNames,
-  timerNames,
-} from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, msgName, stateName } from "../model/describe.ts";
+import { AccountKind, EventKind, FlagAsymmetric, FlagDelayed, FlagDuplicate, FlagMidStep, FlagReordered, FlagTorn, MsgKind, NodeID, resultNames } from "../../gen/constants.ts";
+import { invariantName, isDeadline, isNotification, isReply, isTerminal, messageResult, msgName, stateName, timerPhrase } from "../model/describe.ts";
 import { accountKind, accountLabel, nodeName, postingStep } from "../model/ids.ts";
 import { formatPaise } from "../model/units.ts";
-import { paymentFacts, type PaymentFacts } from "../payment/facts.ts";
-import { SendTrips } from "../payment/trips.ts";
-import { upperBound, type TraceIndex } from "../state/traceIndex.ts";
+import { upperBound } from "../state/traceIndex.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
+import type { PaymentFacts } from "./facts.ts";
+import type { SendTrips } from "./trips.ts";
+import type { Car, Deadline } from "./types.ts";
 
 /** How a caption reads: plain progress, a fault, an outcome, or the violation. */
 export type CaptionTone = "info" | "fault" | "outcome" | "violation";
@@ -38,28 +21,21 @@ export interface Caption {
   readonly tone: CaptionTone;
 }
 
-const terminal = new Set<number>([
-  SwitchState.SwitchCompleted,
-  SwitchState.SwitchFailed,
-  SwitchState.SwitchReversed,
-  PSPState.PSPCompleted,
-  PSPState.PSPFailed,
-  PSPState.PSPReversed,
-]);
-
-const timerPhrases: Readonly<Record<number, string>> = {
-  [TimerKind.TimerRetry]: "retry timer",
-  [TimerKind.TimerReserveDeadline]: "reserve deadline",
-  [TimerKind.TimerCreditDeadline]: "credit deadline",
-  [TimerKind.TimerClientDeadline]: "client deadline",
-  [TimerKind.TimerStatusPoll]: "poll timer",
-  [TimerKind.TimerPrune]: "retention timer",
-};
-
-const deadlines = new Set<number>([TimerKind.TimerReserveDeadline, TimerKind.TimerCreditDeadline, TimerKind.TimerClientDeadline]);
+/** What a payment's captions are told from: the parts its model has built already (model.ts). */
+export interface CaptionSources {
+  readonly decoder: TraceDecoder;
+  /** The payment's own events, in order. */
+  readonly events: readonly number[];
+  /** What happens to its stations while it is open (environmentOf), in order. */
+  readonly environment: readonly number[];
+  readonly facts: PaymentFacts | null;
+  readonly trips: SendTrips;
+  readonly cars: readonly Car[];
+  readonly deadlines: readonly Deadline[];
+}
 
 /** "The PSP", "The switch", "bank2": the subject of a sentence. */
-export function actor(node: number): string {
+function actor(node: number): string {
   if (node === NodeID.NodePSP) return "The PSP";
   if (node === NodeID.NodeSwitch) return "The switch";
   if (node === NodeID.NodeClient) return "The client";
@@ -82,10 +58,6 @@ function inr(paise: bigint): string {
   return `${formatPaise(paise)} INR`;
 }
 
-function timerPhrase(kind: number): string {
-  return timerPhrases[kind] ?? `${timerNames[kind] ?? "unknown"} timer`;
-}
-
 /** Names an account by its part in the payment where the trace shows one. */
 function accountName(a: bigint, f: PaymentFacts | null): string {
   if (f !== null && a === f.payer) return `the payer (${accountLabel(a)})`;
@@ -103,74 +75,34 @@ function accountName(a: bigint, f: PaymentFacts | null): string {
 }
 
 /**
- * Builds the caption track of one payment from its recorded events, plus the
- * crashes and partitions of the nodes it involves while it is open. Each
+ * The caption track of one payment: a caption for each of its recorded
+ * events and each event of its environment that the story tells. Each
  * caption describes one recorded event; nothing here decides what the
  * protocol should do. Ordinary deliveries are left out: the arrow shows them.
  */
-export function narrate(d: TraceDecoder, index: TraceIndex, txn: bigint): Caption[] {
-  const events = index.eventsOf(txn);
-  if (events.length === 0) return [];
-  const f = paymentFacts(d, events, txn);
-  const n = new Narrator(d, index, f);
-  const seqs = [...events, ...n.environment(events)].sort((a, b) => a - b);
+export function storyCaptions(src: CaptionSources): Caption[] {
+  if (src.events.length === 0) return [];
+  const teller = new Teller(src);
+  const seqs = [...src.events, ...src.environment].sort((a, b) => a - b);
   const out: Caption[] = [];
   for (const s of seqs) {
-    const c = n.caption(s);
+    const c = teller.caption(s);
     if (c !== null) out.push(c);
   }
   return out;
 }
 
-/** Index of the caption in effect at seq: the last one at or before it, or -1. */
-export function captionIndexAt(captions: readonly Caption[], seq: number): number {
-  let lo = 0;
-  let hi = captions.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >>> 1;
-    if ((captions[mid]?.seq ?? 0) <= seq) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo - 1;
-}
-
-class Narrator {
+class Teller {
   private readonly d: TraceDecoder;
-  private readonly index: TraceIndex;
+  private readonly src: CaptionSources;
   private readonly f: PaymentFacts | null;
-  private readonly nodes: Set<number>;
-  /** The copies of each message, to spot re-sends. */
-  private readonly trips: SendTrips;
-  private readonly restarts: number[] = [];
+  private readonly restarts: number[];
 
-  constructor(d: TraceDecoder, index: TraceIndex, f: PaymentFacts | null) {
-    this.d = d;
-    this.index = index;
-    this.f = f;
-    this.nodes = new Set([NodeID.NodePSP, NodeID.NodeSwitch]);
-    if (f !== null) {
-      this.nodes.add(f.remitter);
-      this.nodes.add(f.beneficiary);
-    }
-    this.trips = new SendTrips(d, f === null ? [] : index.eventsOf(f.txn));
-  }
-
-  /** Crashes, restarts, partitions, and heals of the payment's nodes between its first and last event. */
-  environment(events: readonly number[]): number[] {
-    const d = this.d;
-    const out: number[] = [];
-    const first = events[0] ?? 1;
-    const last = events.at(-1) ?? first;
-    for (let s = first; s <= last; s++) {
-      const k = d.kind(s);
-      if (k === EventKind.EvCrash || k === EventKind.EvRestart) {
-        if (this.nodes.has(d.node(s))) out.push(s);
-        if (k === EventKind.EvRestart) this.restarts.push(s);
-      } else if ((k === EventKind.EvPartition || k === EventKind.EvHeal) && this.nodes.has(d.node(s)) && this.nodes.has(d.peer(s))) {
-        out.push(s);
-      }
-    }
-    return out;
+  constructor(src: CaptionSources) {
+    this.d = src.decoder;
+    this.src = src;
+    this.f = src.facts;
+    this.restarts = src.environment.filter((s) => this.d.kind(s) === EventKind.EvRestart);
   }
 
   caption(s: number): Caption | null {
@@ -214,7 +146,7 @@ class Narrator {
   /** Whether the sender restarted between the previous copy of this message and this one. */
   private afterRestart(s: number): boolean {
     const d = this.d;
-    const prev = this.trips.previous(s);
+    const prev = this.src.trips.previous(s);
     if (prev === undefined) return false;
     return this.restarts.some((r) => r > prev && r < s && d.node(r) === d.node(s));
   }
@@ -230,7 +162,7 @@ class Narrator {
     if (this.f === null || !c.text.startsWith(`${lead} `)) return c;
     const restart = this.restarts.filter((r) => r < s && d.node(r) === from).at(-1);
     if (restart === undefined) return c;
-    const events = this.index.eventsOf(this.f.txn);
+    const events = this.src.events;
     for (let i = upperBound(events, restart); i < events.length && (events[i] ?? s) < s; i++) {
       const e = events[i] ?? s;
       if (d.kind(e) === EventKind.EvSend && d.node(e) === from) return c;
@@ -245,7 +177,7 @@ class Narrator {
     const to = d.peer(s);
     const name = msgName(msg);
     if (isReply(msg)) return { seq: s, text: this.reply(s), tone: "info" };
-    const n = this.trips.trip(s);
+    const n = this.src.trips.trip(s);
     if (n > 1) {
       const lead = this.afterRestart(s) ? `${actor(from)}${AFTER_OUTAGE} sends` : `${actor(from)} sends`;
       return { seq: s, text: `${lead} the ${name} to ${object(to)} for the ${ordinal(n)} time.`, tone: "fault" };
@@ -271,20 +203,17 @@ class Narrator {
     }
   }
 
+  /** A reply in words, from what it carries (messageResult): its result or status, and the reason of a refusal. */
   private reply(s: number): string {
     const d = this.d;
     const msg = d.msg(s);
     const from = actor(d.node(s));
     const to = object(d.peer(s));
-    if (isNotification(d, s)) {
-      return `${from} notifies ${to} without being asked: the payment is ${statusNames[d.stateTo(s)] ?? "UNKNOWN"} (StatusReply notification).`;
-    }
-    if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) {
-      return `${from} tells ${to} the payment is ${statusNames[d.stateTo(s)] ?? "UNKNOWN"} (${msgName(msg)}).`;
-    }
-    const reason = d.stateFrom(s);
-    const why = reason !== 0 ? `, reason ${reasonNames[reason] ?? String(reason)}` : "";
-    return `${from} answers ${resultNames[d.result(s)] ?? "NONE"}${why} (${msgName(msg)}).`;
+    const r = messageResult(d, s);
+    if (isNotification(d, s)) return `${from} notifies ${to} without being asked: the payment is ${r.outcome ?? "UNKNOWN"} (StatusReply notification).`;
+    if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) return `${from} tells ${to} the payment is ${r.outcome ?? "UNKNOWN"} (${msgName(msg)}).`;
+    const why = r.reason === null ? "" : `, reason ${r.reason}`;
+    return `${from} answers ${r.outcome ?? "NONE"}${why} (${msgName(msg)}).`;
   }
 
   private deliver(s: number): Caption | null {
@@ -302,7 +231,7 @@ class Narrator {
     const d = this.d;
     const node = d.node(s);
     const to = d.stateTo(s);
-    const tone = terminal.has(to) ? "outcome" : "info";
+    const tone = isTerminal(to) ? "outcome" : "info";
     if (node === NodeID.NodeSwitch) return { seq: s, text: `The switch moves the payment to ${stateName(to)}.`, tone };
     if (node === NodeID.NodePSP) return { seq: s, text: `The PSP records the payment as ${stateName(to)}.`, tone };
     return { seq: s, text: `${actor(node)} records ${stateName(to)}.`, tone };
@@ -321,53 +250,39 @@ class Narrator {
     const kind = d.result(s);
     const node = d.node(s);
     const what = `${possessive(node)} ${timerPhrase(kind)} fires`;
-    if (!deadlines.has(kind)) return { seq: s, text: `${what}.`, tone: "info" };
-    if (this.ignoredBy(s)) return { seq: s, text: `${what}, after the payment has moved on.`, tone: "info" };
+    if (!isDeadline(kind)) return { seq: s, text: `${what}.`, tone: "info" };
+    if (this.src.deadlines.find((dl) => dl.seq === s)?.stale === true) return { seq: s, text: `${what}, after the payment has moved on.`, tone: "info" };
     return { seq: s, text: `${what}${this.outstanding(s, node)}.`, tone: "fault" };
-  }
-
-  /** Whether the event right after the timer records it being ignored. */
-  private ignoredBy(timer: number): boolean {
-    const d = this.d;
-    const next = timer + 1;
-    return next <= d.length && d.kind(next) === EventKind.EvIgnored && d.causeSeq(next) === timer;
   }
 
   /**
    * What happened to the last request the node sent for this payment before
-   * the deadline: still to arrive, lost every time, or answered too late.
+   * the deadline, read from its cars: still to arrive, lost every time, or
+   * answered too late.
    */
   private outstanding(timer: number, node: number): string {
-    const d = this.d;
-    const events = this.f === null ? [] : this.index.eventsOf(this.f.txn);
-    let req = 0;
-    for (let i = upperBound(events, timer) - 1; i >= 0; i--) {
-      const s = events[i] ?? 0;
-      if (d.kind(s) === EventKind.EvSend && d.node(s) === node && !isReply(d.msg(s))) {
-        req = s;
-        break;
-      }
-    }
-    if (req === 0) return "";
-    const id = d.msgId(req);
-    const name = msgName(d.msg(req));
-    let delivered = false;
-    let lateDelivery = false;
-    let copies = 0;
+    let req: Car | undefined;
+    for (const c of this.src.cars) if (c.from === node && c.kind === "request" && c.send < timer) req = c;
+    if (req === undefined) return "";
+    const sends = new Set<number>();
     let lost = 0;
-    for (const s of events) {
-      if (d.msgId(s) !== id || d.msg(s) !== d.msg(req)) continue;
-      if (d.kind(s) === EventKind.EvSend && d.node(s) === node && s < timer) copies++;
-      if (d.kind(s) === EventKind.EvDrop && s < timer) lost++;
-      if (d.kind(s) === EventKind.EvDeliver && d.peer(s) === node) {
-        if (s < timer) delivered = true;
-        else lateDelivery = true;
+    let delivered = false;
+    let late = false;
+    for (const c of this.src.cars) {
+      if (c.from !== node || c.msgId !== req.msgId || c.msg !== req.msg) continue;
+      if (c.send < timer) sends.add(c.send);
+      if (c.lost) {
+        if (c.end < timer) lost++;
+      } else if (c.endNs !== null) {
+        if (c.end < timer) delivered = true;
+        else late = true;
       }
     }
     if (delivered) return "";
-    if (lateDelivery) return ` before the ${name} arrives`;
-    if (copies > 0 && lost === copies) return copies === 1 ? `: the ${name} was lost` : `: all ${copies} copies of the ${name} were lost`;
-    return `: no ${name} has arrived`;
+    if (late) return ` before the ${req.name} arrives`;
+    const copies = sends.size;
+    if (copies > 0 && lost === copies) return copies === 1 ? `: the ${req.name} was lost` : `: all ${String(copies)} copies of the ${req.name} were lost`;
+    return `: no ${req.name} has arrived`;
   }
 
   private ignored(s: number): Caption {

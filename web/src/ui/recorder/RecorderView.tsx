@@ -2,7 +2,8 @@ import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMem
 import { sameRequest, type ReplayRequest } from "../../engine/sim/engine.ts";
 import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
-import { captionIndexAt, type Caption } from "../../engine/narration/narrate.ts";
+import type { Caption } from "../../engine/payment/captions.ts";
+import { stepAt } from "../../engine/narration/position.ts";
 import { freezeSteps } from "../../engine/narration/steps.ts";
 import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { StoryInfo } from "../../fixtures/catalog.ts";
@@ -310,7 +311,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
   const txn = cursor.selectedTxn;
   const payment = models.of(txn);
   const captions = payment?.captions ?? NO_CAPTIONS;
-  const current = captionIndexAt(captions, cursor.seq);
+  const current = stepAt(payment?.steps ?? NO_STEPS, cursor.seq).index;
   const storySeqs = payment?.steps ?? NO_STEPS;
 
   // With a payment selected and the rest hidden, playback steps through that payment's events.
