@@ -9,24 +9,47 @@ export function useStore<T>(store: ReadonlyStore<T>): T {
 /** Why hunting is disabled when the WebAssembly simulator failed to load; the Hunt tab and the gallery's Hunt buttons show it. */
 export const HUNT_UNAVAILABLE = "Hunting needs the WebAssembly simulator, which did not load.";
 
-function subscribeMedia(query: string) {
-  return (cb: () => void) => {
-    const m = window.matchMedia(query);
-    m.addEventListener("change", cb);
+/**
+ * A media query as a store. One per query string, made on first use, so a
+ * view that re-renders keeps the same subscribe function and React does not
+ * subscribe again.
+ */
+class MediaQueryStore implements ReadonlyStore<boolean> {
+  private readonly list: MediaQueryList;
+
+  constructor(query: string) {
+    this.list = window.matchMedia(query);
+  }
+
+  readonly get = (): boolean => this.list.matches;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.list.addEventListener("change", listener);
     return () => {
-      m.removeEventListener("change", cb);
+      this.list.removeEventListener("change", listener);
     };
   };
 }
 
-export function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    subscribeMedia(query),
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
+const mediaQueries = new Map<string, MediaQueryStore>();
+
+function mediaQuery(query: string): MediaQueryStore {
+  let s = mediaQueries.get(query);
+  if (s === undefined) {
+    s = new MediaQueryStore(query);
+    mediaQueries.set(query, s);
+  }
+  return s;
 }
 
+const serverMatches = () => false;
+
+export function useMediaQuery(query: string): boolean {
+  const s = mediaQuery(query);
+  return useSyncExternalStore(s.subscribe, s.get, serverMatches);
+}
+
+/** DESIGN.md, Motion: the one check JavaScript makes before it animates. */
 export function useReducedMotion(): boolean {
   return useMediaQuery("(prefers-reduced-motion: reduce)");
 }
