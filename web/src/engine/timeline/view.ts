@@ -402,7 +402,7 @@ export class TimelineView {
     if (l.breaks !== breaks || l.bands !== this.bands || l.plotWidth !== plotWidth) this.layout.set({ breaks, bands: this.bands, plotWidth });
   }
 
-  private useTraffic(txn: bigint | null): void {
+  private nameTraffic(txn: bigint | null): void {
     if (txn === this.trafficTxn) return;
     this.trafficTxn = txn;
     this.traffic = new RunTraffic(this.model, this.src.payments.of(txn));
@@ -414,7 +414,7 @@ export class TimelineView {
    */
   private refit(): void {
     const f = this.src.controller.frame;
-    this.useTraffic(f.selectedTxn);
+    this.nameTraffic(f.selectedTxn);
     const events = this.paymentEvents(f.selectedTxn);
     if (this.fittedTxn !== f.selectedTxn) this.whole = false;
     this.fittedTxn = f.selectedTxn;
@@ -438,7 +438,7 @@ export class TimelineView {
   private fitChain(r: SeqRange): void {
     const frozen = this.steps;
     const txn = this.src.controller.frame.selectedTxn;
-    this.useTraffic(txn);
+    this.nameTraffic(txn);
     const links = frozen === null || frozen.size === 0 ? new Set<number>() : this.src.index.linkingChain([...frozen.keys()]);
     // Each seq once: the steps' ends are links too, and a seq listed twice would weigh twice in the segments' widths.
     const chainSeqs = [...new Set([...links, r.from, r.to])].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
@@ -459,7 +459,7 @@ export class TimelineView {
     const model = this.model;
     const vp = this.vp;
     const f = this.src.controller.frame;
-    this.useTraffic(f.selectedTxn);
+    this.nameTraffic(f.selectedTxn);
     if (f.selectedTxn !== this.fittedTxn) this.refit();
     const events = this.paymentEvents(f.selectedTxn);
     // The scene changes only at events: the current event is the playhead's.
