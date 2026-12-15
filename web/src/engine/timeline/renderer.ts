@@ -707,6 +707,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private chips: PlacedText[] = [];
   /** The other payments' messages drawn behind the selected one in this frame, for the note that counts them. */
   private others: { messages: number; payments: number } | null = null;
+  /** The other payments' arrowheads of the last draw, three numbers each (drawBackground). */
+  private readonly headPool = new Float64Array(3 * BACKGROUND_HEADS);
+  /** Marks of the payments counted in a draw, by paymentOf: a payment is counted once when it holds the draw's stamp. */
+  private paymentSeen = new Int32Array(0);
+  private paymentStamp = 0;
   /** Freeze-frame step badges drawn in the last frame. */
   private badges: readonly Badge[] = [];
   /** The arrows' ends drawn in this frame (HEAD_ZONE_PX each, from the tip back), which step badges keep off. */
@@ -1770,7 +1775,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     const ctx = this.ctx;
     const p = v.palette;
     const d = m.decoder;
-    const txn = v.selectedTxn;
+    const mine = v.selectedTxn === null ? -1 : m.paymentNumber(v.selectedTxn);
     if (g.to - g.from > BACKGROUND_BUDGET) return this.drawDensity(g, v, m);
     ctx.globalAlpha = BACKGROUND_ALPHA;
     ctx.strokeStyle = p.textDim;
@@ -1778,14 +1783,18 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.lineWidth = BACKGROUND_WIDTH;
     this.bgStroke = { color: p.textDim, width: BACKGROUND_WIDTH, alpha: BACKGROUND_ALPHA };
     ctx.beginPath();
-    const heads: { x: number; y: number; angle: number }[] = [];
+    // The heads, three numbers each (x, y, angle), and the payments counted, in arrays kept from draw to draw.
+    const heads = this.headPool;
+    let headCount = 0;
     const ticks = this.width < NARROW;
-    const payments = new Set<bigint>();
+    if (this.paymentSeen.length < m.paymentCount) this.paymentSeen = new Int32Array(m.paymentCount);
+    const seen = this.paymentSeen;
+    const stamp = ++this.paymentStamp;
+    let payments = 0;
     let messages = 0;
     m.forEachFlight(g.from, g.to, (i) => {
-      const send = m.flightSend[i] ?? 0;
-      const t = d.txn(send);
-      if (t === txn) return;
+      const t = m.paymentOf(i);
+      if (t >= 0 && t === mine) return;
       const geo = this.flightGeometry(g, m, i);
       if (geo === null) return;
       if (ticks) {
@@ -1804,19 +1813,30 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         ctx.lineTo(geo.x1, geo.y1);
       }
       // Each with a small head, so the other payments' traffic reads as messages, with a direction.
-      if (!ticks && heads.length < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) heads.push({ x: geo.x1, y: geo.y1, angle: Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0) });
+      if (!ticks && headCount < BACKGROUND_HEADS && geo.x1 >= g.gutter && geo.x1 <= g.right) {
+        heads[3 * headCount] = geo.x1;
+        heads[3 * headCount + 1] = geo.y1;
+        heads[3 * headCount + 2] = Math.atan2(geo.y1 - geo.y0, geo.x1 - geo.x0);
+        headCount++;
+      }
       messages++;
-      if (t !== 0n) payments.add(t);
+      if (t >= 0 && seen[t] !== stamp) {
+        seen[t] = stamp;
+        payments++;
+      }
     });
     ctx.stroke();
     ctx.beginPath();
-    for (const h of heads) {
-      ctx.moveTo(h.x - 5 * Math.cos(h.angle - 0.45), h.y - 5 * Math.sin(h.angle - 0.45));
-      ctx.lineTo(h.x, h.y);
-      ctx.lineTo(h.x - 5 * Math.cos(h.angle + 0.45), h.y - 5 * Math.sin(h.angle + 0.45));
+    for (let k = 0; k < headCount; k++) {
+      const x = heads[3 * k] ?? 0;
+      const y = heads[3 * k + 1] ?? 0;
+      const angle = heads[3 * k + 2] ?? 0;
+      ctx.moveTo(x - 5 * Math.cos(angle - 0.45), y - 5 * Math.sin(angle - 0.45));
+      ctx.lineTo(x, y);
+      ctx.lineTo(x - 5 * Math.cos(angle + 0.45), y - 5 * Math.sin(angle + 0.45));
     }
     ctx.stroke();
-    this.others = messages > 0 ? { messages, payments: payments.size } : null;
+    this.others = messages > 0 ? { messages, payments } : null;
     if (messages === 0) this.bgStroke = null;
     ctx.fillStyle = p.textDim;
     let n = 0;

@@ -114,6 +114,18 @@ describe("TimelineModel", () => {
     }
     expect(model.flightsOf(404n)).toHaveLength(0);
   });
+
+  it("numbers each flight's payment, so views compare numbers rather than txns", () => {
+    const d = model.decoder;
+    const one = model.paymentNumber(1n);
+    expect(one).toBeGreaterThanOrEqual(0);
+    expect(model.paymentNumber(404n)).toBe(-1);
+    for (let i = 0; i < model.flightCount; i++) {
+      const t = d.txn(model.flightSend[i] ?? 1);
+      expect(model.paymentOf(i)).toBe(t === 0n ? -1 : model.paymentNumber(t));
+      expect(model.paymentOf(i)).toBeLessThan(model.paymentCount);
+    }
+  });
 });
 
 describe("CanvasTimelineRenderer", () => {
