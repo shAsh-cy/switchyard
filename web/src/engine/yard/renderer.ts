@@ -1,6 +1,6 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
-import { FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
+import { CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
 import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, restPose, shown, type CarPose, type Ends } from "./motion.ts";
 import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";
 
@@ -64,9 +64,6 @@ const LOCK_W = 8;
 const SHACKLE_LIFT = 4;
 /** The arrowhead that shows a car's direction: this far beyond the car's leading edge, and as wide each side. */
 const HEAD = 5;
-/** The clamp at a buffer stop: half its length across the sections, and how far inside the link end. */
-const CLAMP_HALF = 10;
-const CLAMP_IN = 8;
 const SELECT_GAP = 3;
 
 /**
@@ -241,14 +238,9 @@ export class CanvasYardRenderer implements YardRenderer {
     if (state === "none") return;
     const amount = before === after ? 1 : after === "none" ? 1 - e : e;
     if (amount <= 0) return;
-    const end = l.track[l.track.length - 1];
-    const prev = l.track[l.track.length - 2];
-    if (end === undefined || prev === undefined) return;
-    const len = Math.hypot(end.x - prev.x, end.y - prev.y) || 1;
-    const ux = (end.x - prev.x) / len;
-    const uy = (end.y - prev.y) / len;
-    const cx = end.x - ux * CLAMP_IN;
-    const cy = end.y - uy * CLAMP_IN;
+    const { at, ux, uy } = l.clamp;
+    const cx = at.x;
+    const cy = at.y;
     const half = CLAMP_HALF * amount;
     const colour = state === "locked" ? p.reversed : p.danger;
     ctx.strokeStyle = colour;
@@ -262,7 +254,7 @@ export class CanvasYardRenderer implements YardRenderer {
     if (state === "locked") {
       ctx.globalAlpha = amount;
       ctx.fillStyle = colour;
-      ctx.fillRect(cx + uy * half - 3, cy - ux * half - 3, 6, 6);
+      ctx.fillRect(cx + uy * half - CLAMP_LOCK / 2, cy - ux * half - CLAMP_LOCK / 2, CLAMP_LOCK, CLAMP_LOCK);
       ctx.globalAlpha = 1;
     }
   }

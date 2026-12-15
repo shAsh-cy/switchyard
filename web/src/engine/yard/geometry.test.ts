@@ -57,6 +57,19 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
     for (const [i, a] of boxes.entries()) for (const b of boxes.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
   });
 
+  it("keeps each buffer stop's clamp clear of every car place and a car's arrowhead", () => {
+    // The arrowhead a car draws beyond its leading edge (renderer.ts HEAD).
+    const head = 5;
+    // Only a bank keeps tombstones, so only a link into a bank has a clamp.
+    for (const l of g.links.filter((x) => banks.includes(x.down))) {
+      expect(inside(g, l.clamp.box), `link ${String(l.link)}`).toBe(true);
+      for (const c of [...l.slots, ...(l.loop === null ? [] : [l.loop])]) {
+        const grown = { x: c.x - head, y: c.y - head, w: c.w + 2 * head, h: c.h + 2 * head };
+        expect(overlaps(grown, l.clamp.box), `link ${String(l.link)}: a car place over the clamp`).toBe(false);
+      }
+    }
+  });
+
   it("joins each station to the one before it on the way from the client, with room for cars", () => {
     const plate = (n: number) => g.plates.find((p) => p.node === n)?.box;
     expect(g.links.map((l) => l.down)).toEqual(s.plates.slice(1).map((p) => p.node));

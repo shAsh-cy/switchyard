@@ -63,6 +63,11 @@ export interface LinkGeo {
   readonly downEnd: Point;
   /** The buffer stop at the down end, where a car a tombstone refuses is turned back. */
   readonly buffer: Point;
+  /**
+   * The clamp at the buffer stop: its centre, the unit direction of the track into the station, and the box its bar
+   * and lock cover, which no car place comes near, so a car on the link never runs over it.
+   */
+  readonly clamp: { readonly at: Point; readonly ux: number; readonly uy: number; readonly box: Box };
 }
 
 export interface JunctionNode {
@@ -123,6 +128,14 @@ const TAG_H = SIGNAL_H;
 const BANK_W = 144;
 export const MANIFEST_ROWS = 5;
 const TRACK_OFFSET = 5;
+/**
+ * The clamp at a buffer stop: half its bar's length across the sections, how far inside the link's end its bar
+ * stands, and the side of the lock square at the bar's end. It stands just short of the station, clear of the car
+ * place nearest it and of the arrowhead a car shows beyond its leading edge.
+ */
+export const CLAMP_HALF = 10;
+const CLAMP_IN = 2;
+export const CLAMP_LOCK = 6;
 const ALARM_W = 272;
 const ALARM_H = 2 * LINE_PX + 8;
 const PHASE_W = 136;
@@ -227,6 +240,17 @@ function linkGeo(p: LinkParts): LinkGeo {
   }
   const first = p.track[0] ?? a;
   const last = p.track.at(-1) ?? b;
+  const prev = p.track.at(-2) ?? first;
+  const len = Math.hypot(last.x - prev.x, last.y - prev.y) || 1;
+  const ux = (last.x - prev.x) / len;
+  const uy = (last.y - prev.y) / len;
+  const at = { x: last.x - ux * CLAMP_IN, y: last.y - uy * CLAMP_IN };
+  const ends = [
+    { x: at.x + uy * CLAMP_HALF, y: at.y - ux * CLAMP_HALF },
+    { x: at.x - uy * CLAMP_HALF, y: at.y + ux * CLAMP_HALF },
+  ];
+  const lo = { x: Math.min(...ends.map((e) => e.x)) - CLAMP_LOCK / 2, y: Math.min(...ends.map((e) => e.y)) - CLAMP_LOCK / 2 };
+  const hi = { x: Math.max(...ends.map((e) => e.x)) + CLAMP_LOCK / 2, y: Math.max(...ends.map((e) => e.y)) + CLAMP_LOCK / 2 };
   return {
     link: p.link,
     up: p.up,
@@ -241,6 +265,7 @@ function linkGeo(p: LinkParts): LinkGeo {
     upEnd: first,
     downEnd: last,
     buffer: last,
+    clamp: { at, ux, uy, box: box(lo.x, lo.y, hi.x - lo.x, hi.y - lo.y) },
   };
 }
 
