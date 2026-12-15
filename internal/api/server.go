@@ -118,7 +118,7 @@ func New(cfg Config, deps Deps) (*Server, error) {
 		deps.Log = slog.New(slog.DiscardHandler)
 	}
 	return &Server{
-		cfg: cfg, deps: deps, secrets: secrets{pepper: deps.Pepper},
+		cfg: cfg, deps: deps, secrets: newSecrets(deps.Pepper),
 		create:   newLimiter(cfg.CreateRate, cfg.LimiterKeys, deps.Now),
 		perIP:    newLimiter(cfg.IPRate, cfg.LimiterKeys, deps.Now),
 		perKey:   newLimiter(cfg.KeyRate, cfg.LimiterKeys, deps.Now),

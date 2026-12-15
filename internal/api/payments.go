@@ -39,11 +39,22 @@ type paymentRequest struct {
 // canonical form names every field, the default scenario included, so two
 // bodies that mean the same payment have the same fingerprint.
 func (p paymentRequest) fingerprint() core.Fingerprint {
-	canon := fmt.Sprintf("payer=%s\npayee=%s\namount=%d\nscenario=%s\n",
-		FormatAccount(p.payer), FormatAccount(p.payee), int64(p.amount), p.scenario)
-	sum := sha256.Sum256([]byte(canon))
+	var buf [fingerprintSize]byte
+	canon := append(buf[:0], "payer="...)
+	canon = appendID(canon, prefixAccount, uint64(p.payer))
+	canon = append(canon, "\npayee="...)
+	canon = appendID(canon, prefixAccount, uint64(p.payee))
+	canon = append(canon, "\namount="...)
+	canon = strconv.AppendInt(canon, int64(p.amount), 10)
+	canon = append(canon, "\nscenario="...)
+	canon = append(canon, p.scenario.String()...)
+	canon = append(canon, '\n')
+	sum := sha256.Sum256(canon)
 	return core.Fingerprint(binary.BigEndian.Uint64(sum[:8]))
 }
+
+// fingerprintSize holds the canonical form of any request.
+const fingerprintSize = 128
 
 type transitionJSON struct {
 	State string `json:"state"`

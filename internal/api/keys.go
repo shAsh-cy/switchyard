@@ -6,8 +6,10 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
 	"strings"
+	"sync"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
@@ -30,18 +32,40 @@ const (
 )
 
 // secrets holds the pepper and computes every keyed digest of the API.
+// Every request computes at least one, so the keyed HMAC states are kept
+// for reuse.
 type secrets struct {
 	pepper []byte
+	states *sync.Pool
 }
 
-func (s secrets) mac(label string, parts ...[]byte) [32]byte {
-	m := hmac.New(sha256.New, s.pepper)
-	m.Write([]byte(label))
+func newSecrets(pepper []byte) secrets {
+	s := secrets{pepper: pepper, states: &sync.Pool{}}
+	s.states.New = func() any { return &macState{h: hmac.New(sha256.New, pepper)} }
+	return s
+}
+
+// macState is a reusable HMAC state keyed by the pepper, with the buffers
+// a digest needs.
+type macState struct {
+	h   hash.Hash
+	msg []byte
+	sum [sha256.Size]byte
+}
+
+// mac returns the HMAC-SHA-256 of label followed by parts under the
+// pepper.
+func mac[T string | []byte](s secrets, label string, parts ...T) [sha256.Size]byte {
+	st, _ := s.states.Get().(*macState)
+	st.msg = append(st.msg[:0], label...)
 	for _, p := range parts {
-		m.Write(p)
+		st.msg = append(st.msg, p...)
 	}
-	var out [32]byte
-	copy(out[:], m.Sum(nil))
+	st.h.Reset()
+	st.h.Write(st.msg)
+	var out [sha256.Size]byte
+	copy(out[:], st.h.Sum(st.sum[:0]))
+	s.states.Put(st)
 	return out
 }
 
@@ -58,7 +82,7 @@ func (s secrets) newKey(rnd io.Reader, sandbox core.TenantID) (string, KeyRecord
 	}
 	keyID := hex.EncodeToString(id[:])
 	token := keyPrefix + keyID + "_" + hex.EncodeToString(secret[:])
-	return token, KeyRecord{ID: keyID, Sandbox: sandbox, MAC: s.mac(labelKey, secret[:])}, nil
+	return token, KeyRecord{ID: keyID, Sandbox: sandbox, MAC: mac(s, labelKey, secret[:])}, nil
 }
 
 // parseToken splits a token into its key ID and secret.
@@ -83,20 +107,20 @@ func parseToken(token string) (string, []byte, bool) {
 
 // verify compares the secret's MAC with the stored one in constant time.
 func (s secrets) verify(k KeyRecord, secret []byte) bool {
-	got := s.mac(labelKey, secret)
+	got := mac(s, labelKey, secret)
 	return hmac.Equal(got[:], k.MAC[:])
 }
 
 // origin returns the stored digest of a client IP address.
 func (s secrets) origin(ip string) string {
-	d := s.mac(labelOrigin, []byte(ip))
+	d := mac(s, labelOrigin, ip)
 	return hex.EncodeToString(d[:keyIDBytes*2])
 }
 
 // idemHash maps (API key ID, Idempotency-Key) to the PSP's 64-bit IdemKey.
 // It is never 0, which the runtime reserves for "no key".
 func (s secrets) idemHash(keyID, key string) core.IdemKey {
-	d := s.mac(labelIdem, []byte(keyID), []byte{0}, []byte(key))
+	d := mac(s, labelIdem, keyID, "\x00", key)
 	h := binary.BigEndian.Uint64(d[:8])
 	if h == 0 {
 		h = 1
