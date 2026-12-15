@@ -304,3 +304,23 @@ test("Go to end on a run that stopped on a violation lands on its freeze-frame",
   await expect(page.getByTestId("position")).toHaveAttribute("data-seq", String(violationSeq(bug)));
   await expect(page.getByTestId("violation-card")).toBeVisible();
 });
+
+test("the light departure board tones its letter tiles toward the panel", async ({ page }) => {
+  const clean = story("clean");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`);
+  const flap = page.locator(".board-flap").first();
+  await expect(flap).toBeVisible({ timeout: 20_000 });
+  const tiles = await flap.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--yard-plate)";
+    document.body.append(probe);
+    const plate = getComputedStyle(probe).color;
+    probe.remove();
+    return { theme: document.documentElement.dataset.theme ?? "", image: getComputedStyle(el).backgroundImage, plate };
+  });
+  expect(tiles.theme).toBe("light");
+  // White tiles on the light panel were noise; they are mixed toward the panel instead.
+  expect(tiles.image).not.toContain(tiles.plate);
+});
