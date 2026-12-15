@@ -146,7 +146,7 @@ func decodeTimeline(source string, b []byte) (*replaySummary, error) {
 	h := d.Header()
 	sum := trace.Hash(b)
 	r := &replaySummary{
-		Source: source, Seed: h.Seed, Mutations: h.Mutations, ProfileDigest: hex64(h.ProfileDigest),
+		Source: source, Seed: h.Seed, Mutations: h.Mutations, ProfileDigest: world.Hex64(h.ProfileDigest),
 		Nodes: int(h.Nodes), Banks: int(h.Banks), Records: d.Len(), SHA256: hex.EncodeToString(sum[:]),
 		Events: make([]timelineEvent, 0, d.Len()),
 	}
