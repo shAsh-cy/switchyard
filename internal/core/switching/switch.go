@@ -70,6 +70,8 @@ type Switch struct {
 	txns    map[core.TxnID]*txn
 	backoff core.Backoff
 	ret     core.Retention[core.TxnID]
+	// slab holds the records of txns.
+	slab core.Slab[txn]
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
 	batch  core.Batch
@@ -102,6 +104,7 @@ func (s *Switch) Recover() error {
 	if err := s.env.Store.Load(s.restore); err != nil {
 		return fmt.Errorf("switch: recover: %w", err)
 	}
+	s.ret.Reserve(len(s.txns))
 	for _, id := range ordered.Keys(s.txns) {
 		t := s.txns[id]
 		if t.state.Terminal() {
@@ -126,8 +129,8 @@ func (s *Switch) rearm(id core.TxnID, t *txn) {
 func (s *Switch) restore(k core.Key, v []byte) error {
 	switch k.Space {
 	case core.SpaceTxn:
-		t, err := decodeTxn(v)
-		if err != nil {
+		t := s.slab.New()
+		if err := decodeTxn(v, t); err != nil {
 			return fmt.Errorf("txn %d: %w", k.ID, err)
 		}
 		s.txns[core.TxnID(k.ID)] = t
@@ -210,12 +213,14 @@ func (s *Switch) pay(m *core.Message) error {
 		s.replyStatus(m)
 		return nil
 	}
-	t := &txn{amount: m.Amount, payer: m.Payer, payee: m.Payee, tenant: m.Tenant}
+	t := s.slab.New()
+	*t = txn{amount: m.Amount, payer: m.Payer, payee: m.Payee, tenant: m.Tenant}
 	next := core.SwitchFailed
 	if s.valid(m) {
 		next = core.SwitchInitiated
 	}
 	if err := s.move(m.Txn, t, next); err != nil {
+		s.slab.Free(t)
 		return err
 	}
 	s.txns[m.Txn] = t
@@ -383,7 +388,10 @@ func (s *Switch) stagePrune(id core.TxnID, b *core.Batch) {
 	b.Emit(&s.ev)
 }
 
-func (s *Switch) forget(id core.TxnID) { delete(s.txns, id) }
+func (s *Switch) forget(id core.TxnID) {
+	s.slab.Free(s.txns[id])
+	delete(s.txns, id)
+}
 
 // retry handles the retry timer: it re-sends the outstanding request and
 // re-arms. Mutation M08 gives the re-sent request a fresh msg_id here.
@@ -448,22 +456,22 @@ func appendTxn(dst []byte, t *txn) []byte {
 	return binary.LittleEndian.AppendUint64(dst, uint64(t.tenant))
 }
 
-func decodeTxn(v []byte) (*txn, error) {
+// decodeTxn decodes a transaction record into t, which must be zero.
+func decodeTxn(v []byte, t *txn) error {
 	const padStart, padEnd = 2, 8
 	if len(v) != TxnRecordSize || v[0] != txnRecordVersion {
-		return nil, core.ErrCorrupt
+		return core.ErrCorrupt
 	}
 	for _, c := range v[padStart:padEnd] {
 		if c != 0 {
-			return nil, core.ErrCorrupt
+			return core.ErrCorrupt
 		}
 	}
 	le := binary.LittleEndian
-	return &txn{
-		state:  core.SwitchState(v[1]),
-		amount: core.Paise(le.Uint64(v[8:])),
-		payer:  core.AccountID(le.Uint64(v[16:])),
-		payee:  core.AccountID(le.Uint64(v[24:])),
-		tenant: core.TenantID(le.Uint64(v[32:])),
-	}, nil
+	t.state = core.SwitchState(v[1])
+	t.amount = core.Paise(le.Uint64(v[8:]))
+	t.payer = core.AccountID(le.Uint64(v[16:]))
+	t.payee = core.AccountID(le.Uint64(v[24:]))
+	t.tenant = core.TenantID(le.Uint64(v[32:]))
+	return nil
 }

@@ -115,6 +115,7 @@ func (b *Bank) Recover() error {
 	if keys == 0 {
 		return b.postGenesis()
 	}
+	b.ret.Reserve(len(b.txns))
 	for _, id := range ordered.Keys(b.txns) {
 		if r := b.txns[id]; settled(&r) {
 			b.ret.Settle(id, b.env.Clock)

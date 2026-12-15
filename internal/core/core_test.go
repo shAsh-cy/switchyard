@@ -217,3 +217,26 @@ func TestFNV1a(t *testing.T) {
 		t.Fatal("incremental hash differs")
 	}
 }
+
+// TestSlab checks that a Slab hands out distinct zeroed values, reuses a
+// freed one zeroed, and allocates once per chunk.
+func TestSlab(t *testing.T) {
+	var s core.Slab[[2]uint64]
+	a, b := s.New(), s.New()
+	if a == b || *a != [2]uint64{} || *b != [2]uint64{} {
+		t.Fatal("New returned a shared or dirty value")
+	}
+	a[0] = 7
+	s.Free(a)
+	if c := s.New(); c != a || *c != [2]uint64{} {
+		t.Fatal("New did not reuse the freed value zeroed")
+	}
+	allocs := testing.AllocsPerRun(10, func() {
+		for range 64 {
+			_ = s.New()
+		}
+	})
+	if allocs > 1 {
+		t.Fatalf("64 values took %.0f allocations", allocs)
+	}
+}

@@ -81,6 +81,8 @@ type PSP struct {
 	byTxn   map[core.TxnID]*request
 	backoff core.Backoff
 	ret     core.Retention[core.IdemKey]
+	// slab holds the records of byKey and byTxn.
+	slab core.Slab[request]
 	// Scratch values reused by every step so that the hot path does not
 	// allocate.
 	batch  core.Batch
@@ -114,6 +116,7 @@ func (p *PSP) Recover() error {
 	if err := p.env.Store.Load(p.restore); err != nil {
 		return fmt.Errorf("psp: recover: %w", err)
 	}
+	p.ret.Reserve(len(p.byKey))
 	for _, k := range ordered.Keys(p.byKey) {
 		r := p.byKey[k]
 		if r.state.Terminal() {
@@ -133,8 +136,8 @@ func (p *PSP) restore(k core.Key, v []byte) error {
 	if k.Space != core.SpaceIdem {
 		return fmt.Errorf("psp: unexpected key space %d: %w", k.Space, core.ErrCorrupt)
 	}
-	r, err := decodeRecord(v)
-	if err != nil {
+	r := p.slab.New()
+	if err := decodeRecord(v, r); err != nil {
 		return fmt.Errorf("psp: record %d: %w", k.ID, err)
 	}
 	r.key = core.IdemKey(k.ID)
@@ -230,11 +233,13 @@ func (p *PSP) submit(m *core.Message) error {
 		// and the request fails; the client retries it.
 		return fmt.Errorf("psp: key %d: %w", m.Key, ErrNoTxnID)
 	}
-	r := &request{
+	r := p.slab.New()
+	*r = request{
 		key: m.Key, fp: m.Fingerprint, txn: id,
 		amount: m.Amount, payer: m.Payer, payee: m.Payee, tenant: m.Tenant, clientID: m.ID,
 	}
 	if err := p.move(r, core.PSPSubmitted); err != nil {
+		p.slab.Free(r)
 		return err
 	}
 	p.byKey[r.key] = r
@@ -347,8 +352,10 @@ func (p *PSP) stagePrune(k core.IdemKey, b *core.Batch) {
 }
 
 func (p *PSP) forget(k core.IdemKey) {
-	delete(p.byTxn, p.byKey[k].txn)
+	r := p.byKey[k]
+	delete(p.byTxn, r.txn)
 	delete(p.byKey, k)
+	p.slab.Free(r)
 }
 
 // poll handles the retry or poll timer: Pay until acknowledged, then Status.
@@ -420,25 +427,25 @@ func appendRecord(dst []byte, r *request, st core.PSPState) []byte {
 	return binary.LittleEndian.AppendUint64(dst, uint64(r.clientID))
 }
 
-func decodeRecord(v []byte) (*request, error) {
+// decodeRecord decodes an idempotency record into r, which must be zero.
+func decodeRecord(v []byte, r *request) error {
 	const padStart, padEnd = 2, 8
 	if len(v) != RecordSize || v[0] != recordVersion {
-		return nil, core.ErrCorrupt
+		return core.ErrCorrupt
 	}
 	for _, c := range v[padStart:padEnd] {
 		if c != 0 {
-			return nil, core.ErrCorrupt
+			return core.ErrCorrupt
 		}
 	}
 	le := binary.LittleEndian
-	return &request{
-		state:    core.PSPState(v[1]),
-		fp:       core.Fingerprint(le.Uint64(v[8:])),
-		txn:      core.TxnID(le.Uint64(v[16:])),
-		amount:   core.Paise(le.Uint64(v[24:])),
-		payer:    core.AccountID(le.Uint64(v[32:])),
-		payee:    core.AccountID(le.Uint64(v[40:])),
-		tenant:   core.TenantID(le.Uint64(v[48:])),
-		clientID: core.MsgID(le.Uint64(v[56:])),
-	}, nil
+	r.state = core.PSPState(v[1])
+	r.fp = core.Fingerprint(le.Uint64(v[8:]))
+	r.txn = core.TxnID(le.Uint64(v[16:]))
+	r.amount = core.Paise(le.Uint64(v[24:]))
+	r.payer = core.AccountID(le.Uint64(v[32:]))
+	r.payee = core.AccountID(le.Uint64(v[40:]))
+	r.tenant = core.TenantID(le.Uint64(v[48:]))
+	r.clientID = core.MsgID(le.Uint64(v[56:]))
+	return nil
 }
