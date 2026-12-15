@@ -28,7 +28,7 @@ measured with the command that produced each one, and what it does not do.
 |---|---|---|
 | 1 | 1,000,000 seeds with random fault mixes, no violation: 29,283,764,055 events, 26,737,198 virtual seconds (web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
 | 1 | 60 s search on the production build finds no violation (about 12,000 seeds) | `make smoke` |
-| 2 | 16 of 17 injected bugs detected in 20 of 20 searches each; M01 in 0 of 20, an equivalent mutation ([ADR 0017](adr/0017-keep-the-bank-inbox.md)) | `make mutation-table`, [MUTATIONS.md](MUTATIONS.md) |
+| 2 | 18 of 19 injected bugs detected in 20 of 20 searches each; M01 in 0 of 20, an equivalent mutation ([ADR 0017](adr/0017-keep-the-bank-inbox.md)) | `make mutation-table`, [MUTATIONS.md](MUTATIONS.md) |
 | 2 | one real bug found by the simulator in the unmutated code and fixed: writes that land after recovery ([ADR 0015](adr/0015-fence-writes-across-recovery.md)) | [FOUND_BUGS.md](FOUND_BUGS.md) |
 | 3 | byte-identical traces and state hashes across runs, with and without injected bugs | `make determinism` |
 | 3 | event counts, trace SHA-256 and state hashes pinned in golden files, checked on Linux amd64, macOS arm64 and Windows amd64 in CI | `go test -tags mutation ./cmd/internal/world -run TestGolden` |
@@ -109,9 +109,13 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 - **Clock faults are bounded.** The simulator tests clock offsets up to
   10 s, drift up to 5,000 ppm and jumps up to 5 s. Safety does not depend
   on clocks, but larger faults are not tested.
-- **State is never pruned.** Settled bank, PSP and switch state is kept
-  forever and reloaded at every start. Expired sandboxes remove only their
-  API rows.
+- **State is pruned only when a retention window is set.** With
+  `SWITCHYARD_RETENTION` unset, the default and what `deploy/render.yaml`
+  deploys, settled bank, PSP and switch records are kept forever and
+  reloaded at every start. With a window, each actor deletes a settled
+  payment's records once nothing about it has arrived for that long;
+  accounts, balances and the ledger journal are never pruned
+  ([ADR 0023](adr/0023-prune-settled-records.md)).
 - **The sandbox read model is repaired, not written atomically.** It is
   written asynchronously and can briefly lag the journal; when an actor
   recovers (at every start and after a failed commit) the server replays
@@ -137,10 +141,9 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 
 ## Follow-ups
 
-1. Report a completed payment to the PSP as soon as the credit is posted,
-   which removes two of the nine actor commits from the payment path.
-2. Prune settled state after a retention window, and simulate it.
-3. A mutation that only the bank inbox can catch, or remove the inbox.
+1. A mutation that only the bank inbox can catch, or remove the inbox.
+2. Host the sandbox API (the steps are in [DEPLOY.md](DEPLOY.md)) and
+   observe the hosted proxy's forwarded addresses.
 
 ## detlint exceptions
 
