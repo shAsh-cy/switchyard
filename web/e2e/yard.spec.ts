@@ -141,10 +141,25 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
     const corner = await control.locator("xpath=..").boundingBox();
     expect(corner !== null && key !== null && key.x >= corner.x - 0.5 && key.x + key.width <= corner.x + corner.width + 0.5).toBe(true);
     await control.click();
-    const sheet = page.getByRole("dialog", { name: "What am I looking at?" });
+    // On a wide screen the key docks under the yard, which stays uncovered; on a phone it is a sheet.
+    const docked = size.width >= 640;
+    const sheet = docked ? page.getByRole("region", { name: "What am I looking at?" }) : page.getByRole("dialog", { name: "What am I looking at?" });
     await expect(sheet).toBeVisible();
+    if (docked) {
+      const panel = await sheet.boundingBox();
+      const canvas = await page.getByTestId("yard").getByRole("img").boundingBox();
+      expect(panel !== null && canvas !== null && panel.y >= canvas.y + canvas.height).toBe(true);
+      await expect(control).toHaveAttribute("aria-expanded", "true");
+    }
     const list = sheet.getByTestId("yard-key-list");
     for (const name of ["Station", "Car", "Buffer stop", "Points", "Weighbridge", "Alarm"]) await expect(list.getByText(name, { exact: true })).toBeVisible();
+    // Each entry the payment draws has a sample of it, cut from the yard on screen.
+    for (const e of ["station", "car", "points"]) {
+      const sample = list.getByTestId(`yard-key-sample-${e}`);
+      await sample.scrollIntoViewIfNeeded();
+      await expect(sample).toBeVisible();
+      expect(await sample.evaluate((c: HTMLCanvasElement) => c.width > 0 && c.height > 0)).toBe(true);
+    }
     await page.screenshot({ path: `${SHOTS}/yard-key-${String(size.width)}.png` });
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();

@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Store } from "../../engine/session/store.ts";
 import type { YardStage } from "../../engine/yard/stage.ts";
-import { BottomSheet, Button, TextButton } from "../components/index.ts";
-import { useStore } from "../hooks.ts";
+import { BottomSheet, Button, IconButton, TextButton } from "../components/index.ts";
+import { useMediaQuery, useStore } from "../hooks.ts";
 import type { Theme } from "../theme.ts";
 import { attachYardCanvas } from "./palette.ts";
 
@@ -18,6 +18,9 @@ const YardKey = lazy(() => import("./YardKey.tsx").then((m) => ({ default: m.Yar
 /** From this width the key's control has room for its question; narrower, it says "Key". */
 const KEY_QUESTION_W = 170;
 const KEY_TITLE = "What am I looking at?";
+const KEY_ID = "yard-key-panel";
+/** From this width the key docks under the yard, beside nothing it covers; narrower, it is a sheet. */
+const DOCKED = "(min-width: 640px)";
 
 /** A control over a station or a car fills the box it is drawn in. */
 const SPOT_FILL = { display: "block", width: "100%", height: "100%" } as const;
@@ -41,6 +44,30 @@ export function Yard({ stage, theme }: YardProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const view = useStore(stage.view);
   const [keyOpen, setKeyOpen] = useState(false);
+  const docked = useMediaQuery(DOCKED);
+  const keyButton = useRef<HTMLButtonElement>(null);
+  const keyPanel = useRef<HTMLElement>(null);
+  const closeKey = () => {
+    setKeyOpen(false);
+    keyButton.current?.focus();
+  };
+
+  // The docked key takes the focus where it opens, without scrolling the yard away, and Escape inside it closes it,
+  // as it closes the sheet, with the focus back on the key's control.
+  useEffect(() => {
+    const panel = keyPanel.current;
+    if (!docked || !keyOpen || panel === null) return;
+    panel.focus({ preventScroll: true });
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setKeyOpen(false);
+      keyButton.current?.focus();
+    };
+    panel.addEventListener("keydown", escape);
+    return () => {
+      panel.removeEventListener("keydown", escape);
+    };
+  }, [docked, keyOpen]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -94,19 +121,52 @@ export function Yard({ stage, theme }: YardProps) {
         {/* The key to the yard, in the corner the yard keeps free for it. */}
         {view.key !== null && (
           <div className="absolute flex items-center justify-end" style={{ left: view.key.x, top: view.key.y, width: view.key.w, height: view.key.h }}>
-            <Button size="sm" icon="help" aria-haspopup="dialog" onClick={() => { setKeyOpen(true); }} data-testid="yard-key">
+            <Button
+              ref={keyButton}
+              size="sm"
+              icon="help"
+              aria-haspopup={docked ? undefined : "dialog"}
+              aria-expanded={docked ? keyOpen : undefined}
+              aria-controls={docked && keyOpen ? KEY_ID : undefined}
+              onClick={() => {
+                setKeyOpen(!(docked && keyOpen));
+              }}
+              data-testid="yard-key"
+            >
               {view.key.w >= KEY_QUESTION_W ? KEY_TITLE : "Key"}
             </Button>
           </div>
         )}
       </div>
-      <BottomSheet open={keyOpen} onClose={() => { setKeyOpen(false); }} title={KEY_TITLE}>
-        {keyOpen && (
-          <Suspense fallback={<p className="text-sm text-muted">Loading the key</p>}>
-            <YardKey />
-          </Suspense>
-        )}
-      </BottomSheet>
+      {/* On a wider screen the key docks under the yard, so the yard it explains stays in sight; on a phone, a sheet. */}
+      {docked ? (
+        keyOpen && (
+          <section
+            id={KEY_ID}
+            aria-label={KEY_TITLE}
+            ref={keyPanel}
+            tabIndex={-1}
+            className="mt-3 rounded-sm border border-border p-3"
+            data-testid="yard-key-docked"
+          >
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="text-sm font-semibold">{KEY_TITLE}</h3>
+              <IconButton icon="close" label="Close the key" size="sm" onClick={closeKey} />
+            </div>
+            <Suspense fallback={<p className="text-sm text-muted">Loading the key</p>}>
+              <YardKey scene={stage.shown()} theme={theme} docked />
+            </Suspense>
+          </section>
+        )
+      ) : (
+        <BottomSheet open={keyOpen} onClose={() => { setKeyOpen(false); }} title={KEY_TITLE}>
+          {keyOpen && (
+            <Suspense fallback={<p className="text-sm text-muted">Loading the key</p>}>
+              <YardKey scene={stage.shown()} theme={theme} docked={false} />
+            </Suspense>
+          )}
+        </BottomSheet>
+      )}
       {view.txn === null && <p className="text-sm text-muted">Select a payment to see it in the yard.</p>}
       <ul id={DESCRIPTION_ID} className="sr-only" data-testid="yard-description">
         {view.lead !== "" && <li>{view.lead}</li>}
