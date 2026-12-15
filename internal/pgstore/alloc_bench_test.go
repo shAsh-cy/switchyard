@@ -3,8 +3,6 @@ package pgstore
 import (
 	"testing"
 
-	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
 
@@ -23,16 +21,14 @@ func benchBatch() *core.Batch {
 	return &b
 }
 
-// BenchmarkEncodeUpdate collapses one batch and encodes updateSQL's
-// parameters.
+// BenchmarkEncodeUpdate collapses one batch and encodes the parameters
+// of updateSQL and of the generation check.
 func BenchmarkEncodeUpdate(b *testing.B) {
 	batch := benchBatch()
-	m := pgtype.NewMap()
+	sc := newUpdateScratch(1, 2)
 	b.ReportAllocs()
 	for b.Loop() {
-		a := collapse(batch)
-		if _, err := a.encode(m, 1, 2); err != nil {
-			b.Fatal(err)
-		}
+		sc.collapse(batch)
+		sc.encode(3)
 	}
 }

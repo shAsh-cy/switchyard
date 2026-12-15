@@ -97,11 +97,9 @@ func TestHotStatementsUseIndexes(t *testing.T) {
 		b.Delete(core.Key{Space: core.SpaceAccount, ID: i + 10})
 		b.Append([]byte("r"))
 	}
-	args := collapse(&b)
-	updateParams, err := args.encode(m, ns, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
+	sc := newUpdateScratch(ns, 1)
+	sc.collapse(&b)
+	updateParams, _ := sc.encode(1)
 	cases := []struct {
 		name    string
 		sql     string

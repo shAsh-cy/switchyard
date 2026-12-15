@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgtype"
+
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
 
@@ -50,7 +52,12 @@ func TestCollapseKeepsLastOpPerKey(t *testing.T) {
 	b.Delete(k3)
 	b.Put(k1, nil)
 	b.Append(nil)
-	a := collapse(&b)
+	sc := newUpdateScratch(1, 2)
+	// A second collapse of the same batch reuses the space of the first and
+	// must give the same result.
+	sc.collapse(&b)
+	sc.collapse(&b)
+	a := &sc.args
 	if !slices.Equal(a.delIDs, []int64{encodeID(3)}) || !slices.Equal(a.delSpaces, []int16{int16(core.SpaceAccount)}) {
 		t.Fatalf("deletes = %v %v", a.delSpaces, a.delIDs)
 	}
@@ -62,5 +69,42 @@ func TestCollapseKeepsLastOpPerKey(t *testing.T) {
 	}
 	if len(a.records) != 2 || string(a.records[0]) != "r1" || a.records[1] == nil {
 		t.Fatalf("records = %q", a.records)
+	}
+}
+
+// TestEncodeMatchesPgtype checks the hand-written binary encoding of
+// updateSQL's parameters against pgtype's, for empty and full arrays.
+func TestEncodeMatchesPgtype(t *testing.T) {
+	m := pgtype.NewMap()
+	for _, full := range []bool{false, true} {
+		var b core.Batch
+		if full {
+			b.Put(core.Key{Space: core.SpaceTxn, ID: math.MaxUint64}, []byte("value"))
+			b.Put(core.Key{Space: core.SpaceTxn, ID: 1}, nil)
+			b.Delete(core.Key{Space: core.SpaceAccount, ID: 7})
+			b.Append([]byte("record"))
+		}
+		sc := newUpdateScratch(-3, 4)
+		sc.collapse(&b)
+		params, check := sc.encode(math.MinInt64)
+		a := &sc.args
+		// An empty array is sent as one, not as pgtype's NULL for a nil
+		// slice; unnest reads both as no rows.
+		want := []any{int64(-3), int16(4), append([]int16{}, a.delSpaces...), append([]int64{}, a.delIDs...),
+			append([]int16{}, a.putSpaces...), append([]int64{}, a.putIDs...),
+			append([][]byte{}, a.putValues...), append([][]byte{}, a.records...)}
+		for i, v := range want {
+			buf, err := m.Encode(updateParamOIDs[i], pgtype.BinaryFormatCode, v, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(params[i], buf) {
+				t.Fatalf("full %v, parameter %d = %x, pgtype %x", full, i+1, params[i], buf)
+			}
+		}
+		gen, err := m.Encode(pgtype.Int8OID, pgtype.BinaryFormatCode, int64(math.MinInt64), nil)
+		if err != nil || !slices.Equal(check[2], gen) || !slices.Equal(check[0], params[0]) {
+			t.Fatalf("check = %x, generation %x", check, gen)
+		}
 	}
 }

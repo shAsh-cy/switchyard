@@ -36,6 +36,9 @@ type Store struct {
 	// generation is the node generation this Store writes as, 0 until its
 	// first Fence.
 	generation atomic.Int64
+	// scratch is reused by every Update, which only the Store's one writer
+	// calls.
+	scratch *updateScratch
 }
 
 // ErrFenced reports an Update refused because a later Fence of the same
@@ -68,6 +71,7 @@ func New(pool *pgxpool.Pool, namespace int64, node core.NodeID, opts ...Option) 
 		reader:        reader{q: pool, namespace: namespace, node: int16(node), timeout: DefaultReadTimeout},
 		pool:          pool,
 		updateTimeout: DefaultUpdateTimeout,
+		scratch:       newUpdateScratch(namespace, int16(node)),
 	}
 	for _, o := range opts {
 		o(s)
@@ -106,7 +110,8 @@ func (s *Store) Fence() error {
 // example because the connection was lost after the statement was sent,
 // the error wraps core.ErrCrashed. Any other error means the batch was not
 // applied, except ErrFenced, which means a later generation has taken over
-// the node and also wraps core.ErrCrashed.
+// the node and also wraps core.ErrCrashed. Update is not safe for
+// concurrent use: the Store has one writer.
 func (s *Store) Update(b *core.Batch) error {
 	if b.Len() == 0 {
 		return nil
@@ -116,7 +121,7 @@ func (s *Store) Update(b *core.Batch) error {
 			return fmt.Errorf("pgstore: update not applied: %w", err)
 		}
 	}
-	args := collapse(b)
+	s.scratch.collapse(b)
 	ctx, cancel := context.WithTimeout(context.Background(), s.updateTimeout)
 	defer cancel()
 	conn, err := s.pool.Acquire(ctx)
@@ -124,14 +129,7 @@ func (s *Store) Update(b *core.Batch) error {
 		return fmt.Errorf("pgstore: update: acquire connection: %w", err)
 	}
 	defer conn.Release()
-	params, err := args.encode(conn.Conn().TypeMap(), s.namespace, s.node)
-	if err != nil {
-		return fmt.Errorf("pgstore: update: encode: %w", err)
-	}
-	check, err := encodeCheck(conn.Conn().TypeMap(), params, s.generation.Load())
-	if err != nil {
-		return fmt.Errorf("pgstore: update: encode: %w", err)
-	}
+	params, check := s.scratch.encode(s.generation.Load())
 	var batch pgconn.Batch
 	batch.ExecParams(checkGenerationSQL, check, checkParamOIDs, binaryFormat, nil)
 	batch.ExecParams(updateSQL, params, updateParamOIDs, binaryFormat, nil)

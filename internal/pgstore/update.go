@@ -1,7 +1,7 @@
 package pgstore
 
 import (
-	"fmt"
+	"encoding/binary"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -49,16 +49,6 @@ const checkGenerationSQL = `SELECT storage_check_generation($1, $2, $3)`
 // checkParamOIDs are the types of checkGenerationSQL's parameters.
 var checkParamOIDs = []uint32{pgtype.Int8OID, pgtype.Int2OID, pgtype.Int8OID}
 
-// encodeCheck returns checkGenerationSQL's parameters: the namespace and
-// node already encoded as updateSQL's first two parameters, and gen.
-func encodeCheck(m *pgtype.Map, params [][]byte, gen int64) ([][]byte, error) {
-	buf, err := m.Encode(pgtype.Int8OID, pgtype.BinaryFormatCode, gen, nil)
-	if err != nil {
-		return nil, fmt.Errorf("generation: %w", err)
-	}
-	return [][]byte{params[0], params[1], buf}, nil
-}
-
 // updateParamOIDs are the types of updateSQL's parameters. Sending them
 // explicitly lets the statement run without a describe round trip.
 var updateParamOIDs = []uint32{
@@ -92,36 +82,59 @@ type updateArgs struct {
 	records   [][]byte
 }
 
+// updateScratch is the space one Store reuses for every Update: the
+// collapsed batch and the encoded parameters. A Store has one writer, its
+// actor, so one scratch serves every Update.
+type updateScratch struct {
+	// last maps each key to the index of its last Put or Delete.
+	last      map[core.Key]int
+	args      updateArgs
+	namespace int64
+	node      int16
+	// params holds updateSQL's encoded parameters and check
+	// checkGenerationSQL's.
+	params [][]byte
+	check  [][]byte
+}
+
+func newUpdateScratch(namespace int64, node int16) *updateScratch {
+	return &updateScratch{last: map[core.Key]int{}, namespace: namespace, node: node,
+		params: make([][]byte, len(updateParamOIDs)), check: make([][]byte, len(checkParamOIDs))}
+}
+
 // collapse keeps the last Put or Delete of each key, which is the batch's
 // effect on that key, and every Append in order. Values alias b and must
 // be encoded before b changes.
-func collapse(b *core.Batch) updateArgs {
-	last := make(map[core.Key]int, b.Len())
+func (sc *updateScratch) collapse(b *core.Batch) {
+	clear(sc.last)
 	for i := range b.Len() {
 		if op := b.Op(i); op.Kind != core.OpAppend {
-			last[op.Key] = i
+			sc.last[op.Key] = i
 		}
 	}
-	var a updateArgs
+	a := &sc.args
+	clear(a.putValues)
+	clear(a.records)
+	a.delSpaces, a.delIDs, a.putSpaces, a.putIDs = a.delSpaces[:0], a.delIDs[:0], a.putSpaces[:0], a.putIDs[:0]
+	a.putValues, a.records = a.putValues[:0], a.records[:0]
 	for i := range b.Len() {
 		op := b.Op(i)
 		switch op.Kind {
 		case core.OpAppend:
 			a.records = append(a.records, nonNil(op.Value))
 		case core.OpPut:
-			if last[op.Key] == i {
+			if sc.last[op.Key] == i {
 				a.putSpaces = append(a.putSpaces, int16(op.Key.Space))
 				a.putIDs = append(a.putIDs, encodeID(op.Key.ID))
 				a.putValues = append(a.putValues, nonNil(op.Value))
 			}
 		case core.OpDelete:
-			if last[op.Key] == i {
+			if sc.last[op.Key] == i {
 				a.delSpaces = append(a.delSpaces, int16(op.Key.Space))
 				a.delIDs = append(a.delIDs, encodeID(op.Key.ID))
 			}
 		}
 	}
-	return a
 }
 
 // nonNil turns an empty value into a zero-length one: pgx encodes a nil
@@ -133,17 +146,67 @@ func nonNil(v []byte) []byte {
 	return v
 }
 
-// encode returns updateSQL's parameters in binary format. The encoded
-// buffers are copies, so b may change afterwards.
-func (a *updateArgs) encode(m *pgtype.Map, namespace int64, node int16) ([][]byte, error) {
-	args := []any{namespace, node, a.delSpaces, a.delIDs, a.putSpaces, a.putIDs, a.putValues, a.records}
-	out := make([][]byte, len(args))
-	for i, arg := range args {
-		buf, err := m.Encode(updateParamOIDs[i], pgtype.BinaryFormatCode, arg, nil)
-		if err != nil {
-			return nil, fmt.Errorf("parameter %d: %w", i+1, err)
-		}
-		out[i] = buf
+// encode encodes the collapsed batch as updateSQL's parameters, and the
+// generation check's, in PostgreSQL's binary format, into buffers reused
+// from the last Update. The encoded buffers are copies, so the batch may
+// change afterwards; they stay valid until the next encode. The encoding
+// is written here rather than through pgtype, whose generic array plans
+// allocate for every element.
+func (sc *updateScratch) encode(gen int64) (params, check [][]byte) {
+	a, p := &sc.args, sc.params
+	p[0] = binary.BigEndian.AppendUint64(p[0][:0], uint64(sc.namespace))
+	p[1] = binary.BigEndian.AppendUint16(p[1][:0], uint16(sc.node))
+	p[2] = appendInt2Array(p[2][:0], a.delSpaces)
+	p[3] = appendInt8Array(p[3][:0], a.delIDs)
+	p[4] = appendInt2Array(p[4][:0], a.putSpaces)
+	p[5] = appendInt8Array(p[5][:0], a.putIDs)
+	p[6] = appendByteaArray(p[6][:0], a.putValues)
+	p[7] = appendByteaArray(p[7][:0], a.records)
+	sc.check[0], sc.check[1] = p[0], p[1]
+	sc.check[2] = binary.BigEndian.AppendUint64(sc.check[2][:0], uint64(gen))
+	return p, sc.check
+}
+
+// Sizes in PostgreSQL's binary encoding.
+const (
+	int2Size = 2
+	int8Size = 8
+)
+
+// appendArrayHeader appends the binary header of a one-dimensional array
+// of n elements of type oid, without NULLs, indexed from 1, as pgtype
+// writes it, an empty array included.
+func appendArrayHeader(buf []byte, oid uint32, n int) []byte {
+	buf = binary.BigEndian.AppendUint32(buf, 1)
+	buf = binary.BigEndian.AppendUint32(buf, 0)
+	buf = binary.BigEndian.AppendUint32(buf, oid)
+	buf = binary.BigEndian.AppendUint32(buf, uint32(n))
+	return binary.BigEndian.AppendUint32(buf, 1)
+}
+
+func appendInt2Array(buf []byte, vs []int16) []byte {
+	buf = appendArrayHeader(buf, pgtype.Int2OID, len(vs))
+	for _, v := range vs {
+		buf = binary.BigEndian.AppendUint32(buf, int2Size)
+		buf = binary.BigEndian.AppendUint16(buf, uint16(v))
 	}
-	return out, nil
+	return buf
+}
+
+func appendInt8Array(buf []byte, vs []int64) []byte {
+	buf = appendArrayHeader(buf, pgtype.Int8OID, len(vs))
+	for _, v := range vs {
+		buf = binary.BigEndian.AppendUint32(buf, int8Size)
+		buf = binary.BigEndian.AppendUint64(buf, uint64(v))
+	}
+	return buf
+}
+
+func appendByteaArray(buf []byte, vs [][]byte) []byte {
+	buf = appendArrayHeader(buf, pgtype.ByteaOID, len(vs))
+	for _, v := range vs {
+		buf = binary.BigEndian.AppendUint32(buf, uint32(len(v)))
+		buf = append(buf, v...)
+	}
+	return buf
 }
