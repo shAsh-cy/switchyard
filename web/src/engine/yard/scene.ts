@@ -529,9 +529,12 @@ function consequence(fr: PaymentFrame): boolean {
   return fr.violation !== null && fr.violation.invariant !== InvariantID.InvI7 && fr.conservation === "unbalanced";
 }
 
-/** What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left. */
+/**
+ * What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left,
+ * with ", stale" once its station has moved on and will ignore it.
+ */
 function deadlineNote(da: DeadlineAt, nowNs: number): string {
-  if (!da.fired) return `${formatTimeNs(remainingNs(da.deadline, nowNs))} left`;
+  if (!da.fired) return `${formatTimeNs(remainingNs(da.deadline, nowNs))} left${da.stale ? ", stale" : ""}`;
   return da.deadline.stale ? "fires, stale" : "fires now";
 }
 

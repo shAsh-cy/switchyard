@@ -245,6 +245,15 @@ class Builder {
       const timer = d.result(s);
       const node = d.node(s);
       const next = s + 1;
+      const stale = next <= d.length && d.kind(next) === EventKind.EvIgnored && d.causeSeq(next) === s;
+      let staleFrom = 0;
+      if (stale) {
+        for (const e of this.events) {
+          if (e <= d.causeSeq(s)) continue;
+          if (e >= s) break;
+          if (d.kind(e) === EventKind.EvTransition && d.node(e) === node) staleFrom = e;
+        }
+      }
       out.push({
         seq: s,
         armed: d.causeSeq(s),
@@ -253,7 +262,8 @@ class Builder {
         name: timerName(timer),
         dueNs: d.timeNs(s),
         link: this.guarded(timer),
-        stale: next <= d.length && d.kind(next) === EventKind.EvIgnored && d.causeSeq(next) === s,
+        stale,
+        staleFrom,
       });
     }
     return out;
@@ -394,7 +404,11 @@ class Builder {
   }
 
   private deadlinesAt(seq: number): DeadlineAt[] {
-    return this.deadlines.filter((dl) => dl.armed <= seq && seq <= dl.seq && seq >= 1).map((deadline) => ({ deadline, fired: seq === deadline.seq }));
+    return this.deadlines.filter((dl) => dl.armed <= seq && seq <= dl.seq && seq >= 1).map((deadline) => ({
+      deadline,
+      fired: seq === deadline.seq,
+      stale: seq !== deadline.seq && deadline.staleFrom > 0 && seq >= deadline.staleFrom,
+    }));
   }
 
   private blockedAt(seq: number): Blockage[] {
