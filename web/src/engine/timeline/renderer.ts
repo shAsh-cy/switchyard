@@ -94,6 +94,12 @@ export interface TimelineViewState {
   /** Show messages in flight at the playhead; off under reduced motion. */
   readonly inFlight: boolean;
   /**
+   * The playback controller's fractional playhead (PlaybackFrame.position), at or past `position`: a message in
+   * flight is drawn where its arrow is at the time between the events either side of it, so while playing it moves
+   * along its arrow from one event to the next. `position` when absent. Only the messages in flight read it.
+   */
+  readonly moving?: number;
+  /**
    * The event of the story step the caption narrates, or null: its arrow's label is placed first, with those of the
    * payment's messages in flight.
    */
@@ -677,22 +683,21 @@ const REORDERED_SUFFIX = " (reordered)";
  * payment's flights from a per-payment list. There is no DOM node per event.
  */
 export class CanvasTimelineRenderer implements TimelineRenderer {
-  /** The context being drawn on: the visible canvas, or one of the scene layers. */
+  /** The context being drawn on: the visible canvas, or the scene's layer. */
   private ctx: CanvasRenderingContext2D;
   private readonly main: CanvasRenderingContext2D;
   /**
-   * Off-screen layers for the parts of a frame that change only when an
-   * event is passed or the window moves: the lanes and grid below the
-   * playhead, and the messages, glyphs, and labels above it. Playback frames
-   * between two events only copy them and draw the playhead, the messages in
-   * flight, and the ruler. Off unless the caller passes a layer factory
-   * (offscreenLayer): the recorder draws only when the current event
-   * changes, so each of its draws is a new scene and layers would only add
-   * copies. Without layers every frame draws everything.
+   * An off-screen layer (offscreenLayer) holding the scene: everything a
+   * frame draws but the messages in flight, which is the same until the
+   * playhead reaches another event or the view changes. A frame of the same
+   * scene copies it and draws the moving messages over it, with no layout
+   * and nothing allocated. Without a layer every frame draws everything.
    */
-  private layers: { readonly below: CanvasRenderingContext2D; readonly above: CanvasRenderingContext2D } | null;
-  /** The view the layers were drawn for, and what that draw reported. */
-  private scene: { readonly v: TimelineViewState; readonly stats: LayerStats & { readonly from: number; readonly to: number } } | null = null;
+  private readonly layer: CanvasRenderingContext2D | null;
+  /** What the scene on the layer was drawn for (null when there is none), its geometry, and what it reported. */
+  private readonly scene = new SceneKey();
+  private sceneGeometry: Geometry | null = null;
+  private stats: RenderStats = NO_STATS;
   private model: TimelineModel | null = null;
   private width = 0;
   private height = 0;
@@ -764,8 +769,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   private breakSpans: readonly { readonly x0: number; readonly x1: number }[] = [];
   /** Boxes of the glyphs of the last frame (events, arrowheads, crosses, clocks), which no label covers. */
   private glyphBoxes: readonly Box[] = [];
-  /** The in-flight dots of the last frame, by the message's send. */
-  private dots: { readonly send: number; readonly x: number; readonly y: number }[] = [];
+  /** The in-flight dots of the last frame, by the message's send: the first `dotCount` of a pool kept from frame to frame. */
+  private readonly dots: { send: number; x: number; y: number }[] = [];
+  private dotCount = 0;
+  /** Messages in flight at the last frame's playhead, drawn or under a label. */
+  private flyingCount = 0;
+  /** The geometry of one message, filled again for each message in flight. */
+  private readonly flightGeo: MutableFlightGeo = { x0: 0, y0: 0, x1: 0, y1: 0, a: 0, b: 0, leaves: false, arrives: false };
   /** The node-down bands of the last frame, which labels of other arrows keep out of. */
   private strokeOf = new Map<number, Stroke>();
   /** The lanes' extents in the last frame (Geometry.rows), for laneAt and laneCentre. */
@@ -781,17 +791,15 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   /** The playhead of the last frame: the x of its line and the time its label reads, or null when it is off the plot. */
   private head: { readonly x: number; readonly ns: number; readonly text: string } | null = null;
 
-  constructor(ctx: CanvasRenderingContext2D, layers: (() => CanvasRenderingContext2D | null) | null = null) {
+  constructor(ctx: CanvasRenderingContext2D, layer: CanvasRenderingContext2D | null = null) {
     this.ctx = ctx;
     this.main = ctx;
-    const below = layers?.() ?? null;
-    const above = below === null ? null : (layers?.() ?? null);
-    this.layers = below !== null && above !== null ? { below, above } : null;
+    this.layer = layer;
   }
 
   setModel(model: TimelineModel | null): void {
     this.model = model;
-    this.scene = null;
+    this.scene.clear();
     this.bandTexts.clear();
   }
 
@@ -803,7 +811,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
   clearTextCache(): void {
     this.widths.clear();
     this.widthCount = 0;
-    this.scene = null;
+    this.scene.clear();
     // The places worked out for labels were sized with the old widths: kept, a label measured in the fallback face
     // would be drawn in the web font on a pill too narrow for it, and the arrows and crosses beside it would cut
     // its first and last letters.
@@ -890,7 +898,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
 
   /** The dots of the messages in flight at the playhead in the last frame. */
   get inFlightDots(): readonly { readonly send: number; readonly x: number; readonly y: number }[] {
-    return this.dots;
+    return this.dots.slice(0, this.dotCount);
   }
 
   /** The playhead of the last frame: the x its line is drawn at and the time its label reads, or null off the plot. */
@@ -939,8 +947,8 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     this.width = cssWidth;
     this.height = cssHeight;
     this.dpr = dpr;
-    this.scene = null;
-    for (const c of [this.main, this.layers?.below, this.layers?.above]) {
+    this.scene.clear();
+    for (const c of [this.main, this.layer]) {
       const canvas = c?.canvas as HTMLCanvasElement | OffscreenCanvas | undefined;
       if (canvas !== undefined) {
         canvas.width = Math.round(cssWidth * dpr);
@@ -1076,44 +1084,50 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       this.chips = [];
       this.badges = [];
       this.flights = [];
-      this.scene = null;
-      return { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0, before: 0, after: 0 };
+      this.dotCount = 0;
+      this.flyingCount = 0;
+      this.scene.clear();
+      this.stats = NO_STATS;
+      return NO_STATS;
+    }
+    const layer = this.layer;
+    const kept = this.sceneGeometry;
+    if (layer !== null && kept !== null && this.scene.matches(v)) {
+      this.copyScene(layer);
+      this.drawInFlight(kept, v, model);
+      return this.stats;
     }
     this.mapLanes(v.lanes);
     const g = this.geometry(v);
-    const layers = this.layers;
-    let stats: LayerStats & { from: number; to: number };
-    if (layers === null) {
-      this.ctx = main;
-      this.clear(v.palette, true);
-      this.drawBackdrop(g, v, model);
-      this.drawPlayheadLine(g, v);
-      stats = this.drawScene(g, v, model);
-    } else {
-      const cached = this.scene;
-      if (cached !== null && sameScene(cached.v, v)) {
-        stats = cached.stats;
-      } else {
-        this.ctx = layers.below;
-        this.clear(v.palette, true);
-        this.drawBackdrop(g, v, model);
-        this.ctx = layers.above;
-        this.clear(v.palette, false);
-        stats = this.drawScene(g, v, model);
-        this.scene = { v, stats };
-      }
-      this.ctx = main;
-      main.setTransform(1, 0, 0, 1, 0, 0);
-      main.globalAlpha = 1;
-      main.drawImage(layers.below.canvas, 0, 0);
-      main.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this.drawPlayheadLine(g, v);
-      main.setTransform(1, 0, 0, 1, 0, 0);
-      main.drawImage(layers.above.canvas, 0, 0);
-      main.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.ctx = layer ?? main;
+    this.clear(v.palette, true);
+    this.drawBackdrop(g, v, model);
+    this.drawPlayheadLine(g, v);
+    const stats = this.drawScene(g, v, model);
+    this.drawRuler(g, v, model);
+    this.stats = { ...stats, from: g.from, to: g.to };
+    if (layer !== null) {
+      this.scene.take(v);
+      this.sceneGeometry = g;
+      this.copyScene(layer);
     }
-    this.drawOverlay(g, v, model);
-    return { ...stats, from: g.from, to: g.to };
+    this.drawInFlight(g, v, model);
+    return this.stats;
+  }
+
+  /** Copies the scene's layer onto the canvas. */
+  private copyScene(layer: CanvasRenderingContext2D): void {
+    const main = this.main;
+    this.ctx = main;
+    main.setTransform(1, 0, 0, 1, 0, 0);
+    main.globalAlpha = 1;
+    main.drawImage(layer.canvas, 0, 0);
+    main.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+  }
+
+  /** Messages in flight at the last frame's playhead: while there are some, a frame between two events moves them. */
+  get flying(): number {
+    return this.flyingCount;
   }
 
   /** Fills the canvas with the background, or with transparency for the layer above the playhead. */
@@ -1155,18 +1169,6 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     ctx.restore();
     this.drawLabels(g, v);
     return { ...fg, events: fg.events + background, from: g.from, to: g.to };
-  }
-
-  /** Drawn on every frame: messages in flight at the playhead, and the ruler with the playhead's time. */
-  private drawOverlay(g: Geometry, v: TimelineViewState, model: TimelineModel): void {
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(g.gutter, RULER, g.right - g.gutter, this.height - RULER);
-    ctx.clip();
-    this.drawInFlight(g, v, model, this.flights);
-    ctx.restore();
-    this.drawRuler(g, v, model);
   }
 
   private drawPlayheadLine(g: Geometry, v: TimelineViewState): void {
@@ -1893,24 +1895,38 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * one of its own lanes, never on a lane it passes.
    */
   private flightGeometry(g: Geometry, m: TimelineModel, i: number): Omit<FlightGeo, "i"> | null {
+    const out: MutableFlightGeo = { x0: 0, y0: 0, x1: 0, y1: 0, a: 0, b: 0, leaves: false, arrives: false };
+    return this.flightGeometryInto(g, m, i, out) ? out : null;
+  }
+
+  /** flightGeometry into `out`, for the frame loop, which allocates nothing: whether the message has a line in view. */
+  private flightGeometryInto(g: Geometry, m: TimelineModel, i: number, out: MutableFlightGeo): boolean {
     const d = m.decoder;
     const send = m.flightSend[i] ?? 0;
     const end = m.flightEnd[i] ?? 0;
     // The client's messages start or end on the client lane.
     const a = this.laneOrClient(d.node(send));
     const b = this.laneOrClient(d.peer(send));
-    if (a === null || b === null || (a < 0 && b < 0)) return null;
+    if (a === null || b === null || (a < 0 && b < 0)) return false;
     let x0 = this.x(g, m.timeOf(send));
     let x1 = this.x(g, end > m.length ? m.endNs : m.timeOf(end));
     if (x1 - x0 < MIN_ARROW_PX) x1 = x0 + MIN_ARROW_PX;
-    if (x1 < g.gutter - MIN_ARROW_PX || x0 > this.width + MIN_ARROW_PX) return null;
+    if (x1 < g.gutter - MIN_ARROW_PX || x0 > this.width + MIN_ARROW_PX) return false;
     // Sent inside the plot and delivered past its edge, however near the edge: cut there, with a note. One
     // sent within a few pixels of the edge keeps a stub of MIN_STUB_PX, into the plot's margin.
     const leaves = x1 > g.right && x0 < g.right;
     const arrives = x0 < g.gutter && x1 > g.gutter;
     if (leaves) x1 = Math.max(g.right - EDGE_INSET_PX, x0 + MIN_STUB_PX);
     if (arrives) x0 = Math.min(g.gutter + EDGE_INSET_PX, x1 - MIN_STUB_PX);
-    return { x0, y0: this.laneY(g, a), x1, y1: this.laneY(g, b), a, b, leaves, arrives };
+    out.x0 = x0;
+    out.y0 = this.laneY(g, a);
+    out.x1 = x1;
+    out.y1 = this.laneY(g, b);
+    out.a = a;
+    out.b = b;
+    out.leaves = leaves;
+    out.arrives = arrives;
+    return true;
   }
 
   /** Every message in view, drawn and labelled, when no payment is selected. */
@@ -3507,37 +3523,67 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
    * line the arrow is drawn on at the playhead's x; a lost message's dot
    * stops at its cross.
    */
-  private drawInFlight(g: Geometry, v: TimelineViewState, m: TimelineModel, flights: readonly number[]): void {
-    this.dots = [];
+  private drawInFlight(g: Geometry, v: TimelineViewState, m: TimelineModel): void {
+    this.dotCount = 0;
+    this.flyingCount = 0;
     if (!v.inFlight || v.chain !== null) return;
     const ctx = this.ctx;
+    const flights = this.flights;
+    const geo = this.flightGeo;
+    // The time the messages are drawn at: the playhead's event's, or on the way to the next event while playing.
+    const at = Math.max(v.position, v.moving ?? v.position);
+    const base = Math.floor(at);
+    const share = at - base;
+    const t = share === 0 && base === Math.floor(v.position) ? v.playheadNs : m.timeOf(base) + share * (m.timeOf(base + 1) - m.timeOf(base));
+    const px = this.x(g, t);
+    let clipped = false;
     for (const i of flights) {
       const send = m.flightSend[i] ?? 0;
       const end = m.flightEnd[i] ?? 0;
-      if (!(send <= v.position && v.position < end)) continue;
-      const geo = this.flightGeometry(g, m, i);
-      if (geo === null) continue;
+      if (!(send <= at && at < end)) continue;
+      if (!this.flightGeometryInto(g, m, i, geo)) continue;
+      this.flyingCount++;
       const status = (m.flightStatus[i] ?? 0) as FlightStatus;
       const span = geo.x1 - geo.x0;
-      const px = this.x(g, v.playheadNs);
       let f = span <= 0 ? 1 : (px - geo.x0) / span;
       if (status === FlightStatus.Dropped && !geo.leaves) f = Math.min(f, lostStop(geo));
       f = Math.max(0, Math.min(1, f));
-      const dot = { send, x: geo.x0 + span * f, y: geo.y0 + (geo.y1 - geo.y0) * f };
-      // Labels are drawn over everything: a dot that would show on one, even at its rim, stays
-      // under it.
-      const under: Box = { x: dot.x - DOT_OUTER_PX, y: dot.y - DOT_OUTER_PX, w: 2 * DOT_OUTER_PX, h: 2 * DOT_OUTER_PX };
-      if (this.chips.some((c) => overlaps(c.box, under))) continue;
+      const x = geo.x0 + span * f;
+      const y = geo.y0 + (geo.y1 - geo.y0) * f;
+      // Labels are drawn over everything: a dot that would show on one, even at its rim, stays under it.
+      if (this.underText(x, y)) continue;
+      if (!clipped) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(g.gutter, RULER, g.right - g.gutter, this.height - RULER);
+        ctx.clip();
+        clipped = true;
+      }
       ctx.globalAlpha = 1;
       ctx.fillStyle = colorFor(v.palette, status);
       ctx.strokeStyle = v.palette.bg;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(dot.x, dot.y, 5, 0, Math.PI * 2);
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      this.dots.push(dot);
+      const dot = this.dots[this.dotCount] ?? { send: 0, x: 0, y: 0 };
+      dot.send = send;
+      dot.x = x;
+      dot.y = y;
+      this.dots[this.dotCount++] = dot;
     }
+    if (clipped) ctx.restore();
+  }
+
+  /** Whether an in-flight dot at (x, y), with its halo, would show on a label of the frame. */
+  private underText(x: number, y: number): boolean {
+    const r = DOT_OUTER_PX;
+    for (const c of this.chips) {
+      const b = c.box;
+      if (x - r < b.x + b.w && b.x < x + r && y - r < b.y + b.h && b.y < y + r) return true;
+    }
+    return false;
   }
 
   /**
@@ -3810,29 +3856,87 @@ export function offscreenLayer(): CanvasRenderingContext2D | null {
   return document.createElement("canvas").getContext("2d");
 }
 
+const NO_STATS: RenderStats = { from: 0, to: 0, events: 0, flights: 0, labels: 0, unlabelled: 0, before: 0, after: 0 };
+
+/** A message's line, filled in place (flightGeometryInto). */
+type MutableFlightGeo = { -readonly [K in keyof Omit<FlightGeo, "i">]: Omit<FlightGeo, "i">[K] };
+
 /**
- * Whether two views draw the same scene: everything but the playhead's
- * position between two events, the messages in flight, and the ruler.
- * Events are dimmed by whether the playhead has passed them, which changes
- * only when it crosses a whole event.
+ * What the scene on the layer was drawn for: every part of a view but the
+ * messages in flight and the fractional playhead they move with. The caller
+ * may fill one view object again for each frame, so the parts are copied,
+ * not the object kept.
  */
-function sameScene(a: TimelineViewState, b: TimelineViewState): boolean {
-  return (
-    Math.floor(a.position) === Math.floor(b.position) &&
-    a.t0 === b.t0 &&
-    a.nsPerPx === b.nsPerPx &&
-    a.warp === b.warp &&
-    a.lanes === b.lanes &&
-    a.selectedTxn === b.selectedTxn &&
-    a.paymentEvents === b.paymentEvents &&
-    a.window?.first === b.window?.first &&
-    a.window?.last === b.window?.last &&
-    a.allTraffic === b.allTraffic &&
-    a.focus === b.focus &&
-    a.chain === b.chain &&
-    a.steps === b.steps &&
-    a.palette === b.palette
-  );
+class SceneKey {
+  private drawn = false;
+  private position = 0;
+  private playheadNs = 0;
+  private t0 = 0;
+  private nsPerPx = 0;
+  private warp: TimeWarp | undefined;
+  private lanes: readonly Lane[] = [];
+  private selectedTxn: bigint | null = null;
+  private paymentEvents: readonly number[] | null = null;
+  private first: number | undefined;
+  private last: number | undefined;
+  private allTraffic = false;
+  private focus: number | null = null;
+  private chain: ReadonlySet<number> | null = null;
+  private steps: ReadonlyMap<number, number> | null = null;
+  private narrated: number | null | undefined;
+  private inFlight = false;
+  private traffic: TrafficText | null = null;
+  private palette: TimelinePalette | null = null;
+
+  clear(): void {
+    this.drawn = false;
+  }
+
+  take(v: TimelineViewState): void {
+    this.drawn = true;
+    this.position = v.position;
+    this.playheadNs = v.playheadNs;
+    this.t0 = v.t0;
+    this.nsPerPx = v.nsPerPx;
+    this.warp = v.warp;
+    this.lanes = v.lanes;
+    this.selectedTxn = v.selectedTxn;
+    this.paymentEvents = v.paymentEvents;
+    this.first = v.window?.first;
+    this.last = v.window?.last;
+    this.allTraffic = v.allTraffic;
+    this.focus = v.focus;
+    this.chain = v.chain;
+    this.steps = v.steps;
+    this.narrated = v.narrated;
+    this.inFlight = v.inFlight;
+    this.traffic = v.traffic;
+    this.palette = v.palette;
+  }
+
+  matches(v: TimelineViewState): boolean {
+    return (
+      this.drawn &&
+      this.position === v.position &&
+      this.playheadNs === v.playheadNs &&
+      this.t0 === v.t0 &&
+      this.nsPerPx === v.nsPerPx &&
+      this.warp === v.warp &&
+      this.lanes === v.lanes &&
+      this.selectedTxn === v.selectedTxn &&
+      this.paymentEvents === v.paymentEvents &&
+      this.first === v.window?.first &&
+      this.last === v.window?.last &&
+      this.allTraffic === v.allTraffic &&
+      this.focus === v.focus &&
+      this.chain === v.chain &&
+      this.steps === v.steps &&
+      this.narrated === v.narrated &&
+      this.inFlight === v.inFlight &&
+      this.traffic === v.traffic &&
+      this.palette === v.palette
+    );
+  }
 }
 
 /** Where along its line a lost message's cross sits: inside its destination's lane, before the lane's line. */

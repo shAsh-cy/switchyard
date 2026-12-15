@@ -5,7 +5,7 @@ import type { PlaybackController } from "../../engine/playback/controller.ts";
 import type { Store } from "../../engine/session/store.ts";
 import type { TraceIndex } from "../../engine/state/traceIndex.ts";
 import type { Lane, TimelineModel } from "../../engine/timeline/model.ts";
-import { CanvasTimelineRenderer, gutterFor, plotWidthFor, type LayoutProbe, type TimelineViewState } from "../../engine/timeline/renderer.ts";
+import { CanvasTimelineRenderer, gutterFor, offscreenLayer, plotWidthFor, type LayoutProbe, type TimelineViewState } from "../../engine/timeline/renderer.ts";
 import { chainFit, onLanes, paymentFit, wholeFit, type PaymentWindow, type ViewFit } from "../../engine/timeline/fit.ts";
 import { narratedAt } from "../../engine/narration/position.ts";
 import { FIT_ZOOM, FOLLOW_MARGIN, TimelineViewport, clampZoom, type SeqRange } from "../../engine/timeline/viewport.ts";
@@ -119,7 +119,7 @@ export function Timeline(props: TimelineProps) {
       setUnsupported(true);
       return;
     }
-    const renderer = new CanvasTimelineRenderer(ctx);
+    const renderer = new CanvasTimelineRenderer(ctx, offscreenLayer());
     rendererRef.current = renderer;
     // The end-to-end tests read what the timeline drew. The flag is a build-time constant that
     // only their build sets, so a production bundle has neither this hook nor the global.

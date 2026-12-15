@@ -191,6 +191,56 @@ describe("CanvasTimelineRenderer", () => {
     expect(f.text.some((t) => t.includes("delayed"))).toBe(false);
   });
 
+  it("draws a frame of the same scene from its layer, laying nothing out and reusing its objects", () => {
+    const main = fakeContext();
+    const layer = fakeContext();
+    (layer.ctx as { canvas: unknown }).canvas = { width: 0, height: 0 };
+    const r = new CanvasTimelineRenderer(main.ctx, layer.ctx);
+    r.setModel(model);
+    r.resize(WIDTH, 360, 1);
+    // A message of the payment that takes more than one event to arrive, with the playhead on its send.
+    const flight = Array.from(model.flightsOf(1n)).find((i) => (model.flightEnd[i] ?? 0) - (model.flightSend[i] ?? 0) >= 2 && (model.flightEnd[i] ?? 0) <= model.length);
+    if (flight === undefined) throw new Error("no long flight");
+    const send = model.flightSend[flight] ?? 0;
+    const end = model.flightEnd[flight] ?? 0;
+    // One view object, filled again for each frame, as the recorder's view does.
+    const v: { -readonly [K in keyof TimelineViewState]: TimelineViewState[K] } = { ...view({ position: send, playheadNs: model.timeAt(send), moving: send }) };
+    const stats = r.render(v);
+    expect(r.flying).toBeGreaterThan(0);
+    const dot = r.inFlightDots.find((d) => d.send === send);
+    if (dot === undefined) throw new Error("no dot");
+    const x0 = dot.x;
+    const count = (calls: Map<string, number>) => [...calls.values()].reduce((a, b) => a + b, 0);
+    const layerCalls = count(layer.calls);
+    const texts = main.text.length;
+    const measured = main.calls.get("measureText") ?? 0;
+    const copies = main.calls.get("drawImage") ?? 0;
+    const frames = 40;
+    let last = x0;
+    for (let k = 1; k <= frames; k++) {
+      v.moving = send + ((end - send) * k) / (frames + 1);
+      expect(r.render(v)).toBe(stats);
+      const now = r.inFlightDots.find((d) => d.send === send);
+      // The same dot object, moved along the arrow towards the delivery.
+      if (now !== undefined) {
+        expect(now).toBe(dot);
+        expect(now.x).toBeGreaterThanOrEqual(last);
+        last = now.x;
+      }
+    }
+    expect(last).toBeGreaterThan(x0);
+    // Nothing drawn on the layer, no text drawn or measured: each frame is one copy and the dots.
+    expect(count(layer.calls)).toBe(layerCalls);
+    expect(main.text.length).toBe(texts);
+    expect(main.calls.get("measureText") ?? 0).toBe(measured);
+    expect(main.calls.get("drawImage") ?? 0).toBe(copies + frames);
+    // A new event is a new scene.
+    v.position = send + 1;
+    v.playheadNs = model.timeAt(send + 1);
+    expect(r.render(v)).not.toBe(stats);
+    expect(count(layer.calls)).toBeGreaterThan(layerCalls);
+  });
+
   it("in focus mode draws only the selected payment's flights", () => {
     const { r } = renderer();
     const focus = r.render(view());
