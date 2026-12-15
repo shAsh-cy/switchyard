@@ -726,16 +726,15 @@
   }
   .ui-flap {
     display: inline-flex;
-    gap: 1px;
+    gap: 0.35em;
     font-family: var(--font-code);
     font-variant-numeric: tabular-nums slashed-zero;
     font-weight: 600;
   }
-  /* A flap: the panel's colour with the split across its middle, behind the character. */
+  /* A flap: the panel's colour with the split across its middle, behind the word. */
   .ui-flap-cell {
     display: inline-block;
-    min-width: 1em;
-    padding: 0 1px;
+    padding: 0 0.2em;
     border-radius: 2px;
     background: linear-gradient(
       to bottom,
@@ -749,10 +748,6 @@
   }
   .ui-flap-cell::before {
     content: attr(data-ch);
-  }
-  .ui-flap-gap {
-    display: inline-block;
-    width: 0.35em;
   }
   /* A control over part of a canvas drawing: clear until pointed at, focused, or chosen. */
   .ui-hotspot {

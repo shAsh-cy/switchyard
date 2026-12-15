@@ -525,16 +525,14 @@ describe("railway panel parts", () => {
     expect(q(lamp, ".ui-lamp-glass").getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("puts each character of a figure on its own flap and reads as the figure", () => {
-    const el = render(<Flap value="16 of 17" />);
-    expect(el.textContent).toBe("16 of 17");
-    expect(el.querySelectorAll(".ui-flap-cell")).toHaveLength(6);
-    expect(el.querySelectorAll(".ui-flap-gap")).toHaveLength(2);
+  it("puts each word of a figure on one flap, so a number is never split, and reads as the figure", () => {
+    const el = render(<Flap value="16 of 29.3" />);
+    expect(el.textContent).toBe("16 of 29.3");
     // Read whole: the flaps are hidden, a copy of the figure is not.
     expect([...el.querySelectorAll(".ui-flap-cell")].map((c) => [c.getAttribute("aria-hidden"), c.getAttribute("data-ch")])).toEqual(
-      ["1", "6", "o", "f", "1", "7"].map((ch) => ["true", ch]),
+      ["16", "of", "29.3"].map((w) => ["true", w]),
     );
-    expect(q(el, ".ui-flap .sr-only").textContent).toBe("16 of 17");
+    expect(q(el, ".ui-flap .sr-only").textContent).toBe("16 of 29.3");
   });
 
   it("announces a view that is loading by name", () => {
