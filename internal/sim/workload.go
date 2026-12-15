@@ -308,10 +308,14 @@ func (w *workload) receive(m *core.Message) {
 	}
 }
 
+// fingerprintMul spreads the amount over the fingerprint seed: an odd
+// multiplier, the FNV-1a 64 prime.
+const fingerprintMul = 0x100000001b3
+
 // fingerprint derives a request fingerprint from its payload.
 func fingerprint(payer, payee core.AccountID, amount core.Paise, tenant core.TenantID) core.Fingerprint {
 	const rot = 32
-	h := NewSplitMix64(uint64(payer) ^ (uint64(payee)<<rot | uint64(payee)>>rot) ^ uint64(amount)*core.FNVPrime64 ^
+	h := NewSplitMix64(uint64(payer) ^ (uint64(payee)<<rot | uint64(payee)>>rot) ^ uint64(amount)*fingerprintMul ^
 		uint64(tenant)*splitMixMul2)
 	return core.Fingerprint(h.Uint64())
 }
