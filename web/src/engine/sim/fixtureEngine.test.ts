@@ -22,7 +22,7 @@ const bug = STORIES.find((s) => s.id === "bug");
 if (bug === undefined) throw new Error("bug story missing");
 
 describe("FixtureSimEngine", () => {
-  it("replays a bundled seed and caches the bytes", async () => {
+  it("replays a bundled seed and caches the bytes of every story, loaded once each", async () => {
     const source = new FileSource();
     const e = engine(source);
     const clean = STORIES[0];
@@ -32,7 +32,50 @@ describe("FixtureSimEngine", () => {
     expect(a.focusTxn).toBe(clean.focusTxn);
     expect(new Uint8Array(a.trace)).toEqual(new Uint8Array(b.trace));
     expect(a.trace).not.toBe(b.trace);
-    expect(source.loads).toBe(1);
+    expect(source.loads).toBe(STORIES.length);
+    // Every other story, and a hunt over them, is served from memory.
+    for (const s of STORIES) await e.replay(s);
+    await e.hunt({ mutation: "M05", profile: "swarm" }, () => undefined);
+    expect(source.loads).toBe(STORIES.length);
+  });
+
+  it("loads every story in parallel on the first request", async () => {
+    const pending: (() => void)[] = [];
+    const bytes = new Uint8Array([1]).buffer;
+    const source: FixtureSource = {
+      load: () => new Promise((resolve) => pending.push(() => { resolve(bytes); })),
+    };
+    const e = engine(source as FileSource);
+    const clean = STORIES[0];
+    if (clean === undefined) throw new Error("no stories");
+    const r = e.replay(clean);
+    // Every load has started before any has answered.
+    expect(pending.length).toBe(STORIES.length);
+    for (const done of pending) done();
+    expect(new Uint8Array((await r).trace)).toEqual(new Uint8Array([1]));
+    await e.preload();
+    expect(pending.length).toBe(STORIES.length);
+  });
+
+  it("loads a story that failed again on the next request", async () => {
+    let fail = true;
+    let loads = 0;
+    const source: FixtureSource = {
+      load: () => {
+        loads++;
+        return fail ? Promise.reject(new EngineError("load-failed", "offline")) : Promise.resolve(new Uint8Array([2]).buffer);
+      },
+    };
+    const e = engine(source as FileSource);
+    const clean = STORIES[0];
+    if (clean === undefined) throw new Error("no stories");
+    await expect(e.replay(clean)).rejects.toThrow("offline");
+    expect(loads).toBe(STORIES.length);
+    fail = false;
+    await e.replay(clean);
+    expect(loads).toBe(2 * STORIES.length);
+    await e.preload();
+    expect(loads).toBe(2 * STORIES.length);
   });
 
   it("knows which runs it bundles", () => {

@@ -66,4 +66,15 @@ describe("FallbackSimEngine", () => {
     expect(e.capabilities.kind).toBe("fixture");
     expect(await e.start()).toBeNull();
   });
+
+  it("loads every bundled story when it starts the simulator, so a run linked by URL leaves none to fetch later", async () => {
+    let loads = 0;
+    const f = new FixtureSimEngine({ source: { load: () => { loads++; return Promise.resolve(new Uint8Array([9]).buffer); } } });
+    const e = new FallbackSimEngine({ fixtures: f, primary: () => Promise.resolve(new StubEngine()) });
+    await e.start();
+    expect(loads).toBe(STORIES.length);
+    for (const s of STORIES) await e.replay(s);
+    await e.start();
+    expect(loads).toBe(STORIES.length);
+  });
 });

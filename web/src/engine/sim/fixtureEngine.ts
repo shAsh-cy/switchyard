@@ -43,7 +43,9 @@ export interface FixtureEngineOptions {
  * Serves the bundled traces, which scripts/record-fixtures.sh recorded from
  * the Go simulator. Used for first paint, tests, and as the fallback when
  * WebAssembly is unavailable. It can replay only the seeds it bundles, and a
- * hunt only examines those seeds.
+ * hunt only examines those seeds. The first request for any story loads
+ * every story, in parallel, and keeps them: after that no request of the
+ * engine goes to the network (ADR 0030).
  */
 export class FixtureSimEngine implements SimEngine {
   readonly capabilities: EngineCapabilities = { kind: "fixture", anySeed: false, maxWorkers: 1 };
@@ -73,7 +75,16 @@ export class FixtureSimEngine implements SimEngine {
     return this.catalog.some((s) => sameRequest(s, req));
   }
 
-  private load(story: StoryInfo): Promise<ArrayBuffer> {
+  /**
+   * Starts loading every bundled story that is not loaded or loading, all at
+   * once. Resolves when they have all settled; a story that failed to load
+   * is tried again by the next call.
+   */
+  async preload(): Promise<void> {
+    await Promise.allSettled(this.catalog.map((s) => this.fetch(s)));
+  }
+
+  private fetch(story: StoryInfo): Promise<ArrayBuffer> {
     let p = this.cache.get(story.id);
     if (p === undefined) {
       p = this.source.load(story);
@@ -81,6 +92,11 @@ export class FixtureSimEngine implements SimEngine {
       p.catch(() => this.cache.delete(story.id));
     }
     return p;
+  }
+
+  private load(story: StoryInfo): Promise<ArrayBuffer> {
+    void this.preload();
+    return this.fetch(story);
   }
 
   private result(story: StoryInfo, trace: ArrayBuffer): ReplayResult {

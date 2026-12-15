@@ -46,8 +46,13 @@ export class FallbackSimEngine implements SimEngine {
     return this.fixtures.stories();
   }
 
-  /** Starts the simulator if it has not started. Resolves to it, or null when it failed. */
+  /**
+   * Starts the simulator if it has not started, and loads every bundled
+   * story, so that no later story, fixture hunt, or legend waits on the
+   * network. Resolves to the simulator, or null when it failed.
+   */
   start(): Promise<SimEngine | null> {
+    void this.fixtures.preload();
     this.started ??= this.startPrimary().then(
       (engine) => {
         this.primary = engine;
