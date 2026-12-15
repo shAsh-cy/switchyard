@@ -60,6 +60,8 @@ const TONES = ["ok", "warning", "violation", "muted"];
 const YARD_SURFACES = ["yard-panel", "yard-plate"];
 const YARD_ASPECTS = ["yard-clear", "yard-caution", "yard-danger", "yard-reversed"];
 const LANES = ["lane-psp", "lane-switch", "lane-bank1", "lane-bank2", "lane-bank-extra"];
+/** The signal and semantic colours: green, amber, red, and the reversed blue. */
+const SIGNALS = [...YARD_ASPECTS, "ok", "warning", "violation"];
 
 interface Pair {
   readonly fg: string;
@@ -178,18 +180,27 @@ describe("theme contrast (WCAG AA)", () => {
   it("lane accents keep clear of the signal hues, and of each other, in each theme", () => {
     // A lane accent never reads as a status: its hue is at least 30 degrees from every signal colour's, or it is a
     // near grey. Chromatic accents are as far from each other.
-    const signals = [...YARD_ASPECTS, "ok", "warning", "violation"];
     for (const theme of THEMES) {
       const t = hexTokens(theme);
       const hsl = (name: string) => hueSat(t.get(name) ?? "#000000");
       const chromatic = LANES.filter((l) => hsl(l).s >= NEUTRAL_SAT);
       expect(chromatic.length, theme).toBeGreaterThanOrEqual(4);
       for (const l of chromatic) {
-        for (const s of signals) expect(hueGap(hsl(l).h, hsl(s).h), `${theme}: --${l} against --${s}`).toBeGreaterThanOrEqual(MIN_HUE_GAP);
+        for (const s of SIGNALS) expect(hueGap(hsl(l).h, hsl(s).h), `${theme}: --${l} against --${s}`).toBeGreaterThanOrEqual(MIN_HUE_GAP);
       }
       for (const [i, a] of chromatic.entries()) {
         for (const b of chromatic.slice(i + 1)) expect(hueGap(hsl(a).h, hsl(b).h), `${theme}: --${a} against --${b}`).toBeGreaterThanOrEqual(MIN_HUE_GAP);
       }
+    }
+  });
+
+  it("the focus ring keeps clear of the signal hues in each theme", () => {
+    // A focus ring marks where the keyboard is, not an outcome: in a signal's colour it would read as one.
+    for (const theme of THEMES) {
+      const t = hexTokens(theme);
+      const hsl = (name: string) => hueSat(t.get(name) ?? "#000000");
+      expect(hsl("focus").s, `${theme}: --focus is a colour, not a grey`).toBeGreaterThanOrEqual(NEUTRAL_SAT);
+      for (const s of SIGNALS) expect(hueGap(hsl("focus").h, hsl(s).h), `${theme}: --focus against --${s}`).toBeGreaterThanOrEqual(MIN_HUE_GAP);
     }
   });
 

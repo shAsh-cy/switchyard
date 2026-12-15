@@ -35,7 +35,7 @@ colour utilities map to tokens only (the default palette is removed):
 | `--control-border` | Outline of fields, secondary buttons, keys. 3:1 on every surface. |
 | `--text`, `--text-muted` | Body text and secondary text. 4.5:1 on every surface. |
 | `--accent`, `--accent-text`, `--accent-bg` | Primary button, links, current tab, pressed buttons. |
-| `--focus` | Focus ring, 2 px, offset 2 px. Never remove it. |
+| `--focus` | Focus ring, 2 px, offset 2 px, and the ring around a chosen part of a drawing (the Guide's yard legend). Magenta (pink in dark, deep magenta in light): no signal colour, so a ring never reads as an outcome. 3:1 on every surface and on the yard's panel. Never remove it. |
 | `--ok`, `--warning`, `--violation`, `--muted` | Status. Each has a `-bg` for chips. |
 | `--lane-*` | Lane accents (below). |
 | `--tl-*` | Timeline canvas only, read by `readPalette()` in `src/ui/theme.ts`. |
@@ -58,7 +58,7 @@ sits (`laneColor()` in the timeline renderer):
 
 Lane accents never mean status; red, amber, green, and the reversed blue
 belong to the signal and semantic colours, and `contrast.test.ts` keeps every
-lane hue at least 30 degrees from theirs. Use a lane accent for a lane's marker, its events, and anything that
+lane hue, and the focus hue, at least 30 degrees from theirs. Use a lane accent for a lane's marker, its events, and anything that
 names that node (for example a legend swatch).
 
 ## Type
