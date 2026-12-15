@@ -11,7 +11,9 @@ import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { explainViolation } from "../model/explain.ts";
 import { freezeSteps } from "../narration/steps.ts";
-import { ordinal, type Caption } from "./captions.ts";
+import { ordinal, REFUSED, storyCaptions, type Caption } from "./captions.ts";
+import { environmentOf } from "./facts.ts";
+import { SendTrips } from "./trips.ts";
 import { PaymentModels } from "./models.ts";
 
 function load(buf: ArrayBuffer) {
@@ -69,6 +71,33 @@ describe("story captions", () => {
     expect(t).toContain("bank1 crashes.");
     expect(t.at(-1)).toBe("The invariant checker stops the run: I3 atomicity is broken at bank2, 500.00 INR.");
     expect(captions.at(-1)?.tone).toBe("violation");
+  });
+
+  it("says a copy a tombstone refuses is refused, whether or not it came late", () => {
+    const { d, index, models } = load(m05Story(SYNTHETIC_PARAMS.m05));
+    const m = models.of(1n);
+    if (m === null) throw new Error("no model");
+    const events = index.eventsOf(1n);
+    const late = m.cars.find((c) => c.msg === MsgKind.MsgCredit && c.delayed);
+    const plain = m.cars.find((c) => c.msg === MsgKind.MsgDebitReserve && !c.delayed && !c.lost);
+    if (late === undefined || plain === undefined) throw new Error("no cars");
+    const tell = (refused: ReadonlySet<number>) =>
+      storyCaptions({
+        decoder: d,
+        events,
+        environment: environmentOf(d, events, new Set(m.stations.map((s) => s.node)), m.links),
+        facts: m.facts,
+        trips: new SendTrips(d, events),
+        cars: m.cars.map((c) => (refused.has(c.id) ? { ...c, refused: true } : c)),
+        deadlines: m.deadlines,
+      });
+    const before = tell(new Set());
+    expect(before.map((c) => c.text)).toContain("The Credit from the switch reaches bank2 delayed.");
+    const after = tell(new Set([late.id, plain.id]));
+    expect(after.find((c) => c.seq === late.end)).toEqual({ seq: late.end, text: `The Credit from the switch reaches bank2 delayed${REFUSED}.`, tone: "fault" });
+    // An ordinary delivery is not told, unless the tombstone refuses it.
+    expect(before.some((c) => c.seq === plain.end)).toBe(false);
+    expect(after.find((c) => c.seq === plain.end)?.text).toBe(`The DebitReserve from the switch reaches bank1${REFUSED}.`);
   });
 
   it("returns nothing for a payment the trace never mentions", () => {

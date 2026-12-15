@@ -14,6 +14,9 @@ export type CaptionTone = "info" | "fault" | "outcome" | "violation";
 /** The clause a caption adds after a node that resumes the payment after its restart: "bank2, back after its outage, sends". */
 export const AFTER_OUTAGE = ", back after its outage,";
 
+/** The clause a caption adds after a delivery a tombstone refuses. */
+export const REFUSED = " and is refused by the tombstone";
+
 export interface Caption {
   /** The event the caption describes; stepping to it moves the playhead there. */
   readonly seq: number;
@@ -220,11 +223,13 @@ class Teller {
     const d = this.d;
     const flags = d.flags(s);
     const name = msgName(d.msg(s));
-    if ((flags & FlagDuplicate) !== 0) return { seq: s, text: `A duplicate ${name} reaches ${object(d.node(s))}.`, tone: "fault" };
+    // A copy a tombstone turns back at the buffer stop says so, as the yard draws it: the refusal is the step.
+    const refused = this.src.cars.some((c) => c.end === s && c.refused) ? REFUSED : "";
+    if ((flags & FlagDuplicate) !== 0) return { seq: s, text: `A duplicate ${name} reaches ${object(d.node(s))}${refused}.`, tone: "fault" };
     // One word in every view: a message that later ones passed is reordered, one that only waited is delayed.
-    const how = (flags & FlagReordered) !== 0 ? "reordered" : (flags & FlagDelayed) !== 0 ? "delayed" : null;
-    if (how !== null) return { seq: s, text: `The ${name} from ${object(d.peer(s))} reaches ${object(d.node(s))} ${how}.`, tone: "fault" };
-    return null;
+    const how = (flags & FlagReordered) !== 0 ? " reordered" : (flags & FlagDelayed) !== 0 ? " delayed" : null;
+    if (how === null && refused === "") return null;
+    return { seq: s, text: `The ${name} from ${object(d.peer(s))} reaches ${object(d.node(s))}${how ?? ""}${refused}.`, tone: how === null ? "info" : "fault" };
   }
 
   private transition(s: number): Caption {
