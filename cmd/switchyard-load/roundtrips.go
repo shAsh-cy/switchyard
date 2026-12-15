@@ -4,14 +4,36 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"time"
 )
 
-// roundTripResult is the database round trips of sequential payments.
+// roundTripResult is the database round trips of sequential payments,
+// and of the reads that follow them.
 type roundTripResult struct {
 	payments   int
 	failures   map[string]int
 	roundTrips int64
+	reads      []readRoundTrips
+}
+
+// readRoundTrips is the database round trips of one kind of read, made
+// requests times one at a time after the payments. Each identity has
+// made one payment and read its accounts once before, so the API's key
+// and account caches are warm, as for a client polling its sandbox.
+type readRoundTrips struct {
+	path       string
+	requests   int
+	failed     int
+	roundTrips int64
+}
+
+// perRequest is the mean round trips per successful read.
+func (r readRoundTrips) perRequest() float64 {
+	if r.requests == r.failed {
+		return 0
+	}
+	return float64(r.roundTrips) / float64(r.requests-r.failed)
 }
 
 // roundTripIdentities is the number of sandboxes the sequential payments
@@ -70,7 +92,43 @@ func measureRoundTrips(ctx context.Context, o options, logw io.Writer) (roundTri
 		return r, err
 	}
 	r.roundTrips = proxy.count() - before
-	return r, nil
+	r.reads, err = measureReads(ctx, proxy, ids, int(o.roundTrips))
+	return r, err
+}
+
+// measureReads counts the round trips of n reads of each kind, one at a
+// time, rotating through ids: the payment the identity made last, one of
+// its accounts with its ledger, and the list of its accounts.
+func measureReads(ctx context.Context, proxy *roundTripProxy, ids []*identity, n int) ([]readRoundTrips, error) {
+	paths := []func(id *identity) string{
+		func(id *identity) string { return "/v1/payments/" + id.lastPayment },
+		func(id *identity) string { return "/v1/accounts/" + id.accounts[0] },
+		func(*identity) string { return "/v1/accounts" },
+	}
+	names := []string{"GET /v1/payments/{id}", "GET /v1/accounts/{id}", "GET /v1/accounts"}
+	// Warm the caches: each key once, each account once.
+	for _, id := range ids {
+		for _, p := range paths[1:] {
+			if _, _, err := id.do(ctx, http.MethodGet, p(id), nil, nil, requestTimeout); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out := make([]readRoundTrips, 0, len(paths))
+	for k, path := range paths {
+		if err := proxy.awaitQuiet(ctx); err != nil {
+			return nil, err
+		}
+		r := readRoundTrips{path: names[k], requests: n}
+		before := proxy.count()
+		r.failed = readAll(ctx, ids, n, path)
+		if err := proxy.awaitQuiet(ctx); err != nil {
+			return nil, err
+		}
+		r.roundTrips = proxy.count() - before
+		out = append(out, r)
+	}
+	return out, nil
 }
 
 // perPayment is the mean round trips per completed payment.
@@ -79,4 +137,18 @@ func (r roundTripResult) perPayment() float64 {
 		return 0
 	}
 	return float64(r.roundTrips) / float64(r.payments)
+}
+
+// readAll makes n GET requests of path, rotating through ids, and returns
+// how many failed.
+func readAll(ctx context.Context, ids []*identity, n int, path func(id *identity) string) int {
+	failed := 0
+	for i := range n {
+		id := ids[i%len(ids)]
+		status, _, err := id.do(ctx, http.MethodGet, path(id), nil, nil, requestTimeout)
+		if err != nil || status != http.StatusOK {
+			failed++
+		}
+	}
+	return failed
 }

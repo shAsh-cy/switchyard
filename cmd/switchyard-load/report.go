@@ -198,11 +198,22 @@ func (r *report) writeRoundTrips(b *bytes.Buffer) {
 	b.WriteString("Method: the server is restarted with its database URL pointing at a TCP proxy in " +
 		"`switchyard-load`. On every connection, data from the server followed by data from the client starts " +
 		"one round trip, so a pipelined batch counts once and every statement or transaction command sent on its " +
-		"own counts once. The count covers both pools (actor storage and the API's repository) and runs from " +
+		"own counts once. The count covers the server's one pool, actor storage and the API's read model alike, " +
+		"and runs from " +
 		"quiet database traffic before the first payment to quiet traffic after the last, so the read model's " +
 		"writes are included. Payments are made one at a time, scenario `none`.\n\n")
 	b.WriteString("| Payments completed | Failed | Round trips | Round trips per payment |\n|---|---|---|---|\n")
 	fmt.Fprintf(b, "| %d | %s | %d | %.1f |\n\n", rt.payments, failureSummary(rt.failures), rt.roundTrips, rt.perPayment())
+	if len(rt.reads) == 0 {
+		return
+	}
+	b.WriteString("Reads after the payments, one at a time over the same sandboxes, with the API's key and " +
+		"account caches warm:\n\n| Request | Requests | Failed | Round trips | Round trips per request |\n" +
+		"|---|---|---|---|---|\n")
+	for _, r := range rt.reads {
+		fmt.Fprintf(b, "| `%s` | %d | %d | %d | %.1f |\n", r.path, r.requests, r.failed, r.roundTrips, r.perRequest())
+	}
+	b.WriteString("\n")
 }
 
 // level returns the level with concurrency c, if measured.

@@ -56,8 +56,10 @@ type identity struct {
 	base     string
 	key      string
 	accounts []string
-	next     time.Time // earliest time of its next request
-	uses     int       // payments created in its sandbox
+	// lastPayment is the ID of the identity's last created payment.
+	lastPayment string
+	next        time.Time // earliest time of its next request
+	uses        int       // payments created in its sandbox
 }
 
 // newIdentity creates a sandbox from ip.
@@ -192,6 +194,10 @@ func (id *identity) pay(ctx context.Context, idem string, body []byte) (string, 
 	id.uses++
 	r, err := id.send(ctx, http.MethodPost, "/v1/payments?wait=10", body,
 		map[string]string{"Idempotency-Key": idem}, requestTimeout)
+	var p payment
+	if err == nil && r.status == http.StatusOK && json.Unmarshal(r.body, &p) == nil {
+		id.lastPayment = p.ID
+	}
 	return describe(r.status, r.body, err), r.timing
 }
 
