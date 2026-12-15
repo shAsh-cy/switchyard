@@ -81,6 +81,7 @@ type Bank struct {
 	buf    []byte
 	reply  core.Message
 	ev     core.Event
+	next   txnRec
 	pruned []core.TxnID
 }
 
@@ -344,13 +345,13 @@ func forget(k core.MsgKind, old *txnRec) bool {
 // decide applies the state table to a request that the inbox did not
 // answer and commits the outcome.
 func (b *Bank) decide(m *core.Message, old *txnRec, decide decider) error {
-	next := *old
-	o := decide(b, m, &next)
+	b.next = *old
+	o := decide(b, m, &b.next)
 	if o.ignore {
 		b.ignore(m)
 		return nil
 	}
-	return b.commitStep(m, old, &next, &o)
+	return b.commitStep(m, old, &b.next, &o)
 }
 
 // replay re-sends the recorded reply of a request that was already applied.
