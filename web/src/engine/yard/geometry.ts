@@ -128,6 +128,13 @@ const PAD = 6;
 export const CAR_W = CAR_CHARS * ADVANCE_PX + 2 * PAD;
 export const CAR_H = CAR_LINES * LINE_PX + 4;
 const GAP = 6;
+/**
+ * The least room between two car places, the passing loop's included: the ring around a selected car and the
+ * outline of the car that broke an invariant stand outside the car's box, and the two never touch.
+ */
+export const CAR_CLEARANCE = GAP;
+/** How far a bank section's passing loop stands below its track's car places. */
+const LOOP_DROP = 2 * CAR_CLEARANCE;
 const M = 8;
 const PLATE_H = 32;
 const SIGNAL_H = 14;
@@ -410,7 +417,7 @@ function wide(spec: YardSpec): YardGeometry {
     plates.push(plateGeo(node, plate, signalCount(spec, node), colX, BANK_W, sw.y + PLATE_H + 4, spec.manifestRows ?? MANIFEST_ROWS));
     const inner = side < 0 ? sw.x : sw.x + sw.w;
     const outer = side < 0 ? colX + BANK_W : colX;
-    const loop = box(side < 0 ? outer + GAP : outer - GAP - CAR_W, mid + CAR_H / 2 + 4, CAR_W, CAR_H);
+    const loop = box(side < 0 ? outer + GAP : outer - GAP - CAR_W, mid + CAR_H / 2 + LOOP_DROP, CAR_W, CAR_H);
     // The note sits under the switch's tag, beside the loop, as near the guarding signal as the loop lets it.
     const noteY = mid + CAR_H / 2 + 4 + TAG_H + 2;
     const noteX = side < 0 ? Math.max(inner - GAP - NOTE_W, loop.x + loop.w + GAP) : Math.min(inner + GAP, loop.x - GAP - NOTE_W);
