@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { STORIES, type StoryInfo } from "../../fixtures/catalog.ts";
-import { PaymentModels } from "../../engine/payment/models.ts";
+import type { PaymentModels } from "../../engine/payment/models.ts";
 import type { FrameScheduler } from "../../engine/playback/controller.ts";
 import { RecorderSession, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { FixtureSimEngine } from "../../engine/sim/fixtureEngine.ts";
@@ -34,14 +34,14 @@ beforeAll(async () => {
   await session.load(clean, { txn: clean.focusTxn });
   if (session.run === null) throw new Error("not loaded");
   run = session.run;
-  payments = new PaymentModels(run);
+  payments = run.models;
 });
 
 function render(seq: number, txn: bigint | null = clean?.focusTxn ?? null, stacked = false): HTMLElement {
   host ??= document.body.appendChild(document.createElement("div"));
   root ??= createRoot(host);
   act(() => {
-    root?.render(<EventTable id="board" session={session} run={run} seq={seq} selectedTxn={txn} payments={payments} stacked={stacked} />);
+    root?.render(<EventTable id="board" session={session} run={run} seq={seq} selectedTxn={txn} boards={run.boards} stacked={stacked} />);
   });
   return host;
 }

@@ -1,12 +1,11 @@
-import { conservation } from "../../engine/state/ledgerView.ts";
-import type { ReplayState } from "../../engine/state/replay.ts";
+import type { Inspection } from "../../engine/state/inspection.ts";
 import { formatDelta } from "../../engine/model/units.ts";
 import { beamTilt, meterFraction, weighbridgeText, withMinus } from "./ledgerDisplay.ts";
 import "./boards.css";
 
 export interface ConservationMeterProps {
-  readonly state: ReplayState;
-  readonly selectedTxn: bigint | null;
+  /** The ledger after the event shown (RecorderSession.inspection), the weighbridge scaled by the selected payment. */
+  readonly ledger: Inspection;
   /**
    * One row with its name and a small scale, for the freeze-frame card's
    * header, so the imbalance is on screen beside the steps.
@@ -29,13 +28,8 @@ const ARM = 46;
  * payment's amount (the selected payment's, or else the largest seen), so a
  * payment's worth tips it fully. It is a meter for assistive technology.
  */
-export function ConservationMeter({ state, selectedTxn, compact = false }: ConservationMeterProps) {
-  const c = conservation(state);
-  const drift = c.summary.customerDrift;
-  const bad = c.status === "unbalanced";
-  const flight = c.status === "in-flight" && drift !== 0n;
-  let ref = selectedTxn === null ? 0n : (state.txns.get(selectedTxn)?.amount ?? 0n);
-  if (ref === 0n) for (const t of state.txns.values()) if (t.amount > ref) ref = t.amount;
+export function ConservationMeter({ ledger, compact = false }: ConservationMeterProps) {
+  const { drift, unbalanced: bad, inFlight: flight, reference: ref } = ledger.weighbridge;
   const scale = meterFraction(drift, ref);
   const span = ref > 0n ? ref : drift < 0n ? -drift : drift;
   // Money in flight is held, not lost: the beam stays level and a load on the deck says so.
@@ -55,7 +49,7 @@ export function ConservationMeter({ state, selectedTxn, compact = false }: Conse
       <circle cx={PIVOT_X} cy={PIVOT_Y} r="2.5" fill="var(--yard-panel)" stroke="var(--yard-track-on)" />
     </svg>
   );
-  const words = weighbridgeText(drift, c.status);
+  const words = weighbridgeText(drift, ledger.conservation.status);
   const meter = (
     <div
       className={`board-weighbridge ${compact ? "flex min-w-0 flex-1 items-center gap-2" : "flex items-center gap-3"}`}

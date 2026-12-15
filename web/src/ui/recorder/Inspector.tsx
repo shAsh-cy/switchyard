@@ -21,8 +21,6 @@ export interface InspectorProps {
   readonly run: LoadedRun;
   readonly seq: number;
   readonly selectedTxn: bigint | null;
-  /** The events of the selected payment's story steps, so the ledger's heading names the step with the event. */
-  readonly storySteps?: readonly number[];
   readonly chainOn: boolean;
   /** Fill the height of its container instead of taking its own. */
   readonly fill?: boolean;
@@ -45,36 +43,45 @@ export const BELOW_ID = "inspector-below";
 /** Tabbed inspector of the state at one event. */
 export function Inspector(props: InspectorProps) {
   const [tab, setTab] = useState<Tab>("ledger");
-  const state = props.session.stateAt(props.seq);
+  const txn = props.selectedTxn;
+  const ledger = props.session.inspection(props.seq, txn);
+  const payment = props.run.models.of(txn);
+  const frame = payment?.frameAt(props.seq) ?? null;
   const foldable = props.folded === true;
   // The box's height, and the height the card needs to show the ledger's panel whole (measured while it shows).
   const box = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState(Infinity);
-  const [need, setNeed] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
+  const room = useRef(Infinity);
+  const need = useRef(0);
+  const [measured, setBelow] = useState(false);
+  const below = foldable && measured;
+  const onBelow = props.onBelow;
+  // Each measure decides whether the folded card gives way, and tells the view, which then draws the one below.
   useEffect(() => {
     const el = box.current;
     if (!foldable || el === null || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
-      setRoom(el.clientHeight);
+      room.current = el.clientHeight;
+      const b = room.current < need.current;
+      setBelow(b);
+      onBelow?.(b);
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
     };
-  }, [foldable]);
-  const below = foldable && room < need;
+  }, [foldable, onBelow]);
   useEffect(() => {
     const el = box.current;
-    if (!foldable || below || el === null) return;
-    const body = el.querySelector<HTMLElement>("[role='tabpanel'] .ui-scroll-fade-body");
+    const panel = body.current;
+    if (!foldable || below || el === null || panel === null || tab !== "ledger") return;
     // The card's height with its panel unscrolled: the ledger, whose meter, payer, payee and other accounts' button
     // must show whole, sets the measure.
-    if (body !== null && tab === "ledger") setNeed(el.scrollHeight - body.clientHeight + body.scrollHeight);
-  }, [foldable, below, tab, room, props.seq]);
-  const onBelow = props.onBelow;
-  useEffect(() => {
-    onBelow?.(below);
-  }, [below, onBelow]);
+    need.current = el.scrollHeight - panel.clientHeight + panel.scrollHeight;
+    const b = room.current < need.current;
+    setBelow(b);
+    onBelow?.(b);
+  }, [foldable, below, tab, props.seq, onBelow]);
   // Below the timeline the card is at least as tall as the departure board beside it and grows with its panel, so the
   // payer, the payee and the other accounts' button never fall under its foot; beside the
   // timeline it fills the column and scrolls under a fade.
@@ -86,12 +93,12 @@ export function Inspector(props: InspectorProps) {
           past the edge never read as the end of the ledger. */}
       <Tabs label="Inspector" items={TABS} value={tab} onChange={setTab} panelClassName="flex min-h-0 flex-1 flex-col">
         {(t) => (
-          <ScrollFade className="min-h-0 flex-1" data-testid="inspector-scroll">
+          <ScrollFade className="min-h-0 flex-1" data-testid="inspector-scroll" scrollRef={body}>
             <div className="p-4">
-            {t === "ledger" && <LedgerTab run={props.run} state={state} seq={props.seq} selectedTxn={props.selectedTxn} step={props.storySteps === undefined || props.storySteps.length === 0 ? null : stepAt(props.storySteps, props.seq)} />}
-            {t === "transaction" && <TransactionTab run={props.run} state={state} txn={props.selectedTxn} />}
+            {t === "ledger" && <LedgerTab ledger={ledger} payment={frame?.ledger ?? null} seq={props.seq} selectedTxn={txn} step={payment === null || payment.steps.length === 0 ? null : stepAt(payment.steps, props.seq)} />}
+            {t === "transaction" && <TransactionTab run={props.run} payment={payment} seq={props.seq} />}
             {t === "event" && <EventTab session={props.session} run={props.run} seq={props.seq} chainOn={props.chainOn} />}
-            {t === "invariants" && <InvariantsTab run={props.run} state={state} />}
+            {t === "invariants" && <InvariantsTab ledger={ledger} onSeek={(s) => { props.run.controller.seek(s); }} />}
             </div>
           </ScrollFade>
         )}

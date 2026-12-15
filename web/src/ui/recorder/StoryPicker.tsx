@@ -8,6 +8,8 @@ export interface StoryPickerProps {
   readonly current: string | null;
   readonly onPick: (s: StoryInfo) => void;
   readonly onDismiss: () => void;
+  /** Under prefers-reduced-motion the row jumps to the next stories instead of scrolling smoothly. */
+  readonly reduced: boolean;
 }
 
 /** A story with an injected bug and its run without the bug, one click apart. */
@@ -21,6 +23,8 @@ export interface StoryPair {
   readonly unavailable: string | null;
 }
 
+/** How much of the row "More stories" scrolls on, so the next story's start shows at the left. */
+const MORE_SHARE = 0.8;
 /** Where the stories scroll in one row (below Tailwind's sm breakpoint). */
 const PHONE_ROW = "(max-width: 639.98px)";
 
@@ -29,7 +33,7 @@ const PHONE_ROW = "(max-width: 639.98px)";
  * fixture catalogue so it works for any number of stories. The current
  * story's summary is shown beside its narration.
  */
-export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: StoryPickerProps) {
+export function StoryPicker({ stories, firstRun, current, onPick, onDismiss, reduced }: StoryPickerProps) {
   const listRef = useRef<HTMLOListElement>(null);
   // On a phone the row scrolls sideways: bring the current story's button into view on load and when it changes, by
   // scrolling the row alone, so the page neither scrolls nor shifts. After paint, and
@@ -101,7 +105,7 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss }: S
           className="shrink-0 sm:hidden"
           onClick={() => {
             const list = listRef.current;
-            list?.scrollBy({ left: list.clientWidth * 0.8, behavior: "smooth" });
+            list?.scrollBy({ left: list.clientWidth * MORE_SHARE, behavior: reduced ? "auto" : "smooth" });
           }}
           data-testid="stories-more"
         />

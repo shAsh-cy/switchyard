@@ -1,15 +1,26 @@
 import { EngineError, type ReplayRequest, type ReplayResult, type SimEngine } from "../sim/engine.ts";
 import { TracePlaybackController, type FrameScheduler, type PlaybackFrame } from "../playback/controller.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
+import { inspect, type Inspection } from "../state/inspection.ts";
 import type { ReplayState } from "../state/replay.ts";
 import { TraceIndex, type PaymentSummary } from "../state/traceIndex.ts";
-import { TimelineModel } from "../timeline/model.ts";
+import { TimelineModel, type Lane } from "../timeline/model.ts";
+import type { SeqRange } from "../timeline/viewport.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { TraceFormatError } from "../trace/format.ts";
 import { explainViolation, type ViolationExplanation } from "../model/explain.ts";
+import { freezeSteps, type FreezeStep } from "../narration/steps.ts";
+import { stepAt } from "../narration/position.ts";
+import { DepartureBoards } from "../payment/board.ts";
+import { PaymentModels } from "../payment/models.ts";
+import { YardStage } from "../yard/stage.ts";
 import { Store } from "./store.ts";
 import { EventKind } from "../../gen/constants.ts";
 
+/**
+ * A run on screen: the trace, its indexes, the playback controller, and the
+ * engines every view of it reads, composed once when the run is shown.
+ */
 export interface LoadedRun {
   /** Increments on every load, so views can reset per run. */
   readonly id: number;
@@ -20,6 +31,12 @@ export interface LoadedRun {
   readonly model: TimelineModel;
   readonly controller: TracePlaybackController;
   readonly payments: readonly PaymentSummary[];
+  /** The payment models every view of a payment reads; story playback walks the selected one at its pace. */
+  readonly models: PaymentModels;
+  /** The yard, drawing the selected payment from the controller's frame loop. */
+  readonly yard: YardStage;
+  /** The departure boards, the text alternative of the yard and the train graph. */
+  readonly boards: DepartureBoards;
 }
 
 export type RecorderStatus =
@@ -37,6 +54,21 @@ export interface Cursor {
   readonly frozenOn: number | null;
 }
 
+/** The freeze-frame: the violation playback stopped on, explained, with its numbered steps. It stays up until play resumes. */
+export interface Frozen {
+  readonly seq: number;
+  readonly text: ViolationExplanation;
+  /** The payment the violation broke. */
+  readonly txn: bigint;
+  readonly steps: readonly FreezeStep[];
+  /** Each step's number by its event, as the train graph numbers them. */
+  readonly numbers: ReadonlyMap<number, number>;
+  /** The steps' events, first to last, which the train graph fits. */
+  readonly range: SeqRange | null;
+  /** The ledger and the checker at the violation. */
+  readonly ledger: Inspection;
+}
+
 export interface ShowOptions {
   readonly at?: number | null;
   readonly txn?: bigint | null;
@@ -50,10 +82,14 @@ export interface ShowOptions {
 }
 
 export const DEFAULT_ZOOM = 18;
+/** How many inspections the session keeps: the inspector's, the freeze-frame's, and a step either way. */
+const INSPECTIONS = 4;
+const NO_LANES: readonly Lane[] = [];
 
 /**
  * Owns the run shown in the recorder: decoding, indexes, the playback
- * controller, inspector focus, and causal-chain highlighting.
+ * controller and the engines composed on it, inspector focus, causal-chain
+ * highlighting, the freeze-frame, and what is said to assistive technology.
  */
 export class RecorderSession {
   readonly status = new Store<RecorderStatus>({ kind: "empty" });
@@ -67,22 +103,40 @@ export class RecorderSession {
   /** Whether the causal chain of the focused event is highlighted. */
   readonly chain = new Store<boolean>(false);
   readonly zoom = new Store<number>(DEFAULT_ZOOM);
+  /** Whether every payment's traffic is drawn, not only the selected one's; off on every new run. */
+  readonly allTraffic = new Store<boolean>(false);
+  /** The train graph's lanes: the selected payment's, with a lane for every other bank under all traffic. */
+  readonly lanes = new Store<readonly Lane[]>(NO_LANES);
+  readonly frozen = new Store<Frozen | null>(null);
 
   private readonly engine: SimEngine;
   private readonly scheduler: FrameScheduler;
+  /** The page's polite live region: a step reached while paused, and a violation playback stopped on. */
+  private readonly announcer: Store<string>;
   private runs = 0;
   private abort: AbortController | null = null;
   private unsubscribe: (() => void) | null = null;
   private cache: ReplayState | null = null;
+  private shown: LoadedRun | null = null;
+  private inspections: Inspection[] = [];
+  private inspectedTxn: bigint | null = null;
 
-  constructor(engine: SimEngine, scheduler: FrameScheduler) {
+  constructor(engine: SimEngine, scheduler: FrameScheduler, announcer = new Store<string>("")) {
     this.engine = engine;
     this.scheduler = scheduler;
+    this.announcer = announcer;
   }
 
   get run(): LoadedRun | null {
     const s = this.status.get();
     return s.kind === "ready" ? s.run : null;
+  }
+
+  /** The run the status names: loading, failed, or shown; null before the first. */
+  get request(): ReplayRequest | null {
+    const s = this.status.get();
+    if (s.kind === "empty") return null;
+    return s.kind === "ready" ? s.run.request : s.request;
   }
 
   async load(request: ReplayRequest, opts: ShowOptions = {}): Promise<void> {
@@ -114,32 +168,39 @@ export class RecorderSession {
     }
     this.detach();
     const index = new TraceIndex(decoder);
-    const firstViolation = index.violations[0];
-    let seq = opts.at ?? 0;
-    if (opts.atFirstViolation === true && firstViolation !== undefined) seq = firstViolation;
-    else if (opts.atEnd === true) seq = decoder.length;
-    else if (opts.atFirstSend !== undefined && opts.at == null) {
-      const kind = opts.atFirstSend;
-      seq = (result.focusTxn === null ? [] : index.eventsOf(result.focusTxn)).find((q) => decoder.kind(q) === EventKind.EvSend && decoder.msg(q) === kind) ?? 0;
-    }
+    const seq = openingSeq(decoder, index, result.focusTxn, opts);
     const controller = new TracePlaybackController(index, this.scheduler, {
       seq,
       txn: opts.txn ?? result.focusTxn,
       speed: this.cursor.get().speed,
     });
+    const checkpoints = new CheckpointIndex(decoder);
+    const model = new TimelineModel(decoder);
+    const models = new PaymentModels({ decoder, index, model, checkpoints });
+    // Story playback walks the selected payment at its model's pace, and steps through it alone until all traffic is on.
+    controller.setPace(models);
+    controller.setPaymentPlayback(true);
     const run: LoadedRun = {
       id: ++this.runs,
       request: result.request,
       decoder,
       index,
-      checkpoints: new CheckpointIndex(decoder),
-      model: new TimelineModel(decoder),
+      checkpoints,
+      model,
       controller,
       payments: index.payments(),
+      models,
+      yard: new YardStage(controller, models, { focus: this.focus, select: (s) => { this.select(s); }, decoder }),
+      boards: new DepartureBoards(models),
     };
+    this.shown = run;
     this.cache = null;
+    this.inspections = [];
     this.focus.set(null);
     this.chain.set(false);
+    this.allTraffic.set(false);
+    this.frozen.set(null);
+    this.lanes.set(model.lanesFor(controller.frame.selectedTxn));
     this.unsubscribe = controller.subscribe((f) => {
       this.onFrame(f);
     });
@@ -151,7 +212,8 @@ export class RecorderSession {
   private detach(): void {
     this.unsubscribe?.();
     this.unsubscribe = null;
-    this.run?.controller.dispose();
+    this.shown?.controller.dispose();
+    this.shown = null;
   }
 
   private onFrame(f: PlaybackFrame): void {
@@ -165,7 +227,53 @@ export class RecorderSession {
       this.chain.set(true);
     }
     if (f.playing && this.chain.get()) this.chain.set(false);
-    this.cursor.set({ seq: f.seq, playing: f.playing, speed: f.speed, selectedTxn: f.selectedTxn, frozenOn: f.frozenOn });
+    if (c.selectedTxn !== f.selectedTxn) this.placeLanes(f.selectedTxn);
+    const next: Cursor = { seq: f.seq, playing: f.playing, speed: f.speed, selectedTxn: f.selectedTxn, frozenOn: f.frozenOn };
+    this.cursor.set(next);
+    if (f.playing) this.frozen.set(null);
+    else if (f.frozenOn !== null && c.frozenOn !== f.frozenOn) this.freeze(f.frozenOn);
+    else if (c.playing || c.seq !== f.seq) this.announceStep(next);
+  }
+
+  /** Puts the freeze-frame up on the violation at `seq`, and says so. */
+  private freeze(seq: number): void {
+    const run = this.shown;
+    const text = this.explain(seq);
+    if (run === null || text === null) return;
+    const txn = run.decoder.txn(seq);
+    const steps = freezeSteps(run.decoder, run.models.of(txn)?.captions ?? [], run.index.causalChain(seq), text.cites);
+    const seqs = steps.map((s) => s.seq);
+    this.frozen.set({
+      seq,
+      text,
+      txn,
+      steps,
+      numbers: new Map(steps.map((s) => [s.seq, s.n])),
+      range: seqs.length === 0 ? null : { from: Math.min(...seqs), to: Math.max(...seqs) },
+      ledger: this.inspection(seq, txn),
+    });
+    this.announcer.set(`Violation at event ${String(seq)}. ${text.headline}`);
+  }
+
+  /** Says the story step at a paused playhead, so a step or a pause is heard but playback does not talk over itself. */
+  private announceStep(c: Cursor): void {
+    const payment = this.shown?.models.of(c.selectedTxn) ?? null;
+    if (payment === null) return;
+    const caption = payment.captions[stepAt(payment.steps, c.seq).index];
+    if (caption !== undefined) this.announcer.set(caption.text);
+  }
+
+  private placeLanes(txn: bigint | null): void {
+    const model = this.shown?.model;
+    if (model === undefined) return;
+    this.lanes.set(this.allTraffic.get() ? model.lanesWithOthers(txn) : model.lanesFor(txn));
+  }
+
+  /** Draws every payment's traffic, or only the selected one's; with only one, playback steps through it alone. */
+  setAllTraffic(on: boolean): void {
+    this.allTraffic.set(on);
+    this.shown?.controller.setPaymentPlayback(!on);
+    this.placeLanes(this.cursor.get().selectedTxn);
   }
 
   /**
@@ -173,7 +281,7 @@ export class RecorderSession {
    * cached state; any other move restores from the nearest checkpoint.
    */
   stateAt(seq: number): ReplayState {
-    const run = this.run;
+    const run = this.shown;
     if (run === null) throw new Error("no run loaded");
     const c = this.cache;
     if (c !== null && c.seq <= seq && seq - c.seq < run.checkpoints.interval) {
@@ -182,6 +290,24 @@ export class RecorderSession {
     }
     this.cache = run.checkpoints.stateAt(seq);
     return this.cache;
+  }
+
+  /**
+   * The ledger and the checker after event `seq`, the weighbridge scaled by payment `txn`: read once per event and
+   * payment, and kept for the last few asked, so the inspector and the freeze-frame do not read them again.
+   */
+  inspection(seq: number, txn: bigint | null): Inspection {
+    if (txn !== this.inspectedTxn) {
+      this.inspections = [];
+      this.inspectedTxn = txn;
+    }
+    const kept = this.inspections.find((i) => i.seq === seq);
+    if (kept !== undefined) return kept;
+    const run = this.shown;
+    if (run === null) throw new Error("no run loaded");
+    const made = inspect(this.stateAt(seq), run.decoder, txn);
+    this.inspections = [made, ...this.inspections.slice(0, INSPECTIONS - 1)];
+    return made;
   }
 
   /** The event the inspector should show. */
@@ -194,7 +320,7 @@ export class RecorderSession {
    * lets the reader pick something (an arrow, a car, a row) calls this, so a pick in one is a pick in all.
    */
   select(seq: number): void {
-    const run = this.run;
+    const run = this.shown;
     if (run === null) return;
     run.controller.seek(seq);
     this.setFocus(seq);
@@ -211,7 +337,7 @@ export class RecorderSession {
 
   /** Moves the playhead to the causal parent of the inspected event. */
   stepToCause(): void {
-    const run = this.run;
+    const run = this.shown;
     if (run === null) return;
     const cause = run.decoder.length > 0 ? run.decoder.causeSeq(Math.max(1, this.inspected())) : 0;
     if (cause < 1) return;
@@ -222,7 +348,7 @@ export class RecorderSession {
 
   /** Restarts playback of the current run from the beginning. */
   replay(): void {
-    const run = this.run;
+    const run = this.shown;
     if (run === null) return;
     this.focus.set(null);
     this.chain.set(false);
@@ -232,17 +358,33 @@ export class RecorderSession {
 
   /** Explanation for the violation playback is frozen on, if any. */
   explanation(): { seq: number; text: ViolationExplanation } | null {
-    const run = this.run;
     const frozen = this.cursor.get().frozenOn;
-    if (run === null || frozen === null) return null;
-    const state = run.checkpoints.stateAt(frozen);
-    const v = state.violations.find((x) => x.seq === frozen);
-    if (v === undefined) return null;
-    return { seq: frozen, text: explainViolation(v, state, run.index) };
+    const text = frozen === null ? null : this.explain(frozen);
+    return frozen === null || text === null ? null : { seq: frozen, text };
+  }
+
+  private explain(seq: number): ViolationExplanation | null {
+    const run = this.shown;
+    if (run === null) return null;
+    const state = run.checkpoints.stateAt(seq);
+    const v = state.violations.find((x) => x.seq === seq);
+    return v === undefined ? null : explainViolation(v, state, run.index);
   }
 
   dispose(): void {
     this.abort?.abort();
     this.detach();
   }
+}
+
+/** Where a run opens: at the link's playhead, its first violation, its end, or its story's opening step. */
+function openingSeq(d: BinaryTraceDecoder, index: TraceIndex, focusTxn: bigint | null, opts: ShowOptions): number {
+  const firstViolation = index.violations[0];
+  if (opts.atFirstViolation === true && firstViolation !== undefined) return firstViolation;
+  if (opts.atEnd === true) return d.length;
+  if (opts.atFirstSend !== undefined && opts.at == null) {
+    const kind = opts.atFirstSend;
+    return (focusTxn === null ? [] : index.eventsOf(focusTxn)).find((q) => d.kind(q) === EventKind.EvSend && d.msg(q) === kind) ?? 0;
+  }
+  return opts.at ?? 0;
 }

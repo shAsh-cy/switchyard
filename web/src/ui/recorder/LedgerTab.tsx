@@ -1,10 +1,7 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { AccountKind } from "../../gen/constants.ts";
-import type { LoadedRun } from "../../engine/session/recorderSession.ts";
-import { conservation, ledgerRows } from "../../engine/state/ledgerView.ts";
-import { paymentLedger, type AccountRole } from "../../engine/payment/ledger.ts";
-import { paymentFacts } from "../../engine/payment/facts.ts";
-import type { ReplayState } from "../../engine/state/replay.ts";
+import type { AccountRole, PaymentLedgerRow } from "../../engine/payment/ledger.ts";
+import type { Inspection } from "../../engine/state/inspection.ts";
 import { invariantName } from "../../engine/model/describe.ts";
 import { afterText, type StoryStep } from "../../engine/narration/position.ts";
 import { formatDelta, formatPaise } from "../../engine/model/units.ts";
@@ -14,8 +11,10 @@ import { ConservationMeter } from "./ConservationMeter.tsx";
 import "./boards.css";
 
 export interface LedgerTabProps {
-  readonly run: LoadedRun;
-  readonly state: ReplayState;
+  /** The ledger after the event shown (RecorderSession.inspection). */
+  readonly ledger: Inspection;
+  /** The selected payment's accounts in its frame at the event shown (PaymentFrame.ledger); null without them. */
+  readonly payment: readonly PaymentLedgerRow[] | null;
   readonly seq: number;
   readonly selectedTxn: bigint | null;
   /** The payment's story step at seq, named in the heading with the event; null without one. */
@@ -55,18 +54,16 @@ function customerRoles(roles: readonly AccountRole[]): string {
  * touches (its accounts there, their balances, and what the payment has
  * moved so far), then the run's other accounts on request.
  */
-export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerTabProps) {
+export function LedgerTab({ ledger, payment, seq, selectedTxn, step = null }: LedgerTabProps) {
   const [showAll, setShowAll] = useState(false);
-  const events = selectedTxn === null ? [] : run.index.eventsOf(selectedTxn);
-  const facts = selectedTxn === null ? null : paymentFacts(run.decoder, events, selectedTxn);
-  const payment = facts === null ? null : paymentLedger(state, run.decoder, events, seq, facts);
+  const othersId = useId();
   const mine = new Set(payment?.map((r) => r.account) ?? []);
-  const rest = ledgerRows(state, run.decoder, seq).filter((r) => !mine.has(r.account));
+  const rest = ledger.rows.filter((r) => !mine.has(r.account));
   const expanded = payment === null || showAll;
   const toggle = payment === null ? null : otherAccountsLabel(rest.length, showAll);
   return (
     <div className="space-y-4">
-      <Conservation state={state} selectedTxn={selectedTxn} />
+      <Conservation ledger={ledger} />
       {payment !== null && selectedTxn !== null && (
         // The Role column needs about 390 px with the 16 px padding kept on the right; in a narrower panel (beside
         // the train graph, on a phone) the payer's and the payee's roles follow their accounts on one line, and the
@@ -112,12 +109,12 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
       )}
       <div>
         {toggle !== null && (
-          <Button size="sm" variant="ghost" icon={showAll ? "chevron-up" : "chevron-down"} aria-expanded={showAll} aria-controls="other-accounts" onClick={() => { setShowAll(!showAll); }}>
+          <Button size="sm" variant="ghost" icon={showAll ? "chevron-up" : "chevron-down"} aria-expanded={showAll} aria-controls={othersId} data-testid="other-accounts" onClick={() => { setShowAll(!showAll); }}>
             {toggle}
           </Button>
         )}
         {expanded && rest.length > 0 && (
-          <table id="other-accounts" className="num mt-1 w-full text-xs">
+          <table id={othersId} className="num mt-1 w-full text-xs">
             <caption className="sr-only">Balances {afterText(seq, step)}, in INR</caption>
             <thead>
               <tr className="text-left text-muted">
@@ -146,13 +143,13 @@ export function LedgerTab({ run, state, seq, selectedTxn, step = null }: LedgerT
 }
 
 /** The weighbridge and the totals it weighs. An imbalance turns the whole block into a violation callout. */
-function Conservation({ state, selectedTxn }: { readonly state: ReplayState; readonly selectedTxn: bigint | null }) {
-  const c = conservation(state);
+function Conservation({ ledger }: { readonly ledger: Inspection }) {
+  const c = ledger.conservation;
   const s = c.summary;
   const [tone, label] = meterText[c.status] ?? ["muted", c.status];
   const bad = c.status === "unbalanced";
-  const broken = state.violations.at(-1);
-  const alarm = bad || broken !== undefined;
+  const broken = ledger.broken;
+  const alarm = bad || broken !== null;
   const body = (
     <>
       <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-sm font-semibold" data-testid="conservation">
@@ -160,13 +157,13 @@ function Conservation({ state, selectedTxn }: { readonly state: ReplayState; rea
         <Status tone={tone}>{label}</Status>
         {c.openPayments > 0 && <span className="text-xs font-normal text-muted">{inFlightText(c.openPayments)}</span>}
       </h3>
-      {broken !== undefined && (
+      {broken !== null && (
         <p className="mt-1 text-sm font-semibold text-violation" data-testid="ledger-violation">
           The checker recorded {invariantName(broken.invariant)} broken at event <span className="num">{broken.seq}</span>
           {broken.amount !== 0n && <>: <span className="num whitespace-nowrap">{formatPaise(broken.amount)}{"\u00a0"}INR</span></>}.
         </p>
       )}
-      <ConservationMeter state={state} selectedTxn={selectedTxn} />
+      <ConservationMeter ledger={ledger} />
       <dl className="num mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 text-xs">
         <dt className="text-muted">Initial total</dt>
         <dd className="text-right">{formatPaise(s.initial)}</dd>

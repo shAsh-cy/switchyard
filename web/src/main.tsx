@@ -12,7 +12,7 @@ import type { SimEngine } from "./engine/sim/engine.ts";
 import { createWorkerPort, simWasmUrl } from "./engine/wasm/browser.ts";
 import { poolSize, startWasmEngine } from "./engine/wasm/wasmEngine.ts";
 import { AppNavigator } from "./engine/url/navigator.ts";
-import { requestOf } from "./engine/url/runs.ts";
+import { RouteSync } from "./engine/url/routeSync.ts";
 import { BrowserUrlStore } from "./engine/url/urlState.ts";
 import { STORIES } from "./fixtures/catalog.ts";
 import { App } from "./ui/App.tsx";
@@ -44,7 +44,8 @@ if (params.get("bench") === "timeline") {
     primary: () => startSimulator(params),
   });
   const nav = new AppNavigator(new BrowserUrlStore());
-  const recorder = new RecorderSession(engine, animationFrameScheduler);
+  const announcer = new Store("");
+  const recorder = new RecorderSession(engine, animationFrameScheduler, announcer);
   const services: Services = {
     engine,
     recorder,
@@ -52,7 +53,7 @@ if (params.get("bench") === "timeline") {
     sandbox: new SandboxSession({ baseUrl: import.meta.env.VITE_API_URL, fetch: (u, i) => fetch(u, i) }),
     nav,
     theme,
-    announcer: new Store(""),
+    announcer,
     prefs: localPrefs(storage()),
     copy: async (text) => {
       try {
@@ -64,17 +65,13 @@ if (params.get("bench") === "timeline") {
     },
   };
 
-  // Start fetching the run before React renders, so first paint is fast.
-  const route = nav.route.get();
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const story = STORIES[0];
-  let first: Promise<void> = Promise.resolve();
-  const linked = requestOf(route);
-  if (linked !== null) {
-    first = recorder.load(linked, { at: route.at, txn: route.txn, autoplay: !reduced, atEnd: reduced && route.at === null });
-  } else if (story !== undefined) {
-    first = recorder.load(story, { autoplay: !reduced, atEnd: reduced });
-  }
+  // The recorder's run follows the route, back and forward included, and the paused frame is written into the
+  // address bar. Fetching the first run starts before React renders, so first paint is fast.
+  const routes = new RouteSync(nav, recorder, {
+    fallback: STORIES[0] ?? null,
+    reduced: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  });
+  const first = routes.start();
   // Load the simulator once the first trace is on screen, so its download
   // does not delay first paint. A request that needs it starts it earlier.
   void first.finally(() => engine.start());

@@ -47,11 +47,15 @@ export interface EvidenceStripProps {
  * board is two short rows: the three figures side by side, then the action,
  * named in full, across it.
  */
+/** The strip's element id: the recorder watches its height, which moves the timeline. */
+export const EVIDENCE_ID = "evidence";
+
 export function EvidenceStrip({ onWatchBug, evidence = committed }: EvidenceStripProps) {
   const soakMeasured = evidence.soakViolation || evidence.seedsClean.measured || evidence.events.measured;
   return (
     <Board
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 p-3 sm:flex sm:flex-wrap sm:gap-x-6"
+      id={EVIDENCE_ID}
       aria-label="Evidence"
       data-testid="evidence"
     >

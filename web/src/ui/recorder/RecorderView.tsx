@@ -1,19 +1,17 @@
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { sameRequest, type ReplayRequest } from "../../engine/sim/engine.ts";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ReplayRequest } from "../../engine/sim/engine.ts";
 import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
+import { bugStory, pairingOf, storyOf, summaryOf } from "../../engine/session/stories.ts";
 import type { Caption } from "../../engine/payment/captions.ts";
 import { stepAt } from "../../engine/narration/position.ts";
-import { freezeSteps } from "../../engine/narration/steps.ts";
-import type { ViolationExplanation } from "../../engine/model/explain.ts";
 import type { StoryInfo } from "../../fixtures/catalog.ts";
-import { mutationTable } from "../../engine/model/mutationTable.ts";
-import { withoutBugs } from "../../engine/url/runs.ts";
+import { recorderRoute } from "../../engine/url/runs.ts";
 import { MsgKind } from "../../gen/constants.ts";
 import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { EventTable } from "./EventTable.tsx";
-import { EvidenceStrip } from "./EvidenceStrip.tsx";
+import { EvidenceStrip, EVIDENCE_ID } from "./EvidenceStrip.tsx";
 import { BELOW_ID, Inspector } from "./Inspector.tsx";
 import { Legend } from "./Legend.tsx";
 import { CaptionBar, NarrationList } from "./Narration.tsx";
@@ -26,12 +24,8 @@ import { ViolationCard } from "./ViolationCard.tsx";
 import { ConservationMeter } from "./ConservationMeter.tsx";
 import { Button, Card, Shape, TextButton } from "../components/index.ts";
 import type { SeqRange } from "../../engine/timeline/viewport.ts";
-import { formatAmountsIn, formatDelta } from "../../engine/model/units.ts";
-import { conservation } from "../../engine/state/ledgerView.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { TimelineView } from "../../engine/timeline/view.ts";
-import { PaymentModels } from "../../engine/payment/models.ts";
-import { YardStage } from "../../engine/yard/stage.ts";
 import { Yard } from "../yard/Yard.tsx";
 
 const TABLE_ID = "event-table";
@@ -41,11 +35,6 @@ const TABLE_ID = "event-table";
  */
 const STORY_OPENING: Partial<Record<StoryInfo["id"], number>> = { timeout: MsgKind.MsgCredit };
 
-// The panes under the timeline re-render only when their own props change, and
-// they follow the playhead one render behind it (see useDeferredValue below).
-const LaggingInspector = memo(Inspector);
-const LaggingEventTable = memo(EventTable);
-const LaggingNarration = memo(NarrationList);
 const LEGEND_ID = "timeline-legend";
 /** The id of the payment's ordered step list. */
 const STEPS_ID = "story-steps";
@@ -62,6 +51,15 @@ const BELOW_TIMELINE = 216;
  * (the canvas labels the narrated step alone). CANVAS_SIZES holds the canvas it gives.
  */
 const PHONE_HEIGHT = 280;
+/** The timeline's height on a wider screen: the room left above the fold, within these bounds, or the default before it is measured. */
+const TIMELINE_MIN = 260;
+const TIMELINE_MAX = 620;
+const TIMELINE_DEFAULT = 360;
+/** The departure board's scrolling height: a phone's, and a wider screen's beside the inspector. */
+const BOARD_PHONE = 360;
+const BOARD_WIDE = 500;
+/** The page's header and the engine's status banner sit above the timeline and move it (App.tsx). */
+const ABOVE_TIMELINE = "header, [role='status'][data-state], #recorder-picker";
 /**
  * Where arrows may go unlabelled (the fit's rules, fit.ts): payments of this
  * many events or more, and plots narrower than this many pixels.
@@ -82,36 +80,24 @@ export function RecorderView() {
   const [runOpen, setRunOpen] = useState(false);
   const wasmFailed = useStore(svc.engine.status).state === "wasm-failed";
 
-  const request = status.kind === "empty" ? null : status.kind === "ready" ? status.run.request : status.request;
+  const request = recorder.request;
   const stories = svc.engine.stories();
-  const currentStory = request === null ? null : (stories.find((s) => sameRequest(s, request))?.id ?? null);
-  // The story whose recorded run ends in a caught bug, read from the fixture data.
-  const bugStory = stories.find((s) => s.recorded.violation !== null) ?? null;
+  const currentStory = storyOf(stories, request);
+  const bug = bugStory(stories);
 
-  /** Loads a run. A request with a workload (a story's) carries it in the link, so the link replays the same trace. */
+  /**
+   * Loads a run and names it in the address bar, a new history entry: the route sync (engine/url/routeSync.ts)
+   * finds the run already on its way. A request with a workload (a story's) carries it in the link, so the link
+   * replays the same trace.
+   */
   const run = (req: ReplayRequest, opts: RunOptions) => {
-    const w = req.workload;
     setShare(null);
     recorder.zoom.set(DEFAULT_ZOOM);
-    nav.go(
-      {
-        view: "recorder",
-        seed: req.seed,
-        profile: req.profile,
-        mutations: req.mutations,
-        at: null,
-        txn: opts.txn ?? null,
-        payments: w?.payments ?? null,
-        accounts: w?.accounts ?? null,
-        banks: w?.banks ?? null,
-        faultPhaseMs: w?.faultPhaseMs ?? null,
-      },
-      "push",
-    );
     // A story with an opening step opens paused on it, so its title and the step it is about read first.
     const opening = opts.opening ?? null;
     if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
     else void recorder.load(req, { autoplay: opts.autoplay && !reduced, atEnd: reduced, txn: opts.txn ?? undefined });
+    nav.go(recorderRoute(req, null, opts.txn ?? null), "push");
   };
 
   const pickStory = (s: StoryInfo) => {
@@ -119,21 +105,21 @@ export function RecorderView() {
   };
 
   // A story with an injected bug and the same run without it are one click apart, each way.
-  const pairStory = request === null ? undefined : stories.find((s) => s.mutations.length > 0 && (sameRequest(s, request) || isWithoutBugs(s, request)));
+  const pairing = pairingOf(stories, request);
   const pair: StoryPair | null =
-    pairStory === undefined || request === null
+    pairing === null
       ? null
       : {
-          withBug: sameRequest(pairStory, request),
-          bug: bugName(pairStory),
-          onSwitch: sameRequest(pairStory, request)
+          withBug: pairing.withBug,
+          bug: pairing.bug,
+          onSwitch: pairing.withBug
             ? () => {
-                run(withoutBugs(pairStory), { autoplay: true, txn: pairStory.focusTxn });
+                run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn });
               }
             : () => {
-                pickStory(pairStory);
+                pickStory(pairing.story);
               },
-          unavailable: sameRequest(pairStory, request) && wasmFailed ? WITHOUT_BUG_UNAVAILABLE : null,
+          unavailable: pairing.withBug && wasmFailed ? WITHOUT_BUG_UNAVAILABLE : null,
         };
 
   const dismiss = () => {
@@ -145,22 +131,7 @@ export function RecorderView() {
     const r = recorder.run;
     if (r === null) return;
     const c = recorder.cursor.get();
-    const route = nav.route.get();
-    // A bundled story replays its trace only with its own workload, so its links carry it.
-    const w = stories.find((s) => sameRequest(s, r.request))?.workload;
-    const link = nav.href({
-      ...route,
-      payments: route.payments ?? w?.payments ?? null,
-      accounts: route.accounts ?? w?.accounts ?? null,
-      banks: route.banks ?? w?.banks ?? null,
-      faultPhaseMs: route.faultPhaseMs ?? w?.faultPhaseMs ?? null,
-      view: "recorder",
-      seed: r.request.seed,
-      profile: r.request.profile,
-      mutations: r.request.mutations,
-      at: c.seq,
-      txn: c.selectedTxn,
-    });
+    const link = nav.href({ ...nav.route.get(), ...recorderRoute(r.request, c.seq, c.selectedTxn) });
     const copied = await svc.copy(link);
     setShare({ link, copied });
   };
@@ -170,15 +141,15 @@ export function RecorderView() {
       <h1 className="sr-only">Recorder</h1>
       <EvidenceStrip
         onWatchBug={
-          bugStory === null
+          bug === null
             ? null
             : () => {
-                pickStory(bugStory);
+                pickStory(bug);
               }
         }
       />
       <div id="recorder-picker" className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <StoryPicker stories={stories} firstRun={firstRun} current={currentStory} onPick={pickStory} onDismiss={dismiss} />
+        <StoryPicker stories={stories} firstRun={firstRun} current={currentStory?.id ?? null} onPick={pickStory} onDismiss={dismiss} reduced={reduced} />
         {narrow && (
           <Button size="sm" icon={runOpen ? "chevron-up" : "chevron-down"} aria-expanded={runOpen} aria-controls="run-controls" onClick={() => { setRunOpen(!runOpen); }}>
             Run a seed
@@ -204,7 +175,7 @@ export function RecorderView() {
         <ReadyRecorder
           key={status.run.id}
           run={status.run}
-          summary={summaryOf(stories.find((s) => s.id === currentStory))}
+          summary={summaryOf(currentStory)}
           onShareLink={shareLink}
           copied={share?.copied ?? false}
           pair={pair}
@@ -241,28 +212,6 @@ interface RunOptions {
 
 const WITHOUT_BUG_UNAVAILABLE = "The simulator did not load, so only the recorded stories can be shown.";
 
-/** Whether `req` is `story`'s run with every bug off, workload and all: the story's counterpart. */
-function isWithoutBugs(story: StoryInfo, req: ReplayRequest): boolean {
-  return req.mutations.length === 0 && req.workload !== undefined && sameRequest(withoutBugs(story), req);
-}
-
-/** "M05, cancel without tombstone": a story's injected bug by id and title. */
-function bugName(story: StoryInfo): string {
-  const id = story.mutations[0];
-  const title = mutationTable.mutations.find((m) => m.id === id)?.title;
-  return title === undefined ? story.mutations.join(", ") : `${story.mutations.join(", ")}, ${title.charAt(0).toLowerCase()}${title.slice(1)}`;
-}
-
-/** A story's summary with its amounts grouped like every other amount in the recorder. */
-function summaryOf(story: StoryInfo | undefined): string | null {
-  return story === undefined ? null : formatAmountsIn(story.summary);
-}
-
-interface Frozen {
-  readonly seq: number;
-  readonly text: ViolationExplanation;
-}
-
 interface ReadyProps {
   readonly run: LoadedRun;
   /** The bundled story's summary, when the run is one. */
@@ -275,7 +224,7 @@ interface ReadyProps {
 
 function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) {
   const svc = useServices();
-  const { recorder, nav } = svc;
+  const { recorder } = svc;
   const cursor = useStore(recorder.cursor);
   const focus = useStore(recorder.focus);
   const chainOn = useStore(recorder.chain);
@@ -284,18 +233,15 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
   const narrow = useMediaQuery("(max-width: 640px)");
   // Beside the timeline (xl) the caption strip is the one narration; the column beside it holds the inspector.
   const wide = useMediaQuery("(min-width: 1280px)");
-  // The run's payment models, which every view of a payment reads, and the yard that draws the selected one.
-  // Story playback walks the selected payment at its model's pace.
-  const [models] = useState(() => {
-    const m = new PaymentModels(run);
-    run.controller.setPace(m);
-    return m;
-  });
-  const [yard] = useState(() => new YardStage(run.controller, models, { focus: recorder.focus, select: (seq) => { recorder.select(seq); }, decoder: run.decoder }));
-  const [allTrafficStore] = useState(() => new Store(false));
+  // The run's engines, composed with it (RecorderSession.show): the payment models, the yard, the departure boards.
+  const models = run.models;
+  const allTrafficStore = recorder.allTraffic;
   const [fitStore] = useState(() => new Store(0));
   const [visibleStore] = useState(() => new Store<SeqRange | null>(null));
   const allTraffic = useStore(allTrafficStore);
+  // All traffic adds a lane for every bank the payment does not touch, so other payments show in full.
+  const lanes = useStore(recorder.lanes);
+  const frozen = useStore(recorder.frozen);
   const [legend, setLegend] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
   const stepsRef = useRef<HTMLElement>(null);
@@ -303,91 +249,29 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
   useEffect(() => {
     if (stepsOpen) stepsRef.current?.focus();
   }, [stepsOpen]);
-  // All traffic adds a lane for every bank the payment does not touch, so other payments show in full.
-  const lanes = useMemo(
-    () => (allTraffic ? run.model.lanesWithOthers(cursor.selectedTxn) : run.model.lanesFor(cursor.selectedTxn)),
-    [run, cursor.selectedTxn, allTraffic],
-  );
   const txn = cursor.selectedTxn;
   const payment = models.of(txn);
   const captions = payment?.captions ?? NO_CAPTIONS;
-  const current = stepAt(payment?.steps ?? NO_STEPS, cursor.seq).index;
   const storySeqs = payment?.steps ?? NO_STEPS;
+  const current = stepAt(storySeqs, cursor.seq).index;
 
-  // With a payment selected and the rest hidden, playback steps through that payment's events.
-  useEffect(() => {
-    run.controller.setPaymentPlayback(!allTraffic);
-  }, [run, allTraffic]);
-
-  // The freeze-frame stays up while the reader steps through its numbered
-  // events, until playback resumes.
-  const explanation = useMemo(() => (cursor.frozenOn === null ? null : recorder.explanation()), [recorder, cursor.frozenOn]);
-  const [frozen, setFrozen] = useState<Frozen | null>(null);
-  useEffect(() => {
-    if (explanation !== null) setFrozen(explanation);
-  }, [explanation]);
-  useEffect(() => {
-    if (cursor.playing) setFrozen(null);
-  }, [cursor.playing]);
-  const steps = useMemo(() => {
-    if (frozen === null) return null;
-    const vtxn = run.decoder.txn(frozen.seq);
-    const caps = models.of(vtxn)?.captions ?? NO_CAPTIONS;
-    return freezeSteps(run.decoder, caps, run.index.causalChain(frozen.seq), frozen.text.cites);
-  }, [frozen, run, models]);
-  const stepNumbers = useMemo(() => (steps === null ? null : new Map(steps.map((s) => [s.seq, s.n]))), [steps]);
+  // The freeze-frame (RecorderSession.frozen) stays up while the reader steps through its numbered events, until
+  // playback resumes.
+  const steps = frozen?.steps ?? null;
+  const stepNumbers = frozen?.numbers ?? null;
   // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
-  // With it, the meter in small, so the imbalance is on screen while the inspector is folded.
-  const frozenState = useMemo(() => (frozen === null ? null : recorder.stateAt(frozen.seq)), [frozen, recorder]);
-  const balance = useMemo(() => {
-    if (frozenState === null) return null;
-    const c = conservation(frozenState);
-    if (c.status !== "unbalanced") return null;
-    const drift = c.summary.customerDrift;
-    return `${formatDelta(drift)}\u00a0INR ${drift > 0n ? "created" : "lost"}, money not conserved`;
-  }, [frozenState]);
+  const balance = frozen?.ledger.imbalance ?? null;
   // The freeze-frame fits its whole numbered chain, first step to last, into the timeline.
-  const chainRange = useMemo<SeqRange | null>(() => {
-    if (steps === null || steps.length === 0) return null;
-    const seqs = steps.map((s) => s.seq);
-    return { from: Math.min(...seqs), to: Math.max(...seqs) };
-  }, [steps]);
+  const chainRange = frozen?.range ?? null;
 
-  // Mirror the paused frame into the address bar so a reload reproduces it.
-  useEffect(() => {
-    if (cursor.playing || nav.route.get().view !== "recorder") return;
-    nav.go(
-      { view: "recorder", seed: run.request.seed, profile: run.request.profile, mutations: run.request.mutations, at: cursor.seq, txn: cursor.selectedTxn },
-      "replace",
-    );
-  }, [nav, run, cursor.playing, cursor.seq, cursor.selectedTxn]);
-
-  // Announce violations to assistive technology when playback stops on one.
-  useEffect(() => {
-    if (explanation !== null) svc.announcer.set(`Violation at event ${explanation.seq}. ${explanation.text.headline}`);
-  }, [svc.announcer, explanation]);
-
-  const goTo = useCallback(
-    (seq: number) => {
-      run.controller.seek(seq);
-      recorder.setFocus(seq);
-    },
-    [run, recorder],
-  );
-  const stepCaption = useCallback(
-    (i: number) => {
-      const c = captions[Math.max(0, Math.min(captions.length - 1, i))];
-      if (c !== undefined) goTo(c.seq);
-    },
-    [captions, goTo],
-  );
-  // The timeline, transport, and caption follow every event at once. The
-  // inspector, the event table, and the story list render at a lower priority
-  // that React can interrupt, so a playback step never blocks the page for
-  // long; they catch up within a frame or two.
-  const laggingSeq = useDeferredValue(cursor.seq);
-  const laggingInspected = useDeferredValue(focus ?? cursor.seq);
-  const laggingCurrent = useDeferredValue(current);
+  const goTo = (seq: number) => {
+    recorder.select(seq);
+  };
+  const stepCaption = (i: number) => {
+    const c = captions[Math.max(0, Math.min(captions.length - 1, i))];
+    if (c !== undefined) goTo(c.seq);
+  };
+  const inspected = focus ?? cursor.seq;
 
   // Where the timeline starts on the page, so it can fill the rest of the first screen.
   const topRef = useRef<HTMLDivElement>(null);
@@ -409,7 +293,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
     // measure again (a forced layout) whenever the inspector or the event table
     // changed height during playback.
     const ro = new ResizeObserver(measure);
-    for (const el of document.querySelectorAll("header, [data-testid='engine-status'], [data-testid='evidence'], #recorder-picker")) ro.observe(el);
+    for (const el of document.querySelectorAll(ABOVE_TIMELINE)) ro.observe(el);
+    const evidence = document.getElementById(EVIDENCE_ID);
+    if (evidence !== null) ro.observe(evidence);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
@@ -474,7 +360,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
         onCopy={() => void onShareLink()}
         copied={copied}
         balance={balance}
-        meter={frozenState === null ? null : <ConservationMeter state={frozenState} selectedTxn={run.decoder.txn(frozen.seq)} compact />}
+        meter={<ConservationMeter ledger={frozen.ledger} compact />}
         tight={wide}
         onWithoutBug={pair?.withBug === true && pair.unavailable === null ? pair.onSwitch : null}
       />
@@ -488,7 +374,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
   // scrubber, transport, and caption, and the legend's room, under it.
   const below = BELOW_TIMELINE + LEGEND_LINE;
 
-  const height = narrow ? PHONE_HEIGHT : top > 0 ? Math.max(260, Math.min(620, viewportHeight - top - below)) : 360;
+  const height = narrow ? PHONE_HEIGHT : top > 0 ? Math.max(TIMELINE_MIN, Math.min(TIMELINE_MAX, viewportHeight - top - below)) : TIMELINE_DEFAULT;
   // The payment's ordered step list: each step moves the playhead to its event, the current one highlighted.
   const storyCard = (
     <Card className="flex min-h-0 flex-1 flex-col gap-2">
@@ -498,7 +384,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
       </h2>
       {summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>}
       {pair !== null && <StoryPairLine pair={pair} />}
-      <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} flow={narrow} />
+      <NarrationList txn={txn} captions={captions} current={current} onStep={stepCaption} flow={narrow} />
     </Card>
   );
 
@@ -530,7 +416,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
               under it. The timeline follows, at the height it takes as the first view under the story picker, so its
               canvas keeps the sizes its layout tests draw (canvasSizes.ts). */}
           <div ref={topRef}>
-            <Yard stage={yard} theme={svc.theme.theme} />
+            <Yard stage={run.yard} theme={svc.theme.theme} />
           </div>
           {/* On a phone the ordered step list follows the yard directly: the picture of the step, then every step
               to tap, the current one marked. The list is how a phone moves through a payment, so it comes before the
@@ -556,7 +442,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
           {!narrow && stepsOpen && (
             <section id={STEPS_ID} ref={stepsRef} tabIndex={-1} aria-label="Steps of the payment" className="flex max-h-72 flex-col rounded-sm border border-border p-1 focus-visible:outline-2 focus-visible:outline-accent" data-testid="story-steps">
               {pair !== null && <div className="px-1 pb-1"><StoryPairLine pair={pair} /></div>}
-              <LaggingNarration captions={captions} current={laggingCurrent} onStep={stepCaption} />
+              <NarrationList txn={txn} captions={captions} current={current} onStep={stepCaption} />
             </section>
           )}
           <Transport
@@ -565,7 +451,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
             zoom={recorder.zoom}
             zoomValue={zoom}
             allTraffic={allTraffic}
-            onAllTraffic={(on) => { allTrafficStore.set(on); }}
+            onAllTraffic={(on) => { recorder.setAllTraffic(on); }}
             step={txn === null ? null : { index: current, count: captions.length }}
             onFit={() => {
               recorder.zoom.set(DEFAULT_ZOOM);
@@ -617,7 +503,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
               // freeze-frame's card goes above it and the inspector folds to its tabs.
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
-                <LaggingInspector session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
+                <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
               </div>
             ) : (
               (violationCard ?? (narrow ? null : storyCard))
@@ -627,10 +513,10 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
         )}
       </div>
       <div className={`grid grid-cols-[minmax(0,1fr)] gap-4 ${inspectorBeside ? "" : "lg:grid-cols-2"}`}>
-        {!inspectorBeside && <LaggingInspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={laggingInspected} selectedTxn={cursor.selectedTxn} storySteps={storySeqs} chainOn={chainOn} />}
+        {!inspectorBeside && <Inspector id={wide ? BELOW_ID : undefined} session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} />}
         <section aria-labelledby="events-title" className="flex flex-col gap-1">
           <h2 id="events-title" className="text-sm font-semibold">Departures</h2>
-          <LaggingEventTable id={TABLE_ID} session={recorder} run={run} seq={laggingSeq} selectedTxn={cursor.selectedTxn} payments={models} height={narrow ? 360 : 500} stacked={narrow} />
+          <EventTable id={TABLE_ID} session={recorder} run={run} seq={cursor.seq} selectedTxn={cursor.selectedTxn} boards={run.boards} height={narrow ? BOARD_PHONE : BOARD_WIDE} stacked={narrow} />
 
         </section>
       </div>
