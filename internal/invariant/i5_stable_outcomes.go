@@ -9,9 +9,9 @@ import (
 // stableOutcomes checks I5: a decided status never changes, and a terminal
 // status the PSP reports to its client matches the switch's decided status.
 //
-// The switch's status is decided once core.SwitchState.Status is terminal:
-// in a terminal state, and in CREDIT_POSTED, which reports COMPLETED because
-// its only exit is COMPLETED (docs/adr/0024).
+// The switch's status is decided once core.SwitchState.Decided holds: in a
+// terminal state, and in CREDIT_POSTED, which reports COMPLETED because its
+// only exit is COMPLETED (docs/adr/0024).
 type stableOutcomes struct{}
 
 func (stableOutcomes) observe(e *core.Event, f *facts, r *reporter) {
@@ -37,7 +37,7 @@ func checkSwitchMove(e *core.Event, prev core.SwitchState, r *reporter) {
 	case prev.Terminal() && next != prev:
 		r.report(atEvent(core.InvI5, e, 0), fmt.Sprintf(
 			"Switch moved txn %d out of terminal state %s to %s", e.Txn, prev, next))
-	case prev.Status().Terminal() && next.Status() != prev.Status():
+	case prev.Decided() && next.Status() != prev.Status():
 		r.report(atEvent(core.InvI5, e, 0), fmt.Sprintf(
 			"Switch moved txn %d from %s, decided %s, to %s", e.Txn, prev, prev.Status(), next))
 	}
@@ -51,7 +51,7 @@ func checkClientReply(e *core.Event, f *facts, r *reporter) {
 		return
 	}
 	sw := f.txn(e.Txn).sw
-	if !sw.Status().Terminal() {
+	if !sw.Decided() {
 		r.report(atEvent(core.InvI5, e, 0), fmt.Sprintf(
 			"PSP reported %s for txn %d while the switch is at %s", status, e.Txn, sw))
 	} else if sw.Status() != status {
@@ -105,7 +105,7 @@ func auditPSPStates(s *snapshot, f *facts, r *reporter) {
 		if s.views.Switch == nil || !ps.Terminal() {
 			return
 		}
-		if sw, _ := s.switchState(t); !sw.Status().Terminal() || sw.Status() != pspStatus(ps) {
+		if sw, _ := s.switchState(t); sw.Status() != ps.Status() {
 			r.report(atAudit(core.InvI5, f, core.NodePSP, t, 0), fmt.Sprintf(
 				"PSP holds txn %d at %s while the switch holds %s", t, ps, sw))
 		}

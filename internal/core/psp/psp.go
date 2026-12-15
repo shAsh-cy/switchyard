@@ -217,7 +217,7 @@ func (p *PSP) clientPay(m *core.Message) error {
 			return nil
 		}
 	}
-	p.replyClient(m.ID, m.Key, r.fp, r.txn, status(r.state), core.ReasonNone)
+	p.replyClient(m.ID, m.Key, r.fp, r.txn, r.state.Status(), core.ReasonNone)
 	return nil
 }
 
@@ -303,7 +303,7 @@ func (p *PSP) clientStatus(m *core.Message) {
 		p.replyClient(m.ID, m.Key, m.Fingerprint, 0, core.StatusUnknown, core.ReasonNone)
 		return
 	}
-	p.replyClient(m.ID, m.Key, r.fp, r.txn, status(r.state), core.ReasonNone)
+	p.replyClient(m.ID, m.Key, r.fp, r.txn, r.state.Status(), core.ReasonNone)
 }
 
 // move commits r's new state, then observes the transition. Reaching
@@ -323,7 +323,7 @@ func (p *PSP) move(r *request, next core.PSPState) error {
 		p.ret.Settle(r.key, p.env.Clock)
 	}
 	if next != core.PSPSubmitted {
-		p.replyClient(r.clientID, r.key, r.fp, r.txn, status(next), core.ReasonNone)
+		p.replyClient(r.clientID, r.key, r.fp, r.txn, next.Status(), core.ReasonNone)
 	}
 	return nil
 }
@@ -407,22 +407,6 @@ func (p *PSP) replyClient(id core.MsgID, key core.IdemKey, fp core.Fingerprint, 
 func (p *PSP) ignore(m *core.Message) {
 	p.ev = core.IgnoredMessage(p.env.Node, m)
 	p.env.Observer.Observe(&p.ev)
-}
-
-// status maps a PSP state to the status reported to the client.
-func status(s core.PSPState) core.PaymentStatus {
-	switch s {
-	case core.PSPCompleted:
-		return core.StatusCompleted
-	case core.PSPFailed:
-		return core.StatusFailed
-	case core.PSPReversed:
-		return core.StatusReversed
-	case core.PSPSubmitted, core.PSPPending:
-		return core.StatusPending
-	case core.PSPNone:
-	}
-	return core.StatusUnknown
 }
 
 func appendRecord(dst []byte, r *request, st core.PSPState) []byte {

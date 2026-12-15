@@ -172,3 +172,25 @@ func TestEnumNames(t *testing.T) {
 		t.Fatal("names")
 	}
 }
+
+// TestStatusMaps pins the status each switch and PSP state reports and the
+// switch states whose outcome is decided.
+func TestStatusMaps(t *testing.T) {
+	decided := map[core.SwitchState]bool{
+		core.SwitchCreditPosted: true, core.SwitchCompleted: true, core.SwitchFailed: true, core.SwitchReversed: true,
+	}
+	for st := core.SwitchNone; st <= core.SwitchReversed; st++ {
+		if st.Decided() != decided[st] || st.Decided() != st.Status().Terminal() {
+			t.Errorf("%s: Decided %v, status %s", st, st.Decided(), st.Status())
+		}
+	}
+	psp := map[core.PSPState]core.PaymentStatus{
+		core.PSPNone: core.StatusUnknown, core.PSPSubmitted: core.StatusPending, core.PSPPending: core.StatusPending,
+		core.PSPCompleted: core.StatusCompleted, core.PSPFailed: core.StatusFailed, core.PSPReversed: core.StatusReversed,
+	}
+	for st, want := range psp {
+		if got := st.Status(); got != want || got.Terminal() != st.Terminal() {
+			t.Errorf("%s: status %s, want %s", st, got, want)
+		}
+	}
+}
