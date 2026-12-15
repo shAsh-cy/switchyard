@@ -4,61 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/core"
-	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
-
-// Balance implements api.AccountRepo.
-func (r *Repo) Balance(ctx context.Context, id core.AccountID) (api.Balance, error) {
-	var avail, held int64
-	err := r.pool.QueryRow(ctx, `SELECT available, held FROM api_balances WHERE account_id = $1`, int64(id)).
-		Scan(&avail, &held)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return api.Balance{}, nil
-	}
-	if err != nil {
-		return api.Balance{}, fmt.Errorf("pgrepo: balance: %w", err)
-	}
-	return api.Balance{Available: core.Paise(avail), Held: core.Paise(held)}, nil
-}
-
-// Entries implements api.AccountRepo.
-func (r *Repo) Entries(ctx context.Context, id core.AccountID, before uint64, limit int) ([]api.Entry, error) {
-	if before == 0 {
-		before = math.MaxInt64
-	}
-	rows, err := r.pool.Query(ctx, `SELECT seq, txn_id, step, amount, balance_after, at FROM api_entries
-		WHERE account_id = $1 AND seq < $2 ORDER BY seq DESC LIMIT $3`, int64(id), int64(before), limit)
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: entries: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (api.Entry, error) {
-		var e api.Entry
-		var seq, txn, amount, after int64
-		var step string
-		err := row.Scan(&seq, &txn, &step, &amount, &after, &e.At)
-		e.Seq, e.Txn, e.Step, e.Amount, e.BalanceAfter = uint64(seq), core.TxnID(txn), api.Step(step), core.Paise(amount), core.Paise(after)
-		return e, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: entries: %w", err)
-	}
-	return out, nil
-}
 
 // applyDeltaSQL updates a balance and appends the entry that records it in
 // one statement: the entry's sequence number and balance come from the
-// updated balance row. It does nothing if the account already has an entry
-// for the transaction and step.
+// updated balance row. It does nothing if the account is not recorded or
+// already has an entry for the transaction and step.
 const applyDeltaSQL = `WITH b AS (
 	INSERT INTO api_balances (account_id, available, held, last_seq)
 	SELECT $1::bigint, $2::bigint, $3::bigint, 1
-	WHERE NOT EXISTS (SELECT 1 FROM api_entries WHERE account_id = $1 AND txn_id = $4 AND step = $5)
+	WHERE EXISTS (SELECT 1 FROM api_accounts WHERE id = $1)
+		AND NOT EXISTS (SELECT 1 FROM api_entries WHERE account_id = $1 AND txn_id = $4 AND step = $5)
 	ON CONFLICT (account_id) DO UPDATE SET
 		available = api_balances.available + EXCLUDED.available,
 		held = api_balances.held + EXCLUDED.held,
@@ -113,21 +74,6 @@ func queueChange(b *pgx.Batch, c *api.Change) error {
 	return nil
 }
 
-// ApplyDelta applies one delta, as Apply would.
-func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
-	return r.Apply(ctx, []api.Change{api.DeltaChange(acct, d)})
-}
-
-// AppendTransition appends one transition, as Apply would.
-func (r *Repo) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
-	return r.Apply(ctx, []api.Change{api.TransitionChange(txn, t)})
-}
-
-// SetOutcome sets one outcome, as Apply would.
-func (r *Repo) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, st)})
-}
-
 // PayerOf implements api.ReadModel.
 func (r *Repo) PayerOf(ctx context.Context, txn core.TxnID) (core.AccountID, error) {
 	var payer int64
@@ -148,25 +94,4 @@ func (r *Repo) JournalMark(ctx context.Context, bank core.NodeID) (uint64, error
 		return 0, fmt.Errorf("pgrepo: journal mark: %w", err)
 	}
 	return uint64(seq), nil
-}
-
-// KnownAccounts implements api.RepairModel.
-func (r *Repo) KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error) {
-	want := make([]int64, len(ids))
-	for i, id := range ids {
-		want[i] = int64(id)
-	}
-	rows, err := r.pool.Query(ctx, `SELECT id FROM api_accounts WHERE id = ANY($1)`, want)
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: known accounts: %w", err)
-	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (core.AccountID, error) {
-		var id int64
-		err := row.Scan(&id)
-		return core.AccountID(id), err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: known accounts: %w", err)
-	}
-	return out, nil
 }

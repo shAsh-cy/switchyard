@@ -31,10 +31,12 @@ type posting struct {
 // Repo implements every repository interface of package api. It is safe
 // for concurrent use.
 type Repo struct {
-	mu          sync.Mutex
-	sandboxes   map[core.TenantID]api.Sandbox
-	keys        map[string]api.KeyRecord
-	accounts    map[core.AccountID]api.Account
+	mu        sync.Mutex
+	sandboxes map[core.TenantID]api.Sandbox
+	keys      map[string]api.KeyRecord
+	accounts  map[core.AccountID]api.Account
+	// lists holds each sandbox's accounts in the order they were created.
+	lists       map[core.TenantID][]core.AccountID
 	ledgers     map[core.AccountID]*ledger
 	payments    map[core.TxnID]api.Payment
 	counts      map[core.TenantID]int
@@ -48,6 +50,7 @@ func New() *Repo {
 	return &Repo{
 		sandboxes: map[core.TenantID]api.Sandbox{}, keys: map[string]api.KeyRecord{},
 		accounts: map[core.AccountID]api.Account{}, ledgers: map[core.AccountID]*ledger{},
+		lists:    map[core.TenantID][]core.AccountID{},
 		payments: map[core.TxnID]api.Payment{}, counts: map[core.TenantID]int{},
 		transitions: map[core.TxnID][]runtime.Transition{}, outcomes: map[core.TxnID]core.PaymentStatus{},
 		marks: map[core.NodeID]uint64{},
@@ -76,6 +79,7 @@ func (r *Repo) CreateSandbox(_ context.Context, s api.Sandbox, k api.KeyRecord, 
 	r.keys[k.ID] = k
 	for _, a := range accts {
 		r.accounts[a.ID] = a
+		r.lists[s.ID] = append(r.lists[s.ID], a.ID)
 	}
 	return nil
 }
@@ -111,6 +115,7 @@ func (r *Repo) DeleteExpired(_ context.Context, now time.Time) (int, error) {
 func (r *Repo) deleteSandbox(id core.TenantID) {
 	delete(r.sandboxes, id)
 	delete(r.counts, id)
+	delete(r.lists, id)
 	for k, key := range r.keys {
 		if key.Sandbox == id {
 			delete(r.keys, k)
@@ -142,40 +147,47 @@ func (r *Repo) LookupKey(_ context.Context, id string) (api.KeyRecord, api.Sandb
 	return k, r.sandboxes[k.Sandbox], nil
 }
 
-// Account implements api.AccountRepo.
-func (r *Repo) Account(_ context.Context, id core.AccountID) (api.Account, error) {
+// Accounts implements api.AccountRepo.
+func (r *Repo) Accounts(_ context.Context, ids []core.AccountID) ([]api.Account, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	a, ok := r.accounts[id]
-	if !ok {
-		return api.Account{}, api.ErrNotFound
+	var out []api.Account
+	for _, id := range ids {
+		if a, ok := r.accounts[id]; ok {
+			out = append(out, a)
+		}
 	}
-	return a, nil
+	return out, nil
 }
 
-// Balance implements api.AccountRepo.
-func (r *Repo) Balance(_ context.Context, id core.AccountID) (api.Balance, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if l, ok := r.ledgers[id]; ok {
-		return l.bal, nil
-	}
-	return api.Balance{}, nil
-}
-
-// Entries implements api.AccountRepo.
-func (r *Repo) Entries(_ context.Context, id core.AccountID, before uint64, limit int) ([]api.Entry, error) {
+// Ledger implements api.AccountRepo.
+func (r *Repo) Ledger(_ context.Context, id core.AccountID, before uint64, limit int) (api.Balance, []api.Entry, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	l, ok := r.ledgers[id]
 	if !ok {
-		return nil, nil
+		return api.Balance{}, nil, nil
 	}
 	var out []api.Entry
 	for i := len(l.entries) - 1; i >= 0 && len(out) < limit; i-- {
 		if e := l.entries[i]; before == 0 || e.Seq < before {
 			out = append(out, e)
 		}
+	}
+	return l.bal, out, nil
+}
+
+// SandboxAccounts implements api.AccountRepo.
+func (r *Repo) SandboxAccounts(_ context.Context, sandbox core.TenantID) ([]api.AccountBalance, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]api.AccountBalance, 0, len(r.lists[sandbox]))
+	for _, id := range r.lists[sandbox] {
+		ab := api.AccountBalance{Account: r.accounts[id]}
+		if l, ok := r.ledgers[id]; ok {
+			ab.Balance = l.bal
+		}
+		out = append(out, ab)
 	}
 	return out, nil
 }
@@ -203,9 +215,12 @@ func (r *Repo) Apply(_ context.Context, changes []api.Change) error {
 }
 
 // applyDelta updates a balance and appends its entry, unless the account
-// already has an entry for the delta's transaction and step. The caller
-// holds r.mu.
+// is not recorded or already has an entry for the delta's transaction and
+// step. The caller holds r.mu.
 func (r *Repo) applyDelta(acct core.AccountID, d api.Delta) {
+	if _, ok := r.accounts[acct]; !ok {
+		return
+	}
 	l, ok := r.ledgers[acct]
 	if !ok {
 		l = &ledger{posted: map[posting]struct{}{}}
@@ -220,21 +235,6 @@ func (r *Repo) applyDelta(acct core.AccountID, d api.Delta) {
 	l.bal.Held += d.Held
 	l.entries = append(l.entries, api.Entry{Seq: uint64(len(l.entries)) + 1, Txn: d.Txn, Step: d.Step,
 		Amount: d.Available, BalanceAfter: l.bal.Available, At: d.At})
-}
-
-// ApplyDelta applies one delta, as Apply would.
-func (r *Repo) ApplyDelta(ctx context.Context, acct core.AccountID, d api.Delta) error {
-	return r.Apply(ctx, []api.Change{api.DeltaChange(acct, d)})
-}
-
-// AppendTransition appends one transition, as Apply would.
-func (r *Repo) AppendTransition(ctx context.Context, txn core.TxnID, t runtime.Transition) error {
-	return r.Apply(ctx, []api.Change{api.TransitionChange(txn, t)})
-}
-
-// SetOutcome sets one outcome, as Apply would.
-func (r *Repo) SetOutcome(ctx context.Context, txn core.TxnID, st core.PaymentStatus) error {
-	return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, st)})
 }
 
 // PayerOf implements api.ReadModel.
@@ -255,33 +255,20 @@ func (r *Repo) JournalMark(_ context.Context, bank core.NodeID) (uint64, error) 
 	return r.marks[bank], nil
 }
 
-// KnownAccounts implements api.RepairModel.
-func (r *Repo) KnownAccounts(_ context.Context, ids []core.AccountID) ([]core.AccountID, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []core.AccountID
-	for _, id := range ids {
-		if _, ok := r.accounts[id]; ok {
-			out = append(out, id)
-		}
-	}
-	return out, nil
-}
-
 // UnsettledPayments implements api.RepairModel.
-func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]core.SwitchState, error) {
+func (r *Repo) UnsettledPayments(context.Context) (map[core.TxnID]api.Unsettled, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := map[core.TxnID]core.SwitchState{}
+	out := map[core.TxnID]api.Unsettled{}
 	for id := range r.payments {
-		last := core.SwitchNone
+		u := api.Unsettled{Last: core.SwitchNone}
 		if trail := r.transitions[id]; len(trail) > 0 {
-			last = trail[len(trail)-1].State
+			u.Last = trail[len(trail)-1].State
 		}
-		if _, done := r.outcomes[id]; done && last.Terminal() {
+		if _, u.HasOutcome = r.outcomes[id]; u.HasOutcome && u.Last.Terminal() {
 			continue
 		}
-		out[id] = last
+		out[id] = u
 	}
 	return out, nil
 }

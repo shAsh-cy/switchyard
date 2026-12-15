@@ -2,7 +2,7 @@ package repotest
 
 import (
 	"context"
-	"slices"
+	"maps"
 	"testing"
 	"time"
 
@@ -26,7 +26,7 @@ func testReplayedDelta(t *testing.T, r Repo) {
 	// The same transaction and step on another account is another entry.
 	ctx := context.Background()
 	must(t, r.Apply(ctx, []api.Change{api.DeltaChange(acctA2, ledgerDeltas[1])}))
-	if b, err := r.Balance(ctx, acctA2); err != nil || b.Held != reserved {
+	if b, err := Balance(ctx, r, acctA2); err != nil || b.Held != reserved {
 		t.Fatalf("balance of another account = %+v, %v", b, err)
 	}
 }
@@ -47,34 +47,37 @@ func testJournalMarks(t *testing.T, r Repo) {
 	}
 }
 
-func testKnownAccounts(t *testing.T, r Repo) {
+// testDeltaOfUnknownAccount applies deltas to an account no sandbox
+// holds, and to one whose sandbox expired: neither gets a balance or an
+// entry.
+func testDeltaOfUnknownAccount(t *testing.T, r Repo) {
 	ctx := context.Background()
 	seed(t, r)
 	unknown := core.NewAccountID(noBank, noNumber)
-	got, err := r.KnownAccounts(ctx, []core.AccountID{acctA1, unknown, acctB1})
+	_, err := r.DeleteExpired(ctx, t0.Add(time.Hour))
 	must(t, err)
-	slices.Sort(got)
-	want := []core.AccountID{acctA1, acctB1}
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("known = %x, want %x", got, want)
-	}
-	_, err = r.DeleteExpired(ctx, t0.Add(time.Hour))
-	must(t, err)
-	if got, err := r.KnownAccounts(ctx, []core.AccountID{acctA1}); err != nil || len(got) != 0 {
-		t.Fatalf("known after expiry = %x, %v", got, err)
+	for _, a := range []core.AccountID{unknown, acctA1} {
+		must(t, r.Apply(ctx, []api.Change{api.DeltaChange(a, ledgerDeltas[0])}))
+		if b, err := Balance(ctx, r, a); err != nil || b != (api.Balance{}) {
+			t.Fatalf("balance of %x = %+v, %v", uint64(a), b, err)
+		}
+		if es, err := Entries(ctx, r, a, 0, 10); err != nil || len(es) != 0 {
+			t.Fatalf("entries of %x = %+v, %v", uint64(a), es, err)
+		}
 	}
 }
 
 // testUnsettledPayments maps payments without an outcome, and payments
 // whose outcome is decided but whose last transition is not terminal, to
-// the state of their last transition.
+// the state of their last transition and whether the outcome is held. A
+// payment whose terminal transition landed without its outcome is
+// unsettled.
 func testUnsettledPayments(t *testing.T, r Repo) {
 	ctx := context.Background()
 	seed(t, r)
 	fresh, moving, settled := payment(smallTxn, tenantA), payment(bigTxn, tenantA), payment(payTxn, tenantA)
-	decided := payment(earlyTxn, tenantA)
-	for _, p := range []api.Payment{fresh, moving, settled, decided} {
+	decided, lost := payment(earlyTxn, tenantA), payment(noTxn+1, tenantA)
+	for _, p := range []api.Payment{fresh, moving, settled, decided, lost} {
 		must(t, r.CreatePayment(ctx, p))
 	}
 	at := func(st core.SwitchState) runtime.Transition { return runtime.Transition{State: st, At: t0} }
@@ -85,15 +88,15 @@ func testUnsettledPayments(t *testing.T, r Repo) {
 		api.OutcomeChange(settled.ID, core.StatusFailed),
 		api.TransitionChange(decided.ID, at(core.SwitchCreditPosted)),
 		api.OutcomeChange(decided.ID, core.StatusCompleted),
+		api.TransitionChange(lost.ID, at(core.SwitchReversed)),
 		// A payment the API never stored is not one of its payments.
 		api.TransitionChange(noTxn, at(core.SwitchInitiated)),
 	}))
 	got, err := r.UnsettledPayments(ctx)
 	must(t, err)
-	want := map[core.TxnID]core.SwitchState{fresh.ID: core.SwitchNone, moving.ID: core.SwitchDebitReserved,
-		decided.ID: core.SwitchCreditPosted}
-	if len(got) != len(want) || got[fresh.ID] != want[fresh.ID] || got[moving.ID] != want[moving.ID] ||
-		got[decided.ID] != want[decided.ID] {
+	want := map[core.TxnID]api.Unsettled{fresh.ID: {Last: core.SwitchNone}, moving.ID: {Last: core.SwitchDebitReserved},
+		decided.ID: {Last: core.SwitchCreditPosted, HasOutcome: true}, lost.ID: {Last: core.SwitchReversed}}
+	if !maps.Equal(got, want) {
 		t.Fatalf("unsettled = %v, want %v", got, want)
 	}
 }

@@ -123,6 +123,23 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         default: { $ref: '#/components/responses/Problem' }
+  /v1/accounts:
+    get:
+      operationId: listAccounts
+      summary: List the sandbox's accounts with their balances
+      description: |
+        Every account of the caller's sandbox, in the order POST /v1/sandboxes
+        listed them, each with the same fields as GET /v1/accounts/{id}
+        without its ledger entries. Read in one database query.
+      responses:
+        '200':
+          description: The accounts.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccountList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        default: { $ref: '#/components/responses/Problem' }
   /v1/accounts/{id}:
     get:
       operationId: getAccount
@@ -296,6 +313,24 @@ components:
           type: array
           items: { $ref: '#/components/schemas/LedgerEntry' }
         next_cursor: { type: string }
+    AccountBalance:
+      type: object
+      additionalProperties: false
+      required: [id, bank, label, available, held]
+      properties:
+        id: { $ref: '#/components/schemas/AccountRef' }
+        bank: { type: string, enum: [bank1, bank2, bank3] }
+        label: { type: string, maxLength: 64 }
+        available: { type: integer, format: int64 }
+        held: { type: integer, format: int64, description: Funds reserved by this account's in-flight payments. }
+    AccountList:
+      type: object
+      additionalProperties: false
+      required: [accounts]
+      properties:
+        accounts:
+          type: array
+          items: { $ref: '#/components/schemas/AccountBalance' }
     Problem:
       type: object
       required: [type, title, status, code]

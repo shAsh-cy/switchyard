@@ -3,14 +3,18 @@ package api_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
+	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/core/ledger"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
+	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
 )
 
 var errModel = errors.New("read model unavailable")
@@ -65,14 +69,7 @@ func (m faultyModel) JournalMark(ctx context.Context, bank core.NodeID) (uint64,
 	return m.Repo.JournalMark(ctx, bank)
 }
 
-func (m faultyModel) KnownAccounts(ctx context.Context, ids []core.AccountID) ([]core.AccountID, error) {
-	if err := m.failing("known"); err != nil {
-		return nil, err
-	}
-	return m.Repo.KnownAccounts(ctx, ids)
-}
-
-func (m faultyModel) UnsettledPayments(ctx context.Context) (map[core.TxnID]core.SwitchState, error) {
+func (m faultyModel) UnsettledPayments(ctx context.Context) (map[core.TxnID]api.Unsettled, error) {
 	if err := m.failing("unsettled"); err != nil {
 		return nil, err
 	}
@@ -149,13 +146,13 @@ func TestReconcilerReplaysJournalOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if b, _ := repo.Balance(ctx, repairPayer); b != (api.Balance{Available: recoveryOpening - repairAmount}) {
+	if b, _ := repotest.Balance(ctx, repo, repairPayer); b != (api.Balance{Available: recoveryOpening - repairAmount}) {
 		t.Fatalf("payer = %+v", b)
 	}
-	if b, _ := repo.Balance(ctx, repairPayee); b != (api.Balance{Available: repairAmount}) {
+	if b, _ := repotest.Balance(ctx, repo, repairPayee); b != (api.Balance{Available: repairAmount}) {
 		t.Fatalf("payee = %+v", b)
 	}
-	if es, _ := repo.Entries(ctx, expiredAcct, 0, entriesPerAccount); len(es) != 0 {
+	if es, _ := repotest.Entries(ctx, repo, expiredAcct, 0, entriesPerAccount); len(es) != 0 {
 		t.Fatalf("entries of an unknown account = %+v", es)
 	}
 	if m, _ := repo.JournalMark(ctx, repairBank); m != uint64(len(repairJournal.records)) {
@@ -172,7 +169,7 @@ func TestReconcilerRepairsUnsettledPayments(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := repo.AppendTransition(ctx, idle, runtime.Transition{State: core.SwitchInitiated}); err != nil {
+	if err := repo.Apply(ctx, []api.Change{api.TransitionChange(idle, runtime.Transition{State: core.SwitchInitiated})}); err != nil {
 		t.Fatal(err)
 	}
 	view := switchView{states: map[core.TxnID]core.SwitchState{
@@ -210,7 +207,6 @@ func TestReconcilerFailsRecoveryOnErrors(t *testing.T) {
 	}{
 		{"projector stopped", "", api.ErrProjectorStopped, repairBank, repairJournal},
 		{"mark", "mark", nil, repairBank, repairJournal},
-		{"known accounts", "known", nil, repairBank, repairJournal},
 		{"apply", "apply", nil, repairBank, repairJournal},
 		{"corrupt journal", "", nil, repairBank, corrupt},
 		{"switch projector stopped", "", api.ErrProjectorStopped, core.NodeSwitch, journalStore{}},
@@ -233,3 +229,90 @@ func TestReconcilerFailsRecoveryOnErrors(t *testing.T) {
 		})
 	}
 }
+
+// lossyModel is a read model whose writes fail as a lost connection makes
+// them fail: the first Apply of more than one change, and then the first
+// Apply that sets an outcome.
+type lossyModel struct {
+	repotest.Repo
+	mu                     sync.Mutex
+	batchLost, outcomeLost bool
+}
+
+func (m *lossyModel) Apply(ctx context.Context, changes []api.Change) error {
+	m.mu.Lock()
+	lose := !m.batchLost && len(changes) > 1
+	m.batchLost = m.batchLost || lose
+	if !lose && !m.outcomeLost && slices.ContainsFunc(changes, func(c api.Change) bool { return c.Kind == api.ChangeOutcome }) {
+		lose, m.outcomeLost = true, true
+	}
+	m.mu.Unlock()
+	if lose {
+		return errModel
+	}
+	return m.Repo.Apply(ctx, changes)
+}
+
+// checkLostOutcomeRepaired fails the write of a payment's terminal
+// transition and its outcome, and checks that the switch's recovery
+// writes both: a terminal transition never lands without its outcome, and
+// one that did, as before, gets its outcome from the repair.
+func checkLostOutcomeRepaired(t *testing.T, repo repotest.Repo) {
+	ctx := context.Background()
+	sb := api.Sandbox{ID: recoveryTenant, CreatedAt: runtimetest.Start, ExpiresAt: runtimetest.Start.Add(time.Hour)}
+	if err := repo.CreateSandbox(ctx, sb, api.KeyRecord{ID: "lost", Sandbox: sb.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	failed, landed := repairTxn, strangerTxn
+	for _, txn := range []core.TxnID{failed, landed} {
+		p := api.Payment{ID: txn, Sandbox: sb.ID, Payer: repairPayer, Payee: repairPayee, Amount: 1, CreatedAt: runtimetest.Start}
+		if err := repo.CreatePayment(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The read model of landed lost its outcome before this fix.
+	reversed := runtime.Transition{State: core.SwitchReversed, At: runtimetest.Start, Cause: "observed"}
+	if err := repo.Apply(ctx, []api.Change{api.TransitionChange(landed, reversed)}); err != nil {
+		t.Fatal(err)
+	}
+	m := &lossyModel{Repo: repo}
+	p := api.NewProjector(m, nil, storeTimeout)
+	for _, st := range []core.SwitchState{core.SwitchInitiated, core.SwitchFailed} {
+		p.Record(&runtime.Observation{At: runtimetest.Start, Event: core.Event{Kind: core.EvTransition,
+			Node: core.NodeSwitch, Txn: failed, StateTo: st.Code()}})
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() { p.Run(runCtx); close(done) }()
+	defer func() { cancel(); <-done }()
+	if err := p.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !m.batchLost || !m.outcomeLost {
+		t.Fatalf("no write was lost: batch %v, outcome %v", m.batchLost, m.outcomeLost)
+	}
+	view := switchView{states: map[core.TxnID]core.SwitchState{failed: core.SwitchFailed, landed: core.SwitchReversed}}
+	if err := api.NewReconciler(repo, p, time.Now, storeTimeout).Recovered(ctx, core.NodeSwitch, journalStore{}, view); err != nil {
+		t.Fatal(err)
+	}
+	for txn, want := range map[core.TxnID]core.PaymentStatus{failed: core.StatusFailed, landed: core.StatusReversed} {
+		got, err := repo.Payment(ctx, txn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The switch's state is the payment's last transition, once.
+		n := 0
+		for _, tr := range got.Transitions {
+			if tr.State == view.states[txn] {
+				n++
+			}
+		}
+		if got.Status != want || n != 1 || got.Transitions[len(got.Transitions)-1].State != view.states[txn] {
+			t.Fatalf("payment %d after repair = %+v, want %s", txn, got, want)
+		}
+	}
+}
+
+// TestLostOutcomeRepaired runs checkLostOutcomeRepaired on memrepo;
+// TestLostOutcomeRepairedOnPostgreSQL runs it on pgrepo.
+func TestLostOutcomeRepaired(t *testing.T) { checkLostOutcomeRepaired(t, memrepo.New()) }

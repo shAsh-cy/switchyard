@@ -57,7 +57,6 @@ type Group[O, A any] struct {
 	sends  []entry[core.Message]
 	arms   []entry[A]
 	step   int
-	steps  int
 	// prune is set when a step asked the store to prune; the real store
 	// prunes after the group's write.
 	prune bool
@@ -75,12 +74,8 @@ func New[O, A any](store core.Storage, staged core.Observer, mut mutation.Set) *
 // buffered until the next Step belong to it.
 func (g *Group[O, A]) Step() int {
 	g.step++
-	g.steps = g.step + 1
 	return g.step
 }
-
-// Steps returns the number of steps started since the last Commit or Abort.
-func (g *Group[O, A]) Steps() int { return g.steps }
 
 // Update implements core.Storage. It merges b into the pending batch and
 // never fails: failure is reported by Commit, for the whole group.
@@ -201,7 +196,6 @@ func (g *Group[O, A]) reset() {
 	g.sends = g.sends[:0]
 	g.arms = g.arms[:0]
 	g.step = -1
-	g.steps = 0
 	g.prune = false
 }
 

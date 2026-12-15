@@ -11,6 +11,7 @@ import (
 
 	"github.com/shAsh-cy/switchyard/internal/api"
 	"github.com/shAsh-cy/switchyard/internal/api/memrepo"
+	"github.com/shAsh-cy/switchyard/internal/api/repotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 	"github.com/shAsh-cy/switchyard/internal/runtime/runtimetest"
@@ -404,7 +405,7 @@ func checkCleanupDeletesExpiredSandboxes(t *testing.T, e *env) {
 	if n, err := e.srv.Cleanup(t.Context()); err != nil || n != 1 {
 		t.Fatalf("cleanup after expiry = %d, %v", n, err)
 	}
-	if _, err := e.repo.Account(t.Context(), mustAccount(t, sb.Accounts[0].ID)); err == nil {
+	if _, err := repotest.Account(t.Context(), e.repo, mustAccount(t, sb.Accounts[0].ID)); err == nil {
 		t.Fatal("account kept after its sandbox expired")
 	}
 }
@@ -437,4 +438,48 @@ func mustAccount(t *testing.T, s string) core.AccountID {
 		t.Fatalf("bad account id %q", s)
 	}
 	return a
+}
+
+func TestListAccounts(t *testing.T) { checkListAccounts(t, newEnv(t, api.Config{})) }
+
+type accountList struct {
+	Accounts []struct {
+		ID        string `json:"id"`
+		Bank      string `json:"bank"`
+		Label     string `json:"label"`
+		Available int64  `json:"available"`
+		Held      int64  `json:"held"`
+	} `json:"accounts"`
+}
+
+// checkListAccounts checks that GET /v1/accounts lists the caller's
+// accounts, and only those, in the order POST /v1/sandboxes did, with the
+// balances GET /v1/accounts/{id} reports.
+func checkListAccounts(t *testing.T, e *env) {
+	sb, other := e.sandbox(), e.sandbox()
+	rec := e.pay(sb.APIKey, "list-1", payBody(sb.Accounts[0].ID, sb.Accounts[1].ID, 10, "none"))
+	expect(t, rec, http.StatusOK, "")
+	txn, _ := api.ParsePayment(decode[payment](t, rec).ID)
+	e.d.Settle(t, txn)
+	rec = e.do(request{method: http.MethodGet, path: "/v1/accounts", header: bearer(sb.APIKey)})
+	expect(t, rec, http.StatusOK, "")
+	got := decode[accountList](t, rec)
+	if len(got.Accounts) != len(sb.Accounts) {
+		t.Fatalf("listed %d accounts, want %d", len(got.Accounts), len(sb.Accounts))
+	}
+	for i, a := range got.Accounts {
+		one := e.account(sb.APIKey, a.ID, "")
+		if a.ID != sb.Accounts[i].ID || a.Bank != sb.Accounts[i].Bank || a.Available != one.Available || a.Held != one.Held {
+			t.Fatalf("account %d = %+v, want %+v with balances %+v", i, a, sb.Accounts[i], one)
+		}
+	}
+	if d := got.Accounts[0].Available - sb.Accounts[0].Available; d != -10 {
+		t.Fatalf("payer moved by %d, want -10", d)
+	}
+	rec = e.do(request{method: http.MethodGet, path: "/v1/accounts", header: bearer(other.APIKey)})
+	expect(t, rec, http.StatusOK, "")
+	if o := decode[accountList](t, rec); len(o.Accounts) != len(other.Accounts) || o.Accounts[0].ID != other.Accounts[0].ID {
+		t.Fatalf("other sandbox lists %+v", o)
+	}
+	expect(t, e.do(request{method: http.MethodGet, path: "/v1/accounts"}), http.StatusUnauthorized, "unauthorized")
 }

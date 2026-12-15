@@ -109,6 +109,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the sandbox's accounts with their balances
+         * @description Every account of the caller's sandbox, in the order POST /v1/sandboxes
+         *     listed them, each with the same fields as GET /v1/accounts/{id}
+         *     without its ledger entries. Read in one database query.
+         */
+        get: operations["listAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/accounts/{id}": {
         parameters: {
             query?: never;
@@ -230,6 +252,22 @@ export interface components {
             held: number;
             entries: components["schemas"]["LedgerEntry"][];
             next_cursor?: string;
+        };
+        AccountBalance: {
+            id: components["schemas"]["AccountRef"];
+            /** @enum {string} */
+            bank: "bank1" | "bank2" | "bank3";
+            label: string;
+            /** Format: int64 */
+            available: number;
+            /**
+             * Format: int64
+             * @description Funds reserved by this account's in-flight payments.
+             */
+            held: number;
+        };
+        AccountList: {
+            accounts: components["schemas"]["AccountBalance"][];
         };
         Problem: {
             type: string;
@@ -401,6 +439,29 @@ export interface operations {
             };
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The accounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountList"];
+                };
+            };
+            401: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

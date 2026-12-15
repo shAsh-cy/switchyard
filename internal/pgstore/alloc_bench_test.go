@@ -1,0 +1,34 @@
+package pgstore
+
+import (
+	"testing"
+
+	"github.com/shAsh-cy/switchyard/internal/core"
+)
+
+// benchBatch is a batch shaped like a bank's commit: a few puts, one of
+// them overwritten, and two journal records.
+func benchBatch() *core.Batch {
+	var b core.Batch
+	v := make([]byte, 64)
+	for i := range 4 {
+		b.Put(core.Key{Space: 1, ID: uint64(i)}, v)
+	}
+	b.Put(core.Key{Space: 1, ID: 0}, v)
+	b.Delete(core.Key{Space: 2, ID: 9})
+	b.Append(v)
+	b.Append(v)
+	return &b
+}
+
+// BenchmarkEncodeUpdate collapses one batch and encodes the parameters
+// of updateSQL and of the generation check.
+func BenchmarkEncodeUpdate(b *testing.B) {
+	batch := benchBatch()
+	sc := newUpdateScratch(1, 2)
+	b.ReportAllocs()
+	for b.Loop() {
+		sc.collapse(batch)
+		sc.encode(3)
+	}
+}

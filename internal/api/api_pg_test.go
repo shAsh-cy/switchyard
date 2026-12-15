@@ -21,6 +21,7 @@ func TestOnPostgreSQL(t *testing.T) {
 		"AccountPagination":                    checkAccountPagination,
 		"CleanupDeletesExpiredSandboxes":       checkCleanupDeletesExpiredSandboxes,
 		"AccountsOfAnotherSandboxAreForbidden": checkAccountsOfAnotherSandboxAreForbidden,
+		"ListAccounts":                         checkListAccounts,
 	}
 	for name, check := range checks {
 		t.Run(name, func(t *testing.T) { check(t, newEnvWith(t, api.Config{}, pgrepotest.Open(t))) })
@@ -72,4 +73,9 @@ func TestReadModelRepairedAfterUnknownOutcomeOnPostgreSQL(t *testing.T) {
 func TestScenarioPayeesOnPostgreSQL(t *testing.T) {
 	stores := runtimetest.PGStores(t)
 	checkScenarioPayees(t, newEnvStores(t, api.Config{}, pgrepotest.Open(t), runtimetest.RealRoles(), stores))
+}
+
+// TestLostOutcomeRepairedOnPostgreSQL is TestLostOutcomeRepaired on pgrepo.
+func TestLostOutcomeRepairedOnPostgreSQL(t *testing.T) {
+	checkLostOutcomeRepaired(t, pgrepotest.Open(t))
 }

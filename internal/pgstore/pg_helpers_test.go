@@ -52,7 +52,7 @@ func migrateOnce(url string) error {
 		return err
 	}
 	defer pool.Close()
-	return Migrate(context.Background(), pool)
+	return Migrate(context.Background(), pool, StorageMigrations())
 }
 
 // newPool returns a pool on the test database, closed when t ends. Each

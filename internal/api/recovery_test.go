@@ -307,14 +307,14 @@ func matchesJournal(t *testing.T, repo repotest.Repo, stores runtime.StoreFor, o
 	journal := journalLedgers(t, stores)
 	for _, a := range recoveryAccounts {
 		want := journal[a]
-		got, err := repo.Balance(ctx, a)
+		got, err := repotest.Balance(ctx, repo, a)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got != want.balance {
 			return fmt.Sprintf("account %x: balance %+v, journal %+v", uint64(a), got, want.balance)
 		}
-		entries, err := repo.Entries(ctx, a, 0, entriesPerAccount)
+		entries, err := repotest.Entries(ctx, repo, a, 0, entriesPerAccount)
 		if err != nil {
 			t.Fatal(err)
 		}

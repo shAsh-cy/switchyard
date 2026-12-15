@@ -28,9 +28,11 @@ import (
 //     trail may still grow (RepairModel.UnsettledPayments), appended as a
 //     transition with cause "recover" when it is not already the
 //     payment's last one, with the outcome once the state has decided it
-//     (core.SwitchState.Status is terminal, as at CREDIT_POSTED). The
-//     outcome is the one the Projector recorded, if it recorded one: a
-//     decided status never changes (I5).
+//     (core.SwitchState.Status is terminal, as at CREDIT_POSTED); and the
+//     outcome alone when the last transition is already the switch's
+//     state but the outcome it decides is missing. The outcome is the one
+//     the Projector recorded, if it recorded one: a decided status never
+//     changes (I5).
 //
 // It first waits for the Projector to apply everything observed before
 // the recovery, so that replayed postings follow the observed ones of the
@@ -77,8 +79,7 @@ func (r *Reconciler) repairJournal(ctx context.Context, bank core.NodeID, store 
 	if err != nil {
 		return err
 	}
-	j := &journalReplay{r: r, mark: mark, last: mark, at: r.now(), payers: newPayerBook(r.model),
-		known: map[core.AccountID]bool{}}
+	j := &journalReplay{r: r, mark: mark, last: mark, at: r.now(), payers: newPayerBook(r.model)}
 	err = store.Journal(func(seq uint64, rec []byte) error { return j.record(ctx, seq, rec) })
 	if err != nil || j.last == mark {
 		return err
@@ -96,7 +97,6 @@ type journalReplay struct {
 	last    uint64
 	at      time.Time
 	payers  *payerBook
-	known   map[core.AccountID]bool
 	changes []Change
 }
 
@@ -127,37 +127,13 @@ func (j *journalReplay) record(ctx context.Context, seq uint64, rec []byte) erro
 	return j.flush(ctx)
 }
 
-// flush applies the collected changes to the accounts the read model
-// knows. A posting of an expired sandbox's account is dropped, as its
-// rows were deleted on purpose.
+// flush applies the collected changes. A posting of an expired sandbox's
+// account changes nothing (ReadModel.Apply), as its rows were deleted on
+// purpose.
 func (j *journalReplay) flush(ctx context.Context) error {
-	var unknown []core.AccountID
-	for i := range j.changes {
-		c := &j.changes[i]
-		if _, seen := j.known[c.Account]; c.Kind == ChangeDelta && !seen {
-			j.known[c.Account] = false
-			unknown = append(unknown, c.Account)
-		}
-	}
-	if len(unknown) > 0 {
-		kctx, cancel := context.WithTimeout(ctx, j.r.timeout)
-		known, err := j.r.model.KnownAccounts(kctx, unknown)
-		cancel()
-		if err != nil {
-			return err
-		}
-		for _, a := range known {
-			j.known[a] = true
-		}
-	}
-	keep := j.changes[:0]
-	for _, c := range j.changes {
-		if c.Kind != ChangeDelta || j.known[c.Account] {
-			keep = append(keep, c)
-		}
-	}
-	j.changes = keep[:0]
-	return j.r.apply(ctx, keep)
+	err := j.r.apply(ctx, j.changes)
+	j.changes = j.changes[:0]
+	return err
 }
 
 // repairOutcomes brings every stored payment whose trail may still grow
@@ -175,12 +151,12 @@ func (r *Reconciler) repairOutcomes(ctx context.Context, view core.SwitchView) e
 	at, cause := r.now(), runtime.Cause{Kind: runtime.CauseRecover}.String()
 	var changes []Change
 	view.Txns(func(txn core.TxnID, st core.SwitchState) {
-		last, ok := unsettled[txn]
-		if !ok || st == last || st == core.SwitchNone {
-			return
-		}
-		changes = append(changes, TransitionChange(txn, runtime.Transition{State: st, At: at, Cause: cause}))
-		if st.Status().Terminal() {
+		u, ok := unsettled[txn]
+		switch {
+		case !ok || st == core.SwitchNone:
+		case st != u.Last:
+			changes = appendSwitchState(changes, txn, runtime.Transition{State: st, At: at, Cause: cause})
+		case st.Status().Terminal() && !u.HasOutcome:
 			changes = append(changes, OutcomeChange(txn, st.Status()))
 		}
 	})

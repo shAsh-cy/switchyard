@@ -3,6 +3,7 @@ package pgrepo
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -22,15 +23,30 @@ func (r *Repo) CreatePayment(ctx context.Context, p api.Payment) error {
 	return nil
 }
 
-// Payment implements api.PaymentRepo.
+// paymentSQL reads a payment, its outcome, and its transitions in one
+// statement, so all three come from one snapshot. The transitions come as
+// arrays in trail order, NULL if there are none.
+const paymentSQL = `SELECT p.sandbox_id, p.payer, p.payee, p.amount, p.scenario, p.created_at, o.status,
+	t.states, t.ats, t.causes
+FROM api_payments p LEFT JOIN api_outcomes o ON o.txn_id = p.id
+CROSS JOIN LATERAL (
+	SELECT array_agg(x.state ORDER BY x.id) AS states, array_agg(x.at ORDER BY x.id) AS ats,
+		array_agg(x.cause ORDER BY x.id) AS causes
+	FROM api_transitions x WHERE x.txn_id = p.id
+) t
+WHERE p.id = $1`
+
+// Payment implements api.PaymentRepo with one statement.
 func (r *Repo) Payment(ctx context.Context, id core.TxnID) (api.Payment, error) {
 	p := api.Payment{ID: id, Status: core.StatusPending}
 	var sandbox, payer, payee, amount int64
 	var scenario int16
 	var status *int16
-	err := r.pool.QueryRow(ctx, `SELECT p.sandbox_id, p.payer, p.payee, p.amount, p.scenario, p.created_at, o.status
-		FROM api_payments p LEFT JOIN api_outcomes o ON o.txn_id = p.id WHERE p.id = $1`, int64(id)).
-		Scan(&sandbox, &payer, &payee, &amount, &scenario, &p.CreatedAt, &status)
+	var states []int16
+	var ats []time.Time
+	var causes []string
+	err := r.pool.QueryRow(ctx, paymentSQL, int64(id)).
+		Scan(&sandbox, &payer, &payee, &amount, &scenario, &p.CreatedAt, &status, &states, &ats, &causes)
 	if err != nil {
 		return p, fmt.Errorf("pgrepo: payment: %w", mapErr(err))
 	}
@@ -39,26 +55,13 @@ func (r *Repo) Payment(ctx context.Context, id core.TxnID) (api.Payment, error) 
 	if status != nil {
 		p.Status = core.PaymentStatus(*status)
 	}
-	p.Transitions, err = r.transitions(ctx, id)
-	return p, err
-}
-
-func (r *Repo) transitions(ctx context.Context, id core.TxnID) ([]runtime.Transition, error) {
-	rows, err := r.pool.Query(ctx, `SELECT state, at, cause FROM api_transitions WHERE txn_id = $1 ORDER BY id`, int64(id))
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: transitions: %w", err)
+	if len(states) > 0 {
+		p.Transitions = make([]runtime.Transition, len(states))
+		for i := range states {
+			p.Transitions[i] = runtime.Transition{State: core.SwitchState(states[i]), At: ats[i], Cause: causes[i]}
+		}
 	}
-	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (runtime.Transition, error) {
-		var t runtime.Transition
-		var state int16
-		err := row.Scan(&state, &t.At, &t.Cause)
-		t.State = core.SwitchState(state)
-		return t, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("pgrepo: transitions: %w", err)
-	}
-	return out, nil
+	return p, nil
 }
 
 // PendingScenarios implements api.PaymentRepo.
@@ -83,21 +86,22 @@ func (r *Repo) PendingScenarios(ctx context.Context, limit int) (map[core.TxnID]
 }
 
 // UnsettledPayments implements api.RepairModel.
-func (r *Repo) UnsettledPayments(ctx context.Context) (map[core.TxnID]core.SwitchState, error) {
-	rows, err := r.pool.Query(ctx, `SELECT p.id, COALESCE(l.state, $1)
+func (r *Repo) UnsettledPayments(ctx context.Context) (map[core.TxnID]api.Unsettled, error) {
+	rows, err := r.pool.Query(ctx, `SELECT p.id, COALESCE(l.state, $1), o.txn_id IS NOT NULL
 		FROM api_payments p LEFT JOIN LATERAL (SELECT t.state FROM api_transitions t
 			WHERE t.txn_id = p.id ORDER BY t.id DESC LIMIT 1) l ON true
-		WHERE NOT EXISTS (SELECT 1 FROM api_outcomes o WHERE o.txn_id = p.id)
-			OR l.state IS NULL OR l.state NOT IN ($2, $3, $4)`,
+		LEFT JOIN api_outcomes o ON o.txn_id = p.id
+		WHERE o.txn_id IS NULL OR l.state IS NULL OR l.state NOT IN ($2, $3, $4)`,
 		int16(core.SwitchNone), int16(core.SwitchCompleted), int16(core.SwitchFailed), int16(core.SwitchReversed))
 	if err != nil {
 		return nil, fmt.Errorf("pgrepo: unsettled payments: %w", err)
 	}
-	out := map[core.TxnID]core.SwitchState{}
+	out := map[core.TxnID]api.Unsettled{}
 	var id int64
 	var state int16
-	_, err = pgx.ForEachRow(rows, []any{&id, &state}, func() error {
-		out[core.TxnID(id)] = core.SwitchState(state)
+	var hasOutcome bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &state, &hasOutcome}, func() error {
+		out[core.TxnID(id)] = api.Unsettled{Last: core.SwitchState(state), HasOutcome: hasOutcome}
 		return nil
 	})
 	if err != nil {

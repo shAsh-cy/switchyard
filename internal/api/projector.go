@@ -43,8 +43,10 @@ const DefaultProjectorDelay = 100 * time.Millisecond
 // DefaultProjectorBacklog observations behind; each write is bounded by the
 // Projector's timeout.
 //
-// If a batch fails it is retried one change at a time, and a change that
-// still fails is logged and skipped. Observations still queued when the
+// If a batch fails it is retried one observation at a time, and an
+// observation whose changes still fail is logged and skipped: the changes
+// of one observation, such as a transition and the outcome it decides,
+// are applied together or not at all. Observations still queued when the
 // process stops are lost, as are the events of a commit whose outcome was
 // unknown (ADR 0013). The actors' storage is the record of truth: the
 // Reconciler replays what the read model lacks from it whenever an actor
@@ -157,7 +159,7 @@ func (p *Projector) Sync(ctx context.Context) error {
 func (p *Projector) Run(ctx context.Context) {
 	defer close(p.stopped)
 	batch := make([]runtime.Observation, 0, DefaultProjectorBatch)
-	changes := make([]Change, 0, DefaultProjectorBatch)
+	w := batchWrite{changes: make([]Change, 0, DefaultProjectorBatch), ends: make([]int, 0, DefaultProjectorBatch)}
 	timer := time.NewTimer(p.delay)
 	timer.Stop()
 	for {
@@ -167,7 +169,7 @@ func (p *Projector) Run(ctx context.Context) {
 			if batch, ok = p.collect(ctx, append(batch[:0], o), timer); !ok {
 				return
 			}
-			changes = p.applyBatch(batch, changes[:0])
+			p.applyBatch(batch, &w)
 			p.advance(len(batch))
 		case <-ctx.Done():
 			return
@@ -221,33 +223,55 @@ func (p *Projector) advance(n int) {
 	p.progress = make(chan struct{})
 }
 
+// batchWrite is the scratch space of one batch: its changes, and for each
+// observation the index in changes where its own changes end.
+type batchWrite struct {
+	changes []Change
+	ends    []int
+}
+
 // applyBatch writes the changes of batch with one Apply. If that fails, it
-// applies them one at a time, so that one bad change costs only its own
-// observation, as before batching. changes is scratch space; the grown
-// slice is returned for reuse.
-func (p *Projector) applyBatch(batch []runtime.Observation, changes []Change) []Change {
+// applies the changes of each observation on their own, so that one bad
+// observation costs only itself, as before batching, and the changes of
+// one observation still land together.
+func (p *Projector) applyBatch(batch []runtime.Observation, w *batchWrite) {
 	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
 	defer cancel()
+	w.changes, w.ends = w.changes[:0], w.ends[:0]
 	for i := range batch {
 		var err error
-		if changes, err = p.appendChanges(ctx, &batch[i], changes); err != nil {
+		if w.changes, err = p.appendChanges(ctx, &batch[i], w.changes); err != nil {
 			p.logFailure(&batch[i].Event, err)
 		}
+		w.ends = append(w.ends, len(w.changes))
 	}
-	if err := p.model.Apply(ctx, changes); err == nil || len(changes) == 1 {
-		if err != nil {
-			p.log.Error("read model update failed", "txn", uint64(changes[0].Txn), "err", err)
+	if len(w.changes) == 0 {
+		return
+	}
+	err := p.model.Apply(ctx, w.changes)
+	if err == nil {
+		return
+	}
+	if len(batch) == 1 {
+		p.log.Error("read model update failed", "txn", uint64(w.changes[0].Txn), "err", err)
+		return
+	}
+	start := 0
+	for _, end := range w.ends {
+		if end > start {
+			p.applyOne(w.changes[start:end])
 		}
-		return changes
+		start = end
 	}
-	for i := range changes {
-		one, cancel := context.WithTimeout(context.Background(), p.timeout)
-		if err := p.model.Apply(one, changes[i:i+1]); err != nil {
-			p.log.Error("read model update failed", "txn", uint64(changes[i].Txn), "err", err)
-		}
-		cancel()
+}
+
+// applyOne applies the changes of one observation.
+func (p *Projector) applyOne(changes []Change) {
+	ctx, cancel := context.WithTimeout(context.Background(), p.timeout)
+	defer cancel()
+	if err := p.model.Apply(ctx, changes); err != nil {
+		p.log.Error("read model update failed", "txn", uint64(changes[0].Txn), "err", err)
 	}
-	return changes
 }
 
 func (p *Projector) logFailure(e *core.Event, err error) {
@@ -272,13 +296,9 @@ func (p *Projector) appendChanges(ctx context.Context, o *runtime.Observation, c
 	return changes, nil
 }
 
-// appendTransition appends a switch transition and, for a state that has
-// decided the outcome (core.SwitchState.Status is terminal: a terminal
-// state, or CREDIT_POSTED, which reports COMPLETED), the payment's
-// outcome. A decided status never changes (I5), so the outcome written at
-// CREDIT_POSTED is the one written again at COMPLETED. The outcome is
-// taken from the switch rather than from the PSP's terminal transition,
-// which follows one PSP commit later with the same status
+// appendTransition appends the changes of a switch transition. The
+// outcome is taken from the switch rather than from the PSP's terminal
+// transition, which follows one PSP commit later with the same status
 // (runtime.Trail.Settled), so that the read model holds the outcome as
 // soon as the deciding transition is durable and both arrive in one
 // write.
@@ -287,10 +307,20 @@ func appendTransition(o *runtime.Observation, changes []Change) []Change {
 	if e.Node != core.NodeSwitch {
 		return changes
 	}
-	st := core.SwitchState(e.StateTo)
-	changes = append(changes, TransitionChange(e.Txn, runtime.Transition{State: st, At: o.At, Cause: o.Cause.String()}))
-	if st.Status().Terminal() {
-		changes = append(changes, OutcomeChange(e.Txn, st.Status()))
+	t := runtime.Transition{State: core.SwitchState(e.StateTo), At: o.At, Cause: o.Cause.String()}
+	return appendSwitchState(changes, e.Txn, t)
+}
+
+// appendSwitchState appends the transition t of txn and, for a state that
+// has decided the outcome (core.SwitchState.Status is terminal: a terminal
+// state, or CREDIT_POSTED, which reports COMPLETED), the payment's
+// outcome. A decided status never changes (I5), so the outcome written at
+// CREDIT_POSTED is the one written again at COMPLETED. The Projector and
+// the Reconciler both write a switch state through it.
+func appendSwitchState(changes []Change, txn core.TxnID, t runtime.Transition) []Change {
+	changes = append(changes, TransitionChange(txn, t))
+	if st := t.State.Status(); st.Terminal() {
+		changes = append(changes, OutcomeChange(txn, st))
 	}
 	return changes
 }

@@ -1,13 +1,10 @@
 //go:build pg
 
-package pgrepo
+package pgrepo_test
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -18,7 +15,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/shAsh-cy/switchyard/internal/api"
+	"github.com/shAsh-cy/switchyard/internal/api/pgrepo"
+	"github.com/shAsh-cy/switchyard/internal/api/pgrepo/pgrepotest"
 	"github.com/shAsh-cy/switchyard/internal/core"
+	"github.com/shAsh-cy/switchyard/internal/pgstore"
 	"github.com/shAsh-cy/switchyard/internal/runtime"
 )
 
@@ -68,40 +68,22 @@ func (s *statementTracer) set(on bool) {
 }
 
 // openTraced opens a Repo in a new schema on a pool whose statements t
-// records, and drops the schema when the test ends.
-func openTraced(t *testing.T, tracer *statementTracer) *Repo {
+// records, and returns the pool too.
+func openTraced(t *testing.T, tracer *statementTracer) (*pgrepo.Repo, *pgxpool.Pool) {
 	t.Helper()
-	ctx := context.Background()
-	url := os.Getenv("SWITCHYARD_TEST_DATABASE_URL")
-	if url == "" {
-		t.Fatal("SWITCHYARD_TEST_DATABASE_URL is not set; run under scripts/with-postgres.sh")
-	}
-	cfg, err := pgxpool.ParseConfig(url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var b [8]byte
-	_, _ = rand.Read(b[:])
-	schema := "x_" + hex.EncodeToString(b[:])
-	if err := createSchema(ctx, cfg.ConnConfig, schema); err != nil {
-		t.Fatal(err)
-	}
-	cfg.ConnConfig.RuntimeParams["search_path"] = schema
-	cfg.ConnConfig.Tracer = tracer
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE")
-		pool.Close()
+	pool := pgrepotest.EmptySchema(t, func(cfg *pgxpool.Config) {
+		cfg.ConnConfig.Tracer = tracer
+		// Populating the tables takes longer than a request may.
+		cfg.ConnConfig.RuntimeParams["statement_timeout"] = populateTimeout
 	})
-	r := &Repo{pool: pool}
-	if err := r.Migrate(ctx); err != nil {
+	if err := pgstore.Migrate(context.Background(), pool, pgrepo.Migrations()); err != nil {
 		t.Fatal(err)
 	}
-	return r
+	return pgrepo.New(pool), pool
 }
+
+// populateTimeout bounds each statement of populateRepo.
+const populateTimeout = "120s"
 
 // populateRepo fills every table with rows of many sandboxes, so that the
 // planner's statistics describe a shared, busy database. Test rows use
@@ -144,26 +126,25 @@ var hotStatements = []struct {
 	fragment string
 	indexes  []string
 }{
+	// One statement updates the balance and appends the entry, if the
+	// account is recorded and the entry does not exist. Listed first: it
+	// contains the fragments of the reads of accounts and entries.
+	{"INSERT INTO api_balances", []string{"api_accounts_pkey", "api_entries_posting"}},
 	{"SELECT count(*) FROM api_sandboxes", []string{"api_sandboxes_origin"}},
 	{"FROM api_keys k JOIN api_sandboxes s", []string{"api_keys_pkey", "api_sandboxes_pkey"}},
 	{"FROM api_accounts WHERE id", []string{"api_accounts_pkey"}},
 	{"SELECT count(*) FROM api_payments", []string{"api_payments_sandbox"}},
 	{"INSERT INTO api_payments", nil},
-	{"FROM api_payments p LEFT JOIN api_outcomes o", []string{"api_payments_pkey", "api_outcomes_pkey"}},
-	{"FROM api_transitions WHERE txn_id", []string{"api_transitions_txn"}},
-	{"FROM api_balances WHERE account_id", []string{"api_balances_pkey"}},
-	// One statement updates the balance and appends the entry, unless the
-	// entry exists. Listed before the read of entries, whose fragment it
-	// contains.
-	{"INSERT INTO api_balances", []string{"api_entries_posting"}},
-	{"FROM api_entries", []string{"api_entries_pkey"}},
+	{"FROM api_payments p LEFT JOIN api_outcomes o", []string{"api_payments_pkey", "api_outcomes_pkey", "api_transitions_txn"}},
+	{"LEFT JOIN api_balances b ON b.account_id = $1", []string{"api_balances_pkey", "api_entries_pkey"}},
+	{"FROM api_accounts a LEFT JOIN api_balances b", []string{"api_accounts_sandbox", "api_balances_pkey"}},
 	{"INSERT INTO api_transitions", nil},
 	{"INSERT INTO api_outcomes", nil},
 	{"SELECT payer FROM api_payments", []string{"api_payments_pkey"}},
 }
 
 // exerciseRepo sends every hot statement once, against populated tables.
-func exerciseRepo(t *testing.T, r *Repo) {
+func exerciseRepo(t *testing.T, r *pgrepo.Repo) {
 	t.Helper()
 	ctx := context.Background()
 	now := time.Now()
@@ -171,21 +152,21 @@ func exerciseRepo(t *testing.T, r *Repo) {
 	steps := []func() error{
 		func() error { _, err := r.CountActiveSandboxes(ctx, "origin7", now); return err },
 		func() error { _, _, err := r.LookupKey(ctx, "key5"); return err },
-		func() error { _, err := r.Account(ctx, acct); return err },
+		func() error { _, err := r.Accounts(ctx, []core.AccountID{acct, acct + 1}); return err },
+		func() error { _, err := r.SandboxAccounts(ctx, sandbox); return err },
 		func() error { _, err := r.CountPayments(ctx, sandbox); return err },
 		func() error {
 			return r.CreatePayment(ctx, api.Payment{ID: 1 << 40, Sandbox: sandbox, Payer: 1, Payee: 2, Amount: 1, CreatedAt: now})
 		},
 		func() error { _, err := r.Payment(ctx, txn); return err },
-		func() error { _, err := r.Balance(ctx, acct); return err },
-		func() error { _, err := r.Entries(ctx, acct, 4, 20); return err },
+		func() error { _, _, err := r.Ledger(ctx, acct, 4, 20); return err },
 		func() error {
-			return r.ApplyDelta(ctx, fresh, api.Delta{Txn: txn, Step: api.StepReserve, Available: -1, Held: 1, At: now})
+			return r.Apply(ctx, []api.Change{api.DeltaChange(fresh, api.Delta{Txn: txn, Step: api.StepReserve, Available: -1, Held: 1, At: now})})
 		},
 		func() error {
-			return r.AppendTransition(ctx, txn, runtime.Transition{State: core.SwitchDebitReserved, At: now, Cause: "probe"})
+			return r.Apply(ctx, []api.Change{api.TransitionChange(txn, runtime.Transition{State: core.SwitchDebitReserved, At: now, Cause: "probe"})})
 		},
-		func() error { return r.SetOutcome(ctx, txn, core.StatusCompleted) },
+		func() error { return r.Apply(ctx, []api.Change{api.OutcomeChange(txn, core.StatusCompleted)}) },
 		func() error { _, err := r.PayerOf(ctx, txn); return err },
 	}
 	for i, step := range steps {
@@ -201,10 +182,10 @@ func exerciseRepo(t *testing.T, r *Repo) {
 // sequentially and that each uses the indexes listed in hotStatements.
 func TestHotStatementsUseIndexes(t *testing.T) {
 	tracer := &statementTracer{}
-	r := openTraced(t, tracer)
+	r, pool := openTraced(t, tracer)
 	ctx := context.Background()
 	for _, sql := range populateRepo {
-		if _, err := r.pool.Exec(ctx, sql); err != nil {
+		if _, err := pool.Exec(ctx, sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
@@ -228,7 +209,7 @@ func TestHotStatementsUseIndexes(t *testing.T) {
 			continue
 		}
 		seen[i] = true
-		checkPlan(t, r.pool, st, hotStatements[i].indexes)
+		checkPlan(t, pool, st, hotStatements[i].indexes)
 	}
 	for i, ok := range seen {
 		if !ok {

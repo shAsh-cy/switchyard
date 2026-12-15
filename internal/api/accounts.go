@@ -26,14 +26,29 @@ type entryJSON struct {
 	At           string `json:"at"`
 }
 
+// accountBalanceJSON is an account with its balances: an element of GET
+// /v1/accounts, and the start of GET /v1/accounts/{id}.
+type accountBalanceJSON struct {
+	ID        string `json:"id"`
+	Bank      string `json:"bank"`
+	Label     string `json:"label"`
+	Available int64  `json:"available"`
+	Held      int64  `json:"held"`
+}
+
+func balanceJSON(a Account, b Balance) accountBalanceJSON {
+	return accountBalanceJSON{ID: FormatAccount(a.ID), Bank: bankName(a.ID), Label: a.Label,
+		Available: int64(b.Available), Held: int64(b.Held)}
+}
+
 type accountJSON struct {
-	ID         string      `json:"id"`
-	Bank       string      `json:"bank"`
-	Label      string      `json:"label"`
-	Available  int64       `json:"available"`
-	Held       int64       `json:"held"`
+	accountBalanceJSON
 	Entries    []entryJSON `json:"entries"`
 	NextCursor string      `json:"next_cursor,omitempty"`
+}
+
+type accountListJSON struct {
+	Accounts []accountBalanceJSON `json:"accounts"`
 }
 
 // The cursor is the opaque encoding of the sequence number below which the
@@ -94,16 +109,11 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) error {
 	s.catchUp(r.Context())
 	ctx, cancel := s.storeCtx(r.Context())
 	defer cancel()
-	bal, err := s.deps.Accounts.Balance(ctx, id)
+	bal, entries, err := s.deps.Accounts.Ledger(ctx, id, before, limit+1)
 	if err != nil {
-		return fmt.Errorf("api: balance: %w", err)
+		return fmt.Errorf("api: ledger: %w", err)
 	}
-	entries, err := s.deps.Accounts.Entries(ctx, id, before, limit+1)
-	if err != nil {
-		return fmt.Errorf("api: entries: %w", err)
-	}
-	out := accountJSON{ID: FormatAccount(a.ID), Bank: bankName(a.ID), Label: a.Label, Available: int64(bal.Available),
-		Held: int64(bal.Held), Entries: make([]entryJSON, 0, min(len(entries), limit))}
+	out := accountJSON{accountBalanceJSON: balanceJSON(a, bal), Entries: make([]entryJSON, 0, min(len(entries), limit))}
 	if len(entries) > limit {
 		entries = entries[:limit]
 		out.NextCursor = encodeCursor(entries[limit-1].Seq)
@@ -115,6 +125,34 @@ func (s *Server) getAccount(w http.ResponseWriter, r *http.Request) error {
 	body, err := json.Marshal(out)
 	if err != nil {
 		return fmt.Errorf("api: encode account: %w", err)
+	}
+	writeJSON(w, http.StatusOK, body)
+	return nil
+}
+
+// listAccounts handles GET /v1/accounts: every account of the caller's
+// sandbox with its balances, in the order POST /v1/sandboxes listed them,
+// read with one repository call.
+func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) error {
+	c, err := s.authenticate(r)
+	if err != nil {
+		return err
+	}
+	s.catchUp(r.Context())
+	ctx, cancel := s.storeCtx(r.Context())
+	defer cancel()
+	accts, err := s.deps.Accounts.SandboxAccounts(ctx, c.sandbox.ID)
+	if err != nil {
+		return fmt.Errorf("api: sandbox accounts: %w", err)
+	}
+	out := accountListJSON{Accounts: make([]accountBalanceJSON, 0, len(accts))}
+	for i := range accts {
+		s.accounts.put(accts[i].ID, accts[i].Account)
+		out.Accounts = append(out.Accounts, balanceJSON(accts[i].Account, accts[i].Balance))
+	}
+	body, err := json.Marshal(out)
+	if err != nil {
+		return fmt.Errorf("api: encode accounts: %w", err)
 	}
 	writeJSON(w, http.StatusOK, body)
 	return nil

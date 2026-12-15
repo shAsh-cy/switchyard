@@ -175,16 +175,19 @@ func (s *Server) createPayment(w http.ResponseWriter, r *http.Request) error {
 	return s.respond(w, r, res, t)
 }
 
-// authorize checks that both accounts belong to the caller's sandbox. The
-// banks check again through the message's tenant.
-func (s *Server) authorize(ctx context.Context, c caller, accts ...core.AccountID) error {
-	for _, id := range accts {
-		a, err := s.account(ctx, id)
-		if errors.Is(err, ErrNotFound) || (err == nil && a.Sandbox != c.sandbox.ID) {
+// authorize checks that both accounts belong to the caller's sandbox, with
+// at most one repository call. The banks check again through the
+// message's tenant.
+func (s *Server) authorize(ctx context.Context, c caller, payer, payee core.AccountID) error {
+	ids := [2]core.AccountID{payer, payee}
+	var accts [2]Account
+	var found [2]bool
+	if err := s.accountsOf(ctx, ids[:], accts[:], found[:]); err != nil {
+		return err
+	}
+	for i, id := range ids {
+		if !found[i] || accts[i].Sandbox != c.sandbox.ID {
 			return problem(http.StatusForbidden, CodeForbidden, FormatAccount(id)+" is not an account of this sandbox")
-		}
-		if err != nil {
-			return fmt.Errorf("api: account: %w", err)
 		}
 	}
 	return nil

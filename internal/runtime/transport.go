@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
@@ -48,6 +49,8 @@ type Transport struct {
 	// queued counts inputs sitting in mailboxes or in a drain that has not
 	// yet committed (see Runtime.Quiet).
 	queued *atomic.Int64
+	// scratch holds *sendScratch values for send.
+	scratch sync.Pool
 }
 
 // Dropped returns the number of messages dropped because a mailbox was full,
@@ -68,20 +71,32 @@ func (t *Transport) Admit(m *core.Message) error {
 	return nil
 }
 
+// sendScratch holds the messages of one send between interceptors.
+type sendScratch struct {
+	cur, next []core.Message
+}
+
 // send routes m through the interceptors and delivers what they return.
+// Sends run on many goroutines at once, so each takes its scratch space
+// from a pool rather than allocating it.
 func (t *Transport) send(m *core.Message) {
-	batch := []core.Message{*m}
+	sc, _ := t.scratch.Get().(*sendScratch)
+	if sc == nil {
+		sc = &sendScratch{}
+	}
+	sc.cur = append(sc.cur[:0], *m)
 	for _, ic := range t.chain {
-		var next []core.Message
-		for _, x := range batch {
-			next = ic.Intercept(x, next)
+		sc.next = sc.next[:0]
+		for i := range sc.cur {
+			sc.next = ic.Intercept(sc.cur[i], sc.next)
 		}
-		batch = next
+		sc.cur, sc.next = sc.next, sc.cur
 	}
-	for i := range batch {
-		t.auth.Seal(&batch[i])
-		t.deliver(&batch[i])
+	for i := range sc.cur {
+		t.auth.Seal(&sc.cur[i])
+		t.deliver(&sc.cur[i])
 	}
+	t.scratch.Put(sc)
 }
 
 func (t *Transport) deliver(m *core.Message) {
