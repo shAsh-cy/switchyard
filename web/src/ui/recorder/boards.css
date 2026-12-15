@@ -45,6 +45,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A bank's manifest: words wrap only between words, never inside an account or an amount, and the columns keep a
+   narrow gutter, so the table fits a narrow inspector; where it still does not, its box scrolls sideways. */
+.board-ledger tbody td,
+.board-ledger tbody th,
+.board-ledger thead th {
+  padding-inline: var(--space-1);
+  overflow-wrap: normal;
+}
+
 /* The row of the playhead's move, or an account the playhead's event posted to: lit, between two rails. */
 .board tbody tr[aria-current="true"] > :not(.board-plate) {
   background: var(--yard-plate);

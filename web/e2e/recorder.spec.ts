@@ -458,6 +458,17 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
         });
         expect(found.length, where).toBeGreaterThan(0);
         if (url.includes("mut=")) expect(found.map((f) => f.what), where).toContain("the other accounts' button");
+        // The manifests fit their box, and no account or amount is broken across lines.
+        const fit = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>("[data-testid='payment-ledger']")].map((t) => ({
+            fits: t.scrollWidth <= (t.parentElement?.clientWidth ?? 0) + 0.5,
+            broken: [...t.querySelectorAll<HTMLElement>("tbody td, tbody th[scope='row'] > span:first-child")].filter((c) => c.getClientRects().length > 1 || (c.tagName === "TD" && c.getBoundingClientRect().height > 2 * parseFloat(getComputedStyle(c).lineHeight))).map((c) => c.textContent),
+          })),
+        );
+        for (const f of fit) {
+          expect(f.fits, `the manifests fit at ${where}`).toBe(true);
+          expect(f.broken, `broken tokens at ${where}`).toEqual([]);
+        }
         for (const f of found) {
           expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
           expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);
