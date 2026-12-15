@@ -64,7 +64,7 @@ const LOCK_W = 8;
 const SHACKLE_LIFT = 4;
 /** The arrowhead that shows a car's direction: this far beyond the car's leading edge, and as wide each side. */
 const HEAD = 5;
-/** The clamp on the points at a buffer stop: half its length across the sections, and how far inside the link end. */
+/** The clamp at a buffer stop: half its length across the sections, and how far inside the link end. */
 const CLAMP_HALF = 10;
 const CLAMP_IN = 8;
 const SELECT_GAP = 3;
@@ -231,7 +231,7 @@ export class CanvasYardRenderer implements YardRenderer {
   }
 
   /**
-   * The points at a link's buffer stop: a bar across both sections, clamped
+   * The clamp at a link's buffer stop: a bar across both sections, clamped
    * and locked (solid, with its lock) while a tombstone stands, left open
    * (dashed) where a cancel was answered without one. Going on, the clamp
    * swings across the sections.

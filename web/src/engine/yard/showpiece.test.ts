@@ -38,7 +38,7 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     expect(late?.end).toBeGreaterThan(cancel?.send ?? 0);
   });
 
-  it("leaves the points open where the cancel was answered: no tombstone, no clamp", () => {
+  it("leaves the buffer stop open where the cancel was answered: no tombstone, no clamp", () => {
     const at = model.frameAt(cancel?.send ?? 0);
     const st = at.stations.find((s) => s.station.node === payee);
     expect(st?.tombstone).toBe(false);
@@ -46,12 +46,13 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     const f = scene.at(cancel?.send ?? 0);
     expect(f.links[link]?.clamp).toBe("open");
     expect(f.texts.some((t) => t.kind === "tag" && t.lines.includes("CANCELLED, no tombstone"))).toBe(true);
-    expect(f.description.join(" ")).toContain("answered CANCELLED without a tombstone, points open");
-    // Before the answer, nothing is drawn at the payee's points.
+    expect(f.description.join(" ")).toContain("answered CANCELLED, buffer stop open, no tombstone");
+    expect(f.description.join(" ")).not.toMatch(/points/);
+    // Before the answer, nothing is drawn at the payee's buffer stop.
     expect(scene.at((cancel?.send ?? 1) - 1).links[link]?.clamp).toBe("none");
   });
 
-  it("never clamps the points: open from the cancel until the late Credit is applied", () => {
+  it("never clamps the buffer stop: open from the cancel until the late Credit is applied", () => {
     for (const f of scene.all()) {
       if (f.seq < (cancel?.send ?? 0)) continue;
       expect(f.links[link]?.clamp, `event ${String(f.seq)}`).not.toBe("locked");
