@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HANDOFF_MS, HuntSession } from "../engine/session/huntSession.ts";
 import { RecorderSession } from "../engine/session/recorderSession.ts";
 import { SandboxSession } from "../engine/session/sandboxSession.ts";
+import type { Payment } from "../engine/api/sandbox.ts";
 import { Store } from "../engine/session/store.ts";
 import { FixtureSimEngine } from "../engine/sim/fixtureEngine.ts";
 import type { EngineStatus, SimEngine } from "../engine/sim/engine.ts";
@@ -641,6 +642,47 @@ describe("views", () => {
     // No status triangles on the timeline: the recorder keeps amber and red for faults and violations.
     expect(el.querySelector("[data-testid='status-timeline'] .ui-chip")).toBeNull();
     expect(el.querySelector("[data-testid='payment-result']")?.getAttribute("data-status")).toBe("REVERSED");
+  });
+
+  it("sandbox says what an answer leaves open and asks again only on Check status, one GET each", async () => {
+    const at = "2026-01-01T00:00:00.000Z";
+    const base: Payment = { id: "txn_0000000100000004", status: "PENDING", payer: "acc_1", payee: "acc_2", amount: 100, created_at: at, transitions: [{ state: "INITIATED", at }] };
+    const posted: Payment = { ...base, status: "COMPLETED", transitions: [...base.transitions, { state: "DEBIT_RESERVED", at }, { state: "CREDIT_POSTED", at }] };
+    const done: Payment = { ...posted, transitions: [...posted.transitions, { state: "COMPLETED", at }] };
+    const answers = [posted, done];
+    const urls: string[] = [];
+    const sandbox = new SandboxSession({
+      baseUrl: "http://x",
+      fetch: (url) => {
+        if (url.endsWith("/healthz")) return Promise.resolve(new Response('{"status":"ok"}', { status: 200 }));
+        urls.push(url);
+        return Promise.resolve(new Response(JSON.stringify(answers.shift()), { status: 200 }));
+      },
+    });
+    const el = render(<SandboxView />, { ...services(), sandbox });
+    const sb = { sandbox_id: "sbx_1", api_key: "sk_sbx_1", expires_at: "2026-01-02T00:00:00Z", accounts: [] };
+    act(() => {
+      sandbox.state.set({ ...sandbox.state.get(), connection: { kind: "online" }, sandbox: sb, payment: base, balancesBefore: base.id });
+    });
+    const note = () => el.querySelector("[data-testid='status-note']");
+    expect(note()?.textContent).toContain("Still PENDING after the server's wait of 10 s");
+    expect(el.querySelector("[data-testid='balances-before']")?.textContent).toContain(base.id);
+    const check = async () => {
+      await act(async () => {
+        el.querySelector<HTMLButtonElement>("[data-testid='check-status']")?.click();
+        await vi.waitFor(() => {
+          expect(sandbox.state.get().busy).toBeNull();
+        });
+      });
+    };
+    // The status is decided, the switch's trail not yet at its end.
+    await check();
+    expect(urls).toEqual(["http://x/v1/payments/txn_0000000100000004?wait=10s"]);
+    expect(note()?.getAttribute("data-behind")).toBe("CREDIT_POSTED");
+    expect(note()?.textContent).toContain("payer bank's commit of the debit is still on its way");
+    await check();
+    expect(urls).toHaveLength(2);
+    expect(note()).toBeNull();
   });
 
   it("sandbox names accounts by label, marks a payee equal to the payer, and wraps long curl commands", () => {

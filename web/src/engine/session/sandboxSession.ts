@@ -1,7 +1,6 @@
 import {
   ApiError,
   SandboxApi,
-  isTerminal,
   type AccountSummary,
   type ApiCall,
   type FetchFn,
@@ -42,7 +41,14 @@ export interface SandboxState {
   readonly connection: Connection;
   readonly sandbox: SandboxCreated | null;
   readonly accounts: readonly AccountSummary[];
-  readonly busy: "creating" | "paying" | "polling" | "refreshing" | null;
+  /**
+   * The id of the payment answered since the balances were read, or null
+   * when they are current: a payment is one request, so its balances are
+   * read only when the reader asks (ADR 0030).
+   */
+  readonly balancesBefore: string | null;
+  /** The request under way: one per action, never a follow-up the reader did not ask for. */
+  readonly busy: "creating" | "paying" | "checking" | "refreshing" | null;
   readonly payment: Payment | null;
   readonly error: SandboxError | null;
   /**
@@ -71,16 +77,36 @@ export const MAX_RETRY_MS = 15_000;
  */
 export const ATTEMPT_TIMEOUT_MS = 20_000;
 
-/** Time source for health check retries, replaceable in tests. */
+/** Time source for health check retries and the seconds the page counts, replaceable in tests. */
 export interface RetryClock {
   now(): number;
   wait(ms: number): Promise<void>;
+  /** Calls fn every ms until the returned function is called. */
+  every(ms: number, fn: () => void): () => void;
 }
 
 const realClock: RetryClock = {
   now: () => Date.now(),
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  every: (ms, fn) => {
+    const id = setInterval(fn, ms);
+    return () => {
+      clearInterval(id);
+    };
+  },
 };
+
+/** The seconds the page counts, each second while one of them runs. */
+export interface SandboxSeconds {
+  /** Seconds left of the wait a refusal asked for (Retry-After), 0 when there is none. */
+  readonly retryWait: number;
+  /** Seconds since the health checks of a waking server began, 0 when it is not waking. */
+  readonly waking: number;
+  /** The clock's time, in ms, as of the last count or change of state. */
+  readonly now: number;
+}
+
+const SECOND_MS = 1000;
 
 export interface SandboxSessionOptions {
   readonly baseUrl: string | undefined;
@@ -104,6 +130,7 @@ interface Unanswered {
  */
 export class SandboxSession {
   readonly state: Store<SandboxState>;
+  readonly seconds: Store<SandboxSeconds>;
   private readonly api: SandboxApi | null;
   private readonly newKey: () => string;
   private readonly wakingAfterMs: number;
@@ -118,6 +145,9 @@ export class SandboxSession {
    * have made instead of making a second one.
    */
   private unanswered: Unanswered | null = null;
+  /** When the wait of the current refusal ends, on the clock. */
+  private retryUntil: { readonly error: SandboxError; readonly at: number } | null = null;
+  private stopTicks: (() => void) | null = null;
 
   constructor(opts: SandboxSessionOptions) {
     const base = opts.baseUrl?.trim() ?? "";
@@ -140,11 +170,43 @@ export class SandboxSession {
       connection: this.api === null ? { kind: "unconfigured" } : { kind: "idle" },
       sandbox: null,
       accounts: [],
+      balancesBefore: null,
       busy: null,
       payment: null,
       error: null,
       calls: [],
     });
+    this.seconds = new Store<SandboxSeconds>({ retryWait: 0, waking: 0, now: this.clock.now() });
+    this.state.subscribe(() => {
+      this.count();
+    });
+  }
+
+  /**
+   * Counts the seconds of a refusal's wait and of a waking server, and runs
+   * the clock each second while either is under way.
+   */
+  private count(): void {
+    const s = this.state.get();
+    const now = this.clock.now();
+    if (s.error !== this.retryUntil?.error) {
+      const after = s.error?.retryAfter ?? null;
+      this.retryUntil = s.error !== null && after !== null ? { error: s.error, at: now + after * SECOND_MS } : null;
+    }
+    const retryWait = this.retryUntil === null ? 0 : Math.max(0, Math.ceil((this.retryUntil.at - now) / SECOND_MS));
+    const c = s.connection;
+    const waking = c.kind === "waking" ? Math.min(Math.max(0, Math.floor((now - c.startedAt) / SECOND_MS)), Math.round(c.windowMs / SECOND_MS)) : 0;
+    const was = this.seconds.get();
+    if (was.retryWait !== retryWait || was.waking !== waking || was.now !== now) this.seconds.set({ retryWait, waking, now });
+    const running = retryWait > 0 || c.kind === "waking";
+    if (running && this.stopTicks === null) {
+      this.stopTicks = this.clock.every(SECOND_MS, () => {
+        this.count();
+      });
+    } else if (!running && this.stopTicks !== null) {
+      this.stopTicks();
+      this.stopTicks = null;
+    }
   }
 
   get baseUrl(): string | null {
@@ -243,25 +305,40 @@ export class SandboxSession {
     const created = await this.run("creating", (api, signal) => api.createSandbox(signal));
     if (created !== null) {
       const calls = this.state.get().calls.slice(from);
-      this.patch({ sandbox: created, accounts: created.accounts, payment: null, connection: { kind: "online" }, calls });
+      this.patch({ sandbox: created, accounts: created.accounts, balancesBefore: null, payment: null, connection: { kind: "online" }, calls });
     }
   }
 
+  /** Reads every account's balance with one request (GET /v1/accounts). */
   async refreshAccounts(): Promise<void> {
     const sb = this.state.get().sandbox;
     if (sb === null) return;
-    const accounts = await this.run("refreshing", (api, signal) =>
-      Promise.all(sb.accounts.map((a) => api.getAccount(sb.api_key, a.id, signal))),
-    );
-    if (accounts !== null) {
-      this.patch({ accounts: accounts.map((a) => ({ id: a.id, bank: a.bank, label: a.label, available: a.available })) });
+    const list = await this.run("refreshing", (api, signal) => api.listAccounts(sb.api_key, signal));
+    if (list !== null) {
+      this.patch({ accounts: list.accounts.map((a) => ({ id: a.id, bank: a.bank, label: a.label, available: a.available })), balancesBefore: null });
     }
   }
 
   /**
-   * Sends one payment request. A request equal to the last one, sent again
-   * after that one got no definite answer, carries the same Idempotency-Key;
-   * any other gets a new key.
+   * Asks for the shown payment once more, with one GET that waits on the
+   * server while it is PENDING. Only the reader asks; the session never
+   * polls.
+   */
+  async checkStatus(): Promise<void> {
+    const sb = this.state.get().sandbox;
+    const shown = this.state.get().payment;
+    if (sb === null || shown === null) return;
+    const p = await this.run("checking", (api, signal) => api.getPayment(sb.api_key, shown.id, signal));
+    if (p !== null && this.state.get().payment?.id === p.id) this.patch({ payment: p });
+  }
+
+  /**
+   * Sends one payment request, which waits on the server for a terminal
+   * status, and nothing else: a payment still PENDING is shown so, for the
+   * reader to check again, and the balances are marked as read before it.
+   * A request equal to the last one, sent again after that one got no
+   * definite answer, carries the same Idempotency-Key; any other gets a new
+   * key.
    */
   async sendPayment(req: PaymentRequest): Promise<void> {
     const sb = this.state.get().sandbox;
@@ -271,26 +348,17 @@ export class SandboxSession {
     const sent: Unanswered = last !== null && last.body === body ? last : { key: this.newKey(), body };
     this.unanswered = sent;
     this.patch({ payment: null });
-    const final = await this.run("paying", async (api, signal) => {
-      let p: Payment;
+    const answer = await this.run("paying", async (api, signal): Promise<Payment> => {
       try {
-        p = await api.createPayment(sb.api_key, sent.key, req, signal);
+        const p = await api.createPayment(sb.api_key, sent.key, req, signal);
         this.settle(sent);
+        return p;
       } catch (e) {
         if (e instanceof ApiError && e.status < 500) this.settle(sent);
         throw e;
       }
-      this.patch({ payment: p });
-      if (!isTerminal(p)) {
-        this.patch({ busy: "polling" });
-        p = await api.untilTerminal(sb.api_key, p, (u) => { this.patch({ payment: u }); }, signal);
-      }
-      return p;
     });
-    if (final !== null) {
-      this.patch({ payment: final });
-      await this.refreshAccounts();
-    }
+    if (answer !== null) this.patch({ payment: answer, balancesBefore: answer.id });
   }
 
   /** The server answered the request: a repeat of it is a new payment. */

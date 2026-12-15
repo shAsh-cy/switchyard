@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { ApiError, SandboxApi, curlDisplay, curlFor, type ApiCall, type FetchFn, type Payment } from "./sandbox.ts";
+import { ApiError, SandboxApi, curlDisplay, curlFor, isScenario, type ApiCall, type FetchFn, type Payment } from "./sandbox.ts";
 import { paymentTxn, transitionsTrace } from "./transitionsTrace.ts";
 
 const payment = (status: Payment["status"], states: Payment["transitions"][number]["state"][]): Payment => ({
@@ -32,22 +32,46 @@ describe("SandboxApi", () => {
     const calls: ApiCall[] = [];
     const api = new SandboxApi("http://localhost:8080/", f.fn, (c) => calls.push(c));
     await api.createPayment("sk_sbx_a_b", "key-1", { payer: "acc_1", payee: "acc_2", amount: 100, scenario: "credit_timeout" });
-    expect(f.urls[0]).toBe("http://localhost:8080/v1/payments?wait=5s");
+    expect(f.urls[0]).toBe("http://localhost:8080/v1/payments?wait=10s");
     expect(f.inits[0]?.headers).toMatchObject({ Authorization: "Bearer sk_sbx_a_b", "Idempotency-Key": "key-1" });
     expect(calls).toHaveLength(1);
   });
 
-  it("long-polls with GET ?wait=5s until terminal, without timers", async () => {
-    const f = fakeFetch([
-      { status: 200, body: payment("PENDING", ["INITIATED", "DEBIT_RESERVED"]) },
-      { status: 200, body: payment("REVERSED", ["INITIATED", "DEBIT_RESERVED", "CREDIT_UNCERTAIN", "REVERSAL_PENDING", "REVERSED"]) },
-    ]);
+  it("gets a payment with one GET that waits on the server, even when it is still pending", async () => {
+    const f = fakeFetch([{ status: 200, body: payment("PENDING", ["INITIATED", "DEBIT_RESERVED"]) }]);
     const api = new SandboxApi("http://x", f.fn);
-    const seen: string[] = [];
-    const done = await api.untilTerminal("k", payment("PENDING", ["INITIATED"]), (p) => seen.push(p.status));
-    expect(done.status).toBe("REVERSED");
-    expect(seen).toEqual(["PENDING", "REVERSED"]);
-    expect(f.urls).toEqual(["http://x/v1/payments/txn_00000000000000ab?wait=5s", "http://x/v1/payments/txn_00000000000000ab?wait=5s"]);
+    const p = await api.getPayment("k", "txn_00000000000000ab");
+    expect(p.status).toBe("PENDING");
+    expect(f.urls).toEqual(["http://x/v1/payments/txn_00000000000000ab?wait=10s"]);
+    expect(f.inits[0]?.headers).toMatchObject({ Authorization: "Bearer k" });
+  });
+
+  it("lists every account's balances with one GET /v1/accounts", async () => {
+    const accounts = [
+      { id: "acc_a", bank: "bank1", label: "Asha", available: 900, held: 100 },
+      { id: "acc_b", bank: "bank2", label: "Ravi", available: 1100, held: 0 },
+    ];
+    const f = fakeFetch([{ status: 200, body: { accounts } }]);
+    const calls: ApiCall[] = [];
+    const api = new SandboxApi("http://x/", f.fn, (c) => calls.push(c));
+    const list = await api.listAccounts("sk_sbx_a_b");
+    expect(list.accounts).toEqual(accounts);
+    expect(f.urls).toEqual(["http://x/v1/accounts"]);
+    expect(f.inits[0]?.method).toBe("GET");
+    expect(f.inits[0]?.headers).toEqual({ Authorization: "Bearer sk_sbx_a_b" });
+    expect(calls.map((c) => curlFor(c))).toEqual([`curl -sS -H "Authorization: Bearer $SWITCHYARD_API_KEY" 'http://x/v1/accounts'`]);
+  });
+
+  it("raises a refused account list as ApiError", async () => {
+    const f = fakeFetch([{ status: 401, body: { type: "about:blank", title: "Unauthorized", status: 401, code: "unauthorized" } }]);
+    const err = await new SandboxApi("http://x", f.fn).listAccounts("bad").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect((err as ApiError).status).toBe(401);
+  });
+
+  it("names the scenarios", () => {
+    expect(isScenario("credit_timeout")).toBe(true);
+    expect(isScenario("insufficient_funds")).toBe(false);
   });
 
   it("raises problem details as ApiError", async () => {

@@ -9,8 +9,25 @@ export type Problem = components["schemas"]["Problem"];
 export type Scenario = components["schemas"]["Scenario"];
 export type SwitchStateName = components["schemas"]["SwitchState"];
 
+/**
+ * An account's balances as GET /v1/accounts lists them: the object GET
+ * /v1/accounts/{id} returns, without its ledger entries.
+ */
+export type AccountBalances = Omit<Account, "entries" | "next_cursor">;
+
+/** The answer of GET /v1/accounts: every account of the sandbox, in the sandbox's order. */
+export interface AccountList {
+  readonly accounts: readonly AccountBalances[];
+}
+
 export const SCENARIOS: readonly Scenario[] = ["none", "beneficiary_declines", "credit_timeout", "credit_result_lost"];
-export const LONG_POLL_WAIT = "5s";
+
+export function isScenario(v: string): v is Scenario {
+  return (SCENARIOS as readonly string[]).includes(v);
+}
+
+/** The longest wait the API allows (api/openapi.yaml, Wait): one request waits as long as it can for a terminal status. */
+export const LONG_POLL_WAIT = "10s";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -186,8 +203,9 @@ export class SandboxApi {
     return this.send(this.createSandboxCall(), signal);
   }
 
-  getAccount(apiKey: string, id: string, signal?: AbortSignal): Promise<Account> {
-    return this.send({ method: "GET", url: `${this.baseUrl}/v1/accounts/${encodeURIComponent(id)}`, headers: this.auth(apiKey) }, signal);
+  /** Every account's balances, in one request. */
+  listAccounts(apiKey: string, signal?: AbortSignal): Promise<AccountList> {
+    return this.send({ method: "GET", url: `${this.baseUrl}/v1/accounts`, headers: this.auth(apiKey) }, signal);
   }
 
   createPayment(apiKey: string, idempotencyKey: string, req: PaymentRequest, signal?: AbortSignal): Promise<Payment> {
@@ -202,24 +220,12 @@ export class SandboxApi {
     );
   }
 
+  /** One request for the payment, which waits on the server while it is PENDING. */
   getPayment(apiKey: string, id: string, signal?: AbortSignal): Promise<Payment> {
     return this.send(
       { method: "GET", url: `${this.baseUrl}/v1/payments/${encodeURIComponent(id)}?wait=${LONG_POLL_WAIT}`, headers: this.auth(apiKey) },
       signal,
     );
-  }
-
-  /**
-   * Long-polls until the payment is terminal. Each request waits on the
-   * server; there is no client-side timer between requests.
-   */
-  async untilTerminal(apiKey: string, first: Payment, onUpdate: (p: Payment) => void, signal?: AbortSignal, maxPolls = 24): Promise<Payment> {
-    let p = first;
-    for (let i = 0; i < maxPolls && !isTerminal(p); i++) {
-      p = await this.getPayment(apiKey, p.id, signal);
-      onUpdate(p);
-    }
-    return p;
   }
 }
 

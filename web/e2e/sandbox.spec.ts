@@ -12,13 +12,32 @@ const SCENARIOS = [
   { scenario: "credit_result_lost", status: "COMPLETED" },
 ] as const;
 
+/** The API requests the page makes from now on, as "METHOD path". */
+function apiRequests(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.startsWith("/v1/")) seen.push(`${r.method()} ${u.pathname}`);
+  });
+  return seen;
+}
+
 async function pay(page: Page): Promise<string> {
+  const sent = apiRequests(page);
   await page.getByTestId("send-payment").click();
   const result = page.getByTestId("payment-result");
   await expect(result).toBeVisible({ timeout: 30_000 });
-  await expect(result).not.toHaveAttribute("data-status", "PENDING", { timeout: 60_000 });
-  // The send button is enabled again once the accounts are refreshed.
+  // The send button is enabled again once the one request is answered.
   await expect(page.getByTestId("send-payment")).toBeEnabled({ timeout: 30_000 });
+  // Sending is one request: the POST, which waits on the server; no follow-up GET, no balance reads.
+  expect(sent).toEqual(["POST /v1/payments"]);
+  // A payment still pending after the server's wait is asked about again only on request, one GET each time.
+  for (let i = 0; i < 6 && (await result.getAttribute("data-status")) === "PENDING"; i++) {
+    await page.getByTestId("check-status").click();
+    await expect(page.getByTestId("send-payment")).toBeEnabled({ timeout: 30_000 });
+    expect(sent.at(-1)).toMatch(/^GET \/v1\/payments\/txn_/);
+  }
+  await expect(result).not.toHaveAttribute("data-status", "PENDING");
   // The outcome shows next to the form, without scrolling.
   await expect(page.getByTestId("latest-result")).toBeInViewport();
   await expect(page.getByTestId("latest-result")).toHaveAttribute("data-status", (await result.getAttribute("data-status")) ?? "");
@@ -48,8 +67,20 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
   for (const s of SCENARIOS) {
     await page.getByLabel("Scenario").selectOption(s.scenario);
     expect(await pay(page)).toBe(s.status);
-    const states = page.getByTestId("status-timeline").locator("li[data-state]");
-    await expect(states.last()).toHaveAttribute("data-state", s.status);
+    // The switch reports COMPLETED once the payee bank posted the credit (ADR 0024), so the answer's trail may end
+    // at that deciding state, before the payer bank's commit; FAILED and REVERSED decide and end the trail at once.
+    const deciding = s.status === "COMPLETED" ? "CREDIT_POSTED" : s.status;
+    const trail = await page.getByTestId("status-timeline").locator("li[data-state]").evaluateAll((lis) => lis.map((li) => li.getAttribute("data-state") ?? ""));
+    expect(trail, s.scenario).toContain(deciding);
+    const last = trail.at(-1) ?? "";
+    expect([deciding, s.status], s.scenario).toContain(last);
+    // A trail short of its terminal state says so, with the request that shows the rest.
+    if (last !== s.status) {
+      await expect(page.getByTestId("status-note")).toHaveAttribute("data-behind", last);
+      await expect(page.getByTestId("check-status")).toBeEnabled();
+    } else {
+      await expect(page.getByTestId("status-note")).toBeHidden();
+    }
     await expect(page.getByTestId("sandbox-error")).toBeHidden();
     // Each time reads on one line, the column as wide as its widest value; and within the wait the request allowed
     // (not "+14211.9491 s", its "s" wrapped).
@@ -64,6 +95,13 @@ test("sandbox: waking, creating, a payment per scenario, and errors", async ({ p
     await page.setViewportSize({ width: 1440, height: 900 });
     await captureAll(page, "sandbox", `payment-${s.scenario}`);
   }
+
+  // The balances shown were read before the payments; Refresh reads them all with one request.
+  await expect(page.getByTestId("balances-before")).toBeVisible();
+  const refreshed = apiRequests(page);
+  await page.getByRole("button", { name: "Refresh" }).click();
+  await expect(page.getByTestId("balances-before")).toBeHidden({ timeout: 15_000 });
+  expect(refreshed).toEqual(["GET /v1/accounts"]);
 
   // Insufficient funds: one rupee more than the payer has.
   await page.getByTestId("overdraw").click();
