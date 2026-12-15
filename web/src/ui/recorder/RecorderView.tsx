@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ReplayRequest } from "../../engine/sim/engine.ts";
-import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
+import { DEFAULT_ZOOM, type CarMark, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
 import { bugStory, pairingOf, storyOf, summaryOf } from "../../engine/session/stories.ts";
 import type { Caption } from "../../engine/payment/captions.ts";
@@ -95,7 +95,9 @@ export function RecorderView() {
     recorder.zoom.set(DEFAULT_ZOOM);
     // A story with an opening step opens paused on it, so its title and the step it is about read first.
     const opening = opts.opening ?? null;
-    if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
+    const mark = opts.deliveryOf ?? null;
+    if (mark !== null) void recorder.load(req, { autoplay: false, atDeliveryOf: mark, txn: opts.txn ?? undefined });
+    else if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
     else void recorder.load(req, { autoplay: opts.autoplay && !reduced, atEnd: reduced, txn: opts.txn ?? undefined });
     nav.go(recorderRoute(req, null, opts.txn ?? null), "push");
   };
@@ -114,7 +116,8 @@ export function RecorderView() {
           bug: pairing.bug,
           onSwitch: pairing.withBug
             ? () => {
-                run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn });
+                // The run without the bug opens paused where the bug's run broke: the delivery of the same car.
+                run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn, deliveryOf: recorder.violatingCar() });
               }
             : () => {
                 pickStory(pairing.story);
@@ -224,6 +227,8 @@ interface RunOptions {
   readonly opening?: number | null;
   /** The payment to follow; the run's focus payment when absent. */
   readonly txn?: bigint | null;
+  /** Opens paused on this car's delivery (RecorderSession.violatingCar): the bug's moment in the run without it. */
+  readonly deliveryOf?: CarMark | null;
 }
 
 const WITHOUT_BUG_UNAVAILABLE = "The simulator did not load, so only the recorded stories can be shown.";

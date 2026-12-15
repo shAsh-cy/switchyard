@@ -225,6 +225,11 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   await page.getByTestId("without-bug").click();
   // The simulator runs the story's seed, faults, and workload with no mutation; the link says so.
   await expect(page.getByTestId("violation-card")).toHaveCount(0, { timeout: 60_000 });
+  // It opens paused where the bug's run broke: the delivery of the same late Credit, refused here by a tombstone.
+  await expect(page.getByTestId("play")).toHaveAccessibleName("Play", { timeout: 60_000 });
+  await expect(page.getByTestId("position")).not.toHaveAttribute("data-seq", "0");
+  await expect(page.getByTestId("yard-description")).toContainText(/Credit[^;]*arrived at bank\d[^;]*refused by a tombstone/);
+  await page.screenshot({ path: `${SHOTS}/yard-without-bug-opened-1440.png` });
   await page.getByTestId("all-steps").click({ timeout: 60_000 });
   await expect(page.getByTestId("story-pair")).toContainText("no bug injected");
   const url = new URL(page.url());
