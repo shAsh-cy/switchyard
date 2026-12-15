@@ -3,6 +3,7 @@ import { nodeName } from "../model/ids.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
 import { aspectOf } from "../payment/parts.ts";
+import { tripText } from "../payment/trips.ts";
 import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
@@ -221,9 +222,11 @@ function carWords(c: CarAt): string[] {
   const car = c.car;
   const words: string[] = [];
   if (car.outcome !== null) words.push(car.outcome);
-  else if (car.load !== null) words.push(`${formatPaise(car.load)} INR`);
+  // A duplicate copy leaves its load to the original, so it has room to say what it is and what became of it.
+  else if (car.load !== null && !car.duplicate) words.push(`${formatPaise(car.load)} INR`);
   if (car.reason !== null) words.push(car.reason);
-  if (car.trip > 1) words.push(`trip ${String(car.trip)}`);
+  const trip = tripText(car);
+  if (trip !== null) words.push(trip);
   if (car.duplicate) words.push("duplicate");
   if (c.phase === "lost") words.push("lost");
   else if (c.phase === "held") words.push(car.reordered ? "reordered" : "held");
@@ -432,7 +435,8 @@ function carText(c: CarItem): string {
   const words = [c.car.label];
   if (c.car.load !== null) words.push(`carrying ${formatPaise(c.car.load)} INR`);
   if (c.car.reason !== null) words.push(`reason ${c.car.reason}`);
-  if (c.car.trip > 1) words.push(`trip ${String(c.car.trip)}`);
+  const trip = tripText(c.car);
+  if (trip !== null) words.push(c.car.kind === "reply" ? `answering ${trip}` : trip);
   if (c.car.duplicate) words.push("duplicate");
   if (c.car.redispatched) words.push("re-sent from the outbox after a restart");
   if (c.car.notification) words.push("unsolicited notification");

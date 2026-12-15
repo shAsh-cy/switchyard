@@ -10,7 +10,7 @@ export const REPEAT_WEIGHT = 0.4;
 /** An outcome or a violation stays longer. */
 export const OUTCOME_WEIGHT = 2;
 
-/** A caption with its numbers taken out, so "for the 3rd time" and "for the 4th time" read the same. */
+/** A caption with its numbers taken out, so "again (trip 3)" and "again (trip 4)" read the same. */
 export function captionForm(text: string): string {
   return text.replace(/\d[\d,.]*(st|nd|rd|th)?/g, "#");
 }

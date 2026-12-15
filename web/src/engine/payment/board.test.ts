@@ -26,12 +26,51 @@ const runs = STORIES.map((story) => {
 });
 
 describe("a board row's message", () => {
-  const car = (trip: number, duplicate: boolean) => ({ name: "Credit", trip, duplicate });
-  it("numbers a re-send and marks a duplicate copy", () => {
+  const car = (trip: number, duplicate: boolean) => ({ name: "Credit", kind: "request" as const, trip, answers: 0, duplicate });
+  const reply = (answers: number) => ({ name: "StatusReply", kind: "reply" as const, trip: 7, answers, duplicate: false });
+  it("numbers a re-send as its trip, as the yard and the captions do, and marks a duplicate copy", () => {
     expect(rowMessage(car(1, false))).toBe("Credit");
-    expect(rowMessage(car(2, false))).toBe("Credit, send 2");
+    expect(rowMessage(car(2, false))).toBe("Credit, trip 2");
     expect(rowMessage(car(1, true))).toBe("Credit, duplicate");
-    expect(rowMessage(car(3, true))).toBe("Credit, send 3, duplicate");
+    expect(rowMessage(car(3, true))).toBe("Credit, trip 3, duplicate");
+  });
+
+  it("names a reply by the trip of the request it answers", () => {
+    expect(rowMessage(reply(1))).toBe("StatusReply");
+    expect(rowMessage(reply(5))).toBe("StatusReply, trip 5");
+  });
+});
+
+describe("the copies of a send", () => {
+  it.each(runs)("are all but one marked duplicate in $id, lost copies included", ({ story, boards }) => {
+    const m = boards.of(story.focusTxn)?.model;
+    if (m === undefined) throw new Error("no model");
+    const bySend = new Map<number, number>();
+    for (const c of m.cars) bySend.set(c.send, (bySend.get(c.send) ?? 0) + 1);
+    for (const [send, n] of bySend) {
+      const copies = m.cars.filter((c) => c.send === send);
+      expect(copies.filter((c) => !c.duplicate), `send ${String(send)}`).toHaveLength(1);
+      expect(copies.filter((c) => c.duplicate)).toHaveLength(n - 1);
+    }
+  });
+
+  it("include the caught bug's Credit sent once and lost twice, its second copy marked", () => {
+    const bug = runs.find((r) => r.id === "bug");
+    const m = bug?.boards.of(bug.story.focusTxn)?.model;
+    const twice = m?.cars.filter((c) => c.name === "Credit" && c.lost && m.cars.filter((x) => x.send === c.send).length === 2) ?? [];
+    expect(twice.length).toBeGreaterThanOrEqual(2);
+    expect(twice.filter((c) => c.duplicate).length).toBe(twice.length / 2);
+  });
+
+  it("answer the trip of their request: every reply's trip is one its request made", () => {
+    for (const { story, boards } of runs) {
+      const m = boards.of(story.focusTxn)?.model;
+      for (const c of m?.cars ?? []) {
+        if (c.kind !== "reply" || c.answers === 0) continue;
+        const asked = m?.cars.filter((r) => r.kind === "request" && r.to === c.from && r.from === c.to && r.trip === c.answers && r.end < c.send);
+        expect(asked?.length, `${story.id} ${c.name} event ${String(c.send)}`).toBeGreaterThan(0);
+      }
+    }
   });
 });
 

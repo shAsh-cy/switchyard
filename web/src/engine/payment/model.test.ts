@@ -67,7 +67,10 @@ describe.each(runs)("the payment model of $id", ({ story, src, m }) => {
       if (c.end <= last) {
         expect([EventKind.EvDeliver, EventKind.EvDrop]).toContain(d.kind(c.end));
         expect(c.lost).toBe(d.kind(c.end) === EventKind.EvDrop);
-        expect(c.duplicate).toBe((d.flags(c.end) & FlagDuplicate) !== 0);
+        // A flagged delivery is the duplicate; where no copy of a send is flagged, every copy after the first is.
+        const copies = m.cars.filter((x) => x.send === c.send);
+        const flagged = copies.some((x) => x.end <= last && (d.flags(x.end) & FlagDuplicate) !== 0);
+        expect(c.duplicate).toBe(flagged ? (d.flags(c.end) & FlagDuplicate) !== 0 : copies.indexOf(c) > 0);
         expect(c.delayed).toBe((d.flags(c.end) & FlagDelayed) !== 0);
         expect(c.reordered).toBe((d.flags(c.end) & FlagReordered) !== 0);
       }
@@ -216,14 +219,14 @@ describe("storyPace", () => {
   const caption = (seq: number, text: string, tone: Caption["tone"] = "info"): Caption => ({ seq, text, tone });
 
   it("reads a caption without its numbers", () => {
-    expect(captionForm("The switch sends the Credit to bank2 for the 2nd time.")).toBe(captionForm("The switch sends the Credit to bank2 for the 10th time."));
+    expect(captionForm("The switch sends the Credit to bank2 again (trip 2).")).toBe(captionForm("The switch sends the Credit to bank2 again (trip 10)."));
     expect(captionForm("bank1 posts 105,312.23 INR")).toBe("bank# posts # INR");
   });
 
   it("gives a repeated step less time and an outcome more, each relative to a new step", () => {
     const p = storyPace([
-      caption(1, "The switch sends the Credit for the 2nd time."),
-      caption(2, "The switch sends the Credit for the 3rd time."),
+      caption(1, "The switch sends the Credit again (trip 2)."),
+      caption(2, "The switch sends the Credit again (trip 3)."),
       caption(3, "The PSP records PSP_COMPLETED.", "outcome"),
       caption(4, "The end."),
     ]);

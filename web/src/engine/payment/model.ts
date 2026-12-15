@@ -178,6 +178,15 @@ class Builder {
       if (k === EventKind.EvIgnored && d.msg(s) !== MsgKind.MsgNone) fenced.add(d.causeSeq(s));
       if (k === EventKind.EvSend && isReply(d.msg(s)) && d.stateFrom(s) === Reason.ReasonTombstoned) tombstoned.add(d.causeSeq(s));
     }
+    // A send the network copied has a flight per copy; where no delivery is flagged a duplicate, the later copies are.
+    const copies = new Map<number, { seen: number; flagged: boolean }>();
+    for (const flight of flights) {
+      const send = tl.flightSend[flight] ?? 0;
+      const end = tl.flightEnd[flight] ?? 0;
+      const c = copies.get(send) ?? { seen: 0, flagged: false };
+      c.flagged ||= end <= d.length && (d.flags(end) & FlagDuplicate) !== 0;
+      copies.set(send, c);
+    }
     const cars: Car[] = [];
     for (const flight of flights) {
       const send = tl.flightSend[flight] ?? 0;
@@ -191,6 +200,8 @@ class Builder {
       const r = messageResult(d, send);
       const arrived = end <= d.length;
       const flags = arrived ? d.flags(end) : 0;
+      const copy = copies.get(send) ?? { seen: 0, flagged: true };
+      const later = copy.seen++ > 0;
       cars.push({
         id: cars.length,
         flight,
@@ -209,9 +220,10 @@ class Builder {
         reason: r.reason,
         label: r.outcome === null ? name : `${name} ${r.outcome}`,
         trip: trips.trip(send),
+        answers: isReply(msg) ? trips.answers(send) : 0,
         load: postingStep(msg) !== "opening" && this.facts !== null ? this.facts.amount : null,
         lost: arrived && d.kind(end) === EventKind.EvDrop,
-        duplicate: (flags & FlagDuplicate) !== 0,
+        duplicate: (flags & FlagDuplicate) !== 0 || (!copy.flagged && later),
         delayed: (flags & FlagDelayed) !== 0,
         reordered: (flags & FlagReordered) !== 0,
         redispatched: cause(d, send, EventKind.EvRestart),

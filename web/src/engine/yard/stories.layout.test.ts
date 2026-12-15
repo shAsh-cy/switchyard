@@ -82,6 +82,9 @@ describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
         const lg = scene.geometry.links.find((l) => (l.up === from && l.down === to) || (l.up === to && l.down === from));
         const places = lg === undefined ? [] : [...lg.slots, ...(lg.loop === null ? [] : [lg.loop])];
         if (!places.includes(c.box)) misses.push(`event ${f.seq}: ${c.car.name} from node ${from} to node ${to} is not on their section`);
+        // Every copy the network made says so, and a car a tombstone turned back says it was refused.
+        if (c.car.duplicate && !c.lines.some((l) => l.includes("duplicate"))) misses.push(`event ${f.seq}: an unmarked duplicate ${c.car.name}`);
+        if (c.refused && !c.lines.some((l) => l.includes("refused"))) misses.push(`event ${f.seq}: an unmarked refused ${c.car.name}`);
       }
     }
     expect(misses.slice(0, 20)).toEqual([]);
