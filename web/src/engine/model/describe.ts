@@ -25,6 +25,7 @@ import {
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { accountLabel, msgStep, nodeName, postingStep } from "./ids.ts";
 import { formatPaise } from "./units.ts";
+import { messageText } from "../payment/traffic.ts";
 
 export function msgName(kind: number): string {
   return msgKindNames[kind] ?? `msg ${kind}`;
@@ -161,17 +162,9 @@ export function messageResult(d: TraceDecoder, seq: number): MessageResult {
   return { outcome: null, reason: null };
 }
 
-/** The result or status a message carries, for labels: "RESERVED", "PENDING", "DECLINED (INSUFFICIENT_FUNDS)". */
-export function messageOutcome(d: TraceDecoder, seq: number): string | null {
-  const r = messageResult(d, seq);
-  return r.reason !== null && r.outcome !== null ? `${r.outcome} (${r.reason})` : r.outcome;
-}
-
+/** A sent message's name and outcome in the words of every other view (messageText): "Reserve", "DebitResult DECLINED (INSUFFICIENT_FUNDS)". */
 function messageLabel(d: TraceDecoder, seq: number): string {
-  const outcome = d.kind(seq) === EventKind.EvSend ? messageOutcome(d, seq) : null;
-  const name = msgName(d.msg(seq));
-  const label = outcome === null ? name : `${name} ${outcome}`;
-  return label;
+  return messageText(msgName(d.msg(seq)), messageResult(d, seq), false, false).full;
 }
 
 /** One line in plain language for an event, for the event table and inspector. */

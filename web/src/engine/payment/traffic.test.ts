@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { STORIES, storyUrl, type StoryInfo } from "../../fixtures/catalog.ts";
 import { EventKind, PSPState, SwitchState } from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, messageOutcome, msgName, stateName, timerName } from "../model/describe.ts";
+import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
 import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
@@ -59,7 +59,8 @@ describe.each(runs)("the traffic of $id", ({ story, src }) => {
       for (const t of [withPayment, without]) {
         const m = t.message(i);
         expect(m.name).toBe(msgName(d.msg(send)));
-        expect(m.outcome).toBe(messageOutcome(d, send));
+        const r = messageResult(d, send);
+        expect(m.outcome).toBe(r.outcome !== null && r.reason !== null ? `${r.outcome} (${r.reason})` : r.outcome);
         expect(m.reply).toBe(isReply(d.msg(send)));
         expect(m.notification).toBe(isNotification(d, send));
         expect(t.message(i)).toBe(m);
