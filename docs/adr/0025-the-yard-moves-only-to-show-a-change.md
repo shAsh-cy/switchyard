@@ -130,7 +130,9 @@ disabled with the reason when the simulator failed to load.
   the list of steps read together without scrolling past controls. The
   caption row and the transport follow because on a phone they repeat
   what the list does (the current step, the next step) for one-handed
-  stepping; the caption stays the one polite live region.
+  stepping. The caption is not a live region: the recorder's session
+  says a step when playback pauses on it or the reader steps to it
+  (ADR 0029).
 
 ## Tests
 
