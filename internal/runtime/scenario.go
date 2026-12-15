@@ -3,6 +3,7 @@ package runtime
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/shAsh-cy/switchyard/internal/core"
 )
@@ -75,11 +76,15 @@ func UnknownPayee(bank core.NodeID) core.AccountID {
 // PSP's record holds can bind its scenario, so a concurrent request with
 // another body cannot give the payment its scenario.
 type Scenarios struct {
-	mu    sync.Mutex
-	limit int
-	byKey map[request]pending
-	byTxn map[core.TxnID]Scenario
-	held  map[core.TxnID]core.Message
+	mu sync.Mutex
+	// tracked is len(byKey)+len(byTxn), stored under mu after every change,
+	// so that Intercept passes every message through without taking mu
+	// while no scenario payment is tracked: the common case.
+	tracked atomic.Int64
+	limit   int
+	byKey   map[request]pending
+	byTxn   map[core.TxnID]Scenario
+	held    map[core.TxnID]core.Message
 }
 
 // request identifies a client request: its idempotency key and fingerprint.
@@ -113,6 +118,7 @@ func (s *Scenarios) Expect(key core.IdemKey, fp core.Fingerprint, sc Scenario) e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.recount()
 	r := request{key, fp}
 	p, ok := s.byKey[r]
 	// Pending requests and bound transactions share the limit, so a
@@ -131,6 +137,7 @@ func (s *Scenarios) Expect(key core.IdemKey, fp core.Fingerprint, sc Scenario) e
 func (s *Scenarios) Forget(key core.IdemKey, fp core.Fingerprint) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.recount()
 	r := request{key, fp}
 	p, ok := s.byKey[r]
 	if !ok {
@@ -153,15 +160,26 @@ func (s *Scenarios) Restore(txn core.TxnID, sc Scenario) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.recount()
 	if len(s.byTxn) < s.limit {
 		s.byTxn[txn] = sc
 	}
 }
 
-// Intercept implements Interceptor.
+// recount stores the number of tracked payments in s.tracked. The caller
+// holds s.mu.
+func (s *Scenarios) recount() { s.tracked.Store(int64(len(s.byKey) + len(s.byTxn))) }
+
+// Intercept implements Interceptor. With nothing tracked it passes m
+// through without locking: a request registers its scenario (Expect)
+// before it submits the client request that leads to its Pay.
 func (s *Scenarios) Intercept(m core.Message, out []core.Message) []core.Message {
+	if s.tracked.Load() == 0 {
+		return append(out, m)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.recount()
 	if m.Kind == core.MsgPay {
 		s.bind(&m)
 		return append(out, m)
