@@ -51,7 +51,8 @@ export interface paths {
          * Create an ephemeral sandbox tenant
          * @description Returns an API key that is shown once, and seeded accounts across the
          *     three banks. The sandbox expires 24 hours after creation. Rate limited
-         *     per client address.
+         *     per client address. Returns 503 with Retry-After if the banks do not
+         *     open the accounts in time.
          */
         post: operations["createSandbox"];
         delete?: never;
@@ -299,6 +300,11 @@ export interface components {
         IdempotencyKey: string;
         /** @description Seconds to wait for a terminal status, for example "5s" or "5". */
         Wait: string;
+        /**
+         * @description Seconds to wait for a terminal status, for example "5s" or "5". By
+         *     default the payment is returned at once.
+         */
+        PollWait: string;
     };
     requestBodies: never;
     headers: never;
@@ -366,6 +372,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -417,8 +424,11 @@ export interface operations {
     getPayment: {
         parameters: {
             query?: {
-                /** @description Seconds to wait for a terminal status, for example "5s" or "5". */
-                wait?: components["parameters"]["Wait"];
+                /**
+                 * @description Seconds to wait for a terminal status, for example "5s" or "5". By
+                 *     default the payment is returned at once.
+                 */
+                wait?: components["parameters"]["PollWait"];
             };
             header?: never;
             path: {
@@ -437,8 +447,10 @@ export interface operations {
                     "application/json": components["schemas"]["Payment"];
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -489,8 +501,10 @@ export interface operations {
                     "application/json": components["schemas"]["Account"];
                 };
             };
+            400: components["responses"]["Problem"];
             401: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
