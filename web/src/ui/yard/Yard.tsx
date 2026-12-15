@@ -60,6 +60,7 @@ export function Yard({ stage, theme }: YardProps) {
       </div>
       {view.txn === null && <p className="text-sm text-muted">Select a payment to see it in the yard.</p>}
       <ul id={DESCRIPTION_ID} className="sr-only" data-testid="yard-description">
+        {view.lead !== "" && <li>{view.lead}</li>}
         {view.description.map((line, i) => (
           <li key={i}>{line}</li>
         ))}

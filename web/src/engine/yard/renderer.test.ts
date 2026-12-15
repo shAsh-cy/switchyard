@@ -294,6 +294,23 @@ describe("the yard stage", () => {
     controller.seek(target);
     expect(spy.renders.at(-1)).toEqual({ to: target, from: null, t: 1 });
     expect(stage.view.get().description).toBe(scene?.at(target).description);
+    expect(stage.view.get().lead).toBe(scene?.lead(target));
+  });
+
+  it("tells the event at the playhead even where it shares its frame with an earlier one", () => {
+    const { controller, stage, spy } = setup();
+    stage.attach(spy);
+    stage.resize(890, 1);
+    const scene = spy.scenes.at(-1);
+    if (scene === null || scene === undefined) throw new Error("no scene");
+    const shared = scene.all().find((f, i) => f.seq > 0 && (scene.all()[i + 1]?.seq ?? 0) > f.seq + 1);
+    if (shared === undefined) throw new Error("no event without a frame");
+    controller.seek(shared.seq);
+    const description = stage.view.get().description;
+    controller.seek(shared.seq + 1);
+    // The same frame, so the same picture; a new lead for the new event.
+    expect(stage.view.get().description).toBe(description);
+    expect(stage.view.get().lead).toBe(`Event ${String(shared.seq + 1)} does not change the yard; it shows the picture after event ${String(shared.seq)}.`);
   });
 
   it("moves to the next frame from the controller's frame loop, then rests on it", () => {
@@ -380,7 +397,7 @@ describe("the yard stage", () => {
     stage.resize(890, 1);
     controller.selectTxn(null);
     expect(spy.scenes.at(-1)).toBeNull();
-    expect(stage.view.get()).toEqual({ txn: null, description: [] });
+    expect(stage.view.get()).toEqual({ txn: null, lead: "", description: [] });
     stage.select(10, 10);
     controller.selectTxn(story.focusTxn);
     expect(spy.scenes.at(-1)).not.toBeNull();

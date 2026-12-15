@@ -10,6 +10,8 @@ import { YardScene, type SceneFrame } from "./scene.ts";
 export interface YardView {
   /** The selected payment, or null when none is selected. */
   readonly txn: bigint | null;
+  /** What the event at the playhead did to the yard (YardScene.lead), or "" before the first event. */
+  readonly lead: string;
   /** What is on every section, at every station, and on the panel. */
   readonly description: readonly string[];
 }
@@ -37,7 +39,7 @@ const NONE: readonly string[] = [];
  * message or actor. Views subscribe to `view`; nothing here reads the DOM.
  */
 export class YardStage {
-  readonly view = new Store<YardView>({ txn: null, description: NONE });
+  readonly view = new Store<YardView>({ txn: null, lead: "", description: NONE });
   private readonly controller: PlaybackController;
   private readonly models: PaymentModels;
   private readonly src: YardSources;
@@ -50,6 +52,8 @@ export class YardStage {
   private motion = true;
   /** The frame on screen when at rest, and the target of the move in progress. */
   private target = -1;
+  /** The event the published lead tells. */
+  private told = -1;
   /** The move in progress: from frame `from` to `target`, over `duration` ms from `start` (null until its first frame). */
   private from: SceneFrame | null = null;
   private start: number | null = null;
@@ -127,7 +131,10 @@ export class YardStage {
     const scene = this.scene;
     if (scene === null) return;
     const next = scene.indexAt(f.seq);
-    if (next === this.target) return;
+    if (next === this.target) {
+      if (f.seq !== this.told) this.publish();
+      return;
+    }
     const ahead = next - this.target;
     const duration = this.motion && this.target >= 0 && ahead > 0 && ahead <= MAX_MOTION_FRAMES ? transitionMs(this.controller.dwellMs()) : 0;
     const from = scene.all()[this.target] ?? null;
@@ -198,8 +205,11 @@ export class YardStage {
   }
 
   private publish(): void {
+    const seq = this.controller.frame.seq;
     const description = this.scene?.all()[this.target]?.description ?? NONE;
+    const lead = this.scene?.lead(seq) ?? "";
+    this.told = seq;
     const v = this.view.get();
-    if (v.txn !== this.txn || v.description !== description) this.view.set({ txn: this.txn, description });
+    if (v.txn !== this.txn || v.description !== description || v.lead !== lead) this.view.set({ txn: this.txn, lead, description });
   }
 }
