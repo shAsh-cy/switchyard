@@ -3,6 +3,7 @@
 Status: accepted; implemented in the web app
 (`web/src/engine/api/sandbox.ts`, `web/src/engine/session/sandboxSession.ts`,
 `web/src/engine/sim/fixtureEngine.ts`, `web/src/engine/sim/fallbackEngine.ts`,
+`web/src/engine/sim/pageFixtures.ts`, `web/vite.config.ts`,
 `web/src/engine/session/huntSession.ts`, `web/src/engine/session/howSession.ts`,
 `web/src/ui/sandbox/`, `web/src/ui/hunt/`, `web/src/ui/how/`).
 
@@ -66,6 +67,43 @@ when the first run came from the simulator. The five traces are about
 legend make no request. The code of views loaded on demand is unchanged:
 a view's chunk is fetched when the view is first opened, by design.
 
+### The first story's trace comes with the page
+
+`index.html` carries the trace of the first bundled story, the run the
+recorder opens on at `/`, as a data block in base64
+(`<script type="application/octet-stream" data-story="clean">`, written
+by a plugin in `web/vite.config.ts`). `PageFixtureSource`
+(`web/src/engine/sim/pageFixtures.ts`) serves it to `FixtureSimEngine`
+without a request, so `main.tsx` decodes the run before React first
+renders, and the page's first frame holds the story strip, the yard and
+its steps. The yard takes its size in a layout effect, before that frame
+is painted, so nothing under it moves. The other four stories are
+fetched as before; the first one is not fetched. A data block is never executed,
+so the script policy (`script-src 'self'`) does not apply to it.
+
+The reason is the phone order of ADR 0025. On a phone the largest text
+on the first screen is the first entry of the step list. When the page
+painted a loading card first and the run a fetch later, Lighthouse's
+mobile largest contentful paint was that later frame, and its simulated
+value counts every request made before it: the 180 KB script, the five
+traces, the fonts. It was 2.8 s against a first contentful paint of
+0.8 s. With the run in the first frame both are about 0.76 s. Only a
+text painted in the first frame escapes that count, so a page that
+paints its header first and its steps a frame later cannot reach it.
+
+The first frame now also waits for the run's decode and models (12 to
+20 ms in headless Chromium) and its render and layout, which before came
+a frame later, after a fetch. Measured in Playwright's Chromium at
+412 x 823, load average about 12, medians of six loads each: without
+throttling the run reaches the screen at 372 ms instead of 434 ms, and
+the header and story strip at 372 ms instead of 270 ms; with 4x CPU
+slowdown and a 150 ms, 1.6 Mbps network the run comes at 2.3 s instead
+of 2.6 s, and the header at 2.3 s instead of 1.9 s. The first screen is
+whole sooner; its first paint is later.
+
+The trace adds about 4.3 KB of base64 to the page (3.2 KB of bytes). It
+is not in the script bundle, whose 180 KB budget has no room for it.
+
 ### Timers live in sessions
 
 `HuntSession` runs the handoff timer and publishes the pending handoff
@@ -86,3 +124,6 @@ a timer or reads the wall clock.
 - `GET /v1/accounts` must exist on the server (`api/openapi.yaml`).
 - About 37 KB more is fetched at startup, all of it in parallel and after
   the first trace is drawn when the first run is linked.
+- The page is about 4.3 KB larger, and one request smaller: the first
+  story's trace comes in base64 inside it instead of as a file. Re-recording
+  the first story's fixture changes the page.

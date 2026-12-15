@@ -9,6 +9,7 @@ import { Store } from "./engine/session/store.ts";
 import { FallbackSimEngine } from "./engine/sim/fallbackEngine.ts";
 import { FetchFixtureSource, FixtureSimEngine } from "./engine/sim/fixtureEngine.ts";
 import type { SimEngine } from "./engine/sim/engine.ts";
+import { CARRIED_TRACE_SELECTOR, PageFixtureSource, carriedTraces } from "./engine/sim/pageFixtures.ts";
 import { createWorkerPort, simWasmUrl } from "./engine/wasm/browser.ts";
 import { poolSize, startWasmEngine } from "./engine/wasm/wasmEngine.ts";
 import { AppNavigator } from "./engine/url/navigator.ts";
@@ -40,7 +41,8 @@ if (params.get("bench") === "timeline") {
 } else {
   const theme = new ThemeController(storage(), typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null);
   const engine = new FallbackSimEngine({
-    fixtures: new FixtureSimEngine({ source: new FetchFixtureSource() }),
+    // The first story's trace comes with the page (vite.config.ts), so its run is decoded before React first renders.
+    fixtures: new FixtureSimEngine({ source: new PageFixtureSource(new FetchFixtureSource(), carriedTraces(document.querySelectorAll(CARRIED_TRACE_SELECTOR))) }),
     primary: () => startSimulator(params),
   });
   const nav = new AppNavigator(new BrowserUrlStore(), (title) => {
@@ -72,7 +74,8 @@ if (params.get("bench") === "timeline") {
   };
 
   // The recorder's run follows the route, back and forward included, and the paused frame is written into the
-  // address bar. Fetching the first run starts before React renders, so first paint is fast.
+  // address bar. The run starts loading before React renders: the first story's, carried by the page, is shown by
+  // then, so the first frame holds its yard and its steps; another run's fetch starts at once.
   const routes = new RouteSync(nav, recorder, {
     fallback: STORIES[0] ?? null,
     reduced: () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
