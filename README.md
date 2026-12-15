@@ -51,7 +51,7 @@ key beside the yard explains each mark.
 
 | Claim | Evidence | Command |
 |---|---|---|
-| Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (29.3 billion events, about 309 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
+| Eleven invariants hold for unmutated code | 1,000,000 seeds with random fault mixes, no violation (28.9 billion events, about 319 simulated days), recorded in [web/src/gen/soak.json](web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm` |
 | The checkers catch realistic bugs | 18 of 19 injected bugs detected in 20 of 20 searches; the undetected one (M01) is an equivalent mutation, explained in [ADR 0017](docs/adr/0017-keep-the-bank-inbox.md) | `make mutation-table`, see [docs/MUTATIONS.md](docs/MUTATIONS.md) |
 | The simulator finds real bugs | a late-write bug in the storage contract, found and fixed | [docs/FOUND_BUGS.md](docs/FOUND_BUGS.md) |
 | Runs are deterministic | byte-identical traces and state hashes across runs, natively and in WebAssembly, and golden hashes checked on Linux, macOS and Windows | `make determinism`, `make wasm-parity` |

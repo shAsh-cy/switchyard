@@ -26,7 +26,7 @@ measured with the command that produced each one, and what it does not do.
 
 | Claim | Result | Command |
 |---|---|---|
-| 1 | 1,000,000 seeds with random fault mixes, no violation: 29,283,764,055 events, 26,737,198 virtual seconds (web/src/gen/soak.json) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
+| 1 | 1,000,000 seeds with random fault mixes, no violation: 28,884,081,614 events, 27,547,183 virtual seconds, on a GitHub-hosted runner (4 workers, 62 minutes) at `facda0f` (web/src/gen/soak.json); a second search of 3,417,955 seeds from 20261215000000 found none either (`nightly` workflow, 3.5 hours) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
 | 1 | 60 s search on the production build finds no violation (about 12,000 seeds) | `make smoke` |
 | 2 | 18 of 19 injected bugs detected in 20 of 20 searches each; M01 in 0 of 20, an equivalent mutation ([ADR 0017](adr/0017-keep-the-bank-inbox.md)) | `make mutation-table`, [MUTATIONS.md](MUTATIONS.md) |
 | 2 | one real bug found by the simulator in the unmutated code and fixed: writes that land after recovery ([ADR 0015](adr/0015-fence-writes-across-recovery.md)) | [FOUND_BUGS.md](FOUND_BUGS.md) |
