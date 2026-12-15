@@ -1,7 +1,7 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
 import { CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
-import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, restPose, shown, type CarPose, type Ends } from "./motion.ts";
+import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, reachedBy, restPose, shown, type CarPose, type Ends } from "./motion.ts";
 import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";
 
 /** The yard's colours and face, read from the design tokens of the active theme (src/ui/yard/palette.ts). */
@@ -357,7 +357,7 @@ export class CanvasYardRenderer implements YardRenderer {
       this.car(ctx, p, c, pose);
     }
     if (!moving || k >= 1) return;
-    for (const c of a.cars) if (find(f, c.car.id) === null) this.car(ctx, p, c, leavePose(c, this.endsOf(c), k, pose));
+    for (const c of a.cars) if (find(f, c.car.id) === null) this.car(ctx, p, c, leavePose(c, reachedBy(c, f.seq), this.endsOf(c), k, pose));
   }
 
   private endsOf(c: CarItem): Ends {
