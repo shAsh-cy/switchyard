@@ -537,6 +537,9 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
               // freeze-frame's card goes above it and the inspector folds to its tabs.
               <div className="flex min-h-0 flex-1 flex-col gap-1.5">
                 {violationCard ?? (summary !== null && <p className="text-sm text-muted" data-testid="story-summary">{summary}</p>)}
+                {/* The run without the bug says what it is and offers the way back above the inspector, as the
+                    phone's step list does. */}
+                {violationCard === null && pair?.withBug === false && <div data-testid="inspector-pair"><StoryPairLine pair={pair} /></div>}
                 <Inspector session={recorder} run={run} seq={inspected} selectedTxn={cursor.selectedTxn} chainOn={chainOn} fill folded={violationCard !== null} onBelow={setInspectorBelow} />
               </div>
             ) : (
