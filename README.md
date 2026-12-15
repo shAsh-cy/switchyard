@@ -19,7 +19,7 @@ exactly from its seed, and checks eleven invariants on every event.
 The same code runs in three places: the simulator, a sandbox server backed
 by PostgreSQL, and your browser, compiled to WebAssembly.
 
-![The recorder: a payment drawn as traffic on a signalling panel](docs/images/recorder-desktop.png)
+![The recorder stopped on a caught bug: the yard, the verdict, and the steps that led to it](docs/images/freeze-frame-desktop.png)
 
 The recorder draws one payment at a time as traffic on a railway
 signalling panel, the yard. Each actor is a station whose signal shows
@@ -46,6 +46,10 @@ key beside the yard explains each mark.
    in the recorder to watch it.
 3. **Bugs** lists every injected bug, which invariant catches it, and how
    quickly. **Guide** explains the protocol and every part of the yard.
+
+| The same run without the bug | On a phone |
+|---|---|
+| ![The late Credit meets a locked buffer stop and is refused](docs/images/without-bug-desktop.png) | ![The phone's yard, vertical, at the alarm](docs/images/yard-phone.png) |
 
 ## What the evidence is
 
@@ -131,9 +135,9 @@ Read [docs/PROTOCOL.md](docs/PROTOCOL.md) for the protocol,
 [docs/DESIGN.md](docs/DESIGN.md) for why simulation results transfer to
 production, and [docs/adr/](docs/adr/) for the decisions.
 
-| Bug gallery | Violation freeze-frame |
+| A story in the recorder | Bug gallery |
 |---|---|
-| ![Bug gallery](docs/images/bugs-desktop.png) | ![Freeze-frame](docs/images/freeze-frame-desktop.png) |
+| ![A Credit that never arrives, mid-story](docs/images/recorder-desktop.png) | ![Bug gallery](docs/images/bugs-desktop.png) |
 
 ## Repository layout
 
