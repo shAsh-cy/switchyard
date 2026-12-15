@@ -2,6 +2,7 @@ import type { RecorderSession } from "../session/recorderSession.ts";
 import { sameRequest, type ReplayRequest } from "../sim/engine.ts";
 import type { AppNavigator } from "./navigator.ts";
 import { recorderRoute, requestOf } from "./runs.ts";
+import { formatUrlState } from "./urlState.ts";
 
 export interface RouteSyncOptions {
   /** The run a route that names none opens on when no run is shown yet: the first bundled story. */
@@ -50,6 +51,9 @@ export class RouteSync {
     const want = requestOf(route);
     const have = this.recorder.request;
     if (want !== null && (have === null || !sameRequest(want, have))) void this.open(want, route.at, route.txn);
+    // A view that hands the recorder a run it showed (a hunt's find) names it without the frame: write the frame in,
+    // once the navigation that brought the route has written its own entry.
+    else queueMicrotask(this.mirror);
   };
 
   private open(req: ReplayRequest | null, at: number | null, txn: bigint | null): Promise<void> {
@@ -66,6 +70,9 @@ export class RouteSync {
     if (run === null || c.playing || route.view !== "recorder") return;
     const named = requestOf(route);
     if (named !== null && !sameRequest(named, run.request)) return;
-    this.nav.go(recorderRoute(run.request, c.seq, c.selectedTxn), "replace");
+    const next = recorderRoute(run.request, c.seq, c.selectedTxn);
+    // The address bar already shows this frame: writing it again would only call this again.
+    if (formatUrlState({ ...route, ...next }) === formatUrlState(route)) return;
+    this.nav.go(next, "replace");
   };
 }
