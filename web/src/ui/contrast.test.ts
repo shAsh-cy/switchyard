@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LAMP_TOKENS, LANE_TOKENS, TIMELINE_TOKENS, type Token } from "./theme.ts";
+import { LAMP_TOKENS, LANE_TOKENS, TIMELINE_TOKENS, YARD_TOKENS, type Token } from "./theme.ts";
 
 const css = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
 
@@ -147,7 +147,7 @@ describe("theme contrast (WCAG AA)", () => {
     const declared = (selector: string) => new Set([...block(selector).matchAll(/(--[\w-]+):/g)].map((m) => m[1] ?? ""));
     // Tokens of the plain :root rule (type, spacing, motion) apply to both themes.
     const shared = declared(":root");
-    const read: readonly Token[] = [...Object.values(TIMELINE_TOKENS), ...LANE_TOKENS, ...Object.values(LAMP_TOKENS)];
+    const read: readonly Token[] = [...Object.values(TIMELINE_TOKENS), ...LANE_TOKENS, ...Object.values(LAMP_TOKENS), ...Object.values(YARD_TOKENS)];
     for (const theme of THEMES) {
       const own = declared(theme);
       const missing = read.filter((name) => !own.has(name) && !shared.has(name));

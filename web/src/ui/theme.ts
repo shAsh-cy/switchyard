@@ -98,6 +98,26 @@ export const LAMP_TOKENS = {
   danger: "--yard-danger",
 } as const satisfies Readonly<Record<string, Token>>;
 
+/** The tokens the yard draws with, by YardPalette field (engine/yard/renderer.ts). */
+export const YARD_TOKENS = {
+  panel: "--yard-panel",
+  plate: "--yard-plate",
+  text: "--text",
+  muted: "--text-muted",
+  trackOff: "--yard-track-off",
+  trackOn: "--yard-track-on",
+  lampOff: "--yard-lamp-off",
+  clear: "--yard-clear",
+  caution: "--yard-caution",
+  danger: "--yard-danger",
+  reversed: "--yard-reversed",
+  car: "--yard-car",
+  carText: "--yard-car-text",
+  dim: "--yard-dim",
+  select: "--focus",
+  font: "--font-code",
+} as const satisfies Readonly<Record<string, Token>>;
+
 /** Reads timeline colours and the mono face from the design tokens of the active theme. */
 export function readPalette(el: Element = document.documentElement): TimelinePalette {
   const t = readTokens(TIMELINE_TOKENS, el);
