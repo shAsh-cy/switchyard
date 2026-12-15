@@ -159,6 +159,30 @@ describe("views", () => {
     expect(el.querySelector("[data-testid='undetected']")?.textContent).toContain("1 mutation went undetected");
   });
 
+  it("bug gallery notes an equivalent mutation neutrally, apart from a missed bug", () => {
+    const base = mutationTable.mutations[0];
+    if (base === undefined) throw new Error("empty table");
+    const none = { detected: 0, median_ms: null, median_seeds: null, fired: {} };
+    const missed = { ...base, ...none, id: "M03", notes: "Only a crash between the two writes shows it." };
+    const equivalent = { ...base, ...none, id: "M05", notes: "This is an equivalent mutation, kept and documented in ADR 0017." };
+    const el = render(<BugGallery table={{ ...mutationTable, measured: true, mutations: [missed, equivalent] }} />);
+    const alarm = el.querySelector("[data-testid='undetected']");
+    const note = el.querySelector("[data-testid='undetectable']");
+    expect(alarm?.textContent).toContain("1 mutation went undetected");
+    expect(alarm?.querySelector("[data-testid='reason-M05']")).toBeNull();
+    expect(note?.textContent).toContain("1 mutation cannot be detected by design");
+    expect(note?.querySelector(".ui-lamp")?.getAttribute("data-aspect")).toBe("dark");
+    // The row: no alarm tint or edge, a neutral chip, and an unlit lamp.
+    const row = el.querySelector<HTMLElement>("[data-testid='bug-M05']");
+    expect(row?.getAttribute("data-by-design")).toBe("true");
+    expect(row?.style.boxShadow).toBe("");
+    expect(row?.querySelector<HTMLElement>("div")?.style.background).toBe("");
+    expect(row?.querySelector("[data-not-detected='true']")?.textContent).toBe("Not detectable");
+    expect(el.querySelector("[data-testid='detection-M05']")?.getAttribute("data-aspect")).toBe("dark");
+    expect(el.querySelector<HTMLElement>("[data-testid='bug-M03']")?.style.boxShadow).toContain("var(--violation)");
+    expect(el.querySelector("[data-testid='bug-M03'] [data-not-detected='true']")?.textContent).toBe("Not detected");
+  });
+
   it("bug gallery filters by actor and by invariant", () => {
     const el = render(<BugGallery />);
     const rows = () => el.querySelectorAll("li[data-testid^='bug-']").length;
@@ -198,7 +222,7 @@ describe("views", () => {
     expect(key?.textContent).toContain(`fired first in ${String(mutationTable.searches)} of ${String(mutationTable.searches)} searches`);
     // Every chip in the key sits in an example frame, never bare like a row's result.
     const chips = [...(key?.querySelectorAll(".ui-chip") ?? [])];
-    expect(chips.length).toBe(4);
+    expect(chips.length).toBe(5);
     for (const c of chips) expect(c.closest("[data-example='true']"), c.textContent).not.toBeNull();
     expect(el.querySelectorAll("[data-testid='chip-key']")).toHaveLength(1);
   });
@@ -240,7 +264,9 @@ describe("views", () => {
       const cell = el.querySelector(`[data-testid='detection-${m.id}']`);
       expect(cell?.getAttribute("data-bar"), m.id).toBe("true");
       // The signal colour: clear when every search detected the bug, danger when none did, caution between.
-      expect(cell?.getAttribute("data-aspect"), m.id).toBe(m.detected === m.searches ? "clear" : m.detected === 0 ? "danger" : "caution");
+      // An equivalent mutation, which no invariant can detect, is unlit rather than an alarm.
+      const none = equivalentAdr(m) === null ? "danger" : "dark";
+      expect(cell?.getAttribute("data-aspect"), m.id).toBe(m.detected === m.searches ? "clear" : m.detected === 0 ? none : "caution");
       const bar = cell?.querySelector("[role='img']");
       expect(bar?.getAttribute("aria-label"), m.id).toBe(`detected in ${String(m.detected)} of ${String(m.searches)} searches`);
       const fill = bar?.querySelector<HTMLElement>("span")?.style.width;
@@ -256,7 +282,7 @@ describe("views", () => {
     expect(reason.length).toBeGreaterThan(0);
     const detail = el.querySelector(`[data-testid='detail-reason-${missed.id}']`)?.textContent ?? "";
     expect(detail).not.toContain(reason);
-    expect(el.querySelector(`[data-testid='detail-reason-${missed.id}'] a`)?.getAttribute("href")).toBe("#missed-title");
+    expect(el.querySelector(`[data-testid='detail-reason-${missed.id}'] a`)?.getAttribute("href")).toBe(equivalentAdr(missed) === null ? "#missed-title" : "#by-design-title");
   });
 
   it("hunt names the fault profile in a sentence and shows before a hunt the workers it will use", () => {
@@ -356,7 +382,10 @@ describe("views", () => {
       mutationTable.mutations.filter((m) => missed.includes(m.id)).flatMap((m) => m.expected.map(() => m.id)).sort(),
     );
     for (const li of marked) {
-      expect(li.querySelector("[data-not-detected='true']")?.textContent).toBe("Not detected");
+      const id = li.getAttribute("data-testid")?.replace(/^inv-I\d+-/, "") ?? "";
+      const row = mutationTable.mutations.find((m) => m.id === id);
+      // An equivalent mutation is not detectable by design: a neutral chip, not the alarm.
+      expect(li.querySelector("[data-not-detected='true']")?.textContent).toBe(row !== undefined && equivalentAdr(row) !== null ? "Not detectable" : "Not detected");
       expect(li.textContent).not.toContain("expected");
     }
     how.remove();

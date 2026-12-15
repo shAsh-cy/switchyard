@@ -99,7 +99,7 @@ test("bug gallery: filters, detection, undetected explanation, coloured diffs", 
   await guide.getByTestId("table-guide-toggle").focus();
   await page.keyboard.press("Enter");
   await expect(guide.getByTestId("chip-key")).toBeVisible();
-  await expect(guide.locator("[data-example='true']")).toHaveCount(4);
+  await expect(guide.locator("[data-example='true']")).toHaveCount(5);
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "bugs", "guide");
   await guide.getByTestId("table-guide-toggle").click();

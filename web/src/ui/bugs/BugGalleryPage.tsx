@@ -165,24 +165,8 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
         {t.measured && <TableGuide searches={t.searches} />}
       </Card>
 
-      {missedShown.length > 0 && (
-        <Card edge="violation" aria-labelledby="missed-title" data-testid="undetected">
-          <h2 id="missed-title" className="text-md font-semibold">
-            <Lamp aspect="danger">{missedTitle(missedShown.length)}</Lamp>
-          </h2>
-          {/* The row in the table below keeps its name, chip, and bar; the callout names it by a link and says why
-              it was missed, so the mutation is not shown twice. */}
-          <ul className="mt-2 space-y-2">
-            {missedShown.map((m) => (
-              <li key={m.id} className="max-w-[110ch] text-sm text-muted">
-                <a href={`#bug-${m.id}`} className="num font-semibold">{m.id}</a>
-                <span className="text-text">: </span>
-                <span data-testid={`reason-${m.id}`}><Reason text={undetectedReason(t, m)} /></span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+      <MissedCallout rows={missedShown.filter((m) => equivalentAdr(m) === null)} table={t} byDesign={false} />
+      <MissedCallout rows={missedShown.filter((m) => equivalentAdr(m) !== null)} table={t} byDesign />
 
       <Card pad="none">
         <div
@@ -208,14 +192,52 @@ export function BugGalleryPage({ table = mutationTable }: { readonly table?: Mut
   );
 }
 
-function missedTitle(n: number): string {
-  return n === 1 ? "1 mutation went undetected" : `${String(n)} mutations went undetected`;
+function missedTitle(n: number, byDesign: boolean): string {
+  const count = n === 1 ? "1 mutation" : `${String(n)} mutations`;
+  if (!byDesign) return `${count} went undetected`;
+  return `${count} cannot be detected by design`;
 }
 
-/** A row's signal: clear when every search detected the bug, caution when some did, danger when none did. */
+/** Where the note on a row's miss is: the alarm of a missed bug, or the neutral note on equivalent mutations. */
+const missedAnchor = (byDesign: boolean) => (byDesign ? "by-design-title" : "missed-title");
+
+/**
+ * The note above the table on mutations no search detected, each named by a
+ * link to its row with why it was missed. A missed bug is an alarm; an
+ * equivalent mutation, which no invariant can detect, is noted neutrally.
+ */
+function MissedCallout({ rows, table, byDesign }: { readonly rows: readonly MutationRow[]; readonly table: MutationTable; readonly byDesign: boolean }) {
+  if (rows.length === 0) return null;
+  const id = missedAnchor(byDesign);
+  return (
+    <Card edge={byDesign ? undefined : "violation"} aria-labelledby={id} data-testid={byDesign ? "undetectable" : "undetected"}>
+      <h2 id={id} className="text-md font-semibold">
+        <Lamp aspect={byDesign ? "dark" : "danger"}>{missedTitle(rows.length, byDesign)}</Lamp>
+      </h2>
+      {/* The row in the table below keeps its name, chip, and bar; the callout names it by a link and says why
+          it was missed, so the mutation is not shown twice. */}
+      <ul className="mt-2 space-y-2">
+        {rows.map((m) => (
+          <li key={m.id} className="max-w-[110ch] text-sm text-muted">
+            <a href={`#bug-${m.id}`} className="num font-semibold">{m.id}</a>
+            <span className="text-text">: </span>
+            <span data-testid={`reason-${m.id}`}><Reason text={undetectedReason(table, m)} /></span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/**
+ * A row's signal: clear when every search detected the bug, caution when
+ * some did, danger when none did; unlit for an equivalent mutation, which no
+ * invariant can detect.
+ */
 function detectionAspect(row: MutationRow): Aspect {
   if (row.searches > 0 && row.detected === row.searches) return "clear";
-  return row.detected === 0 ? "danger" : "caution";
+  if (row.detected > 0) return "caution";
+  return equivalentAdr(row) === null ? "danger" : "dark";
 }
 
 function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly measured: boolean }) {
@@ -230,7 +252,7 @@ function DetectionBar({ row, measured }: { readonly row: MutationRow; readonly m
         className="relative h-2 w-full max-w-[7rem] min-w-[3rem] overflow-hidden rounded-full"
         role="img"
         aria-label={`detected in ${String(row.detected)} of ${String(row.searches)} searches`}
-        style={{ background: "var(--yard-panel)", outline: `1px solid var(--yard-${frac === 0 ? "danger" : "track-off"})` }}
+        style={{ background: "var(--yard-panel)", outline: `1px solid var(--yard-${aspect === "danger" ? "danger" : "track-off"})` }}
       >
         <span className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${String(frac * 100)}%`, background: `var(--yard-${aspect})` }} />
       </span>
@@ -284,6 +306,8 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
   const missed = undetected(table, row);
   const fired = firedCounts(row);
   const equivalent = equivalentAdr(row);
+  // A missed bug is an alarm; an equivalent mutation, which no invariant can detect, is not.
+  const alarm = missed && equivalent === null;
   const actor: Actor = actorOf(row);
   const panel = `bug-detail-${row.id}`;
   const example = row.example_seed === null ? null : BigInt(row.example_seed);
@@ -298,10 +322,11 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
       id={`bug-${row.id}`}
       data-testid={`bug-${row.id}`}
       data-undetected={missed ? "true" : undefined}
-      style={missed ? { boxShadow: "inset 4px 0 0 var(--violation)" } : undefined}
+      data-by-design={missed && !alarm ? "true" : undefined}
+      style={alarm ? { boxShadow: "inset 4px 0 0 var(--violation)" } : undefined}
     >
       {/* The undetected tint covers the summary row only, so the diff's removed lines keep their contrast below it. */}
-      <div className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 md:items-center ${COLUMNS}`} style={missed ? { background: "var(--violation-bg)" } : undefined}>
+      <div className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-3 md:items-center ${COLUMNS}`} style={alarm ? { background: "var(--violation-bg)" } : undefined}>
         <div className="col-span-2 min-w-0 md:col-span-1">
           <h2 className="flex items-baseline gap-2 font-semibold">
             <span className="shrink-0 self-center">
@@ -318,7 +343,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
             <span data-testid={`expected-${row.id}`}>
               {equivalent === null ? <>Should break <Codes codes={row.expected} /></> : <Reason text={equivalentText(equivalent)} />}
             </span>
-            {missed && <NotDetectedChip />}
+            {missed && <NotDetectedChip byDesign={!alarm} />}
           </p>
         </div>
         <div>
@@ -330,7 +355,7 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
           {!table.measured ? (
             <span className="text-sm text-muted">not yet measured</span>
           ) : fired.length === 0 ? (
-            <span className="text-sm" style={{ color: "var(--violation)" }}>none</span>
+            <span className="text-sm" style={{ color: alarm ? "var(--violation)" : "var(--text-muted)" }}>none</span>
           ) : (
             <FiredChips row={row} fired={fired} />
           )}
@@ -376,12 +401,12 @@ function BugRow({ row, table }: { readonly row: MutationRow; readonly table: Mut
                   <>
                     <span className="font-semibold">Why it was missed:</span>{" "}
                     <span className="text-muted">
-                      see <a href="#missed-title">the note on undetected mutations</a> above the table.
+                      see <a href={`#${missedAnchor(false)}`}>the note on undetected mutations</a> above the table.
                     </span>
                   </>
                 ) : (
                   <span className="text-muted">
-                    Details in <a href="#missed-title">the note on undetected mutations</a> above the table.
+                    Details in <a href={`#${missedAnchor(true)}`}>the note on mutations no invariant can detect</a> above the table.
                   </span>
                 )}
               </p>

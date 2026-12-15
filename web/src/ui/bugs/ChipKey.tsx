@@ -1,11 +1,20 @@
 import type { ReactNode } from "react";
 import { Chip } from "../components/index.ts";
 
-/** The chip of a mutation that no measured search detected, the same wherever a mutation is listed. */
-export function NotDetectedChip() {
+/**
+ * The chip of a mutation that no measured search detected, the same wherever
+ * a mutation is listed. An equivalent mutation (byDesign) changes nothing
+ * observable, so no invariant can detect it: its chip is neutral, not an
+ * alarm.
+ */
+export function NotDetectedChip({ byDesign = false }: { readonly byDesign?: boolean }) {
   return (
-    <span className="inline-flex" data-not-detected="true">
-      <Chip tone="violation" shape title="No measured search detected this bug">Not detected</Chip>
+    <span className="inline-flex" data-not-detected="true" data-by-design={byDesign ? "true" : undefined}>
+      {byDesign ? (
+        <Chip tone="muted" shape title="An equivalent mutation: it changes nothing observable, so no invariant can detect it">Not detectable</Chip>
+      ) : (
+        <Chip tone="violation" shape title="No measured search detected this bug">Not detected</Chip>
+      )}
     </span>
   );
 }
@@ -46,8 +55,8 @@ function Example({ children }: { readonly children: ReactNode }) {
  * Accent chips are invariants the bug is expected to break; muted chips
  * (after "also" in the gallery) fired although the bug was not expected to
  * break them. An expected invariant that never fired first is the same
- * warning chip in both, "I2 never fired first", and "Not detected" is a bug
- * that no search detected. The gallery frames each chip as an example.
+ * warning chip in both, "I2 never fired first", "Not detected" is a bug
+ * that no search detected, and "Not detectable" one that no search can. The gallery frames each chip as an example.
  */
 export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "how"; readonly searches: number }) {
   const how = variant === "how";
@@ -78,6 +87,10 @@ export function ChipKey({ variant, searches }: { readonly variant: "gallery" | "
       <li className={item}>
         {frame(<NotDetectedChip />)}
         <span>no search detected the bug, so nothing fired</span>
+      </li>
+      <li className={item}>
+        {frame(<NotDetectedChip byDesign />)}
+        <span>an equivalent mutation: it changes nothing observable, so no invariant can detect it</span>
       </li>
     </ul>
   );

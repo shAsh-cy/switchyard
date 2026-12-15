@@ -190,7 +190,7 @@ function Hits({ title, code, name, hits }: { readonly title: string; readonly co
             <span className="num shrink-0 font-semibold">{h.id}</span>
             <span className="min-w-0 flex-1">{h.title}</span>
             {h.undetected ? (
-              <NotDetectedChip />
+              <NotDetectedChip byDesign={h.byDesign} />
             ) : h.count > 0 ? (
               <Chip tone={h.expected ? "accent" : "muted"} title={`fired first in ${String(h.count)} of ${String(h.searches)} searches`}>
                 {/* The gallery's notation, "I8 ×20", in both views. */}
