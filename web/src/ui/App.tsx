@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { zoomStep } from "../engine/timeline/viewport.ts";
-import { formatUrlState, type View } from "../engine/url/urlState.ts";
+import { VIEW_NAMES } from "../engine/url/navigator.ts";
+import { formatUrlState, VIEWS, type View } from "../engine/url/urlState.ts";
 import { REPO } from "./how/links.ts";
 import { HUNT_UNAVAILABLE, useStore } from "./hooks.ts";
 import { SEED_INPUT_ID } from "./recorder/RunControls.tsx";
@@ -15,18 +16,10 @@ const BugGalleryPage = lazy(() => import("./bugs/BugGalleryPage.tsx").then((m) =
 const SandboxPage = lazy(() => import("./sandbox/SandboxPage.tsx").then((m) => ({ default: m.SandboxPage })));
 const HowPage = lazy(() => import("./how/HowPage.tsx").then((m) => ({ default: m.HowPage })));
 
-/**
- * One name per view, in the top bar and in the bottom tab bar it becomes
- * below 768 px, where each name fits one line of a fifth of 360 px: the
- * full names of the gallery and How it works do not.
- */
-const NAV: readonly { view: View; label: string; icon: IconName }[] = [
-  { view: "recorder", label: "Recorder", icon: "recorder" },
-  { view: "hunt", label: "Hunt", icon: "hunt" },
-  { view: "bugs", label: "Bugs", icon: "bugs" },
-  { view: "sandbox", label: "Sandbox", icon: "sandbox" },
-  { view: "how", label: "Guide", icon: "how" },
-];
+/** The views in the top bar and in the bottom tab bar it becomes below 768 px, each under its one name (VIEW_NAMES). */
+const NAV: readonly { view: View; label: string; icon: IconName }[] = VIEWS.map(
+  (view) => ({ view, label: VIEW_NAMES[view], icon: view }),
+);
 
 export function App() {
   const svc = useServices();

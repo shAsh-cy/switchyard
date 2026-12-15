@@ -43,7 +43,9 @@ if (params.get("bench") === "timeline") {
     fixtures: new FixtureSimEngine({ source: new FetchFixtureSource() }),
     primary: () => startSimulator(params),
   });
-  const nav = new AppNavigator(new BrowserUrlStore());
+  const nav = new AppNavigator(new BrowserUrlStore(), (title) => {
+    document.title = title;
+  });
   const announcer = new Store("");
   const recorder = new RecorderSession(engine, animationFrameScheduler, announcer);
   const services: Services = {
