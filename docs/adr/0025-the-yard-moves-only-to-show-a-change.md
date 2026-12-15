@@ -124,10 +124,16 @@ disabled with the reason when the simulator failed to load.
   stand beside the plates, manifests are as tall as the payment's ledger
   rows. It is 606 px high at 340 px wide instead of 820.
 - **Phone order.** The story strip, the compact yard, the step list,
-  then the caption row, the transport, the scrubber and the train graph.
+  then the caption row, the transport, the scrubber and the train graph;
+  the first visit's note, the seed controls and the evidence board come
+  after the yard's card, so a first screen at 390 x 844 holds the story
+  strip, the whole yard and the start of its steps.
   The step list is a phone's navigation: tapping a step moves the yard
   to it, and the current step is marked in the list, so the picture and
   the list of steps read together without scrolling past controls. The
+  list scrolls in a box of its own and keeps the current step in view by
+  scrolling only that box: the page itself never scrolls during playback,
+  which would carry the yard off the screen. The
   caption row and the transport follow because on a phone they repeat
   what the list does (the current step, the next step) for one-handed
   stepping. The caption is not a live region: the recorder's session
