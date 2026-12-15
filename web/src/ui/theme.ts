@@ -4,21 +4,39 @@ import type { TimelinePalette } from "../engine/timeline/renderer.ts";
 export type Theme = "dark" | "light";
 const KEY = "switchyard.theme";
 
-/** Holds the colour theme, persists it, and applies it to <html>. */
+/** The operating system's colour preference: a MediaQueryList for (prefers-color-scheme: light). */
+export type SchemeQuery = Pick<MediaQueryList, "matches" | "addEventListener">;
+
+/**
+ * Holds the colour theme, persists the reader's choice, and applies it to
+ * <html>. With no saved choice the theme follows the operating system's
+ * preference, and changes with it; a saved choice wins.
+ */
 export class ThemeController {
   readonly theme: Store<Theme>;
   private readonly storage: Storage | null;
+  private chosen: boolean;
 
-  constructor(storage: Storage | null) {
+  constructor(storage: Storage | null, scheme: SchemeQuery | null = null) {
     this.storage = storage;
     const saved = storage?.getItem(KEY);
-    this.theme = new Store<Theme>(saved === "light" ? "light" : "dark");
+    this.chosen = saved === "light" || saved === "dark";
+    const preferred: Theme = scheme?.matches === true ? "light" : "dark";
+    this.theme = new Store<Theme>(saved === "light" || saved === "dark" ? saved : preferred);
     this.apply();
+    scheme?.addEventListener("change", (e) => {
+      if (!this.chosen) this.set(e.matches ? "light" : "dark");
+    });
   }
 
   toggle(): void {
     const next: Theme = this.theme.get() === "dark" ? "light" : "dark";
     this.storage?.setItem(KEY, next);
+    this.chosen = true;
+    this.set(next);
+  }
+
+  private set(next: Theme): void {
     // Apply before notifying, so subscribers that read the CSS tokens (the
     // timeline and scrubber canvases) see the new theme.
     this.apply(next);

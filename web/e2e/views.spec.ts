@@ -291,3 +291,16 @@ test("the unconfigured sandbox explains how to run the server", async ({ page })
   await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); });
   await captureAll(page, "sandbox", "unconfigured");
 });
+
+test("the theme follows the system's colour scheme until the reader chooses one", async ({ page }) => {
+  const html = page.locator("html");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/?view=how");
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  // A choice is saved and wins over the system's scheme, after a reload too.
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "light");
+});
