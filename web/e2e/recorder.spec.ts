@@ -381,6 +381,9 @@ test("the freeze-frame shows its whole card and the conservation meter on a lapt
       await expect(card.getByRole("heading", { name: "Conservation" }), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toBeInViewport({ ratio: 1 });
       await expect(card.getByTestId("card-meter"), where).toHaveAttribute("data-fill", "imbalance");
+      // Its reading whole, not cut with an ellipsis.
+      const reading = card.getByTestId("card-meter").locator("span.num");
+      expect(await reading.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().height < 20), where).toBe(true);
       // Under the card the inspector shows its ledger whole, meter and all, or gives way to a link to the
       // inspector below the timeline; never tabs with nothing under them, nor a meter cut at the box's foot.
       const link = page.getByTestId("inspector-below-link");
@@ -455,6 +458,17 @@ test("the inspector shows the payer, the payee, and the other accounts' button, 
         });
         expect(found.length, where).toBeGreaterThan(0);
         if (url.includes("mut=")) expect(found.map((f) => f.what), where).toContain("the other accounts' button");
+        // The manifests fit their box, and no account or amount is broken across lines.
+        const fit = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>("[data-testid='payment-ledger']")].map((t) => ({
+            fits: t.scrollWidth <= (t.parentElement?.clientWidth ?? 0) + 0.5,
+            broken: [...t.querySelectorAll<HTMLElement>("tbody td, tbody th[scope='row'] > span:first-child")].filter((c) => c.getClientRects().length > 1 || (c.tagName === "TD" && c.getBoundingClientRect().height > 2 * parseFloat(getComputedStyle(c).lineHeight))).map((c) => c.textContent),
+          })),
+        );
+        for (const f of fit) {
+          expect(f.fits, `the manifests fit at ${where}`).toBe(true);
+          expect(f.broken, `broken tokens at ${where}`).toEqual([]);
+        }
         for (const f of found) {
           expect(f.top, `${f.what} at ${where}`).toBeGreaterThanOrEqual(f.start - 0.5);
           expect(f.bottom, `${f.what} at ${where}`).toBeLessThanOrEqual(f.limit + 0.5);

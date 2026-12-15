@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Caption, CaptionTone } from "../../engine/payment/captions.ts";
-import { flowWindow, FLOW_STEPS, stepAt, stepCounter } from "../../engine/narration/position.ts";
+import { stepAt, stepCounter } from "../../engine/narration/position.ts";
 import { Button, IconButton, ScrollFade, Shape, TextButton, type Tone } from "../components/index.ts";
 
 
@@ -108,39 +108,22 @@ export interface NarrationListProps {
   readonly captions: readonly Caption[];
   readonly current: number;
   readonly onStep: (i: number) => void;
-  /**
-   * For phones: the list flows in the page instead of scrolling inside it,
-   * showing the steps around the current one until the reader asks for all.
-   */
-  readonly flow?: boolean;
 }
 
-/** Every caption of the payment as an ordered list; each item moves the playhead to its event. */
-export function NarrationList({ txn, captions, current, onStep, flow = false }: NarrationListProps) {
-  const [all, setAll] = useState(false);
-  if (flow) {
-    const [from, to] = all ? [0, captions.length] : flowWindow(current, captions.length);
-    const hidden = captions.length - (to - from);
-    return (
-      <div className="space-y-1">
-        <Steps txn={txn} captions={captions} current={current} onStep={onStep} from={from} to={to} />
-        {(hidden > 0 || all) && captions.length > FLOW_STEPS && (
-          <TextButton onClick={() => { setAll(!all); }} data-testid="narration-all">
-            {all ? "Show the steps around the playhead" : `Show all ${String(captions.length)} steps`}
-          </TextButton>
-        )}
-      </div>
-    );
-  }
+/**
+ * Every caption of the payment as an ordered list in a box of its own that scrolls; each item moves the playhead to
+ * its event. The box keeps the current step in view by scrolling itself, never the page, so on a phone the yard above
+ * it stays where the reader left it while the story plays.
+ */
+export function NarrationList({ txn, captions, current, onStep }: NarrationListProps) {
   return <ScrolledSteps txn={txn} captions={captions} current={current} onStep={onStep} />;
 }
 
-function Steps({ txn, captions, current, onStep, from = 0, to = captions.length }: NarrationListProps & { readonly from?: number; readonly to?: number }) {
+function Steps({ txn, captions, current, onStep }: NarrationListProps) {
   if (captions.length === 0) return <p className="text-sm text-muted">{txn === null ? "No payment selected." : "This payment has no recorded story steps."}</p>;
   return (
-    <ol className="space-y-0.5 text-sm" data-testid="narration" start={from + 1}>
-      {captions.slice(from, to).map((c, k) => {
-        const i = from + k;
+    <ol className="space-y-0.5 text-sm" data-testid="narration">
+      {captions.map((c, i) => {
         return (
           <li key={c.seq} aria-current={i === current ? "step" : undefined} className={`rounded-sm ${i === current ? "bg-accent-bg" : ""} ${i > current ? "text-muted" : ""}`}>
             {/* The whole step is the target: a tap anywhere on it moves the playhead to its event. */}

@@ -122,6 +122,19 @@ describe("TracePlaybackController", () => {
     expect(c.frame.seq).toBe(events[events.length - 1]);
   });
 
+  it("goes to the end of a run, or to the violation a run stopped on, frozen there", () => {
+    const clean = setup().c;
+    clean.seekEnd();
+    expect(clean.frame.seq).toBe(clean.frame.length);
+    expect(clean.frame.frozenOn).toBeNull();
+    const { c } = setup(m05Index);
+    const violation = m05Index.violations[0];
+    expect(violation).toBeLessThan(m05Index.decoder.length);
+    c.seekEnd();
+    expect(c.frame.seq).toBe(violation);
+    expect(c.frame.frozenOn).toBe(violation);
+  });
+
   it("falls back to single steps without a selected payment", () => {
     const { c } = setup();
     c.stepPayment(1);

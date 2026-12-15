@@ -45,7 +45,7 @@ export function Transport({ run, cursor, zoom, zoomValue, allTraffic, onAllTraff
           data-testid="play"
         />
         <IconButton variant="secondary" icon="step-forward" label="Next event" shortcut={{ keys: "Right", aria: "ArrowRight" }} onClick={() => { c.step(1); }} />
-        <IconButton variant="secondary" icon="jump-end" label="Go to end" onClick={() => { c.seek(length); }} />
+        <IconButton variant="secondary" icon="jump-end" label="Go to end" onClick={() => { c.seekEnd(); }} data-testid="go-to-end" />
       </div>
       <Select label="Speed" layout="inline" value={cursor.speed} onChange={(e) => { c.setSpeed(Number(e.target.value)); }}>
         {SPEEDS.map((s) => (

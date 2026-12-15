@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterText, eventName, eventText, flowWindow, narratedAt, numbering, positionText, stepAt } from "./position.ts";
+import { afterText, eventName, eventText, narratedAt, numbering, positionText, stepAt } from "./position.ts";
 
 describe("positionText", () => {
   it("reads the story step and the event at the playhead", () => {
@@ -54,14 +54,5 @@ describe("narratedAt", () => {
     expect(narratedAt([7, 9, 15], 7)).toBe(7);
     expect(narratedAt([7, 9, 15], 14)).toBe(9);
     expect(narratedAt([7, 9, 15], 99)).toBe(15);
-  });
-});
-
-describe("flowWindow", () => {
-  it("shows the steps around the current one, clamped to the story", () => {
-    expect(flowWindow(-1, 30)).toEqual([0, 8]);
-    expect(flowWindow(10, 30)).toEqual([8, 16]);
-    expect(flowWindow(29, 30)).toEqual([22, 30]);
-    expect(flowWindow(2, 5)).toEqual([0, 5]);
   });
 });

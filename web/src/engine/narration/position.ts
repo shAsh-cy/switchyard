@@ -68,16 +68,6 @@ export function stepAt(steps: readonly number[], seq: number): StoryStep {
   return { index: upperBound(steps, seq) - 1, count: steps.length };
 }
 
-/** Steps a phone's story list shows around the current one: FLOW_BEFORE before it, FLOW_STEPS in all. */
-const FLOW_BEFORE = 2;
-export const FLOW_STEPS = 8;
-
-/** The steps [from, to) a phone's story list shows around step `current` (-1 before the first) of `count`. */
-export function flowWindow(current: number, count: number): [number, number] {
-  const from = Math.max(0, Math.min(count - FLOW_STEPS, current - FLOW_BEFORE));
-  return [from, Math.min(count, from + FLOW_STEPS)];
-}
-
 /** The story step the caption narrates at `position`: the last step's event at or before it, or null. */
 export function narratedAt(steps: readonly number[], position: number): number | null {
   return steps[upperBound(steps, position) - 1] ?? null;

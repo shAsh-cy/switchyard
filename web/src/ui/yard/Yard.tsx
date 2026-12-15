@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Store } from "../../engine/session/store.ts";
 import type { YardStage } from "../../engine/yard/stage.ts";
+import { BottomSheet, Button, TextButton } from "../components/index.ts";
 import { useStore } from "../hooks.ts";
 import type { Theme } from "../theme.ts";
 import { attachYardCanvas } from "./palette.ts";
@@ -12,6 +13,14 @@ export interface YardProps {
 
 const DESCRIPTION_ID = "yard-description";
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+/** The key's words come on demand: the recorder's first load does not carry them. */
+const YardKey = lazy(() => import("./YardKey.tsx").then((m) => ({ default: m.YardKey })));
+/** From this width the key's control has room for its question; narrower, it says "Key". */
+const KEY_QUESTION_W = 170;
+const KEY_TITLE = "What am I looking at?";
+
+/** A control over a station or a car fills the box it is drawn in. */
+const SPOT_FILL = { display: "block", width: "100%", height: "100%" } as const;
 
 /**
  * The yard: the selected payment as traffic on a railway panel. The stage
@@ -19,13 +28,14 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
  * this view hosts the canvas, hands the stage its width, the theme's
  * palette, whether motion is wanted, and clicks, and lists the text
  * alternative the stage writes for the frame on screen. A click on a car or
- * a station selects it in the recorder; the step list and the event table
- * select the same events from the keyboard.
+ * a station selects it in the recorder; a control over each of them, in the
+ * frame's place, does the same from the keyboard.
  */
 export function Yard({ stage, theme }: YardProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const view = useStore(stage.view);
+  const [keyOpen, setKeyOpen] = useState(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -54,12 +64,47 @@ export function Yard({ stage, theme }: YardProps) {
   const name = view.txn === null ? "No payment selected" : `Yard of payment ${view.txn.toString()}`;
   return (
     <figure className="m-0" data-testid="yard">
-      {/* Assistive technology meets an image, described by the list under it; the canvas takes clicks only. */}
-      <div ref={wrapRef} role="img" aria-label={name} aria-describedby={DESCRIPTION_ID} className="w-full overflow-hidden rounded-sm">
-        <canvas ref={canvasRef} aria-hidden="true" className="block" />
+      <div className="relative">
+        {/* Assistive technology meets an image, described by the list under it; the canvas takes clicks only. */}
+        <div ref={wrapRef} role="img" aria-label={name} aria-describedby={DESCRIPTION_ID} className="w-full overflow-hidden rounded-sm">
+          <canvas ref={canvasRef} aria-hidden="true" className="block" />
+        </div>
+        {/* Each station and car of the frame as a control in its place, so the keyboard selects what a click does. */}
+        {view.spots.length > 0 && (
+          <div role="group" aria-label="Stations and cars of the yard" data-testid="yard-spots">
+            {view.spots.map((s) => (
+              <div key={s.key} className="absolute" style={{ left: s.box.x, top: s.box.y, width: s.box.w, height: s.box.h }}>
+                <TextButton
+                  aria-label={s.label}
+                  style={SPOT_FILL}
+                  onClick={() => {
+                    stage.selectHit(s.hit);
+                  }}
+                  data-testid={`yard-${s.key}`}
+                />
+              </div>
+            ))}
+          </div>
+        )}
+        {/* The key to the yard, in the corner the yard keeps free for it. */}
+        {view.key !== null && (
+          <div className="absolute flex items-center justify-end" style={{ left: view.key.x, top: view.key.y, width: view.key.w, height: view.key.h }}>
+            <Button size="sm" icon="help" aria-haspopup="dialog" onClick={() => { setKeyOpen(true); }} data-testid="yard-key">
+              {view.key.w >= KEY_QUESTION_W ? KEY_TITLE : "Key"}
+            </Button>
+          </div>
+        )}
       </div>
+      <BottomSheet open={keyOpen} onClose={() => { setKeyOpen(false); }} title={KEY_TITLE}>
+        {keyOpen && (
+          <Suspense fallback={<p className="text-sm text-muted">Loading the key</p>}>
+            <YardKey />
+          </Suspense>
+        )}
+      </BottomSheet>
       {view.txn === null && <p className="text-sm text-muted">Select a payment to see it in the yard.</p>}
       <ul id={DESCRIPTION_ID} className="sr-only" data-testid="yard-description">
+        {view.lead !== "" && <li>{view.lead}</li>}
         {view.description.map((line, i) => (
           <li key={i}>{line}</li>
         ))}

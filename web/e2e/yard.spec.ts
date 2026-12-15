@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
-import { freezeFrameUrl, story } from "./stories.ts";
+import { freezeFrameUrl, story, violationSeq } from "./stories.ts";
 
 // The yard: what it costs to draw (ADR 0022, ADR 0025), where it sits on a
 // screen, and the bug story it tells with the run that has no bug.
@@ -86,7 +86,101 @@ test("a phone draws the compact yard with the step list directly under it", asyn
   expect(at("yard").bottom - at("yard").top).toBeLessThan(700);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  // A first visit's first screen, unscrolled: every station of the yard, the banks included, and the start of the
+  // step list sit above the bottom tab bar; the evidence board and the first visit's note follow the yard's card.
+  const first = await page.evaluate(() => {
+    const bar = document.querySelector("nav[aria-label='Views']")?.getBoundingClientRect().top ?? 0;
+    const bottoms = [...document.querySelectorAll("[data-testid^='yard-station-']")].map((e) => e.getBoundingClientRect().bottom);
+    const step = document.querySelector("[data-testid='narration-step-1']")?.getBoundingClientRect().top ?? Infinity;
+    return { scrollY: window.scrollY, bar, bottoms, step };
+  });
+  expect(first.scrollY).toBe(0);
+  expect(first.bottoms).toHaveLength(5);
+  for (const b of first.bottoms) expect(b, "a station under the tab bar").toBeLessThanOrEqual(first.bar);
+  expect(first.step, "the first step under the tab bar").toBeLessThan(first.bar);
+  expect(at("yard").top).toBeLessThan((await boxes(page, ["evidence"])).at.evidence?.top ?? 0);
+  await expect(page.getByTestId("first-run")).toBeAttached();
   await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
+});
+
+for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+  test(`at ${String(size.width)} px the yard opens its key in the How it works legend's words`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+    const control = page.getByTestId("yard-key");
+    await expect(control).toHaveText(size.width > 700 ? "What am I looking at?" : "Key");
+    // On the yard, inside its drawing, and above the fold.
+    const yard = await page.getByTestId("yard").boundingBox();
+    const key = await control.boundingBox();
+    expect(key !== null && yard !== null && key.x >= yard.x && key.x + key.width <= yard.x + yard.width + 0.5 && key.y >= yard.y && key.y + key.height <= yard.y + yard.height + 0.5).toBe(true);
+    await control.click();
+    const sheet = page.getByRole("dialog", { name: "What am I looking at?" });
+    await expect(sheet).toBeVisible();
+    const list = sheet.getByTestId("yard-key-list");
+    for (const name of ["Station", "Car", "Buffer stop", "Points", "Weighbridge", "Alarm"]) await expect(list.getByText(name, { exact: true })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/yard-key-${String(size.width)}.png` });
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(control).toBeFocused();
+  });
+}
+
+test("the yard's stations and cars are reachable and selectable from the keyboard", async ({ page }) => {
+  const clean = story("clean");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=20&txn=${clean.focusTxn}`);
+  const spots = page.getByTestId("yard-spots");
+  await expect(spots.getByRole("button", { name: /^Station bank2/ })).toBeVisible({ timeout: 20_000 });
+  // Tab from the first station to the next: the focus is drawn on the yard.
+  await spots.getByRole("button", { name: /^Station client/ }).focus();
+  await page.keyboard.press("Tab");
+  const psp = spots.getByRole("button", { name: /^Station psp/ });
+  await expect(psp).toBeFocused();
+  expect(await psp.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
+  // A car, from the keyboard, selects its send as a click does: the playhead moves to it.
+  const car = spots.getByRole("button", { name: /^Car / }).first();
+  await car.focus();
+  const before = await page.getByTestId("position").getAttribute("data-seq");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("position")).not.toHaveAttribute("data-seq", before ?? "");
+  // A station selects its latest event at the playhead.
+  await page.getByTestId("position").scrollIntoViewIfNeeded();
+  await spots.getByRole("button", { name: /^Station bank1/ }).press("Enter");
+  await expect(page.getByTestId("caption")).toContainText("bank1");
+  await page.screenshot({ path: `${SHOTS}/yard-keyboard-1366.png` });
+});
+
+test("a phone keeps the page still while the story plays, scrolling only its step list", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByTestId("caption")).not.toBeEmpty({ timeout: 20_000 });
+  // Paused on an early step, then played from the transport, which the reader has scrolled to.
+  const play = page.getByTestId("play");
+  if ((await play.getAttribute("aria-label")) === "Pause") await play.click();
+  await page.getByTestId("caption-next").click();
+  await play.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => window.scrollY);
+  await play.click();
+  const box = page.getByTestId("story-steps-box").locator(".ui-scroll-fade-body");
+  const samples: { scrollY: number; inView: boolean; listTop: number }[] = [];
+  for (let i = 0; i < 12; i++) {
+    await page.waitForTimeout(400);
+    samples.push(
+      await box.evaluate((el) => {
+        const cur = el.querySelector("[aria-current='step']")?.getBoundingClientRect();
+        const b = el.getBoundingClientRect();
+        return { scrollY: window.scrollY, inView: cur !== undefined && cur.top >= b.top - 1 && cur.bottom <= b.bottom + 1, listTop: el.scrollTop };
+      }),
+    );
+  }
+  // The page never moved; the list scrolled itself to keep the current step in view.
+  expect(samples.map((s) => s.scrollY)).toEqual(samples.map(() => before));
+  expect(samples.every((s) => s.inView), JSON.stringify(samples)).toBe(true);
+  expect(Math.max(...samples.map((s) => s.listTop))).toBeGreaterThan(0);
 });
 
 test("watching a bug get caught plays the bug story in under 20 s, a caption for every step", async ({ page }) => {
@@ -155,4 +249,18 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   // And back to the bug in one click.
   await page.getByTestId("story-pair-switch").click();
   await expect(page).toHaveURL(new RegExp(`mut=${bug.mutations.join(",")}`));
+});
+
+test("Go to end on a run that stopped on a violation lands on its freeze-frame", async ({ page }) => {
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(freezeFrameUrl(bug));
+  await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Go to start" }).click();
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", "0");
+  await page.getByTestId("go-to-end").click();
+  // The violation, not the End record after it: the card is up again.
+  await expect(page.getByTestId("position")).toHaveAttribute("data-seq", String(violationSeq(bug)));
+  await expect(page.getByTestId("violation-card")).toBeVisible();
 });

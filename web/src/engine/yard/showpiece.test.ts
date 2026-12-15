@@ -81,5 +81,8 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     expect(f.cars.every((x) => x.car.link === late?.link)).toBe(true);
     expect(f.texts.find((t) => t.kind === "alarm")?.lines[0]).toMatch(/^I3 /);
     expect(f.texts.find((t) => t.kind === "weighbridge")?.tone).toBe("danger");
+    // The clamp is gone once the Credit is applied; the text alternative still says why nothing refused it.
+    expect(f.description.join(" ")).toContain(`answered CANCELLED at event ${String(cancel?.send ?? 0)} without a tombstone`);
+    expect(scene.lead(alarm?.seq ?? 0)).toMatch(/^Event \d+ changes the alarm: the yard stops\. The invariant checker stops the run: I3 /);
   });
 });

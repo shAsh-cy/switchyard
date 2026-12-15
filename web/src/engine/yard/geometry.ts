@@ -63,6 +63,11 @@ export interface LinkGeo {
   readonly downEnd: Point;
   /** The buffer stop at the down end, where a car a tombstone refuses is turned back. */
   readonly buffer: Point;
+  /**
+   * The clamp at the buffer stop: its centre, the unit direction of the track into the station, and the box its bar
+   * and lock cover, which no car place comes near, so a car on the link never runs over it.
+   */
+  readonly clamp: { readonly at: Point; readonly ux: number; readonly uy: number; readonly box: Box };
 }
 
 export interface JunctionNode {
@@ -93,6 +98,12 @@ export interface YardGeometry {
   readonly phase: Box;
   /** The weighbridge: the run's conservation after the event. */
   readonly weighbridge: Box;
+  /**
+   * A corner kept free for the control that opens the yard's key ("What am I looking at?"), under the phase on a wide
+   * yard and at the foot of a tall one: as wide as KEY_W where there is room, narrower on a phone, where the control
+   * says less.
+   */
+  readonly key: Box;
 }
 
 /** Monospace metrics of every yard label: 10 px JetBrains Mono advances 6 px per character, lines 12 px apart. */
@@ -123,11 +134,22 @@ const TAG_H = SIGNAL_H;
 const BANK_W = 144;
 export const MANIFEST_ROWS = 5;
 const TRACK_OFFSET = 5;
+/**
+ * The clamp at a buffer stop: half its bar's length across the sections, how far inside the link's end its bar
+ * stands, and the side of the lock square at the bar's end. It stands just short of the station, clear of the car
+ * place nearest it and of the arrowhead a car shows beyond its leading edge.
+ */
+export const CLAMP_HALF = 10;
+const CLAMP_IN = 2;
+export const CLAMP_LOCK = 6;
 const ALARM_W = 272;
 const ALARM_H = 2 * LINE_PX + 8;
 const PHASE_W = 136;
 const WEIGH_W = 228;
 const WEIGH_H = 2 * LINE_PX + 4;
+/** The room the key's control takes at most: a small button with its words, and its height. */
+export const KEY_W = 184;
+const KEY_H = 28;
 /** At most this many car places on a link. */
 const MAX_SLOTS = 3;
 /** A wide yard needs this much width; narrower, the yard is tall. */
@@ -227,6 +249,17 @@ function linkGeo(p: LinkParts): LinkGeo {
   }
   const first = p.track[0] ?? a;
   const last = p.track.at(-1) ?? b;
+  const prev = p.track.at(-2) ?? first;
+  const len = Math.hypot(last.x - prev.x, last.y - prev.y) || 1;
+  const ux = (last.x - prev.x) / len;
+  const uy = (last.y - prev.y) / len;
+  const at = { x: last.x - ux * CLAMP_IN, y: last.y - uy * CLAMP_IN };
+  const ends = [
+    { x: at.x + uy * CLAMP_HALF, y: at.y - ux * CLAMP_HALF },
+    { x: at.x - uy * CLAMP_HALF, y: at.y + ux * CLAMP_HALF },
+  ];
+  const lo = { x: Math.min(...ends.map((e) => e.x)) - CLAMP_LOCK / 2, y: Math.min(...ends.map((e) => e.y)) - CLAMP_LOCK / 2 };
+  const hi = { x: Math.max(...ends.map((e) => e.x)) + CLAMP_LOCK / 2, y: Math.max(...ends.map((e) => e.y)) + CLAMP_LOCK / 2 };
   return {
     link: p.link,
     up: p.up,
@@ -241,6 +274,7 @@ function linkGeo(p: LinkParts): LinkGeo {
     upEnd: first,
     downEnd: last,
     buffer: last,
+    clamp: { at, ux, uy, box: box(lo.x, lo.y, hi.x - lo.x, hi.y - lo.y) },
   };
 }
 
@@ -375,7 +409,18 @@ function wide(spec: YardSpec): YardGeometry {
     alarm: box(W - M - ALARM_W, M, ALARM_W, ALARM_H),
     phase: box(W - M - PHASE_W, M + ALARM_H + 4, PHASE_W, LINE_PX + 2),
     weighbridge: box(M, 100, WEIGH_W, WEIGH_H),
+    // Under the phase, in the corner the alarm heads: the bank's manifest below it grows with the payment's accounts.
+    key: box(W - M - KEY_W, M + ALARM_H + 4 + LINE_PX + 2 + GAP, KEY_W, KEY_H),
   };
+}
+
+/** The key's corner at the foot of a tall yard: right of the route's states in its last row, as wide as they leave. */
+function keyCorner(W: number, bottom: number, route: JunctionGeo): Box {
+  const y = bottom - KEY_H;
+  const beside = route.nodes.filter((n) => n.box.y + n.box.h > y).map((n) => n.box.x + n.box.w);
+  const from = Math.max(M, ...beside) + GAP;
+  const w = Math.min(KEY_W, W - M - from);
+  return box(W - M - w, y, w, KEY_H);
 }
 
 /**
@@ -457,6 +502,7 @@ function tall(spec: YardSpec): YardGeometry {
   });
   const colWidth = (W - 2 * M) / (1 + Math.max(...diagramNodes.map((n) => n.col)));
   const route = junction(cx, below + 8, colWidth, ROUTE_ROW_TALL, true);
+  const key = keyCorner(W, route.box.y + route.box.h, route);
   // The route's first row holds only its last states, on the right: the weighbridge takes the corner on the left.
   const weighbridge = box(M, route.box.y + 2, Math.min(WEIGH_W, 2 * colWidth - GAP), WEIGH_H);
   return {
@@ -469,5 +515,6 @@ function tall(spec: YardSpec): YardGeometry {
     alarm,
     phase,
     weighbridge,
+    key,
   };
 }

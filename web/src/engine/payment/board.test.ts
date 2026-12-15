@@ -6,7 +6,7 @@ import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { DepartureBoards } from "./board.ts";
+import { DepartureBoards, rowMessage } from "./board.ts";
 import type { PaymentSources } from "./model.ts";
 import { PaymentModels } from "./models.ts";
 import { outcomeAspect } from "./messageText.ts";
@@ -23,6 +23,16 @@ const runs = STORIES.map((story) => {
   const src = sources(story);
   const boards = new DepartureBoards(new PaymentModels(src));
   return { id: story.id, story, src, boards };
+});
+
+describe("a board row's message", () => {
+  const car = (trip: number, duplicate: boolean) => ({ name: "Credit", trip, duplicate });
+  it("numbers a re-send and marks a duplicate copy", () => {
+    expect(rowMessage(car(1, false))).toBe("Credit");
+    expect(rowMessage(car(2, false))).toBe("Credit, send 2");
+    expect(rowMessage(car(1, true))).toBe("Credit, duplicate");
+    expect(rowMessage(car(3, true))).toBe("Credit, send 3, duplicate");
+  });
 });
 
 describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
@@ -42,7 +52,7 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
     for (const r of board.rows) {
       expect(r.from).toBe(m.station(r.car.from)?.name);
       expect(r.to).toBe(m.station(r.car.to)?.name);
-      expect(r.message).toBe(r.car.trip > 1 ? `${r.car.name}, send ${String(r.car.trip)}` : r.car.name);
+      expect(r.message).toBe(rowMessage(r.car));
     }
   });
 

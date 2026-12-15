@@ -68,15 +68,16 @@ export function LedgerTab({ ledger, payment, seq, selectedTxn, step = null }: Le
         // The Role column needs about 390 px with the 16 px padding kept on the right; in a narrower panel (beside
         // the train graph, on a phone) the payer's and the payee's roles follow their accounts on one line, and the
         // other rows' labels say their role, so each row is one line and a capped panel shows the payer, the payee,
-        // and the other accounts' button.
-        <div className="board @container">
-          <table className="num w-full text-sm" data-testid="payment-ledger">
+        // and the other accounts' button. Below 26rem (a phone, the inspector beside the timeline) each bank's
+        // nameplate heads its rows instead of taking a column, in smaller type, so no account or amount is broken.
+        <div className="board @container overflow-x-auto">
+          <table className="board-ledger num w-full text-xs @min-[26rem]:text-sm" data-testid="payment-ledger">
             <caption className="board-caption">
               Manifests of txn {selectedTxn.toString()} {afterText(seq, step)}
             </caption>
             <thead>
               <tr className="text-left text-xs">
-                <th scope="col">Bank</th>
+                <th scope="col" className="hidden @min-[26rem]:table-cell">Bank</th>
                 <th scope="col">Account</th>
                 <th scope="col" className="hidden @md:table-cell">Role</th>
                 <th scope="col" className="text-right">Balance</th>
@@ -85,21 +86,27 @@ export function LedgerTab({ ledger, payment, seq, selectedTxn, step = null }: Le
             </thead>
             {manifests(mergeByAccount(payment)).map((m) => (
               <tbody key={m.bank}>
+                <tr className="@min-[26rem]:hidden">
+                  <th scope="rowgroup" colSpan={4} className="board-plate">
+                    {m.name} <span className="font-sans text-xs font-normal text-muted">{m.side}</span>
+                  </th>
+                </tr>
                 {m.rows.map((r, i) => (
                   <tr key={r.account.toString()} aria-current={r.touched ? "true" : undefined}>
                     {i === 0 && (
-                      <th scope="rowgroup" rowSpan={m.rows.length} className="board-plate">
+                      <th scope="rowgroup" rowSpan={m.rows.length} className="board-plate hidden @min-[26rem]:table-cell">
                         {m.name}
                         <span className="block font-sans text-xs font-normal text-muted">{m.side}</span>
                       </th>
                     )}
                     <th scope="row" className="text-left font-normal">
-                      {r.label}
-                      {customerRoles(r.roles) !== "" && <span className="ml-2 font-sans text-xs text-muted @md:hidden">{customerRoles(r.roles)}</span>}
+                      {/* An account and an amount are never broken inside: the role moves under the account whole. */}
+                      <span className="whitespace-nowrap">{r.label}</span>
+                      {customerRoles(r.roles) !== "" && <span className="ml-2 inline-block font-sans text-xs text-muted @md:hidden">{customerRoles(r.roles)}</span>}
                     </th>
                     <td className="hidden font-sans whitespace-nowrap text-muted @md:table-cell">{rolesText(r.roles, roleText)}</td>
-                    <td className="text-right">{withMinus(formatPaise(r.balance))}</td>
-                    <td className="text-right">{withMinus(formatDelta(r.change))}</td>
+                    <td className="text-right whitespace-nowrap">{withMinus(formatPaise(r.balance))}</td>
+                    <td className="text-right whitespace-nowrap">{withMinus(formatDelta(r.change))}</td>
                   </tr>
                 ))}
               </tbody>
@@ -175,7 +182,7 @@ function Conservation({ ledger }: { readonly ledger: Inspection }) {
         <dt className="text-muted">Trial balance, all banks (I1)</dt>
         <dd className="text-right">{formatPaise(s.trialBalance)}</dd>
       </dl>
-      <p className="mt-1 text-xs text-muted" data-testid="conservation-note">{conservationNote(s.customerDrift, s.settlementGap, c.openPayments)}</p>
+      <p className="mt-1 text-xs text-muted" data-testid="conservation-note">{conservationNote(s.customerDrift, s.settlementGap, c.openPayments, broken?.invariant ?? null)}</p>
     </>
   );
   return alarm ? (

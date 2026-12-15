@@ -66,6 +66,11 @@ export interface PlaybackController {
   toggle(): void;
   step(delta: number): void;
   seek(seq: number): void;
+  /**
+   * Goes to the end of the run as the checker saw it: the first violation, where the run stopped and the
+   * freeze-frame stands, or else the last event.
+   */
+  seekEnd(): void;
   setSpeed(speed: number): void;
   selectTxn(txn: bigint | null): void;
   /** Moves to the next or previous event of the selected payment. */
@@ -314,6 +319,10 @@ export class TracePlaybackController implements PlaybackController {
     this.cancel();
     this.stopAt(seq);
     this.keepAnimating();
+  }
+
+  seekEnd(): void {
+    this.seek(this.index.violations[0] ?? this.state.length);
   }
 
   setSpeed(speed: number): void {

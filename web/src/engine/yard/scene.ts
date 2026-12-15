@@ -95,12 +95,26 @@ export interface SceneFrame {
   readonly alarm: boolean;
   /** Cars with no free place, and car words with no room on their car: zero in a legible frame. */
   readonly overflow: number;
-  /** The text alternative: what is on every section, at every station, and on the panel. */
+  /** What can be selected in the frame, each where it is drawn: the stations, then the cars. */
+  readonly spots: readonly YardSpot[];
+  /**
+   * The text alternative: what is on every section, at every station, and on the panel. What the event at the
+   * playhead did is its lead (YardScene.lead), since several events can share a frame.
+   */
   readonly description: readonly string[];
 }
 
 /** A car or a station under the pointer. */
 export type YardHit = { readonly kind: "car"; readonly car: Car } | { readonly kind: "station"; readonly node: number };
+
+/** A station or a car of a frame as a control: its box, its accessible name, and what selecting it selects. */
+export interface YardSpot {
+  /** Unique within a frame and stable across frames: "station-3", "car-12". */
+  readonly key: string;
+  readonly label: string;
+  readonly box: Box;
+  readonly hit: YardHit;
+}
 
 function inside(b: Box, x: number, y: number): boolean {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -115,6 +129,8 @@ export class YardScene {
   private readonly frames: readonly SceneFrame[];
   private readonly seqs: Int32Array;
   private readonly before: SceneFrame;
+  /** The story's caption of each event that has one. */
+  private readonly told: ReadonlyMap<number, string>;
 
   constructor(model: PaymentModel, width: number) {
     this.model = model;
@@ -128,9 +144,24 @@ export class YardScene {
       manifestRows: manifestRows(model, banks),
     });
     this.fixed = fixedLabels(this.geometry, model.stations);
-    this.frames = model.frames.map((fr) => place(this.geometry, model, fr));
+    const unguarded = cancelsWithoutTombstone(model);
+    this.frames = model.frames.map((fr) => place(this.geometry, model, fr, unguarded));
+    this.told = new Map(model.captions.map((c) => [c.seq, c.text]));
     this.seqs = Int32Array.from(this.frames, (fr) => fr.seq);
-    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0));
+    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0), unguarded);
+  }
+
+  /**
+   * The first line of the text alternative at event `seq`: the part of the yard the event changes and the story's
+   * caption of it, or, for an event that changes nothing here, that the yard still shows an earlier event's picture.
+   */
+  lead(seq: number): string {
+    if (seq < 1) return "";
+    const fr = this.at(seq);
+    if (fr.seq !== seq) return fr.seq < 1 ? `Event ${String(seq)} does not change the yard.` : `Event ${String(seq)} does not change the yard; it shows the picture after event ${String(fr.seq)}.`;
+    const told = this.told.get(seq);
+    const part = this.model.frames[this.indexAt(seq)]?.part ?? "none";
+    return `Event ${String(seq)} changes the ${YARD_ELEMENTS[part]}.${told === undefined ? "" : ` ${told}`}`;
   }
 
   /** The scene at event `seq`: the frame of the last event at or before it. Allocates nothing. */
@@ -236,7 +267,19 @@ function placeLink(lg: LinkGeo, cars: readonly CarAt[], out: { car: CarAt; box: 
   return rest.length - k;
 }
 
-function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFrame {
+/**
+ * The event at which each station first stood answered CANCELLED without a tombstone, by node: the text
+ * alternative keeps saying so after the late request is applied, when the clamp is gone but the cause is not.
+ */
+function cancelsWithoutTombstone(model: PaymentModel): ReadonlyMap<number, number> {
+  const out = new Map<number, number>();
+  for (const fr of model.frames) {
+    for (const st of fr.stations) if (st.cancelledWithoutTombstone && !out.has(st.station.node)) out.set(st.station.node, fr.seq);
+  }
+  return out;
+}
+
+function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded: ReadonlyMap<number, number>): SceneFrame {
   const v = fr.violation;
   const alarm = v !== null;
   let cars: CarAt[] = [...fr.cars];
@@ -318,6 +361,13 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFra
   if (fr.phase !== 0) texts.push({ kind: "phase", box: g.phase, lines: [`phase ${phaseNames[fr.phase] ?? String(fr.phase)}`], tone: "muted", lift: false });
   if (v !== null) texts.push({ kind: "alarm", box: g.alarm, lines: [`${v.name} broken`, `at ${nodeName(v.node)}, event ${String(v.seq)}`], tone: "danger", lift: true });
   const lit = g.junction.edges.map((_, i) => fr.route.taken.includes(i));
+  const spots: YardSpot[] = [];
+  for (const pg of g.plates) {
+    const s = model.station(pg.node);
+    if (s === undefined) continue;
+    spots.push({ key: `station-${String(pg.node)}`, label: `Station ${s.name}${s.role === "" ? "" : `, ${s.role}`}`, box: pg.box, hit: { kind: "station", node: pg.node } });
+  }
+  for (const c of carItems) spots.push({ key: `car-${String(c.car.id)}`, label: `Car ${carText(c)}`, box: c.box, hit: { kind: "car", car: c.car } });
   return {
     seq: fr.seq,
     cars: carItems,
@@ -328,7 +378,8 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame): SceneFra
     route: { state: fr.route.state, aspect: aspectOf(fr.route.state), lit },
     alarm,
     overflow,
-    description: describe(model, fr, carItems),
+    spots,
+    description: describe(model, fr, carItems, unguarded),
   };
 }
 
@@ -401,10 +452,9 @@ export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
   prune: "station records: a settled record is cleared after the retention window",
 };
 
-/** The text alternative of a frame: what the event changed, every section, every station, and the panel. */
-function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[]): string[] {
+/** The text alternative of a frame: every section, every station, and the panel. */
+function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[], unguarded: ReadonlyMap<number, number>): string[] {
   const out: string[] = [];
-  if (fr.seq > 0) out.push(`Event ${String(fr.seq)} changes the ${YARD_ELEMENTS[fr.part]}.`);
   const name = (node: number) => model.station(node)?.name ?? nodeName(node);
   for (const l of model.links) {
     for (const [from, to] of sections(l)) {
@@ -415,6 +465,7 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
     }
   }
   fr.stations.forEach((st) => {
+    const cancelled = unguarded.get(st.station.node);
     const sig = st.signals.map((s) => s.name).join(" and ");
     const role = st.station.role === "" ? "" : ` (${st.station.role})`;
     const flags = [
@@ -423,6 +474,7 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
       st.committing ? "commit lock closed" : "",
       st.tombstone ? "tombstone, buffer stop clamped and locked" : "",
       st.cancelledWithoutTombstone ? "answered CANCELLED, buffer stop open, no tombstone" : "",
+      !st.cancelledWithoutTombstone && cancelled !== undefined && cancelled <= fr.seq ? `answered CANCELLED at event ${String(cancelled)} without a tombstone` : "",
     ].filter((x) => x !== "");
     out.push(`${st.station.name}${role}: ${sig === "" ? "no state" : sig}${flags.length > 0 ? `, ${flags.join(", ")}` : ""}.`);
   });
