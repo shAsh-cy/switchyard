@@ -496,7 +496,7 @@ function view(l: Loaded, width: number, fit: ViewFit | null): View {
 /** The view the recorder opens a payment on, with the playhead on event `at` (0 before the first event), and its lanes. */
 function opening(l: Loaded, size: Size, at = 0, lanes: readonly Lane[] = l.lanes): View {
   const ns = at > 0 ? l.model.timeAt(at) : undefined;
-  const v = view(l, size.width, paymentFit(onLanes(l.model, lanes, l.txn), l.events, plotWidthFor(size.width), ns));
+  const v = view(l, size.width, paymentFit(onLanes(l.model, lanes, l.txn, l.traffic), l.events, plotWidthFor(size.width), ns));
   // As the Timeline follows the playhead: within the payment, or the window of it.
   if (ns !== undefined) {
     keepNarrated(l, v, at);
@@ -1108,7 +1108,7 @@ function follow(l: Loaded, size: Size, v: View, seq: number, all: boolean): View
   // A story step past the end of the view of a window is fitted again too.
   const past = l.steps.includes(seq) && v.u(ns) > v.vp.t1;
   if (v.fit.warp.breakAt(ns) !== null || (w !== undefined && (past || ns < w.since || ns >= w.until))) {
-    out = view(l, size.width, paymentFit(onLanes(l.model, lanesOf(l, all), l.txn), l.events, plotWidthFor(size.width), ns));
+    out = view(l, size.width, paymentFit(onLanes(l.model, lanesOf(l, all), l.txn, l.traffic), l.events, plotWidthFor(size.width), ns));
   }
   keepNarrated(l, out, seq);
   out.vp.ensureVisible(out.u(Math.max(firstOf(l, out), Math.min(lastOf(l, out), ns))), FOLLOW_MARGIN);
@@ -1170,7 +1170,7 @@ describe("the crash story at the switch's restart", () => {
   if (s === undefined) throw new Error("no recovery story");
   const l = load(s);
   it.each(SIZES.filter((x) => x.width > NARROW_CANVAS))("labels DebitReserve and the story's chips at $name px", (size) => {
-    const v = view(l, size.width, paymentFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width), l.model.timeAt(27)));
+    const v = view(l, size.width, paymentFit(onLanes(l.model, l.lanes, l.txn, l.traffic), l.events, plotWidthFor(size.width), l.model.timeAt(27)));
     const { r } = draw(l, s, size, v, at(l, 27, false));
     const texts = r.texts.map((t) => t.text);
     for (const chip of ["PSP_SUBMITTED", "CREDIT_POSTED", "CREDIT_APPLIED"]) expect(texts, chip).toContain(chip);
@@ -1408,7 +1408,7 @@ describe("repeated messages", () => {
     {
       const size = TALL_1366;
       // The whole payment, as the "Fit the payment" button shows it (a link opens on a window of it).
-      const v = view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width)));
+      const v = view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn, l.traffic), l.events, plotWidthFor(size.width)));
       const { r } = draw(l, s, size, v, { position: 50, playheadNs: l.model.timeOf(50) });
       const texts = r.texts.map((t) => t.text);
       expect(texts.some((t) => / ×\d+/.test(t))).toBe(true);
@@ -1424,7 +1424,7 @@ describe("repeated messages", () => {
     // room, no two labels close together read the same either way.
     let counted = 0;
     let folded = 0;
-    const whole = view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn), l.events, plotWidthFor(size.width)));
+    const whole = view(l, size.width, wholeFit(onLanes(l.model, l.lanes, l.txn, l.traffic), l.events, plotWidthFor(size.width)));
     let v = opening(l, size);
     for (const seq of l.events) {
       v = follow(l, size, v, seq, false);
@@ -1462,7 +1462,7 @@ describe("the caught bug's freeze-frame", () => {
   const last = Math.max(...seqs);
   const chainSeqs = [...chain].filter((q) => q >= first && q <= last).sort((a, b) => a - b);
   const frozen = (size: Size) => {
-    const fv = view(l, size.width, chainFit(onLanes(l.model, l.lanes, l.txn), chainSeqs, plotWidthFor(size.width), l.events));
+    const fv = view(l, size.width, chainFit(onLanes(l.model, l.lanes, l.txn, l.traffic), chainSeqs, plotWidthFor(size.width), l.events));
     // As the recorder draws it: the violation focused (its ring drawn), the narrated step at the playhead. With the focus
     // drawn, the ring the browser draws around the diamond is checked too.
     return { fv, ...draw(l, s, size, fv, { position: vseq, playheadNs: l.model.timeOf(vseq), steps: new Map(steps.map((x) => [x.seq, x.n])), chain, focus: vseq, narrated: narratedAt(l.steps, vseq) }) };

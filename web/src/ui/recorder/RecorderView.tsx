@@ -29,6 +29,7 @@ import { formatAmountsIn, formatDelta } from "../../engine/model/units.ts";
 import { conservation } from "../../engine/state/ledgerView.ts";
 import { faintMeaning, legendKeys } from "../../engine/model/legend.ts";
 import { chainFit, onLanes, wholeFit } from "../../engine/timeline/fit.ts";
+import { RunTraffic } from "../../engine/payment/traffic.ts";
 import { plotWidthFor } from "../../engine/timeline/renderer.ts";
 import { PaymentModels } from "../../engine/payment/models.ts";
 import { YardStage } from "../../engine/yard/stage.ts";
@@ -427,7 +428,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
     if (!legend && narrow) return null;
     const view = { frozen: steps !== null, allTraffic };
     const events = txn === null ? null : run.index.eventsOf(txn);
-    const source = onLanes(run.model, lanes, txn);
+    const source = onLanes(run.model, lanes, txn, new RunTraffic(run.model, models.of(txn)));
     // The same fits the timeline makes (Timeline.tsx), to learn whether its axis has breaks.
     const plotPx = plotWidthFor(narrow ? window.innerWidth - PHONE_INSET : timelineWidth);
     const chainSeqs = steps?.map((s) => s.seq) ?? [];
@@ -447,7 +448,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair }: ReadyProps) 
       crowded: allTraffic || (events?.length ?? 0) >= SHORT_PAYMENT || plotPx < NARROW_PLOT,
     });
     return { keys, faint: faintMeaning(view) };
-  }, [legend, steps, allTraffic, txn, run, lanes, narrow, timelineWidth, captions, chainOn, focus]);
+  }, [legend, steps, allTraffic, txn, run, models, lanes, narrow, timelineWidth, captions, chainOn, focus]);
 
   const violationCard =
     frozen === null || steps === null ? null : (

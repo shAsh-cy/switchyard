@@ -2827,9 +2827,6 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // A burst of identical retries drawn as this one arrow (retryBursts).
     const repeated = this.repeats.get(send) ?? 1;
     const times = repeated > 1 ? ` ×${String(repeated)}` : "";
-    const outcome = text.outcome;
-    // The switch's terminal push to the PSP is a StatusReply, as docs/PROTOCOL.md names it, with its result in full.
-    const notice = text.notification;
     // A message that passes a lane on its way, or is lost, names where it was going; so does one to the client.
     const peer = d.peer(send);
     const to = peer === NodeID.NodeClient ? " to client" : lost || span >= 2 ? ` to ${nodeName(peer)}` : "";
@@ -2852,13 +2849,13 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       originTip: `${name} comes in from past the left edge: ${nodeName(d.node(send))} sent it at ${formatAxisPoint(m.timeOf(send), g.runEnd)}.`,
       origin: arriveAt === null ? null : `${name} from ${nodeName(d.node(send))}, ${formatAxisPoint(m.timeOf(send), g.runEnd)}`,
       originAt: arriveAt === null ? null : at(arriveAt),
-      full: `${name}${outcome === null ? "" : ` ${outcome}`}${to}${suffix}${times}`,
-      // A lost message names where it was going in its short form too, its arrow ending short of the receiver.
-      // Shorter, the name keeps its fault ("CancelReply (delayed)") before it is
-      // the name alone.
-      short: `${name}${notice && outcome !== null ? ` ${outcome}` : ""}${lost ? to : ""}${suffix}${times}`,
-      faulted: `${name}${fault}${times}`,
-      bare: `${name}${times}`,
+      // The message's forms (MessageText) with where it goes and its fate. A lost message names where it was going
+      // in its short form too, its arrow ending short of the receiver. Shorter, the name keeps its fault
+      // ("CancelReply (delayed)") before it is the name alone.
+      full: to === "" && suffix === "" && times === "" ? text.full : `${text.full}${to}${suffix}${times}`,
+      short: !lost && suffix === "" && times === "" ? text.short : `${text.short}${lost ? to : ""}${suffix}${times}`,
+      faulted: fault === "" && times === "" ? name : `${name}${fault}${times}`,
+      bare: times === "" ? name : `${name}${times}`,
       color: onChain ? p.text : status === FlightStatus.Delivered ? p.text : color,
       dim: alpha < 1,
       x0: la.x,

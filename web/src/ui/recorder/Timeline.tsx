@@ -171,7 +171,7 @@ export function Timeline(props: TimelineProps) {
       base = zoom.get();
       // The playhead's time is never inside a break.
       const at = events === null ? undefined : model.timeAt(f.seq);
-      const source = onLanes(model, lanesRef.current, f.selectedTxn);
+      const source = onLanes(model, lanesRef.current, f.selectedTxn, traffic);
       const range = events === null ? null : (whole ? wholeFit : paymentFit)(source, events, vp.plotWidth, at);
       if (range !== null) {
         apply(range);
@@ -187,11 +187,11 @@ export function Timeline(props: TimelineProps) {
     const draw = () => {
       pending = 0;
       const f = controller.frame;
-      if (f.selectedTxn !== fittedTxn) refit();
       if (f.selectedTxn !== trafficTxn) {
         trafficTxn = f.selectedTxn;
         traffic = new RunTraffic(model, payments.of(trafficTxn));
       }
+      if (f.selectedTxn !== fittedTxn) refit();
       const events = paymentEvents(f.selectedTxn);
       // The picture changes only at events: playback between two events moves
       // nothing on the canvas, so the timeline is drawn at the event rate.
@@ -266,7 +266,7 @@ export function Timeline(props: TimelineProps) {
       const links = frozen === null || frozen.size === 0 ? new Set<number>() : index.linkingChain([...frozen.keys()]);
       // Each seq once: the steps' ends are links too, and a seq listed twice would weigh twice in the segments' widths.
       const chainSeqs = [...new Set([...links, r.from, r.to])].filter((s) => s >= r.from && s <= r.to).sort((a, b) => a - b);
-      const fit = chainFit(onLanes(model, lanesRef.current, controller.frame.selectedTxn), chainSeqs, vp.plotWidth, paymentEvents(controller.frame.selectedTxn) ?? chainSeqs);
+      const fit = chainFit(onLanes(model, lanesRef.current, controller.frame.selectedTxn, traffic), chainSeqs, vp.plotWidth, paymentEvents(controller.frame.selectedTxn) ?? chainSeqs);
       base = zoom.get();
       whole = false;
       if (fit !== null) apply(fit);

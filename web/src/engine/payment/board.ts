@@ -1,7 +1,7 @@
 import { upperBound } from "../state/traceIndex.ts";
 import type { PaymentModel } from "./model.ts";
 import type { PaymentModels } from "./models.ts";
-import { outcomeAspect } from "./traffic.ts";
+import { carText, outcomeAspect } from "./traffic.ts";
 import type { Aspect, Car, CarPhase } from "./types.ts";
 
 /**
@@ -38,7 +38,8 @@ function arrival(c: Car): BoardStatus {
   if (c.lost) return { text: "lost", aspect: "danger" };
   if (c.refused) return { text: "refused, tombstone", aspect: "reversed" };
   if (c.ignored) return { text: c.duplicate ? "duplicate, ignored" : "ignored", aspect: "dark" };
-  if (c.outcome !== null) return { text: c.reason === null ? c.outcome : `${c.outcome} (${c.reason})`, aspect: outcomeAspect(c.outcome) };
+  const outcome = carText(c).outcome;
+  if (outcome !== null) return { text: outcome, aspect: outcomeAspect(c.outcome) };
   return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
 }
 

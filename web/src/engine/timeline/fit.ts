@@ -1,5 +1,6 @@
 import { EventKind } from "../../gen/constants.ts";
 import { invariantName, msgName, stateName, timerName } from "../model/describe.ts";
+import type { TrafficText } from "../payment/traffic.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import type { Lane, TimelineModel } from "./model.ts";
 import { FIT_PAD, READABLE_BIN_PX, READABLE_MARKS } from "./viewport.ts";
@@ -13,12 +14,15 @@ interface Period {
 
 /**
  * What the fits read: event kinds and times, node-down and partition
- * periods, and, to size the segments for their labels, the names of
- * messages, states, and timers and the payment's messages. TimelineModel
- * provides them (onLanes).
+ * periods, and, to size the segments for their labels, the text the train
+ * graph writes on its messages, states, and timers (TrafficText), and the
+ * payment's messages. TimelineModel and the run's traffic provide them
+ * (onLanes).
  */
 export interface FitSource {
   readonly decoder: Pick<TraceDecoder, "kind"> & Partial<Pick<TraceDecoder, "msg" | "stateTo" | "result">>;
+  /** The labels the graph draws: a fit measures the same strings. Without it, the trace's names of messages, states and timers. */
+  readonly text?: Pick<TrafficText, "sent" | "event">;
   timeOf(seq: number): number;
   /** The payment's messages by their send and delivery (or drop) seqs. */
   readonly flights?: readonly { readonly send: number; readonly end: number }[];
@@ -95,7 +99,7 @@ const DELAY_NOTE = ", delayed 1.02 s".length;
  * periods of the nodes on its lanes, which no break may cut, and the
  * payment's messages (`txn`).
  */
-export function onLanes(model: Pick<TimelineModel, "decoder" | "timeOf" | "crashes" | "partitions" | "flightsOf" | "flightSend" | "flightEnd">, lanes: readonly Lane[], txn: bigint | null = null): FitSource {
+export function onLanes(model: Pick<TimelineModel, "decoder" | "timeOf" | "crashes" | "partitions" | "flightsOf" | "flightSend" | "flightEnd">, lanes: readonly Lane[], txn: bigint | null, text: Pick<TrafficText, "sent" | "event">): FitSource {
   const nodes = new Set(lanes.flatMap((l) => l.nodes));
   const flights = txn === null ? [] : Array.from(model.flightsOf(txn), (i) => ({ send: model.flightSend[i] ?? 0, end: model.flightEnd[i] ?? 0 }));
   return {
@@ -104,21 +108,36 @@ export function onLanes(model: Pick<TimelineModel, "decoder" | "timeOf" | "crash
     crashes: model.crashes.filter((c) => nodes.has(c.node)),
     partitions: model.partitions.filter((p) => nodes.has(p.node) && nodes.has(p.peer)),
     flights,
+    text,
   };
 }
 
-/** About how wide an event's label is drawn, in pixels: a message's short name, a chip, a timer's name, the violation. */
-function labelPx(model: FitSource, seq: number): number {
+/** The name of the message sent at `seq` as the graph writes it. */
+function nameOf(model: FitSource, seq: number): string {
+  return model.text?.sent(seq).name ?? msgName(model.decoder.msg?.(seq) ?? 0);
+}
+
+/** The text of a state chip, a timer, or a violation as the graph writes it. */
+function chipOf(model: FitSource, seq: number, kind: number): string {
+  const drawn = model.text?.event(seq)?.text;
+  if (drawn !== undefined) return drawn;
   const d = model.decoder;
-  switch (d.kind(seq)) {
+  if (kind === EventKind.EvTransition) return stateName(d.stateTo?.(seq) ?? 0);
+  if (kind === EventKind.EvTimer) return timerName(d.result?.(seq) ?? 0);
+  return `${invariantName(d.result?.(seq) ?? 0)} broken`;
+}
+
+/** About how wide an event's label is drawn, in pixels: a message's name, a chip, a timer's name, the violation. */
+function labelPx(model: FitSource, seq: number): number {
+  const kind = model.decoder.kind(seq);
+  switch (kind) {
     case EventKind.EvSend:
-      return msgName(d.msg?.(seq) ?? 0).length * ARROW_CHAR_PX + 6;
+      return nameOf(model, seq).length * ARROW_CHAR_PX + 6;
     case EventKind.EvTransition:
-      return stateName(d.stateTo?.(seq) ?? 0).length * CHIP_CHAR_PX + 10;
-    case EventKind.EvTimer:
-      return timerName(d.result?.(seq) ?? 0).length * CHIP_CHAR_PX + 4;
     case EventKind.EvViolation:
-      return (invariantName(d.result?.(seq) ?? 0).length + " broken".length) * CHIP_CHAR_PX + 10;
+      return chipOf(model, seq, kind).length * CHIP_CHAR_PX + 10;
+    case EventKind.EvTimer:
+      return chipOf(model, seq, kind).length * CHIP_CHAR_PX + 4;
     default:
       return 0;
   }
@@ -143,7 +162,7 @@ function weightsOf(model: FitSource, seqs: readonly number[]): Weight[] {
 
 /** How far right of its message's event a label reaches: its name at the width it is drawn, its pill and clearance. */
 function reachOf(model: FitSource, s: number): number {
-  return msgName(model.decoder.msg?.(s) ?? 0).length * DRAWN_CHAR_PX + REACH_PAD_PX;
+  return nameOf(model, s).length * DRAWN_CHAR_PX + REACH_PAD_PX;
 }
 
 /** A character of a label as Chromium draws it at 11 px, and the pill and the playhead's clearance around a label. */
@@ -152,10 +171,9 @@ const REACH_PAD_PX = 24;
 
 /** The payment's delivered messages from seq `from` to `to`, with the label each takes across a break. */
 function crossingsOf(model: FitSource, from: number, to: number): Crossing[] {
-  const d = model.decoder;
   return (model.flights ?? [])
     .filter((f) => f.send >= from && f.end <= to)
-    .map((f) => ({ from: model.timeOf(f.send), to: model.timeOf(f.end), px: (msgName(d.msg?.(f.send) ?? 0).length + DELAY_NOTE) * ARROW_CHAR_PX + 6 }));
+    .map((f) => ({ from: model.timeOf(f.send), to: model.timeOf(f.end), px: (nameOf(model, f.send).length + DELAY_NOTE) * ARROW_CHAR_PX + 6 }));
 }
 
 /** Node-down and partition periods that overlap [from, to], as spans of virtual time no break may cut. */

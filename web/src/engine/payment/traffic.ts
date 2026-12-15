@@ -1,5 +1,5 @@
 import { EventKind, NodeID, Result, resultNames, statusNames } from "../../gen/constants.ts";
-import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName } from "../model/describe.ts";
+import { invariantName, isNotification, isReply, messageResult, msgName, stateName, timerName, type MessageResult } from "../model/describe.ts";
 import type { TimelineModel } from "../timeline/model.ts";
 import type { PaymentModel } from "./model.ts";
 import { aspectOf } from "./parts.ts";
@@ -14,7 +14,10 @@ import type { Aspect, Car } from "./types.ts";
  * from the trace with the same derivations the model uses.
  */
 
-/** A message as the graph labels it. */
+/**
+ * A message as every view of the run writes it: the train graph's labels and the fits that make room for them, and
+ * the departure board. Built by messageText alone.
+ */
 export interface MessageText {
   /** "CreditReply". */
   readonly name: string;
@@ -25,6 +28,10 @@ export interface MessageText {
   readonly notification: boolean;
   /** The outcome's signal aspect, the same as the yard's for the state it reports; dark for a request. */
   readonly aspect: Aspect;
+  /** The full form: its name and outcome, "CreditReply CREDITED". A view adds where it goes and its fate. */
+  readonly full: string;
+  /** The short form: its name, with its outcome for a notification, "StatusReply COMPLETED", whose outcome is its point. */
+  readonly short: string;
 }
 
 /** A state change, timer, or violation as the graph labels it. */
@@ -39,6 +46,8 @@ export interface EventText {
 /** The names the train graph writes, by flight index of the run's TimelineModel and by event. */
 export interface TrafficText {
   message(flight: number): MessageText;
+  /** The message sent at event `seq` (an EvSend), as every copy of it is labelled. */
+  sent(seq: number): MessageText;
   /** The text of a transition, timer, or violation; null for any other kind of event. */
   event(seq: number): EventText | null;
 }
@@ -65,18 +74,25 @@ export function outcomeAspect(outcome: string | null): Aspect {
   return outcome === null ? "dark" : (OUTCOME_ASPECTS.get(outcome) ?? "caution");
 }
 
-function withReason(outcome: string | null, reason: string | null): string | null {
-  return outcome !== null && reason !== null ? `${outcome} (${reason})` : outcome;
+/** The one place a message's words are put together, from its name, its result or status, and the reason of a refusal. */
+export function messageText(name: string, result: MessageResult, reply: boolean, notification: boolean): MessageText {
+  const { outcome: bare, reason } = result;
+  const outcome = bare !== null && reason !== null ? `${bare} (${reason})` : bare;
+  const full = outcome === null ? name : `${name} ${outcome}`;
+  return { name, outcome, reply, notification, aspect: outcomeAspect(bare), full, short: notification ? full : name };
 }
 
-function carText(c: Car): MessageText {
-  return {
-    name: c.name,
-    outcome: withReason(c.outcome, c.reason),
-    reply: c.kind === "reply",
-    notification: c.notification,
-    aspect: outcomeAspect(c.outcome),
-  };
+/** Each car's text, built the first time a view asks for it and shared by every view of the payment. */
+const carTexts = new WeakMap<Car, MessageText>();
+
+/** The text of a car of a payment's model. */
+export function carText(c: Car): MessageText {
+  let t = carTexts.get(c);
+  if (t === undefined) {
+    t = messageText(c.name, c, c.kind === "reply", c.notification);
+    carTexts.set(c, t);
+  }
+  return t;
 }
 
 /**
@@ -87,20 +103,25 @@ function carText(c: Car): MessageText {
 export class RunTraffic implements TrafficText {
   readonly payment: PaymentModel | null;
   private readonly run: TimelineModel;
+  /** By the seq of the message's send: every copy of a message (a duplicate) reads the same. */
   private readonly messages = new Map<number, MessageText>();
   private readonly events = new Map<number, EventText | null>();
 
   constructor(run: TimelineModel, payment: PaymentModel | null) {
     this.run = run;
     this.payment = payment;
-    for (const c of payment?.cars ?? []) this.messages.set(c.flight, carText(c));
+    for (const c of payment?.cars ?? []) this.messages.set(c.send, carText(c));
   }
 
   message(flight: number): MessageText {
-    let m = this.messages.get(flight);
+    return this.sent(this.run.flightSend[flight] ?? 0);
+  }
+
+  sent(seq: number): MessageText {
+    let m = this.messages.get(seq);
     if (m === undefined) {
-      m = this.fromTrace(this.run.flightSend[flight] ?? 0);
-      this.messages.set(flight, m);
+      m = this.fromTrace(seq);
+      this.messages.set(seq, m);
     }
     return m;
   }
@@ -117,8 +138,7 @@ export class RunTraffic implements TrafficText {
   private fromTrace(send: number): MessageText {
     const d = this.run.decoder;
     const msg = d.msg(send);
-    const r = messageResult(d, send);
-    return { name: msgName(msg), outcome: withReason(r.outcome, r.reason), reply: isReply(msg), notification: isNotification(d, send), aspect: outcomeAspect(r.outcome) };
+    return messageText(msgName(msg), messageResult(d, send), isReply(msg), isNotification(d, send));
   }
 
   private describe(seq: number): EventText | null {
