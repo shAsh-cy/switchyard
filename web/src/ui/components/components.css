@@ -545,6 +545,23 @@
     .ui-has-bottom-nav {
       padding-bottom: calc(56px + env(safe-area-inset-bottom));
     }
+    /* The Guide's chosen part, explained in a sheet over the screen's foot, above the tab bar: at most 40% of the
+       screen, so the part, brought above it, stays in sight beside its words. Not modal: another part can be tapped. */
+    .ui-legend-sheet {
+      position: fixed;
+      z-index: 30;
+      left: 0;
+      right: 0;
+      bottom: calc(56px + env(safe-area-inset-bottom));
+      max-height: 40svh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: var(--space-2);
+      border-top: 1px solid var(--yard-track-off);
+      background: var(--surface-2);
+      box-shadow: var(--elev-3);
+      animation: ui-sheet-up var(--dur-base) var(--ease-out);
+    }
   }
 
   /* Sideways strip on phones ------------------------------------------------ */
@@ -726,16 +743,15 @@
   }
   .ui-flap {
     display: inline-flex;
-    gap: 1px;
+    gap: 0.35em;
     font-family: var(--font-code);
     font-variant-numeric: tabular-nums slashed-zero;
     font-weight: 600;
   }
-  /* A flap: the panel's colour with the split across its middle, behind the character. */
+  /* A flap: the panel's colour with the split across its middle, behind the word. */
   .ui-flap-cell {
     display: inline-block;
-    min-width: 1em;
-    padding: 0 1px;
+    padding: 0 0.2em;
     border-radius: 2px;
     background: linear-gradient(
       to bottom,
@@ -750,10 +766,6 @@
   .ui-flap-cell::before {
     content: attr(data-ch);
   }
-  .ui-flap-gap {
-    display: inline-block;
-    width: 0.35em;
-  }
   /* A control over part of a canvas drawing: clear until pointed at, focused, or chosen. */
   .ui-hotspot {
     position: absolute;
@@ -763,7 +775,8 @@
     background: transparent;
     cursor: help;
   }
-  .ui-hotspot:hover,
+  /* Outlined under a pointer only where pointing explains it (Hotspot's onPoint). */
+  .ui-hotspot[data-point]:hover,
   .ui-hotspot[data-selected="true"] {
     outline: 2px solid var(--focus);
     outline-offset: 1px;

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ReplayRequest } from "../../engine/sim/engine.ts";
-import { DEFAULT_ZOOM, type LoadedRun } from "../../engine/session/recorderSession.ts";
+import { DEFAULT_ZOOM, type CarMark, type LoadedRun } from "../../engine/session/recorderSession.ts";
 import { Store } from "../../engine/session/store.ts";
 import { bugStory, pairingOf, storyOf, summaryOf } from "../../engine/session/stories.ts";
 import type { Caption } from "../../engine/payment/captions.ts";
@@ -95,7 +95,9 @@ export function RecorderView() {
     recorder.zoom.set(DEFAULT_ZOOM);
     // A story with an opening step opens paused on it, so its title and the step it is about read first.
     const opening = opts.opening ?? null;
-    if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
+    const mark = opts.deliveryOf ?? null;
+    if (mark !== null) void recorder.load(req, { autoplay: false, atDeliveryOf: mark, txn: opts.txn ?? undefined });
+    else if (opening !== null) void recorder.load(req, { autoplay: false, atFirstSend: opening });
     else void recorder.load(req, { autoplay: opts.autoplay && !reduced, atEnd: reduced, txn: opts.txn ?? undefined });
     nav.go(recorderRoute(req, null, opts.txn ?? null), "push");
   };
@@ -114,7 +116,8 @@ export function RecorderView() {
           bug: pairing.bug,
           onSwitch: pairing.withBug
             ? () => {
-                run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn });
+                // The run without the bug opens paused where the bug's run broke: the delivery of the same car.
+                run(pairing.other, { autoplay: true, txn: pairing.story.focusTxn, deliveryOf: recorder.violatingCar() });
               }
             : () => {
                 pickStory(pairing.story);
@@ -224,6 +227,8 @@ interface RunOptions {
   readonly opening?: number | null;
   /** The payment to follow; the run's focus payment when absent. */
   readonly txn?: bigint | null;
+  /** Opens paused on this car's delivery (RecorderSession.violatingCar): the bug's moment in the run without it. */
+  readonly deliveryOf?: CarMark | null;
 }
 
 const WITHOUT_BUG_UNAVAILABLE = "The simulator did not load, so only the recorded stories can be shown.";
@@ -277,8 +282,8 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
   // playback resumes.
   const steps = frozen?.steps ?? null;
   const stepNumbers = frozen?.numbers ?? null;
-  // The ledger's conservation status at the violation, for the freeze card, when money is not conserved there.
-  const balance = frozen?.ledger.imbalance ?? null;
+  // What the violation did to the run's money, for the freeze card, when money is not conserved there.
+  const balance = frozen?.consequence ?? null;
   // The freeze-frame fits its whole numbered chain, first step to last, into the timeline.
   const chainRange = frozen?.range ?? null;
 
@@ -377,6 +382,7 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
         }}
         onCopy={() => void onShareLink()}
         copied={copied}
+        detected={frozen.detected}
         balance={balance}
         meter={<ConservationMeter ledger={frozen.ledger} compact />}
         tight={wide}
@@ -410,24 +416,6 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
     <>
       {/* On a phone the compact yard and the ordered step list under it are the primary view of the payment, under
           the story strip; the timeline further down is a compact overview that labels the narrated step alone. */}
-      {/* A caught violation is named first, above the steps, with a link to the card that explains it further down. */}
-      {narrow && frozen !== null && (
-        <Card pad="sm">
-          <p className="flex items-start gap-2 text-sm font-semibold text-violation" data-testid="violation-banner">
-            <span className="mt-1"><Shape tone="violation" size={10} /></span>
-            <span className="min-w-0 flex-1">
-              {frozen.text.headline}{" "}
-              <TextButton
-                onClick={() => {
-                  document.getElementById("violation-title")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
-                }}
-              >
-                How it happened
-              </TextButton>
-            </span>
-          </p>
-        </Card>
-      )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_25rem]">
         <Card pad="sm" className="min-w-0 space-y-2" aria-label="Yard and train graph">
           {/* The yard leads: the selected payment on the railway panel, with the caption and the transport directly
@@ -452,6 +440,24 @@ function ReadyRecorder({ run, summary, onShareLink, copied, pair, more }: ReadyP
               {summary !== null && <p className="px-1 text-sm text-muted" data-testid="story-summary">{summary}</p>}
               {pair !== null && <div className="px-1"><StoryPairLine pair={pair} /></div>}
             </section>
+          )}
+          {/* A caught violation is named under the steps, with a link to the card that explains it further down: on the
+              first screen the yard's alarm names the invariant, and the story strip, the whole yard, and the start of
+              the steps fill it. */}
+          {narrow && frozen !== null && (
+            <p className="flex items-start gap-2 rounded-sm border border-border p-2 text-sm font-semibold text-violation" data-testid="violation-banner">
+              <span className="mt-1"><Shape tone="violation" size={10} /></span>
+              <span className="min-w-0 flex-1">
+                {frozen.text.headline}{" "}
+                <TextButton
+                  onClick={() => {
+                    document.getElementById("violation-title")?.scrollIntoView({ block: "start", behavior: reduced ? "auto" : "smooth" });
+                  }}
+                >
+                  How it happened
+                </TextButton>
+              </span>
+            </p>
           )}
           {/* The caption of the step at the playhead, with the step counter, the buttons that step through the story,
               and (beside the timeline) the button that opens every step: directly under the yard on a wider screen. */}

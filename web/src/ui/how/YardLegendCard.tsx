@@ -1,12 +1,23 @@
 import { useEffect, useRef } from "react";
 import { ELEMENT_TEXT, YARD_ELEMENTS, type YardElement } from "../../engine/model/yardLegend.ts";
 import type { YardLegend } from "../../engine/model/yardLegendStage.ts";
-import { useReducedMotion, useStore } from "../hooks.ts";
+import { useMediaQuery, useReducedMotion, useStore } from "../hooks.ts";
 import { useServices } from "../services.ts";
 import { attachYardCanvas } from "../yard/palette.ts";
-import { Board, Card, Hotspot, Nameplate, Select, Status, TextButton } from "../components/index.ts";
+import { Board, Card, Hotspot, IconButton, Nameplate, Select, Status, TextButton } from "../components/index.ts";
 
 const textId = (e: YardElement) => `legend-text-${e}`;
+
+/** Below this width the page has a bottom tab bar, and the yard is too tall to show beside or above its words. */
+const PHONE = "(max-width: 767.98px)";
+/**
+ * On a phone the chosen part's words are a sheet over the lower part of the
+ * screen (at most 40% of it, components.css), so the part is brought to
+ * this fraction of the screen's height, above the sheet, unless it already
+ * lies between the two fractions after it.
+ */
+const SPOT_AT = 0.3;
+const SPOT_SEEN = [0.08, 0.5] as const;
 
 /**
  * The yard as its own legend: a moment of a bundled story drawn by the
@@ -22,9 +33,22 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
-  // A part chosen by a tap or from the glossary: its words may be under the yard, off a phone's screen.
+  const phone = useMediaQuery(PHONE);
+  const behavior = reduced ? "auto" : "smooth";
+  // A part chosen by a tap or from the glossary. On a wide screen its words are beside the yard, or under it, maybe off
+  // the screen. On a phone they are a sheet over the screen's foot, and the part is brought above the sheet.
   const bringDetail = () => {
-    detailRef.current?.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+    if (!phone) {
+      detailRef.current?.scrollIntoView({ block: "nearest", behavior });
+      return;
+    }
+    const v = legend.view.get();
+    const wrap = wrapRef.current;
+    if (v.kind !== "ready" || v.selected === null || wrap === null) return;
+    const centre = wrap.getBoundingClientRect().top + v.selected.box.y + v.selected.box.h / 2;
+    const h = window.innerHeight;
+    if (centre >= h * SPOT_SEEN[0] && centre <= h * SPOT_SEEN[1]) return;
+    window.scrollBy({ top: centre - h * SPOT_AT, behavior });
   };
 
   useEffect(() => {
@@ -36,8 +60,10 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
 
   const ready = view.kind === "ready" ? view : null;
   const selected = ready?.selected ?? null;
+  const sheet = phone && selected !== null;
   return (
-    <Card aria-labelledby="legend-title" className="space-y-3" data-testid="yard-legend">
+    // While the sheet shows, room under the glossary lets its last entries scroll above the sheet.
+    <Card aria-labelledby="legend-title" className={sheet ? "space-y-3 pb-[45svh]" : "space-y-3"} data-testid="yard-legend">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Nameplate as="h2" id="legend-title">The yard, part by part</Nameplate>
         {ready !== null && (
@@ -74,19 +100,37 @@ export function YardLegendCard({ legend }: { readonly legend: YardLegend }) {
               onShow={() => {
                 legend.select(s.key);
               }}
+              // On a phone the words are a sheet that follows a tap, not a pointer the page scrolls under.
+              onPoint={phone ? undefined : () => {
+                legend.select(s.key);
+              }}
               onChoose={bringDetail}
               data-testid={`spot-${s.key}`}
             />
           ))}
         </div>
-        {/* Clear of the phone's tab bar when scrolled into view. */}
-        <div ref={detailRef} className="scroll-mt-4 scroll-mb-20">
+        {/* Clear of the phone's tab bar when scrolled into view; on a phone, with a part chosen, a sheet above the tab bar. */}
+        <div ref={detailRef} className={sheet ? "ui-legend-sheet" : "scroll-mt-4 scroll-mb-20"} data-sheet={sheet ? "true" : undefined}>
         <Board as="div" className="p-3 text-sm" data-testid="legend-detail">
           {selected === null ? (
             <p className="text-muted">Nothing chosen yet. Every lamp, track, car, and board of the panel above has a meaning.</p>
           ) : (
             <>
-              <p className="ui-label">{ELEMENT_TEXT[selected.element].name}</p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="ui-label">{ELEMENT_TEXT[selected.element].name}</p>
+                {sheet && (
+                  <IconButton
+                    icon="close"
+                    label="Close the explanation"
+                    tooltip={false}
+                    className="-mt-1 -mr-1"
+                    onClick={() => {
+                      legend.select(null);
+                    }}
+                    data-testid="legend-detail-close"
+                  />
+                )}
+              </div>
               <p className="font-semibold" data-testid="legend-detail-title">{selected.title}</p>
               {selected.detail !== "" && <p className="mt-1">{selected.detail}</p>}
               <p className="mt-2 text-muted">{ELEMENT_TEXT[selected.element].text}</p>

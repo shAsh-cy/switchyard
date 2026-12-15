@@ -56,10 +56,15 @@ export interface Car {
   readonly label: string;
   /** 1 for the first send of the message, 2 for its first re-send, and so on. */
   readonly trip: number;
+  /** For a reply, the trip of the request it answers (SendTrips.answers); 0 for a request or a reply to none. */
+  readonly answers: number;
   /** The payment's amount on a request that moves money (reserve, credit, commit, void), else null. */
   readonly load: bigint | null;
   readonly lost: boolean;
-  /** A second delivery of the same send: a second car with the same message id and trip. */
+  /**
+   * A copy the network made of one send: the delivery it flags as a duplicate, or, where no delivery is flagged
+   * (every copy lost), each copy after the first.
+   */
   readonly duplicate: boolean;
   readonly delayed: boolean;
   readonly reordered: boolean;

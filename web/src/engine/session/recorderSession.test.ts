@@ -2,11 +2,11 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { STORIES, storyUrl, type StoryId, type StoryInfo } from "../../fixtures/catalog.ts";
-import { EventKind, MsgKind } from "../../gen/constants.ts";
+import { EventKind, InvariantID, MsgKind } from "../../gen/constants.ts";
 import type { FrameScheduler } from "../playback/controller.ts";
 import { stepAt } from "../narration/position.ts";
 import { FixtureSimEngine } from "../sim/fixtureEngine.ts";
-import { RecorderSession, type LoadedRun } from "./recorderSession.ts";
+import { RecorderSession, consequenceOf, deliveryIn, type LoadedRun } from "./recorderSession.ts";
 import { Store } from "./store.ts";
 
 const source = {
@@ -77,6 +77,9 @@ describe("RecorderSession's composition", () => {
     expect(frozen?.numbers.size).toBe(frozen?.steps.length);
     expect(frozen?.range?.to).toBeLessThanOrEqual(v);
     expect(frozen?.ledger.imbalance).toMatch(/money not conserved$/);
+    // The invariant that caught it is named as the detector; the imbalance is what it did to the run's money.
+    expect(frozen?.detected).toBe(`Detected by the I3 atomicity checker at bank2, event ${String(v)}.`);
+    expect(frozen?.consequence).toBe(`Its consequence across the whole run: ${frozen?.ledger.imbalance ?? ""}.`);
     expect(announcer.get()).toMatch(new RegExp(`^Violation at event ${String(v)}\\. `));
     run.controller.seek(1);
     run.controller.play();
@@ -108,6 +111,37 @@ describe("RecorderSession's composition", () => {
     expect(shown?.decoder.kind(seq)).toBe(EventKind.EvSend);
     expect(shown?.decoder.msg(seq)).toBe(MsgKind.MsgCredit);
     expect(shown?.decoder.txn(seq)).toBe(st.focusTxn);
+  });
+
+  it("marks the car whose delivery broke the bug's run, and opens a run paused on that car's delivery", async () => {
+    const { s, run, st } = await open("bug");
+    const v = run.index.violations[0] ?? 0;
+    const mark = s.violatingCar();
+    const car = run.models.of(st.focusTxn)?.frameAt(v).violation?.car;
+    expect(car).toBeDefined();
+    expect(mark).toEqual({ txn: st.focusTxn, send: car?.send, msg: car?.msg, msgId: car?.msgId, duplicate: car?.duplicate });
+    if (mark === null || car == null) throw new Error("no car");
+    expect(deliveryIn(run.models, mark)).toBe(car.end);
+    // Another run of the seed finds the same message by its id when its send moved.
+    expect(deliveryIn(run.models, { ...mark, send: mark.send + 1 })).not.toBeNull();
+    expect(deliveryIn(run.models, { ...mark, msgId: -1n })).toBeNull();
+    const result = { request: st, trace: await source.load(st), focusTxn: st.focusTxn };
+    s.show(result, { autoplay: true, atDeliveryOf: mark });
+    expect(s.cursor.get()).toMatchObject({ seq: car.end, playing: false });
+    // A run without the car opens where it would have.
+    s.show(result, { atDeliveryOf: { ...mark, msgId: -1n }, atEnd: true });
+    expect(s.cursor.get().seq).toBe(run.decoder.length);
+  });
+
+  it("calls an imbalance the violation itself only where conservation (I7) caught it", () => {
+    expect(consequenceOf(InvariantID.InvI7, "+1.00 INR created, money not conserved")).toBe("+1.00 INR created, money not conserved.");
+    expect(consequenceOf(InvariantID.InvI3, "+1.00 INR created, money not conserved")).toBe("Its consequence across the whole run: +1.00 INR created, money not conserved.");
+    expect(consequenceOf(InvariantID.InvI3, null)).toBeNull();
+  });
+
+  it("marks no car in a run without a violation", async () => {
+    const { s } = await open("clean");
+    expect(s.violatingCar()).toBeNull();
   });
 
   it("reports a trace it cannot read as an error, and keeps no run", async () => {

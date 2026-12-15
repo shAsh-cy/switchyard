@@ -174,6 +174,18 @@ function hit(b: Box): Box {
   return { x: b.x - (w - b.w) / 2, y: b.y - (h - b.h) / 2, w, h };
 }
 
+/**
+ * A box grown to at least MIN_HIT on each side away from the station a
+ * track runs into (unit direction ux, uy): its edge nearest the station
+ * stays put, so the ring a chosen spot shows keeps off the nameplate.
+ */
+function hitBehind(b: Box, ux: number, uy: number): Box {
+  const w = Math.max(b.w, MIN_HIT);
+  const h = Math.max(b.h, MIN_HIT);
+  const along = (from: number, side: number, grown: number, u: number) => (u > 0 ? from + side - grown : u < 0 ? from : from - (grown - side) / 2);
+  return { x: along(b.x, b.w, w, ux), y: along(b.y, b.h, h, uy), w, h };
+}
+
 function around(p: { readonly x: number; readonly y: number }): Box {
   return hit({ x: p.x, y: p.y, w: 0, h: 0 });
 }
@@ -238,7 +250,7 @@ export function legendSpots(scene: YardScene, seq: number): LegendSpot[] {
     if (lg.loop !== null) add("loop", `loop-${String(i)}`, `Passing loop between ${between}`, "", lg.loop);
     if (s?.guard != null) add("guard", `guard-${String(i)}`, `Deadline signal between ${between}`, "", around(s.guard));
     if (s !== undefined && (s.refused || s.clamp !== "none")) {
-      add("buffer", `buffer-${String(i)}`, `Buffer stop at ${name(lg.down)}`, bufferDetail(s, name(lg.down)), around(lg.buffer));
+      add("buffer", `buffer-${String(i)}`, `Buffer stop at ${name(lg.down)}`, bufferDetail(s, name(lg.down)), hitBehind(lg.clamp.box, lg.clamp.ux, lg.clamp.uy));
     }
   });
   add("points", "points", "Points: the switch's route", `Current state ${stateNames[f.route.state] ?? "none"}.`, g.junction.box);

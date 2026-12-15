@@ -15,12 +15,15 @@ function spec(width: number, banks: readonly number[]): YardSpec {
       { node: NodeID.NodeClient, name: "client", role: "", signals: 0 },
       { node: NodeID.NodePSP, name: "psp", role: "payer PSP", signals: 1 },
       { node: NodeID.NodeSwitch, name: "switch", role: "", signals: 0 },
-      ...banks.map((b, i) => ({
-        node: b,
-        name: `bank${String(b - NodeID.FirstBank + 1)}`,
-        role: banks.length === 1 ? "payer and payee bank" : i === 0 ? "payer bank" : "payee bank",
-        signals: banks.length === 1 ? 2 : 1,
-      })),
+      // In the payment's station order: banks in bank order, whichever pays (paymentStations).
+      ...[...banks]
+        .sort((a, b) => a - b)
+        .map((b) => ({
+          node: b,
+          name: `bank${String(b - NodeID.FirstBank + 1)}`,
+          role: banks.length === 1 ? "payer and payee bank" : b === banks[0] ? "payer bank" : "payee bank",
+          signals: banks.length === 1 ? 2 : 1,
+        })),
     ],
     width,
   };
@@ -31,6 +34,7 @@ const near = (p: Point, b: Box) => p.x >= b.x - 1 && p.x <= b.x + b.w + 1 && p.y
 
 const cases = YARD_SIZES.flatMap((s) => [
   { name: `${s.name} px, two banks`, width: s.width, banks: [BANK1, BANK2] },
+  { name: `${s.name} px, bank2 pays bank1`, width: s.width, banks: [BANK2, BANK1] },
   { name: `${s.name} px, one bank`, width: s.width, banks: [BANK1] },
 ]);
 
@@ -95,6 +99,8 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
   it("joins each station to the one before it on the way from the client, with room for cars", () => {
     const plate = (n: number) => g.plates.find((p) => p.node === n)?.box;
     expect(g.links.map((l) => l.down)).toEqual(s.plates.slice(1).map((p) => p.node));
+    // A car's link id (PaymentModel.links) indexes the links, whichever bank pays.
+    expect(g.links.map((l) => l.link)).toEqual(g.links.map((_, i) => i));
     for (const l of g.links) {
       const up = plate(l.up);
       const down = plate(l.down);
@@ -119,8 +125,8 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
   it("puts the payer bank left of the payee bank in a wide yard", () => {
     if (g.orientation !== "wide" || banks.length < 2) return;
     const x = (n: number) => g.plates.find((p) => p.node === n)?.box.x ?? 0;
-    expect(x(BANK1)).toBeLessThan(x(NodeID.NodeSwitch));
-    expect(x(BANK2)).toBeGreaterThan(x(NodeID.NodeSwitch));
+    expect(x(banks[0] ?? 0)).toBeLessThan(x(NodeID.NodeSwitch));
+    expect(x(banks[1] ?? 0)).toBeGreaterThan(x(NodeID.NodeSwitch));
   });
 
   it("draws the switch's route with one place per state and one line per transition", () => {

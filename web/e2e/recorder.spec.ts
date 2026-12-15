@@ -337,8 +337,8 @@ test("captures the recorder states at three widths in both themes", async ({ pag
       await expect(card).toContainText(`(I${bug.violation?.invariantId ?? 0})`);
       // The card says money is not conserved, so the meter below the fold is not needed to read it.
       await expect(card.getByTestId("violation-balance")).toContainText("INR created, money not conserved");
-      // On a phone the violation is named first, above the steps and the timeline, before the card further down.
-      if (width < 640) await expect(page.getByTestId("violation-banner")).toBeInViewport();
+      // On a phone the yard's alarm names the violation on the first screen, and a banner under the steps links to the card.
+      if (width < 640) await expect(page.getByTestId("violation-banner")).toBeAttached();
       await shot("freeze-frame", width, theme);
       // The badges as the browser drew them, at this canvas, in this theme.
       await expectBadgesClear(page, `freeze-frame ${String(width)} ${theme}`);

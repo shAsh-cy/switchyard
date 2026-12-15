@@ -66,18 +66,18 @@ export function Lamp({ aspect, children, title }: LampProps) {
 }
 
 /**
- * A figure on a split-flap board: one flap per character. The flaps draw
- * their characters from CSS and are hidden from assistive technology, which
- * reads the figure whole from a hidden copy: a character per element would
- * be read one at a time.
+ * A figure on a split-flap board: one flap per word, so a number reads as
+ * one number, with no gap between its digits or around its decimal point.
+ * The flaps draw their words from CSS and are hidden from assistive
+ * technology, which reads the figure whole from a hidden copy.
  */
 export function Flap({ value }: { readonly value: string }) {
   return (
     <span className="ui-flap">
       <span className="sr-only">{value}</span>
-      {Array.from(value, (ch, i) => (
-        <span key={i} className={ch === " " ? "ui-flap-gap" : "ui-flap-cell"} data-ch={ch} aria-hidden="true" />
-      ))}
+      {value.split(" ").map((word, i) =>
+        word === "" ? null : <span key={i} className="ui-flap-cell" data-ch={word} aria-hidden="true" />,
+      )}
     </span>
   );
 }
@@ -92,8 +92,13 @@ export interface HotspotProps {
   readonly selected: boolean;
   /** Higher lies over lower where two overlap. */
   readonly layer: number;
-  /** Called when the spot is pointed at, focused, or tapped. */
+  /** Called when the spot is focused or tapped. */
   readonly onShow: () => void;
+  /**
+   * Called when a pointer moves onto the spot; absent, pointing does nothing. A view whose explanation covers part of
+   * the screen leaves it out, so a page scrolling under a still pointer does not change what is explained.
+   */
+  readonly onPoint?: () => void;
   /** Called after onShow when the spot is chosen: tapped, clicked, or pressed with Enter or Space. */
   readonly onChoose?: () => void;
   readonly "data-testid"?: string;
@@ -104,7 +109,7 @@ export interface HotspotProps {
  * or focused, then outlined, so a drawing can be explored by pointer, touch,
  * and keyboard alike.
  */
-export function Hotspot({ box, label, describedBy, selected, layer, onShow, onChoose, "data-testid": testId }: HotspotProps) {
+export function Hotspot({ box, label, describedBy, selected, layer, onShow, onPoint, onChoose, "data-testid": testId }: HotspotProps) {
   return (
     <button
       type="button"
@@ -113,8 +118,9 @@ export function Hotspot({ box, label, describedBy, selected, layer, onShow, onCh
       aria-label={label}
       aria-describedby={describedBy}
       data-selected={selected ? "true" : undefined}
+      data-point={onPoint === undefined ? undefined : "true"}
       onFocus={onShow}
-      onPointerEnter={onShow}
+      onPointerEnter={onPoint}
       onClick={() => {
         onShow();
         onChoose?.();

@@ -3,6 +3,7 @@ import type { PaymentModel } from "./model.ts";
 import type { PaymentModels } from "./models.ts";
 import { outcomeAspect } from "./messageText.ts";
 import { carText } from "./traffic.ts";
+import { tripText } from "./trips.ts";
 import type { Aspect, Car, CarPhase } from "./types.ts";
 
 /**
@@ -25,7 +26,7 @@ export interface BoardRow {
   /** Station names: "psp", "switch", "bank2", "client". */
   readonly from: string;
   readonly to: string;
-  /** "Credit", "Credit, send 2" for a re-send, "Credit, duplicate" for a copy the network made. */
+  /** "Credit", "Credit, trip 2" for a re-send and "CreditReply, trip 2" for the reply to it, ", duplicate" for a copy the network made. */
   readonly message: string;
 }
 
@@ -44,10 +45,10 @@ function arrival(c: Car): BoardStatus {
   return { text: c.duplicate ? "delivered twice" : "delivered", aspect: "clear" };
 }
 
-/** A row's message: its name, which send it is, and whether the network copied it. */
-export function rowMessage(c: Pick<Car, "name" | "trip" | "duplicate">): string {
-  const send = c.trip > 1 ? `, send ${String(c.trip)}` : "";
-  return `${c.name}${send}${c.duplicate ? ", duplicate" : ""}`;
+/** A row's message: its name, which trip it is (tripText), and whether the network copied it. */
+export function rowMessage(c: Pick<Car, "name" | "kind" | "trip" | "answers" | "duplicate">): string {
+  const trip = tripText(c);
+  return `${c.name}${trip === null ? "" : `, ${trip}`}${c.duplicate ? ", duplicate" : ""}`;
 }
 
 function transit(c: Car, phase: CarPhase): BoardStatus {

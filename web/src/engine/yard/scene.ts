@@ -1,8 +1,9 @@
-import { phaseNames } from "../../gen/constants.ts";
+import { InvariantID, phaseNames } from "../../gen/constants.ts";
 import { nodeName } from "../model/ids.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
 import { aspectOf } from "../payment/parts.ts";
+import { tripText } from "../payment/trips.ts";
 import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
@@ -34,6 +35,8 @@ export interface TextItem {
 
 export interface CarItem {
   readonly car: Car;
+  /** Arrived and refused by a tombstone at the buffer stop: drawn turned back and marked. */
+  readonly refused: boolean;
   readonly phase: CarPhase;
   readonly box: Box;
   /** The message name, then its outcome or load, then what else is true of it. */
@@ -115,6 +118,9 @@ export interface YardSpot {
   readonly box: Box;
   readonly hit: YardHit;
 }
+
+/** What activating a station's control does (YardStage.selectHit), said in its name. */
+const STATION_ACTION = "Selects the station's latest event of the payment and moves the playhead to it.";
 
 function inside(b: Box, x: number, y: number): boolean {
   return x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h;
@@ -219,15 +225,18 @@ function carWords(c: CarAt): string[] {
   const car = c.car;
   const words: string[] = [];
   if (car.outcome !== null) words.push(car.outcome);
-  else if (car.load !== null) words.push(`${formatPaise(car.load)} INR`);
+  // A duplicate copy leaves its load to the original, so it has room to say what it is and what became of it.
+  else if (car.load !== null && !car.duplicate) words.push(`${formatPaise(car.load)} INR`);
   if (car.reason !== null) words.push(car.reason);
-  if (car.trip > 1) words.push(`trip ${String(car.trip)}`);
+  const trip = tripText(car);
+  if (trip !== null) words.push(trip);
   if (car.duplicate) words.push("duplicate");
   if (c.phase === "lost") words.push("lost");
   else if (c.phase === "held") words.push(car.reordered ? "reordered" : "held");
   if (car.redispatched) words.push("from outbox");
   if (car.notification) words.push("notification");
   if (c.phase === "arrived" && car.ignored) words.push("ignored");
+  if (c.phase === "arrived" && car.refused) words.push("refused");
   return words;
 }
 
@@ -305,6 +314,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
       dx: vertical ? 0 : sign * Math.sign(b.x - a.x),
       dy: vertical ? sign * Math.sign(b.y - a.y) : 0,
       offending: p.car.car === v?.car,
+      refused: p.car.phase === "arrived" && p.car.car.refused,
     };
   });
   const signals: SignalItem[] = [];
@@ -314,12 +324,14 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     const st = fr.stations[i];
     if (st === undefined) return { down: false, committing: false };
     const lift = v?.node === pg.node;
+    const open = openStop(st, fr.seq, unguarded);
     st.signals.forEach((sig, j) => {
       const b = pg.signals[j];
       if (b !== undefined) signals.push({ box: b, aspect: st.down ? "dark" : sig.aspect, name: sig.name, lift });
     });
-    const tag = tagOf(st);
-    if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift });
+    const tag = tagOf(st, open);
+    // The bug's cause, a cancel answered without a tombstone, stays drawn over an alarm's veil.
+    if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift: lift || open });
     if (pg.manifest !== null && fr.ledger !== null) {
       const rows = fr.ledger.filter((r) => accountBankOf(r, model) === pg.node);
       texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...rows.map(manifestLine)], tone: "text", lift });
@@ -342,7 +354,7 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
     const down = fr.stations.find((s) => s.station.node === lg.down);
     return {
-      clamp: down?.tombstone === true ? "locked" : down?.cancelledWithoutTombstone === true ? "open" : "none",
+      clamp: down === undefined ? "none" : down.tombstone ? "locked" : openStop(down, fr.seq, unguarded) ? "open" : "none",
       requestLit: here.some((c) => c.car.kind === "request"),
       replyLit: here.some((c) => c.car.kind === "reply"),
       blocked: block !== undefined,
@@ -354,7 +366,8 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
   texts.push({
     kind: "weighbridge",
     box: g.weighbridge,
-    lines: [`conservation ${fr.conservation}`, `drift ${formatDelta(fr.drift)} INR`],
+    // Under an alarm another invariant raised, an imbalance is what the violation did, not what caught it.
+    lines: [consequence(fr) ? "consequence: unbalanced" : `conservation ${fr.conservation}`, `drift ${formatDelta(fr.drift)} INR`],
     tone: fr.conservation === "unbalanced" ? "danger" : "text",
     lift: true,
   });
@@ -365,9 +378,13 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
   for (const pg of g.plates) {
     const s = model.station(pg.node);
     if (s === undefined) continue;
-    spots.push({ key: `station-${String(pg.node)}`, label: `Station ${s.name}${s.role === "" ? "" : `, ${s.role}`}`, box: pg.box, hit: { kind: "station", node: pg.node } });
+    const label = `Station ${s.name}${s.role === "" ? "" : `, ${s.role}`}. ${STATION_ACTION}`;
+    spots.push({ key: `station-${String(pg.node)}`, label, box: pg.box, hit: { kind: "station", node: pg.node } });
   }
-  for (const c of carItems) spots.push({ key: `car-${String(c.car.id)}`, label: `Car ${carText(c)}`, box: c.box, hit: { kind: "car", car: c.car } });
+  for (const c of carItems) {
+    const label = `Car ${carText(c)}. Selects this message and moves the playhead to its send, event ${String(c.car.send)}.`;
+    spots.push({ key: `car-${String(c.car.id)}`, label, box: c.box, hit: { kind: "car", car: c.car } });
+  }
   return {
     seq: fr.seq,
     cars: carItems,
@@ -402,12 +419,21 @@ function manifestLine(r: PaymentLedgerRow): string {
   return `${r.role.padEnd(10)} ${formatDelta(r.change)}`;
 }
 
-function tagOf(st: StationAt): { text: string; tone: Tone } | null {
+/**
+ * Whether a station's buffer stop stands open: it answered a cancel CANCELLED without a tombstone, and none stands
+ * since. It stays open after a late request rolls through it, so the alarm that follows still shows its cause.
+ */
+function openStop(st: StationAt, seq: number, unguarded: ReadonlyMap<number, number>): boolean {
+  const answered = unguarded.get(st.station.node);
+  return !st.tombstone && answered !== undefined && answered <= seq;
+}
+
+function tagOf(st: StationAt, open: boolean): { text: string; tone: Tone } | null {
   if (st.down) return { text: "DOWN", tone: "danger" };
   if (st.restarted) return { text: "restarted", tone: "caution" };
   if (st.clockJumpNs !== 0) return { text: `clock ${st.clockJumpNs > 0 ? "+" : ""}${formatTimeNs(st.clockJumpNs)}`, tone: "caution" };
   if (st.tombstone) return { text: "TOMBSTONED", tone: "reversed" };
-  if (st.cancelledWithoutTombstone) return { text: "CANCELLED, no tombstone", tone: "danger" };
+  if (open) return { text: "CANCELLED, no tombstone", tone: "danger" };
   if (st.committing) return { text: "committed", tone: "muted" };
   return null;
 }
@@ -416,7 +442,8 @@ function carText(c: CarItem): string {
   const words = [c.car.label];
   if (c.car.load !== null) words.push(`carrying ${formatPaise(c.car.load)} INR`);
   if (c.car.reason !== null) words.push(`reason ${c.car.reason}`);
-  if (c.car.trip > 1) words.push(`trip ${String(c.car.trip)}`);
+  const trip = tripText(c.car);
+  if (trip !== null) words.push(c.car.kind === "reply" ? `answering ${trip}` : trip);
   if (c.car.duplicate) words.push("duplicate");
   if (c.car.redispatched) words.push("re-sent from the outbox after a restart");
   if (c.car.notification) words.push("unsolicited notification");
@@ -474,7 +501,9 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
       st.committing ? "commit lock closed" : "",
       st.tombstone ? "tombstone, buffer stop clamped and locked" : "",
       st.cancelledWithoutTombstone ? "answered CANCELLED, buffer stop open, no tombstone" : "",
-      !st.cancelledWithoutTombstone && cancelled !== undefined && cancelled <= fr.seq ? `answered CANCELLED at event ${String(cancelled)} without a tombstone` : "",
+      !st.cancelledWithoutTombstone && !st.tombstone && cancelled !== undefined && cancelled <= fr.seq
+        ? `answered CANCELLED at event ${String(cancelled)} without a tombstone, buffer stop still open`
+        : "",
     ].filter((x) => x !== "");
     out.push(`${st.station.name}${role}: ${sig === "" ? "no state" : sig}${flags.length > 0 ? `, ${flags.join(", ")}` : ""}.`);
   });
@@ -483,9 +512,15 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
     out.push(`${dl.name} of ${name(dl.node)}: ${deadlineNote(da, fr.timeNs)}.`);
   }
   if (fr.ledger !== null) out.push(`Ledger: ${fr.ledger.map((r) => `${r.role} ${formatDelta(r.change)} INR`).join(", ")}.`);
-  out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR.`);
+  const caught = fr.violation === null ? "" : `: a consequence of the ${fr.violation.name} violation, which the alarm names`;
+  out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR${consequence(fr) ? caught : ""}.`);
   if (fr.violation !== null) out.push(`Alarm: ${fr.violation.name} broken at ${name(fr.violation.node)}; the yard is stopped.`);
   return out;
+}
+
+/** Whether money is not conserved under an alarm that another invariant than conservation (I7) raised. */
+function consequence(fr: PaymentFrame): boolean {
+  return fr.violation !== null && fr.violation.invariant !== InvariantID.InvI7 && fr.conservation === "unbalanced";
 }
 
 /** What a deadline's note says, drawn and in the text alternative alike: "fires now", "fires, stale", or the time left. */

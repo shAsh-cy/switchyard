@@ -103,11 +103,13 @@ function Rows({ board, session, endNs, last, seq, stacked }: RowsProps) {
           const status = board.status(i, seq);
           const ended = r.car.end <= Math.min(seq, last);
           const isCurrent = i === current;
+          // Each button's name starts with the words it shows (WCAG 2.5.3), so a voice command by them reaches it.
+          const time = formatAxisPoint(r.car.sendNs, endNs);
           return (
             <tr key={r.car.id} aria-rowindex={i + 2} aria-current={isCurrent ? "true" : undefined} className="align-top">
               <td>
-                <TextButton aria-label={`Go to event ${String(r.car.send)}, where ${r.from} sends ${r.message}`} onClick={() => { session.select(r.car.send); }}>
-                  {formatAxisPoint(r.car.sendNs, endNs)}
+                <TextButton aria-label={`${time}: go to event ${String(r.car.send)}, where ${r.from} sends ${r.message}`} onClick={() => { session.select(r.car.send); }}>
+                  {time}
                 </TextButton>
               </td>
               {!stacked && <td><BoardWord text={r.from} changed={false} /></td>}
@@ -118,7 +120,7 @@ function Rows({ board, session, endNs, last, seq, stacked }: RowsProps) {
               </td>
               <td>
                 {ended ? (
-                  <TextButton aria-label={`Go to event ${String(r.car.end)}, where ${r.message} ends: ${status.text}`} onClick={() => { session.select(r.car.end); }}>
+                  <TextButton aria-label={`${status.text}: go to event ${String(r.car.end)}, where ${r.message} ends`} onClick={() => { session.select(r.car.end); }}>
                     <Status status={status} changed={changed} />
                   </TextButton>
                 ) : (

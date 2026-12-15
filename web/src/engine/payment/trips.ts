@@ -1,6 +1,16 @@
 import { EventKind } from "../../gen/constants.ts";
 import { upperBound } from "../state/traceIndex.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
+import type { Car } from "./types.ts";
+
+/**
+ * How every view names a retry (the yard's cars, the departure board, the captions): a trip is one round of a request
+ * and its answer, so "trip 3" is the third send of a request and the reply to that send; null for a first trip.
+ */
+export function tripText(c: Pick<Car, "kind" | "trip" | "answers">): string | null {
+  const n = c.kind === "reply" ? c.answers : c.trip;
+  return n > 1 ? `trip ${String(n)}` : null;
+}
 
 /**
  * Counts the copies of each message a node sends: a re-send carries the
@@ -32,6 +42,15 @@ export class SendTrips {
   trip(s: number): number {
     const list = this.copies.get(this.key(s));
     return list === undefined ? 1 : upperBound(list, s);
+  }
+
+  /** The trip of the request a reply sent at `s` answers: the request copy whose delivery caused it; 0 when none. */
+  answers(s: number): number {
+    const d = this.d;
+    const deliver = d.causeSeq(s);
+    if (deliver < 1 || d.kind(deliver) !== EventKind.EvDeliver) return 0;
+    const request = d.causeSeq(deliver);
+    return request >= 1 && d.kind(request) === EventKind.EvSend ? this.trip(request) : 0;
   }
 
   /** The send of the copy before the one at `s`, or undefined for a first send. */

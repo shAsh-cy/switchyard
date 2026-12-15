@@ -52,11 +52,14 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     expect(scene.at((cancel?.send ?? 1) - 1).links[link]?.clamp).toBe("none");
   });
 
-  it("never clamps the buffer stop: open from the cancel until the late Credit is applied", () => {
+  it("never clamps the buffer stop: open from the cancel on, the alarm included, with the tag that says why", () => {
     for (const f of scene.all()) {
       if (f.seq < (cancel?.send ?? 0)) continue;
-      expect(f.links[link]?.clamp, `event ${String(f.seq)}`).not.toBe("locked");
-      if (f.seq <= (late?.end ?? 0)) expect(f.links[link]?.clamp, `event ${String(f.seq)}`).toBe("open");
+      expect(f.links[link]?.clamp, `event ${String(f.seq)}`).toBe("open");
+      const tag = f.texts.find((t) => t.kind === "tag" && t.lines.includes("CANCELLED, no tombstone"));
+      expect(tag, `event ${String(f.seq)}`).toBeDefined();
+      // The bug's cause is drawn over the alarm's veil.
+      expect(tag?.lift).toBe(true);
     }
   });
 
@@ -81,7 +84,9 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     expect(f.cars.every((x) => x.car.link === late?.link)).toBe(true);
     expect(f.texts.find((t) => t.kind === "alarm")?.lines[0]).toMatch(/^I3 /);
     expect(f.texts.find((t) => t.kind === "weighbridge")?.tone).toBe("danger");
-    // The clamp is gone once the Credit is applied; the text alternative still says why nothing refused it.
+    // The weighbridge reads the imbalance as what the I3 violation did, not as what caught it.
+    expect(f.texts.find((t) => t.kind === "weighbridge")?.lines[0]).toBe("consequence: unbalanced");
+    expect(f.description.join(" ")).toMatch(/Conservation unbalanced, drift \+[\d,.]+ INR: a consequence of the I3 atomicity violation/);
     expect(f.description.join(" ")).toContain(`answered CANCELLED at event ${String(cancel?.send ?? 0)} without a tombstone`);
     expect(scene.lead(alarm?.seq ?? 0)).toMatch(/^Event \d+ changes the alarm: the yard stops\. The invariant checker stops the run: I3 /);
   });

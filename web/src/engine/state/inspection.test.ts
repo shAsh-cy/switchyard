@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { EventKind, InvariantID } from "../../gen/constants.ts";
 import { SYNTHETIC_PARAMS, cleanStory, m05Story } from "../fixtures/stories.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { CheckpointIndex } from "./checkpoints.ts";
-import { inspect } from "./inspection.ts";
+import { CHECKED_WHEN, inspect } from "./inspection.ts";
 import { conservation, ledgerRows } from "./ledgerView.ts";
 
 const clean = new BinaryTraceDecoder(cleanStory(SYNTHETIC_PARAMS.clean));
@@ -52,5 +53,20 @@ describe("inspect", () => {
     expect(i.weighbridge.unbalanced).toBe(true);
     expect(i.imbalance).toMatch(/^[+-][\d,]+\.\d{2}\u00a0INR (created|destroyed), money not conserved$/);
     expect(i.imbalance).toContain(i.weighbridge.drift > 0n ? "created" : "destroyed");
+  });
+});
+
+describe("when the invariants are checked", () => {
+  // docs/INVARIANTS.md is the normative text; the tab says what it says.
+  const doc = readFileSync(new URL("../../../../docs/INVARIANTS.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+
+  it("follows docs/INVARIANTS.md: I1 to I6 and I11 after every event, I7 to I9 at quiescence, I10 in the client", () => {
+    expect(doc).toContain("I1 to I6 are checked after every event");
+    expect(doc).toContain("I11 is also checked after every event");
+    expect(doc).toContain("I7 to I9 are checked at quiescence: after the heal phase");
+    expect(doc).toMatch(/I10 needs to know what the client asked for .* so the simulated client in `internal\/sim` checks it/);
+    expect(CHECKED_WHEN).toBe(
+      "I1 to I6 and I11 are checked after every event. I7 to I9 are checked at quiescence, after the heal phase. I10 is checked by the simulated client.",
+    );
   });
 });

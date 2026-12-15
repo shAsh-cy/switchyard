@@ -103,6 +103,29 @@ test("a phone draws the compact yard with the step list directly under it", asyn
   await page.screenshot({ path: `${SHOTS}/yard-phone-390.png`, fullPage: true });
 });
 
+test("a phone at the bug's alarm shows the story strip, the whole yard, and the start of the steps first", async ({ page }) => {
+  const bug = story("bug");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(freezeFrameUrl(bug));
+  await expect(page.getByTestId("violation-card")).toBeAttached({ timeout: 20_000 });
+  const b = await boxes(page, ["story-list", "yard", "story-steps", "violation-banner"]);
+  const bar = await page.evaluate(() => document.querySelector("nav[aria-label='Views']")?.getBoundingClientRect().top ?? 0);
+  const at = (id: string) => {
+    const r = b.at[id];
+    if (r == null) throw new Error(`${id} missing`);
+    return r;
+  };
+  expect(b.scrollY).toBe(0);
+  expect(at("story-list").top).toBeGreaterThanOrEqual(0);
+  expect(at("yard").bottom, "the yard above the tab bar").toBeLessThanOrEqual(bar);
+  // The steps' heading and the start of their list.
+  expect(at("story-steps").top + 40, "the start of the steps above the tab bar").toBeLessThanOrEqual(bar);
+  // The yard's alarm names the invariant there; the banner with its link to the explanation follows the steps.
+  await expect(page.getByTestId("yard-description")).toContainText(`Alarm: I${String(bug.violation?.invariantId ?? 0)}`);
+  expect(at("violation-banner").top).toBeGreaterThanOrEqual(at("story-steps").bottom);
+  await page.screenshot({ path: `${SHOTS}/yard-phone-alarm-390.png` });
+});
+
 for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) {
   test(`at ${String(size.width)} px the yard opens its key in the How it works legend's words`, async ({ page }) => {
     await page.setViewportSize(size);
@@ -141,6 +164,8 @@ test("the yard's stations and cars are reachable and selectable from the keyboar
   expect(await psp.evaluate((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none")).toBe(true);
   // A car, from the keyboard, selects its send as a click does: the playhead moves to it.
   const car = spots.getByRole("button", { name: /^Car / }).first();
+  // Its name says what activating it does.
+  await expect(car).toHaveAccessibleName(/Selects this message and moves the playhead to its send, event \d+\.$/);
   await car.focus();
   const before = await page.getByTestId("position").getAttribute("data-seq");
   await page.keyboard.press("Enter");
@@ -225,6 +250,11 @@ test("the same run without the bug refuses the late Credit with a tombstone", as
   await page.getByTestId("without-bug").click();
   // The simulator runs the story's seed, faults, and workload with no mutation; the link says so.
   await expect(page.getByTestId("violation-card")).toHaveCount(0, { timeout: 60_000 });
+  // It opens paused where the bug's run broke: the delivery of the same late Credit, refused here by a tombstone.
+  await expect(page.getByTestId("play")).toHaveAccessibleName("Play", { timeout: 60_000 });
+  await expect(page.getByTestId("position")).not.toHaveAttribute("data-seq", "0");
+  await expect(page.getByTestId("yard-description")).toContainText(/Credit[^;]*arrived at bank\d[^;]*refused by a tombstone/);
+  await page.screenshot({ path: `${SHOTS}/yard-without-bug-opened-1440.png` });
   await page.getByTestId("all-steps").click({ timeout: 60_000 });
   await expect(page.getByTestId("story-pair")).toContainText("no bug injected");
   const url = new URL(page.url());

@@ -194,6 +194,61 @@ describe.each(runs)("moving between the frames of $id", ({ story, src }) => {
   });
 });
 
+/** A context that logs each stroke and fill with the style it was drawn in, and each arc, in drawing order. */
+function strokes(): { ctx: CanvasRenderingContext2D; log: string[] } {
+  const log: string[] = [];
+  const canvas = { width: 0, height: 0, style: {} as Record<string, string> };
+  const state: Record<string | symbol, unknown> = { canvas, lineWidth: 1, strokeStyle: "", fillStyle: "" };
+  const ctx = new Proxy(state, {
+    get(t, k) {
+      if (k in t) return t[k];
+      return () => {
+        if (k === "stroke") log.push(`stroke ${String(t.strokeStyle)} ${String(t.lineWidth)}`);
+        if (k === "fillRect") log.push(`fill ${String(t.fillStyle)}`);
+        if (k === "arc") log.push("arc");
+      };
+    },
+    set(t, k, v) {
+      t[k] = v;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return { ctx, log };
+}
+
+describe("the buffer stop", () => {
+  const draw = (id: string, pick: (m: PaymentModel, scene: YardScene) => SceneFrame | undefined): string[] => {
+    const run = runs.find((r) => r.id === id);
+    if (run === undefined) throw new Error(id);
+    const m = new PaymentModel(run.src, run.story.focusTxn);
+    const scene = new YardScene(m, 892);
+    const f = pick(m, scene);
+    if (f === undefined) throw new Error("no frame");
+    const r = strokes();
+    const renderer = new CanvasYardRenderer(r.ctx, { ctx: strokes().ctx, image: {} as CanvasImageSource, resize: () => undefined });
+    renderer.resize(892, scene.geometry.height, 1);
+    renderer.setPalette(PALETTE);
+    renderer.setScene(scene);
+    renderer.render(f, null, 1);
+    return r.log;
+  };
+
+  it("is a bar 6 px thick with a padlock while a tombstone stands", () => {
+    const log = draw("timeout", (_, scene) => scene.all().find((f) => f.links.some((l) => l.clamp === "locked")));
+    const bar = log.indexOf("stroke reversed 6");
+    expect(bar).toBeGreaterThanOrEqual(0);
+    // The padlock: its body, then its shackle's arc.
+    expect(log.slice(bar + 1, bar + 4)).toEqual(["fill reversed", "arc", "stroke reversed 1.5"]);
+  });
+
+  it("left open at the caught bug's bank stays drawn over the alarm's veil, with the tag that says why", () => {
+    const log = draw("bug", (_, scene) => scene.all().find((f) => f.alarm));
+    const veil = log.indexOf("fill dim");
+    expect(veil).toBeGreaterThanOrEqual(0);
+    expect(log.slice(veil).filter((x) => x === "stroke danger 6").length).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe("aspect colours", () => {
   it.each(["clear", "caution", "danger", "reversed", "dark"] as const)("takes %s from the palette", (a: Aspect) => {
     expect(aspectColour(PALETTE, a)).toBe(a === "dark" ? PALETTE.lampOff : PALETTE[a]);
@@ -475,6 +530,8 @@ describe("the yard stage", () => {
     expect(spots.map((s) => s.box)).toEqual([...scene.geometry.plates.map((p) => p.box), ...mid.cars.map((c) => c.box)]);
     expect(new Set(spots.map((s) => s.key)).size).toBe(spots.length);
     for (const s of spots) expect(s.label).toMatch(/^(Station|Car) \S/);
+    // Each name says what activating it does.
+    for (const s of spots) expect(s.label).toMatch(s.hit.kind === "car" ? /\. Selects this message and moves the playhead to its send, event \d+\.$/ : /\. Selects the station's latest event of the payment and moves the playhead to it\.$/);
     for (const s of spots) {
       focus.set(null);
       const [x, y] = [s.box.x + 1, s.box.y + 1];

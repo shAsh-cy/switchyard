@@ -22,7 +22,11 @@ export type Orientation = "wide" | "tall";
 export interface YardSpec {
   /** Banks in placing order: the payer bank (left in a wide yard), then the payee bank; one bank for an intra-bank payment. */
   readonly banks: readonly number[];
-  /** The station names and roles, by node, for the nameplates' widths. */
+  /**
+   * The station names and roles, for the nameplates' widths, in the order of the payment's stations
+   * (PaymentModel.stations): each station after the first hangs off the one before it on the way from the client,
+   * and the link to it has its index less one as its id (PaymentModel.links), whichever side a bank is drawn on.
+   */
   readonly plates: readonly { readonly node: number; readonly name: string; readonly role: string; readonly signals: number }[];
   readonly width: number;
   /** The most ledger rows a bank's manifest lists in any frame; MANIFEST_ROWS when absent. */
@@ -43,6 +47,7 @@ export interface PlateGeo {
 }
 
 export interface LinkGeo {
+  /** The id of the payment's link this draws (PaymentModel.links); YardGeometry.links[id] is this link. */
   readonly link: number;
   readonly up: number;
   readonly down: number;
@@ -90,6 +95,7 @@ export interface YardGeometry {
   readonly height: number;
   /** One per station of the spec, in its order. */
   readonly plates: readonly PlateGeo[];
+  /** By link id: links[i].link is i. */
   readonly links: readonly LinkGeo[];
   readonly junction: JunctionGeo;
   /** The panel's alarm, where a violation is named. */
@@ -181,6 +187,22 @@ function box(x: number, y: number, w: number, h: number): Box {
 function plateWidth(spec: YardSpec, node: number): number {
   const p = spec.plates.find((q) => q.node === node);
   return Math.max(56, textWidth(Math.max(p?.name.length ?? 0, p?.role.length ?? 0)) + 2 * PAD);
+}
+
+/** The id of the link down to a station: its place in the spec's stations, less one (YardSpec.plates). */
+function linkTo(spec: YardSpec, node: number): number {
+  return spec.plates.findIndex((q) => q.node === node) - 1;
+}
+
+/** The plates in the spec's order of stations, whichever side each bank is drawn on. */
+function inOrder(spec: YardSpec, plates: PlateGeo[]): PlateGeo[] {
+  const at = (node: number) => spec.plates.findIndex((q) => q.node === node);
+  return plates.sort((a, b) => at(a.node) - at(b.node));
+}
+
+/** The links in id order, so that a car's link id indexes them. */
+function byId(links: LinkGeo[]): LinkGeo[] {
+  return links.sort((a, b) => a.link - b.link);
 }
 
 function signalCount(spec: YardSpec, node: number): number {
@@ -389,7 +411,7 @@ function wide(spec: YardSpec): YardGeometry {
     const noteX = side < 0 ? Math.max(inner - GAP - NOTE_W, loop.x + loop.w + GAP) : Math.min(inner + GAP, loop.x - GAP - NOTE_W);
     links.push(
       linkGeo({
-        link: links.length,
+        link: linkTo(spec, node),
         up: NodeID.NodeSwitch,
         down: node,
         track: [{ x: inner, y: mid }, { x: outer, y: mid }],
@@ -403,8 +425,8 @@ function wide(spec: YardSpec): YardGeometry {
     orientation: "wide",
     width: W,
     height: WIDE_HEIGHT,
-    plates,
-    links,
+    plates: inOrder(spec, plates),
+    links: byId(links),
     junction: junction(cx, 236, textWidth(SIGNAL_CHARS) + 12, ROUTE_ROW_WIDE, false),
     alarm: box(W - M - ALARM_W, M, ALARM_W, ALARM_H),
     phase: box(W - M - PHASE_W, M + ALARM_H + 4, PHASE_W, LINE_PX + 2),
@@ -490,7 +512,7 @@ function tall(spec: YardSpec): YardGeometry {
     const corner = col === 0 ? sw.x : sw.x + sw.w;
     links.push(
       linkGeo({
-        link: links.length,
+        link: linkTo(spec, node),
         up: NodeID.NodeSwitch,
         down: node,
         track: [{ x: corner, y: sw.y + PLATE_H }, { x, y: runTop - 8 }, { x, y: plate.y }],
@@ -509,8 +531,8 @@ function tall(spec: YardSpec): YardGeometry {
     orientation: "tall",
     width: W,
     height: route.box.y + route.box.h + M,
-    plates,
-    links,
+    plates: inOrder(spec, plates),
+    links: byId(links),
     junction: route,
     alarm,
     phase,

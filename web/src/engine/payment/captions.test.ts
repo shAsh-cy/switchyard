@@ -11,7 +11,7 @@ import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { explainViolation } from "../model/explain.ts";
 import { freezeSteps } from "../narration/steps.ts";
-import { ordinal, REFUSED, storyCaptions, type Caption } from "./captions.ts";
+import { REFUSED, storyCaptions, type Caption } from "./captions.ts";
 import { environmentOf } from "./facts.ts";
 import { SendTrips } from "./trips.ts";
 import { PaymentModels } from "./models.ts";
@@ -56,7 +56,7 @@ describe("story captions", () => {
     const t = texts(timeoutStory(SYNTHETIC_PARAMS.timeout));
     expect(t).toContain("The network cuts the switch off from bank2.");
     expect(t).toContain("The network loses the Credit from the switch to bank2.");
-    expect(t).toContain("The switch sends the Credit to bank2 for the 2nd time.");
+    expect(t).toContain("The switch sends the Credit to bank2 again (trip 2).");
     expect(t).toContain("The switch's credit deadline fires: all 3 copies of the Credit were lost.");
     expect(t).toContain("bank2 answers CANCELLED (CancelReply).");
     expect(t).toContain("The switch moves the payment to REVERSED.");
@@ -185,11 +185,5 @@ describe("the captions of the bundled stories", () => {
     const next = captions.slice(restart + 1).find((c) => d.kind(c.seq) === EventKind.EvSend && d.node(c.seq) === d.node(captions[restart]?.seq ?? 0));
     expect(next?.text).toMatch(/^The switch, back after its outage, /);
     expect(captions.filter((c) => c.text.startsWith("The switch, back after its outage, ") && !c.text.includes("again"))).toHaveLength(1);
-  });
-});
-
-describe("ordinal", () => {
-  it("writes ordinals in figures, with the teens as th", () => {
-    expect([1, 2, 3, 4, 10, 11, 12, 13, 21, 22, 103, 112].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "10th", "11th", "12th", "13th", "21st", "22nd", "103rd", "112th"]);
   });
 });

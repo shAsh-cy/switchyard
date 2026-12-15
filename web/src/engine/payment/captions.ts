@@ -183,7 +183,7 @@ class Teller {
     const n = this.src.trips.trip(s);
     if (n > 1) {
       const lead = this.afterRestart(s) ? `${actor(from)}${AFTER_OUTAGE} sends` : `${actor(from)} sends`;
-      return { seq: s, text: `${lead} the ${name} to ${object(to)} for the ${ordinal(n)} time.`, tone: "fault" };
+      return { seq: s, text: `${lead} the ${name} to ${object(to)} again (trip ${String(n)}).`, tone: "fault" };
     }
     const amount = this.f === null ? "" : inr(this.f.amount);
     switch (msg) {
@@ -214,9 +214,12 @@ class Teller {
     const to = object(d.peer(s));
     const r = messageResult(d, s);
     if (isNotification(d, s)) return `${from} notifies ${to} without being asked: the payment is ${r.outcome ?? "UNKNOWN"} (StatusReply notification).`;
-    if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) return `${from} tells ${to} the payment is ${r.outcome ?? "UNKNOWN"} (${msgName(msg)}).`;
+    // A reply to a retry names the trip it answers, as the yard and the departure board do.
+    const n = this.src.trips.answers(s);
+    const name = n > 1 ? `${msgName(msg)}, trip ${String(n)}` : msgName(msg);
+    if (msg === MsgKind.MsgStatusReply || msg === MsgKind.MsgClientReply) return `${from} tells ${to} the payment is ${r.outcome ?? "UNKNOWN"} (${name}).`;
     const why = r.reason === null ? "" : `, reason ${r.reason}`;
-    return `${from} answers ${r.outcome ?? "NONE"}${why} (${msgName(msg)}).`;
+    return `${from} answers ${r.outcome ?? "NONE"}${why} (${name}).`;
   }
 
   private deliver(s: number): Caption | null {
@@ -308,11 +311,4 @@ function crashDetail(flags: number): string {
   if ((flags & FlagTorn) !== 0) return " with a torn write";
   if ((flags & FlagMidStep) !== 0) return " in the middle of a step";
   return "";
-}
-
-/** An ordinal in figures: 2nd, 3rd, 10th, 21st, 112th. */
-export function ordinal(n: number): string {
-  const tens = n % 100;
-  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
-  return `${String(n)}${suffix}`;
 }

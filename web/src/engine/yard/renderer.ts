@@ -60,6 +60,8 @@ const PAD = 6;
 const NO_DASH: number[] = [];
 const DASH: number[] = [4, 3];
 const LOCK_W = 8;
+/** The buffer stop's bar, across both sections: thick enough to read as a barrier at a glance. */
+const BAR_W = 6;
 /** How far a lock's shackle stands open above its body. */
 const SHACKLE_LIFT = 4;
 /** The arrowhead that shows a car's direction: this far beyond the car's leading edge, and as wide each side. */
@@ -165,6 +167,12 @@ export class CanvasYardRenderer implements YardRenderer {
       ctx.fillRect(0, 0, this.width, this.height);
       ctx.globalAlpha = 1;
       this.drawLinks(ctx, p, g, a, to, k, true);
+      // A buffer stop left open is the bug's cause: it stays drawn over the veil wherever it is.
+      for (let i = 0; i < g.links.length; i++) {
+        const l = g.links[i];
+        const s = to.links[i];
+        if (l !== undefined && s !== undefined && !s.isolated && s.clamp === "open") this.clamp(ctx, p, l, a.links[i]?.clamp ?? s.clamp, s.clamp, ease(k));
+      }
       for (let i = 0; i < to.signals.length; i++) {
         const s = to.signals[i];
         if (s?.lift === true) this.lamp(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, ease(k), s.name);
@@ -244,19 +252,33 @@ export class CanvasYardRenderer implements YardRenderer {
     const half = CLAMP_HALF * amount;
     const colour = state === "locked" ? p.reversed : p.danger;
     ctx.strokeStyle = colour;
-    ctx.lineWidth = LIT_W;
+    ctx.lineWidth = BAR_W;
+    ctx.lineCap = "butt";
     ctx.setLineDash(state === "locked" ? NO_DASH : DASH);
     ctx.beginPath();
     ctx.moveTo(cx + uy * half, cy - ux * half);
     ctx.lineTo(cx - uy * half, cy + ux * half);
     ctx.stroke();
     ctx.setLineDash(NO_DASH);
+    ctx.lineCap = "round";
     if (state === "locked") {
       ctx.globalAlpha = amount;
-      ctx.fillStyle = colour;
-      ctx.fillRect(cx + uy * half - CLAMP_LOCK / 2, cy - ux * half - CLAMP_LOCK / 2, CLAMP_LOCK, CLAMP_LOCK);
+      this.padlock(ctx, colour, cx + uy * half, cy - ux * half);
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** A closed padlock centred on (x, y), inside a CLAMP_LOCK square: a shackle over a solid body. */
+  private padlock(ctx: CanvasRenderingContext2D, colour: string, x: number, y: number): void {
+    const s = CLAMP_LOCK;
+    const body = s * 0.6;
+    ctx.fillStyle = colour;
+    ctx.fillRect(x - s / 2, y + s / 2 - body, s, body);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x, y + s / 2 - body, s * 0.28, Math.PI, 0);
+    ctx.stroke();
   }
 
   private drawRoute(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number): void {
@@ -361,9 +383,10 @@ export class CanvasYardRenderer implements YardRenderer {
       ctx.setLineDash(NO_DASH);
       ctx.globalAlpha = pose.alpha;
     }
-    if (c.offending || (c.onLoop && c.phase !== "lost")) {
-      ctx.strokeStyle = c.offending ? p.danger : p.caution;
-      ctx.lineWidth = c.offending ? 3 : 1.5;
+    if (c.offending || c.refused || (c.onLoop && c.phase !== "lost")) {
+      // The car that broke an invariant in danger; one a tombstone turned back in the tombstone's colour.
+      ctx.strokeStyle = c.offending ? p.danger : c.refused ? p.reversed : p.caution;
+      ctx.lineWidth = c.offending || c.refused ? 3 : 1.5;
       ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
     }
     const ink = pose.dark >= 0.5 ? p.muted : p.carText;

@@ -485,19 +485,33 @@ describe("railway panel parts", () => {
   it("lays a hotspot over its box and shows it on pointer, focus, and tap", () => {
     const shown: string[] = [];
     const el = render(
-      <Hotspot box={{ x: 10, y: 20, w: 30, h: 40 }} label="Station: switch" describedBy="d" selected layer={2} onShow={() => shown.push("x")} data-testid="spot" />,
+      <Hotspot
+        box={{ x: 10, y: 20, w: 30, h: 40 }}
+        label="Station: switch"
+        describedBy="d"
+        selected
+        layer={2}
+        onShow={() => shown.push("x")}
+        onPoint={() => shown.push("point")}
+        data-testid="spot"
+      />,
     );
     const b = q(el, "[data-testid='spot']", HTMLButtonElement);
     expect(b.type).toBe("button");
     expect(b.getAttribute("aria-label")).toBe("Station: switch");
     expect(b.getAttribute("aria-describedby")).toBe("d");
     expect(b.dataset.selected).toBe("true");
+    expect(b.dataset.point).toBe("true");
     expect([b.style.left, b.style.top, b.style.width, b.style.height, b.style.zIndex]).toEqual(["10px", "20px", "30px", "40px", "3"]);
+    act(() => {
+      b.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+    });
+    expect(shown).toEqual(["point"]);
     act(() => {
       b.focus();
       b.click();
     });
-    expect(shown.length).toBeGreaterThanOrEqual(2);
+    expect(shown.slice(1)).toEqual(["x", "x"]);
   });
 
   it("tells a chosen hotspot from one pointed at or focused", () => {
@@ -516,6 +530,18 @@ describe("railway panel parts", () => {
     expect(calls).toEqual(["show", "show", "choose"]);
   });
 
+  it("leaves pointing to the view: without onPoint a pointer moving onto a hotspot shows nothing", () => {
+    const calls: string[] = [];
+    const el = render(<Hotspot box={{ x: 0, y: 0, w: 20, h: 20 }} label="Car" selected={false} layer={0} onShow={() => calls.push("show")} data-testid="spot" />);
+    act(() => {
+      q(el, "[data-testid='spot']").dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+      q(el, "[data-testid='spot']").dispatchEvent(new PointerEvent("pointerenter"));
+    });
+    expect(calls).toEqual([]);
+    // Nor is it outlined under the pointer (components.css).
+    expect(q(el, "[data-testid='spot']").dataset.point).toBeUndefined();
+  });
+
   it("writes a lamp's word beside its aspect", () => {
     const el = render(<Lamp aspect="danger" title="why">Not detected</Lamp>);
     const lamp = q(el, ".ui-lamp");
@@ -525,16 +551,14 @@ describe("railway panel parts", () => {
     expect(q(lamp, ".ui-lamp-glass").getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("puts each character of a figure on its own flap and reads as the figure", () => {
-    const el = render(<Flap value="16 of 17" />);
-    expect(el.textContent).toBe("16 of 17");
-    expect(el.querySelectorAll(".ui-flap-cell")).toHaveLength(6);
-    expect(el.querySelectorAll(".ui-flap-gap")).toHaveLength(2);
+  it("puts each word of a figure on one flap, so a number is never split, and reads as the figure", () => {
+    const el = render(<Flap value="16 of 29.3" />);
+    expect(el.textContent).toBe("16 of 29.3");
     // Read whole: the flaps are hidden, a copy of the figure is not.
     expect([...el.querySelectorAll(".ui-flap-cell")].map((c) => [c.getAttribute("aria-hidden"), c.getAttribute("data-ch")])).toEqual(
-      ["1", "6", "o", "f", "1", "7"].map((ch) => ["true", ch]),
+      ["16", "of", "29.3"].map((w) => ["true", w]),
     );
-    expect(q(el, ".ui-flap .sr-only").textContent).toBe("16 of 17");
+    expect(q(el, ".ui-flap .sr-only").textContent).toBe("16 of 29.3");
   });
 
   it("announces a view that is loading by name", () => {

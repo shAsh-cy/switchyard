@@ -168,6 +168,8 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   test.setTimeout(120_000);
   const errors = collectErrors(page);
   await page.goto("/?view=how");
+  // The document's title names the view, and follows the route.
+  await expect(page).toHaveTitle("Guide, Switchyard");
   await expect(page.getByTestId("sm-coverage")).toContainText("transitions have a story", { timeout: 20_000 });
   await expect(page.getByTestId("sequence-diagram")).toBeVisible();
   const invariants = page.locator("[data-testid^='inv-I']:not([data-testid*='-M'])");
@@ -253,11 +255,36 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   });
   expect(outside).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  // Choosing a part on a phone brings its words, under the yard, into view, clear of the tab bar.
+  // Choosing a part on a phone shows its words in a sheet above the tab bar, and the part, still ringed, above the
+  // sheet: tapped in the yard, or found from the glossary under it.
+  const detail = page.getByTestId("legend-detail");
+  const inSight = async () => {
+    const chosen = legend.locator("[data-selected='true']");
+    await expect(chosen).toHaveCount(1);
+    await expect(chosen).toBeInViewport({ ratio: 1 });
+    await expect(detail).toBeInViewport({ ratio: 0.9 });
+    // Let a smooth scroll settle before measuring.
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 600)));
+    const spot = await chosen.boundingBox();
+    const words = await detail.boundingBox();
+    const nav = await page.getByRole("navigation", { name: "Views" }).boundingBox();
+    if (spot === null || words === null || nav === null) throw new Error("not laid out");
+    expect(spot.y + spot.height, "the chosen part is above its words").toBeLessThanOrEqual(words.y);
+    expect(words.y + words.height, "the words are above the tab bar").toBeLessThanOrEqual(nav.y + 1);
+  };
   await legend.locator("[data-testid='spot-station-2']").click();
   await expect(title).toHaveText(/^Station: switch/);
-  await expect(page.getByTestId("legend-detail")).toBeInViewport({ ratio: 0.9 });
+  await inSight();
   await page.screenshot({ path: `${SHOTS}/how-legend-chosen-390-dark.png` });
+  await legend.getByTestId("legend-find-buffer").click();
+  await expect(title).toHaveText(/^Buffer stop at bank\d/);
+  await inSight();
+  // The page scrolled under the still mouse, and pointing does not change the part explained on a phone.
+  await expect(title).toHaveText(/^Buffer stop at bank\d/);
+  await page.screenshot({ path: `${SHOTS}/how-legend-found-390-dark.png` });
+  await page.getByTestId("legend-detail-close").click();
+  await expect(detail).toContainText("Nothing chosen yet");
+  await expect(page.getByTestId("legend-detail-close")).toHaveCount(0);
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const link = page.getByTestId("state-machine").locator("a[data-transition]").first();
@@ -267,6 +294,7 @@ test("how it works: state machine, sequence, invariants; a transition plays its 
   await link.click();
   await expect(page).not.toHaveURL(/view=how/);
   await expect(page).toHaveURL(/seed=\d+.*txn=\d+/);
+  await expect(page).toHaveTitle("Recorder, Switchyard");
   await expect(page.getByTestId("position")).not.toHaveText("", { timeout: 20_000 });
   expect(errors).toEqual([]);
 });

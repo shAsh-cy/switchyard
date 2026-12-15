@@ -15,7 +15,9 @@ import { DepartureBoards } from "../payment/board.ts";
 import { PaymentModels } from "../payment/models.ts";
 import { YardStage } from "../yard/stage.ts";
 import { Store } from "./store.ts";
-import { EventKind } from "../../gen/constants.ts";
+import { EventKind, InvariantID } from "../../gen/constants.ts";
+import { invariantName } from "../model/describe.ts";
+import { nodeName } from "../model/ids.ts";
 
 /**
  * A run on screen: the trace, its indexes, the playback controller, and the
@@ -67,6 +69,13 @@ export interface Frozen {
   readonly range: SeqRange | null;
   /** The ledger and the checker at the violation. */
   readonly ledger: Inspection;
+  /** Which checker caught it, where and when: "Detected by the I3 atomicity checker at bank2, event 272." */
+  readonly detected: string;
+  /**
+   * What the violation did to the run's money, when it is not conserved there: the consequence of the violation
+   * where another invariant caught it, the violation itself where conservation (I7) did. Null while money balances.
+   */
+  readonly consequence: string | null;
 }
 
 export interface ShowOptions {
@@ -79,6 +88,24 @@ export interface ShowOptions {
   readonly atEnd?: boolean;
   /** Opens on the focus payment's first send of this message kind (a story's opening step), unless `at` is given. */
   readonly atFirstSend?: number;
+  /**
+   * Opens on the delivery of this car, found in the new run by its payment, send, and message (deliveryIn): the
+   * counterpart, in the same run without a bug, of the moment the bug's run broke an invariant.
+   */
+  readonly atDeliveryOf?: CarMark | null;
+}
+
+/**
+ * A car as another run of the same seed can find it: its payment, the event that sent it, its message and id, and
+ * whether it was the duplicate copy. Two runs of one seed are the same event for event until a bug changes one, so a
+ * car sent before that has the same send in both.
+ */
+export interface CarMark {
+  readonly txn: bigint;
+  readonly send: number;
+  readonly msg: number;
+  readonly msgId: bigint;
+  readonly duplicate: boolean;
 }
 
 export const DEFAULT_ZOOM = 18;
@@ -168,15 +195,16 @@ export class RecorderSession {
     }
     this.detach();
     const index = new TraceIndex(decoder);
-    const seq = openingSeq(decoder, index, result.focusTxn, opts);
+    const checkpoints = new CheckpointIndex(decoder);
+    const model = new TimelineModel(decoder);
+    const models = new PaymentModels({ decoder, index, model, checkpoints });
+    const mark = opts.atDeliveryOf ?? null;
+    const seq = (mark === null ? null : deliveryIn(models, mark)) ?? openingSeq(decoder, index, result.focusTxn, opts);
     const controller = new TracePlaybackController(index, this.scheduler, {
       seq,
       txn: opts.txn ?? result.focusTxn,
       speed: this.cursor.get().speed,
     });
-    const checkpoints = new CheckpointIndex(decoder);
-    const model = new TimelineModel(decoder);
-    const models = new PaymentModels({ decoder, index, model, checkpoints });
     // Story playback walks the selected payment at its model's pace, and steps through it alone until all traffic is on.
     controller.setPace(models);
     controller.setPaymentPlayback(true);
@@ -243,6 +271,8 @@ export class RecorderSession {
     const txn = run.decoder.txn(seq);
     const steps = freezeSteps(run.decoder, run.models.of(txn)?.captions ?? [], run.index.causalChain(seq), text.cites);
     const seqs = steps.map((s) => s.seq);
+    const ledger = this.inspection(seq, txn);
+    const invariant = run.decoder.result(seq);
     this.frozen.set({
       seq,
       text,
@@ -250,7 +280,9 @@ export class RecorderSession {
       steps,
       numbers: new Map(steps.map((s) => [s.seq, s.n])),
       range: seqs.length === 0 ? null : { from: Math.min(...seqs), to: Math.max(...seqs) },
-      ledger: this.inspection(seq, txn),
+      ledger,
+      detected: `Detected by the ${invariantName(invariant)} checker at ${nodeName(run.decoder.node(seq))}, event ${String(seq)}.`,
+      consequence: consequenceOf(invariant, ledger.imbalance),
     });
     this.announcer.set(`Violation at event ${String(seq)}. ${text.headline}`);
   }
@@ -356,6 +388,16 @@ export class RecorderSession {
     run.controller.play();
   }
 
+  /** The car whose delivery broke the shown run's first invariant, marked so the same run without the bug finds it. */
+  violatingCar(): CarMark | null {
+    const run = this.shown;
+    const v = run?.index.violations[0];
+    if (run === null || v === undefined) return null;
+    const txn = run.decoder.txn(v);
+    const car = run.models.of(txn)?.frameAt(v).violation?.car ?? null;
+    return car === null ? null : { txn, send: car.send, msg: car.msg, msgId: car.msgId, duplicate: car.duplicate };
+  }
+
   /** Explanation for the violation playback is frozen on, if any. */
   explanation(): { seq: number; text: ViolationExplanation } | null {
     const frozen = this.cursor.get().frozenOn;
@@ -375,6 +417,23 @@ export class RecorderSession {
     this.abort?.abort();
     this.detach();
   }
+}
+
+/** The freeze-frame's line on the run's money: a consequence of the violation unless conservation (I7) caught it. */
+export function consequenceOf(invariant: number, imbalance: string | null): string | null {
+  if (imbalance === null) return null;
+  return invariant === InvariantID.InvI7 ? `${imbalance}.` : `Its consequence across the whole run: ${imbalance}.`;
+}
+
+/**
+ * The delivery of a marked car in a run: the car of the marked payment with the same send and message (the copy that
+ * is or is not the duplicate, as marked), else the first delivered copy of the same message. Null when the run has
+ * no such delivery.
+ */
+export function deliveryIn(models: PaymentModels, mark: CarMark): number | null {
+  const same = (models.of(mark.txn)?.cars ?? []).filter((c) => c.msg === mark.msg && c.msgId === mark.msgId && !c.lost && c.endNs !== null);
+  const car = same.find((c) => c.send === mark.send && c.duplicate === mark.duplicate) ?? same.find((c) => c.send === mark.send) ?? same[0];
+  return car?.end ?? null;
 }
 
 /** Where a run opens: at the link's playhead, its first violation, its end, or its story's opening step. */
