@@ -8,6 +8,7 @@ import { TraceIndex } from "../state/traceIndex.ts";
 import { overlaps, type Box } from "../geometry.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
+import { NodeID } from "../../gen/constants.ts";
 import { ADVANCE_PX, LINE_PX } from "./geometry.ts";
 import { YardScene, type SceneFrame, type TextItem } from "./scene.ts";
 import { YARD_SIZES } from "./sizes.ts";
@@ -70,3 +71,47 @@ describe.each(YARD_SIZES)("the yard at $name px", (size) => {
     expect(misses.slice(0, 20)).toEqual([]);
   });
 });
+
+describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
+  it.each(stories.map((s) => [s.story.id, s] as const))("sit on the section between their stations in every frame of %s", (_, { model: m }) => {
+    const scene = new YardScene(m, size.width);
+    const misses: string[] = [];
+    for (const f of scene.all()) {
+      for (const c of f.cars) {
+        const { from, to } = c.car;
+        const lg = scene.geometry.links.find((l) => (l.up === from && l.down === to) || (l.up === to && l.down === from));
+        const places = lg === undefined ? [] : [...lg.slots, ...(lg.loop === null ? [] : [lg.loop])];
+        if (!places.includes(c.box)) misses.push(`event ${f.seq}: ${c.car.name} from node ${from} to node ${to} is not on their section`);
+      }
+    }
+    expect(misses.slice(0, 20)).toEqual([]);
+  });
+});
+
+describe("a payment whose payer is bank2", () => {
+  const timeout = stories.find((s) => s.story.id === "timeout");
+  it("is the timeout story, so the stories cover a payer bank drawn first that comes second in bank order", () => {
+    const f = timeout?.model.facts;
+    expect(f?.remitter).toBe(NodeID.FirstBank + 1);
+    expect(f?.beneficiary).toBe(NodeID.FirstBank);
+  });
+
+  it.each(YARD_SIZES)("draws bank2's ReserveReply on the section from bank2 to the switch at $name px", (size) => {
+    const m = timeout?.model;
+    if (m === undefined) throw new Error("no timeout story");
+    const scene = new YardScene(m, size.width);
+    const reply = m.cars.find((c) => c.name === "ReserveReply");
+    if (reply === undefined) throw new Error("no ReserveReply");
+    expect(reply.from).toBe(NodeID.FirstBank + 1);
+    const lg = scene.geometry.links[reply.link];
+    expect(lg?.down).toBe(NodeID.FirstBank + 1);
+    const plate = scene.geometry.plates.find((p) => p.node === NodeID.FirstBank + 1);
+    const f = scene.at(reply.send);
+    const item = f.cars.find((c) => c.car === reply);
+    if (item === undefined || plate === undefined || lg === undefined) throw new Error("not drawn");
+    expect([...lg.slots, ...(lg.loop === null ? [] : [lg.loop])]).toContain(item.box);
+    // The text alternative says the same section the car is drawn on.
+    expect(f.description.find((l) => l.startsWith("bank2 to switch:"))).toContain("ReserveReply");
+  });
+});
+
