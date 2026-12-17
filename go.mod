@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/getkin/kin-openapi v0.153.0
+	github.com/getkin/kin-openapi v0.154.0
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/tools v0.54.0
 	pgregory.net/rapid v1.3.0
