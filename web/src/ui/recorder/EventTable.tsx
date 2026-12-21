@@ -1,8 +1,11 @@
-import type { BoardStatus, DepartureBoard, DepartureBoards } from "../../engine/payment/board.ts";
+import { lazy, Suspense } from "react";
+import type { DepartureBoards } from "../../engine/payment/board.ts";
 import type { LoadedRun, RecorderSession } from "../../engine/session/recorderSession.ts";
-import { formatAxisPoint } from "../../engine/timeline/axis.ts";
-import { TextButton } from "../components/index.ts";
 import "./boards.css";
+
+// The rows load on demand: the board sits below the yard and the train graph, so its face stays out of the first
+// load's JavaScript.
+const DepartureRows = lazy(() => import("./DepartureRows.tsx").then((m) => ({ default: m.DepartureRows })));
 
 const DEFAULT_HEIGHT = 260;
 
@@ -20,27 +23,13 @@ export interface EventTableProps {
   readonly stacked?: boolean;
 }
 
-/** A word on the board in monospace tiles, flapping once when its row changes at the playhead's event. */
-function BoardWord({ text, changed }: { readonly text: string; readonly changed: boolean }) {
-  // Keyed by its text, a word that changes is a new element, so its flap runs once, from CSS, and never again.
-  return (
-    <span key={text} className="board-flap" data-changed={changed ? "true" : undefined}>
-      {text}
-    </span>
-  );
-}
-
-function Status({ status, changed }: { readonly status: BoardStatus; readonly changed: boolean }) {
-  return <BoardWord text={status.text} changed={changed} />;
-}
-
 /**
  * The departure board: the text alternative of the yard and the train graph.
  * One row per message of the selected payment that has left (a car of its
  * shared model), the latest first, with when it left, where from and to, the
- * message, and its outcome so far. The row of the playhead's move is marked;
- * each row's time and outcome move the playhead to the event that sent or
- * ended the message.
+ * message, and its outcome so far, on a split-flap face. The row of the
+ * playhead's move is marked; each row's time and outcome move the playhead to
+ * the event that sent or ended the message.
  */
 export function EventTable({ id, session, run, seq, selectedTxn, boards, height = DEFAULT_HEIGHT, stacked = false }: EventTableProps) {
   const board = boards.of(selectedTxn);
@@ -53,83 +42,10 @@ export function EventTable({ id, session, run, seq, selectedTxn, boards, height 
   }
   return (
     <div id={id} className="board overflow-auto" style={stacked ? undefined : { maxHeight: height }} role="region" aria-label="Departure board">
-      <Rows board={board} session={session} endNs={run.model.endNs} last={run.decoder.length} seq={seq} stacked={stacked} />
+      <Suspense fallback={<p className="p-4 text-sm text-muted">Loading the departures.</p>}>
+        <DepartureRows board={board} session={session} endNs={run.model.endNs} last={run.decoder.length} seq={seq} stacked={stacked} />
+      </Suspense>
     </div>
   );
 }
 
-interface RowsProps {
-  readonly board: DepartureBoard;
-  readonly session: RecorderSession;
-  readonly endNs: number;
-  readonly last: number;
-  readonly seq: number;
-  readonly stacked: boolean;
-}
-
-function Rows({ board, session, endNs, last, seq, stacked }: RowsProps) {
-  const shown = board.shown(seq);
-  const current = board.current(seq);
-  const total = board.rows.length;
-  const order: number[] = [];
-  for (let i = shown - 1; i >= 0; i--) order.push(i);
-  return (
-    <table className="num w-full table-fixed text-xs" aria-rowcount={total + 1}>
-      <caption className="board-caption">
-        Departures of txn {board.model.txn.toString()}: {shown} of {total} messages sent, the latest first.
-      </caption>
-      <colgroup>
-        <col style={{ width: "6.5rem" }} />
-        {!stacked && <col style={{ width: "4.5rem" }} />}
-        {!stacked && <col style={{ width: "4.5rem" }} />}
-        <col />
-        <col />
-      </colgroup>
-      <thead>
-        <tr aria-rowindex={1} className="text-left">
-          <th scope="col">Time</th>
-          {!stacked && <th scope="col">From</th>}
-          {!stacked && <th scope="col">To</th>}
-          <th scope="col">{stacked ? "Message, from and to" : "Message"}</th>
-          <th scope="col">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        {order.map((i) => {
-          const r = board.rows[i];
-          if (r === undefined) return null;
-          const changed = board.changed(i, seq);
-          const status = board.status(i, seq);
-          const ended = r.car.end <= Math.min(seq, last);
-          const isCurrent = i === current;
-          // Each button's name starts with the words it shows (WCAG 2.5.3), so a voice command by them reaches it.
-          const time = formatAxisPoint(r.car.sendNs, endNs);
-          return (
-            <tr key={r.car.id} aria-rowindex={i + 2} aria-current={isCurrent ? "true" : undefined} className="align-top">
-              <td>
-                <TextButton aria-label={`${time}: go to event ${String(r.car.send)}, where ${r.from} sends ${r.message}`} onClick={() => { session.select(r.car.send); }}>
-                  {time}
-                </TextButton>
-              </td>
-              {!stacked && <td><BoardWord text={r.from} changed={false} /></td>}
-              {!stacked && <td><BoardWord text={r.to} changed={false} /></td>}
-              <td>
-                <BoardWord text={r.message} changed={changed && r.car.send === seq} />
-                {stacked && <span className="block text-muted">{r.from} to {r.to}</span>}
-              </td>
-              <td>
-                {ended ? (
-                  <TextButton aria-label={`${status.text}: go to event ${String(r.car.end)}, where ${r.message} ends`} onClick={() => { session.select(r.car.end); }}>
-                    <Status status={status} changed={changed} />
-                  </TextButton>
-                ) : (
-                  <Status status={status} changed={changed} />
-                )}
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
-}

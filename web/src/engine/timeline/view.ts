@@ -158,6 +158,14 @@ export class TimelineView {
   private part: PaymentWindow | null = null;
   /** Set by "Fit the payment": the whole payment, however busy, until another payment or a freeze-frame. */
   private whole = false;
+  /**
+   * The reader moved the window by hand (wheel, drag, pinch, the zoom buttons) since the last fit. A step then keeps
+   * that zoom and only pans to keep the playhead in view; otherwise a step whose playhead is out of view fits the
+   * payment again, the playhead with it (ADR 0028).
+   */
+  private manual = false;
+  /** The fit reaches past the payment's events to the playhead (ViewFit.widened). */
+  private widened = false;
   /** The view drawn last, filled again for each frame; null before the first draw. */
   private view: Mutable<TimelineViewState> | null = null;
   /** A node-down or partition period of the payment's lanes falls within the fitted payment. */
@@ -257,6 +265,7 @@ export class TimelineView {
   wheel(deltaX: number, deltaY: number, x: number): void {
     if (Math.abs(deltaX) > Math.abs(deltaY)) {
       this.vp.panBy(-deltaX);
+      this.manual = true;
       this.invalidate();
     } else {
       this.zoomBy(Math.exp(-deltaY * WHEEL_ZOOM), x - gutterFor(this.width));
@@ -293,6 +302,7 @@ export class TimelineView {
     this.moved += Math.abs(dx) + Math.abs(dy);
     if (this.moved > CLICK_SLOP && dx !== 0) {
       this.vp.panBy(dx);
+      this.manual = true;
       this.invalidate();
     }
     return null;
@@ -357,6 +367,7 @@ export class TimelineView {
     const plotX = this.anchor ?? Math.max(0, Math.min(this.vp.plotWidth, head === null ? 0 : this.vp.x(this.warp.u(head))));
     this.vp.setZoom((FIT_ZOOM * this.src.zoom.get()) / this.base, plotX);
     this.anchor = null;
+    this.manual = true;
     this.invalidate();
   };
 
@@ -389,6 +400,7 @@ export class TimelineView {
   private apply(fit: ViewFit, source: FitSource | null, events: readonly number[] | null): void {
     this.warp = fit.warp;
     this.part = fit.window ?? null;
+    this.widened = fit.widened === true;
     this.vp.setBounds(this.warp.u(this.model.startNs), this.warp.u(this.model.endNs));
     this.vp.fit(fit.from, fit.to);
     this.publishLayout(source, events);
@@ -424,6 +436,7 @@ export class TimelineView {
     if (this.fittedTxn !== f.selectedTxn) this.whole = false;
     this.fittedTxn = f.selectedTxn;
     this.base = this.src.zoom.get();
+    this.manual = false;
     // The playhead's time is never inside a break.
     const at = events === null ? undefined : this.model.timeAt(f.seq);
     const source = this.source(f.selectedTxn);
@@ -452,6 +465,7 @@ export class TimelineView {
     const fit = chainFit(source, chainSeqs, this.vp.plotWidth, events);
     this.base = this.src.zoom.get();
     this.whole = false;
+    this.manual = false;
     if (fit !== null) this.apply(fit, source, events);
     this.lastPosition = Number.NaN;
   }
@@ -478,15 +492,19 @@ export class TimelineView {
     // A window of a busy payment serves the playhead times it says; outside them the next window is fitted.
     // A story step past the end of the view of a window (after the window's last event) is fitted again too,
     // so the step the caption tells is in view.
+    // A window not moved by hand is fitted again when the playhead is out of view (before the payment's first
+    // event, or after its last), so the fit takes the playhead in (playheadFit), and when the playhead comes back
+    // among the payment's events after such a fit, so the payment fills the plot again.
     const part = this.part;
     const past = narrated === position && this.warp.u(playheadNs) > vp.t1;
     const left = part !== null && (past || playheadNs < part.since || playheadNs >= part.until);
-    if (this.fitTo === null && events !== null && (left || this.warp.breakAt(playheadNs) !== null)) this.refit();
+    const auto = !this.manual && (!inView(vp, this.warp.u(playheadNs)) || (this.widened && among(model, events, playheadNs)));
+    if (this.fitTo === null && events !== null && (left || auto || this.warp.breakAt(playheadNs) !== null)) this.refit();
     if (position !== this.lastPosition) {
-      // Follow the playhead, but within the selected payment (or its window) only, so its
-      // story stays framed while playback crosses other traffic.
+      // Follow the playhead, but within the selected payment (or its window) only, so its story stays framed while
+      // playback crosses other traffic. A window moved by hand follows the playhead itself, so it stays in view.
       let target = playheadNs;
-      if (events !== null && events.length > 0) {
+      if (events !== null && events.length > 0 && !this.manual) {
         const first = this.part?.first ?? events[0] ?? 1;
         const last = this.part?.last ?? events.at(-1) ?? 1;
         target = Math.max(model.timeOf(first), Math.min(model.timeOf(last), playheadNs));
@@ -536,6 +554,18 @@ export class TimelineView {
     const shown = this.src.visible.get();
     if (shown?.from !== stats.from || shown.to !== stats.to) this.src.visible.set({ from: stats.from, to: stats.to });
   }
+}
+
+/** Whether time t lies from the first to the last of a payment's events. */
+function among(model: TimelineModel, events: readonly number[] | null, t: number): boolean {
+  const first = events?.[0];
+  const last = events?.at(-1);
+  return first !== undefined && last !== undefined && t >= model.timeOf(first) && t <= model.timeOf(last);
+}
+
+/** Whether axis position `u` lies within the viewport's window. */
+function inView(vp: TimelineViewport, u: number): boolean {
+  return u >= vp.t0 && u <= vp.t1;
 }
 
 /** Whether a node-down or partition period of the source's lanes overlaps the payment's events. */

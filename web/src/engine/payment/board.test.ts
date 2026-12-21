@@ -128,7 +128,7 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
     }
   });
 
-  it("marks the row of the last car to leave or arrive, and flaps only the rows that change", () => {
+  it("marks the row of the last car to leave or arrive", () => {
     expect(board.current(0)).toBe(-1);
     for (let seq = 1; seq <= last; seq++) {
       const cur = board.current(seq);
@@ -140,12 +140,10 @@ describe.each(runs)("the departure board of $id", ({ story, src, boards }) => {
       const latest = Math.max(...moved.map((c) => (c.end <= seq ? c.end : c.send)));
       const car = m.cars[cur];
       expect(car?.send === latest || car?.end === latest).toBe(true);
-      for (let i = 0; i < m.cars.length; i++) expect(board.changed(i, seq)).toBe(m.cars[i]?.send === seq || m.cars[i]?.end === seq);
     }
   });
 
   it("answers rows it does not have without failing", () => {
     expect(board.status(m.cars.length, last).text).toBe("on the line");
-    expect(board.changed(m.cars.length, last)).toBe(false);
   });
 });

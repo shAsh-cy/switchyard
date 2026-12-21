@@ -37,11 +37,13 @@ beforeAll(async () => {
   payments = run.models;
 });
 
-function render(seq: number, txn: bigint | null = clean?.focusTxn ?? null, stacked = false): HTMLElement {
+// The board's rows load on demand (React.lazy): rendering waits for them.
+async function render(seq: number, txn: bigint | null = clean?.focusTxn ?? null, stacked = false): Promise<HTMLElement> {
   host ??= document.body.appendChild(document.createElement("div"));
   root ??= createRoot(host);
-  act(() => {
+  await act(async () => {
     root?.render(<EventTable id="board" session={session} run={run} seq={seq} selectedTxn={txn} boards={run.boards} stacked={stacked} />);
+    await import("./DepartureRows.tsx");
   });
   return host;
 }
@@ -56,36 +58,60 @@ afterEach(() => {
 });
 
 describe("the departure board", () => {
-  it("is a table of the payment's messages that have left, the latest first, with its columns named", () => {
+  it("is a table of the payment's messages that have left, the latest first, with its columns named", async () => {
     const model = payments.of(clean.focusTxn);
     if (model === null) throw new Error("no model");
     const seq = model.cars[3]?.send ?? 0;
-    const el = render(seq);
+    const el = await render(seq);
     const table = el.querySelector("table");
     expect(table?.querySelector("caption")?.textContent).toContain(`4 of ${String(model.cars.length)} messages sent`);
-    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "From", "To", "Message", "Status"]);
+    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "From", "To", "Message", "Outcome"]);
     const rows = [...el.querySelectorAll("tbody tr")];
     expect(rows).toHaveLength(4);
     expect(rows.map((r) => r.getAttribute("aria-rowindex"))).toEqual(["5", "4", "3", "2"]);
     expect(rows[0]?.textContent).toContain(model.cars[3]?.name ?? "?");
   });
 
-  it("marks the row the playhead's event moved, and flaps only the words of a row that changed there", () => {
+  it("marks the row the playhead's event moved, and flips only the cells of that row", async () => {
     const model = payments.of(clean.focusTxn);
     const car = model?.cars[2];
     if (car === undefined) throw new Error("no car");
-    const el = render(car.end);
+    const el = await render(car.end);
     const current = el.querySelector("tr[aria-current='true']");
     expect(current?.getAttribute("aria-rowindex")).toBe("4");
-    expect(current?.querySelector("[data-changed='true']")).not.toBeNull();
-    expect(el.querySelectorAll("[data-changed='true']")).toHaveLength(current?.querySelectorAll("[data-changed='true']").length ?? -1);
+    const flips = el.querySelectorAll("[data-flip='true']");
+    expect(flips.length).toBeGreaterThan(0);
+    expect([...flips].every((c) => c.closest("tr") === current)).toBe(true);
+    // A flipping cell shows its new character, with the old one on the leaf that falls away.
+    const cell = flips[0];
+    expect(cell?.querySelectorAll(".flap-leaf")).toHaveLength(1);
+    expect(cell?.querySelector(".flap-leaf")?.textContent).not.toBe(cell?.firstChild?.textContent);
+    // One event later nothing flips.
+    const after = await render(car.end + 1);
+    expect(after.querySelectorAll("[data-flip='true']")).toHaveLength(0);
   });
 
-  it("moves the playhead to the event that sent or ended a message, and selects it", () => {
+  it("lays each character on its own cell and gives screen readers whole words", async () => {
+    const model = payments.of(clean.focusTxn);
+    const el = await render(model?.cars.at(-1)?.end ?? 1);
+    const faces = [...el.querySelectorAll<HTMLElement>("tbody .board-flap")];
+    expect(faces.length).toBeGreaterThan(4);
+    for (const f of faces) {
+      const text = f.dataset.text ?? "";
+      const cells = [...f.querySelectorAll(".flap-cell")];
+      // Settled, the cells spell the text, one character each, padded with blanks to the column's width.
+      expect(cells.map((c) => c.firstChild?.textContent ?? "").join("").trimEnd()).toBe(text);
+      expect(cells.every((c) => (c.firstChild?.textContent ?? "").length === 1)).toBe(true);
+      expect(f.querySelector("[aria-hidden='true']")?.contains(cells[0] ?? null)).toBe(true);
+      expect(f.querySelector(".sr-only")?.textContent).toBe(text);
+    }
+  });
+
+  it("moves the playhead to the event that sent or ended a message, and selects it", async () => {
     const model = payments.of(clean.focusTxn);
     const car = model?.cars[1];
     if (car === undefined) throw new Error("no car");
-    const el = render(car.end + 1);
+    const el = await render(car.end + 1);
     const go = (label: string) => {
       const b = [...el.querySelectorAll("button")].find((x) => x.getAttribute("aria-label")?.includes(label));
       if (b === undefined) throw new Error(`no button ${label}`);
@@ -100,35 +126,47 @@ describe("the departure board", () => {
     expect(session.focus.get()).toBe(car.end);
   });
 
-  it("names each button by the words it shows first, then what it does", () => {
+  it("names each button by the words it shows first, then what it does", async () => {
     const model = payments.of(clean.focusTxn);
-    const el = render(model?.cars.at(-1)?.end ?? 1);
+    const el = await render(model?.cars.at(-1)?.end ?? 1);
     const buttons = [...el.querySelectorAll("tbody button")];
     expect(buttons.length).toBeGreaterThan(2);
     for (const b of buttons) {
-      const shown = b.textContent.trim();
+      const shown = b.querySelector<HTMLElement>(".board-flap")?.dataset.text ?? "";
       expect(shown).not.toBe("");
       expect(b.getAttribute("aria-label")?.startsWith(`${shown}: go to event `), `${shown} in ${b.getAttribute("aria-label") ?? ""}`).toBe(true);
     }
   });
 
-  it("puts the stations under the message on a narrow screen", () => {
+  it("puts the stations under the message on a narrow screen", async () => {
     const model = payments.of(clean.focusTxn);
-    const el = render(model?.cars[0]?.send ?? 1, clean.focusTxn, true);
-    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "Message, from and to", "Status"]);
+    const el = await render(model?.cars[0]?.send ?? 1, clean.focusTxn, true);
+    expect([...el.querySelectorAll("th[scope='col']")].map((th) => th.textContent)).toEqual(["Time", "Message, from and to", "Outcome"]);
     expect(el.querySelector("tbody tr")?.textContent).toMatch(/ to /);
   });
 
-  it("writes its words in the board's plain text, not in the signal colours", () => {
+  it("writes its words in the board's plain text, not in the signal colours", async () => {
     const model = payments.of(clean.focusTxn);
-    const el = render(model?.cars.at(-1)?.end ?? 1);
+    const el = await render(model?.cars.at(-1)?.end ?? 1);
     const words = [...el.querySelectorAll<HTMLElement>(".board-flap")];
     expect(words.length).toBeGreaterThan(4);
     for (const w of words) expect(w.style.color, w.textContent).toBe("");
   });
 
-  it("asks for a payment when none is selected", () => {
-    const el = render(10, null);
+  it("draws every key that goes to an event the same way and says what they do", async () => {
+    const model = payments.of(clean.focusTxn);
+    const el = await render(model?.cars.at(-1)?.end ?? 1);
+    const keys = [...el.querySelectorAll("tbody button")];
+    expect(keys.length).toBeGreaterThan(2);
+    for (const k of keys) {
+      expect(k.parentElement?.className).toBe("board-go");
+      expect(k.getAttribute("style")).toBeNull();
+    }
+    expect(el.querySelector("caption")?.textContent).toContain("A time or an outcome goes to its event.");
+  });
+
+  it("asks for a payment when none is selected", async () => {
+    const el = await render(10, null);
     expect(el.querySelector("table")).toBeNull();
     expect(el.textContent).toContain("Select a payment");
   });

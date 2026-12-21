@@ -52,6 +52,37 @@ the layer and draws those dots from reused objects: no layout, no text,
 no allocation. Frames are drawn between events only while a message is
 in flight; under `prefers-reduced-motion: reduce` none move.
 
+### The window on load and on each step
+
+The view opens on the selected payment's fit (ADR 0020), and the
+playhead is always in it.
+
+- **The playhead outside the payment.** A playhead before the
+  payment's first event or after its last (the opening of a story, a
+  stale deadline ignored after the payment ended, another payment's
+  event) is kept in view by the fit, not by panning away from the
+  payment. The payment's own fit is tried first: close before the
+  payment the axis runs at the fitted scale and already shows the
+  playhead. When it does not (`playheadFit`, `fit.ts`), the payment is
+  fitted again with the playhead's time as one more anchor of the axis,
+  so the idle time between goes into a break, the payment keeps its
+  room from the left edge of the plot, and the playhead stands just
+  across the break. Panning alone would have shown the playhead over an
+  empty plot, with the payment off screen.
+- **Each step.** A step whose playhead is out of view fits again as
+  above, and so does a step that brings the playhead back among the
+  payment's events after a fit made out to it, so the payment fills the
+  plot again.
+- **By hand.** The code did not tell a window moved by hand from a
+  fitted one; it does now. A wheel, a drag, a pinch or the zoom buttons
+  mark the window as set by hand, and a step then keeps its zoom and
+  only pans to keep the playhead in view, following the playhead itself
+  rather than the payment's events. Fitting it again on every step would
+  undo the reader's zoom at the next event. A new payment, "Fit the
+  payment", a freeze-frame, a new width, and the existing refits (the
+  playhead in a break, a busy payment's next window) fit again and end
+  the hand-set window.
+
 ### The axis is published, not recomputed
 
 The view publishes `layout` (whether the axis has breaks, whether a
@@ -101,6 +132,18 @@ it lays nothing out and allocates nothing.
   drag, pinch and wheel; hover tooltips; freeze-frame, payment and whole
   fits and the published axis; resize and fonts; a renderer attached
   again; detaching.
+- `timeline/fit.test.ts`: the payment's own fit while the playhead is
+  among its events or close before them; a fit out to a playhead after
+  the last event or long before the first, on a desktop and a phone,
+  with the payment from the left edge; every story step of every story
+  in view.
+- `timeline/view.test.ts` also: a playhead past the payment fits out to
+  it and back; a window zoomed or dragged by hand keeps its zoom on each
+  step with the playhead in view, until "Fit the payment".
+- `e2e/timeline.spec.ts`: the playhead's line is on the canvas, with no
+  edge note for it, at the clean story's opening and last step, the
+  caught bug's opening, and another payment of that run at the
+  violation, at 1366 and 390 px.
 - `timeline/renderer.test.ts`: a frame of the same scene draws nothing
   on the layer, measures and draws no text, copies the layer once and
   moves the same dot object along its arrow; reordered messages; payment

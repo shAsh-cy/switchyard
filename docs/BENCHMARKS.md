@@ -138,6 +138,8 @@ Commit floor at concurrency 1: 8 sequential durable commits (the median of 7 act
 | p99 at concurrency 16 (median run) | 100.0 ms | 133.8 ms | not met |
 | Database round trips per payment | 16 | 10.6 | met |
 
+The p99 at concurrency 16 is not met in these runs. A payment's response waits for its sequential durable commits, and the median actor commit took 3.5 ms at concurrency 1 and 7.1 ms at concurrency 16, so the tail follows how fast this machine's disk commits under load. docs/STATUS.md (Server targets) records the comparison runs.
+
 ## Retry storm
 
 16 clients, one sandbox each, each make 25 payments of distinct amounts. Each payment gets 4 attempts with a client timeout drawn from 2ms to 60ms, often shorter than the payment takes; one request in 4 is sent twice at once. After the short attempts the client retries with a 30s timeout until it gets the payment's outcome, honouring Retry-After, for up to 20 more requests. Once the server has settled, the payers' ledgers show how often each payment was debited (reserved and not voided). Seed 1.

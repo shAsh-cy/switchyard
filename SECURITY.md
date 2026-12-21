@@ -18,4 +18,6 @@ the free-tier deployment, and findings that need a compromised host.
 ## Design
 
 The threat model, mitigations, and residual risks are in
-[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). The latest review of the workflows, scanners,
+dependencies, headers and API limits is
+[docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).

@@ -310,6 +310,69 @@ describe("TimelineView", () => {
     expect(u / v.nsPerPx).toBeGreaterThanOrEqual(0);
   });
 
+  /** Plot x of the playhead in the last view drawn. */
+  const headX = (t: ReturnType<typeof setup>): number => {
+    const v = t.canvas.views.at(-1);
+    if (v === undefined) throw new Error("no view");
+    return ((v.warp?.u(v.playheadNs) ?? v.playheadNs) - v.t0) / v.nsPerPx;
+  };
+  const plot = (t: ReturnType<typeof setup>): number => t.view.layout.get().plotWidth;
+
+  it("fits the payment out to a playhead past its last event, and the payment alone once the playhead is back", () => {
+    // Txn 2 ends at 0.1 s; the run goes on to 2.4 s.
+    const own2 = index.eventsOf(2n);
+    const later = model.length - 1;
+    expect(model.timeOf(later)).toBeGreaterThan(model.timeOf(own2.at(-1) ?? 1) * 10);
+    const t = setup(2n, own2[0] ?? 1);
+    t.frames.frame();
+    const own = t.canvas.views.at(-1)?.warp;
+    t.controller.seek(later);
+    t.frames.frame();
+    expect(t.canvas.views.at(-1)?.warp).not.toBe(own);
+    expect(headX(t)).toBeGreaterThanOrEqual(0);
+    expect(headX(t)).toBeLessThanOrEqual(plot(t));
+    // The payment still starts at the left of the plot.
+    const v = t.canvas.views.at(-1);
+    const firstX = ((v?.warp?.u(model.timeOf(own2[0] ?? 1)) ?? 0) - (v?.t0 ?? 0)) / (v?.nsPerPx ?? 1);
+    expect(firstX).toBeGreaterThanOrEqual(0);
+    expect(firstX).toBeLessThan(plot(t) * 0.1);
+    // Back among the payment's events, the fit drops the playhead's stretch: the same axis as at the opening.
+    t.controller.seek(own2[0] ?? 1);
+    t.frames.frame();
+    expect(t.canvas.views.at(-1)?.warp?.breaks).toEqual(own?.breaks);
+    expect(headX(t)).toBeGreaterThanOrEqual(0);
+  });
+
+  it("keeps a window zoomed or panned by hand, panning it only to keep the playhead in view", () => {
+    const t = setup();
+    t.frames.frame();
+    const fitted = t.canvas.views.at(-1)?.nsPerPx ?? 0;
+    // The zoom buttons set the zoom level: a step keeps it.
+    t.zoom.set(FIT_ZOOM * 8);
+    t.frames.frame();
+    const zoomed = t.canvas.views.at(-1)?.nsPerPx ?? 0;
+    expect(zoomed).toBeLessThan(fitted);
+    for (const seq of [events[3] ?? 1, events.at(-1) ?? 1, model.length - 1]) {
+      t.controller.seek(seq);
+      t.frames.frame();
+      expect(t.canvas.views.at(-1)?.nsPerPx).toBe(zoomed);
+      expect(headX(t)).toBeGreaterThanOrEqual(0);
+      expect(headX(t)).toBeLessThanOrEqual(plot(t));
+    }
+    // A drag is by hand too.
+    t.view.pointerDown(1, 300, 10);
+    t.view.pointerMove(1, 320, 10);
+    t.view.pointerUp(1);
+    t.controller.seek(events[1] ?? 1);
+    t.frames.frame();
+    expect(t.canvas.views.at(-1)?.nsPerPx).toBe(zoomed);
+    expect(headX(t)).toBeGreaterThanOrEqual(0);
+    // "Fit the payment" fits again, and the next step outside the window fits once more.
+    t.fitRequests.set(1);
+    t.frames.frame();
+    expect(t.canvas.views.at(-1)?.nsPerPx).toBeGreaterThan(zoomed);
+  });
+
   it("sizes a renderer attached again, as a remounted canvas is", () => {
     const t = setup();
     t.frames.frame();

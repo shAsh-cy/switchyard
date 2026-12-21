@@ -106,12 +106,6 @@ export class DepartureBoard {
     const k = upperBound(this.moveSeqs, seq) - 1;
     return k < 0 ? -1 : (this.moveRows[k] ?? -1);
   }
-
-  /** Whether row `i` changes at event `seq`: its car leaves or reaches its end there. Only such a row flaps. */
-  changed(i: number, seq: number): boolean {
-    const car = this.model.cars[i];
-    return car !== undefined && (car.send === seq || car.end === seq);
-  }
 }
 
 /** The departure boards of a run's payments, each built the first time a view asks for it, from the shared model. */

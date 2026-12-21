@@ -2,9 +2,10 @@
    departure board (EventTable.tsx), and the banks' manifests and the
    weighbridge (LedgerTab.tsx, ConservationMeter.tsx). Words sit on
    nameplates in the yard's signal colours, which contrast.test.ts checks on
-   --yard-plate and --yard-panel. The flap is the one motion: it runs once on
-   a word whose row changed at the playhead's event, never on its own, and
-   not at all under prefers-reduced-motion. */
+   --yard-plate and --yard-panel. The departure board's words are split-flap
+   tiles on --board-tile. The flip is the one motion: it runs once on the row
+   that changed at the playhead's event, never on its own, and not at all
+   under prefers-reduced-motion. */
 
 .board {
   background: var(--yard-panel);
@@ -77,46 +78,143 @@
   border-top: 2px solid var(--yard-track-off);
 }
 
-/* A word as split-flap tiles: one plate a character wide per letter, split
-   across the middle. Wrapped words keep their tiles on every line. */
+/* The departure board's face: every character on its own tile of one fixed width, split across the middle. A word
+   keeps its tiles on one line; a long text wraps between words. --flap-w is in the board's monospace characters. */
+.board table {
+  --flap-w: 1.25ch;
+  --flap-cell: calc(var(--flap-w) + 1px);
+  /* A tile: split across the middle behind its character, so the split never strikes through a letter. */
+  --flap-tile: linear-gradient(
+    to bottom,
+    var(--board-tile) calc(50% - 0.5px),
+    var(--yard-panel) calc(50% - 0.5px),
+    var(--yard-panel) calc(50% + 0.5px),
+    var(--board-tile) calc(50% + 0.5px)
+  );
+  /* The frame and mark of a key that goes to an event (.board-go). */
+  --go-chrome: 28px;
+}
+
+.board-col-time {
+  width: calc(7 * var(--flap-cell) + var(--go-chrome) + 2 * var(--space-2));
+}
+
+.board-col-station {
+  width: calc(6 * var(--flap-cell) + 2 * var(--space-2));
+}
+
+.board-col-outcome {
+  width: calc(18 * var(--flap-cell) + var(--go-chrome) + 2 * var(--space-2));
+}
+
+/* On a phone the tiles are a size smaller, and the outcome column is as wide as its longest word and a blank. */
+.board table[data-stacked="true"] {
+  font-size: 12px;
+  --flap-w: 1.1ch;
+}
+
+.board table[data-stacked="true"] th,
+.board table[data-stacked="true"] td {
+  padding-inline: var(--space-1);
+}
+
+.board-col-outcome-narrow {
+  width: calc(11 * var(--flap-cell) + var(--go-chrome) + 2 * var(--space-1));
+}
+
 .board-flap {
   display: inline;
-  padding: 1px 0;
-  font-family: var(--font-code);
-  letter-spacing: 0.08ch;
-  background:
-    linear-gradient(to bottom, transparent calc(50% - 0.5px), var(--yard-panel) calc(50% - 0.5px), var(--yard-panel) calc(50% + 0.5px), transparent calc(50% + 0.5px)),
-    repeating-linear-gradient(to right, var(--flap-tile, var(--yard-plate)) 0 calc(1.08ch - 1px), transparent calc(1.08ch - 1px) 1.08ch);
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  color: var(--text);
 }
 
-/* On the light panel white tiles stand out from it more than the dark theme's do from its own, and a column of them
-   reads as noise: they are toned halfway to the panel, as faint as the dark theme's. */
-[data-theme="light"] .board-flap {
-  --flap-tile: color-mix(in srgb, var(--yard-plate) 45%, var(--yard-panel));
+.board-flap[data-muted="true"] {
+  color: var(--text-muted);
 }
 
-.board-flap[data-changed="true"] {
+.flap-word {
   display: inline-block;
-  transform-origin: 50% 50%;
-  animation: board-flap var(--dur-slow) var(--ease-out);
+  white-space: nowrap;
 }
 
-@keyframes board-flap {
+.flap-cell {
+  position: relative;
+  display: inline-block;
+  width: var(--flap-w);
+  margin: 1px 1px 1px 0;
+  border-radius: 2px;
+  background: var(--flap-tile);
+  font-family: var(--font-code);
+  line-height: 1.5;
+  text-align: center;
+  white-space: pre;
+  vertical-align: top;
+}
+
+/* A flip, as on a real board: the old character's top half falls away over the new character, whose bottom half
+   already shows. The leaf rests transparent, and is transparent at the end of its fall, so the end state and the state
+   without animation (reduced motion) are both the new character alone. A flip takes --dur-base after the cell's
+   delay; splitFlap.ts keeps the delays so every flip ends within 300 ms of the change. */
+.flap-leaf {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--flap-tile);
+  clip-path: inset(0 0 50% 0);
+  opacity: 0;
+  transform-origin: 50% 50%;
+  animation: flap-fall var(--dur-base) var(--ease-in) var(--flap-delay, 0ms) both;
+}
+
+@keyframes flap-fall {
   from {
-    transform: scaleY(0);
+    opacity: 1;
+    transform: scaleY(1);
   }
-  50% {
-    transform: scaleY(0.5);
+  99.9% {
+    opacity: 1;
   }
   to {
-    transform: scaleY(1);
+    opacity: 0;
+    transform: scaleY(0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .board-flap[data-changed="true"] {
+  .flap-leaf {
     animation: none;
   }
+}
+
+/* On a phone the stations go under the message, in the muted ink. */
+.board-route {
+  display: block;
+}
+
+/* A time or an outcome that goes to its event: a key around its tiles with a mark pointing on, the same in every
+   row and every state but hover and focus, so no word reads as visited or different from its neighbours. */
+.board-go .ui-text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.board-go .ui-text-btn::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  margin: 0 4px 0 2px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.board-go .ui-text-btn:hover {
+  color: var(--text);
+  border-color: var(--yard-track-on);
+  background: var(--yard-plate);
 }

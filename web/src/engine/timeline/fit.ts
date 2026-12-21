@@ -3,7 +3,7 @@ import { invariantName, msgName, stateName, timerName } from "../model/describe.
 import type { TrafficText } from "../payment/traffic.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import type { Lane, TimelineModel } from "./model.ts";
-import { FIT_PAD, READABLE_BIN_PX, READABLE_MARKS } from "./viewport.ts";
+import { FIT_PAD, READABLE_BIN_PX, READABLE_MARKS, fittedWindow } from "./viewport.ts";
 import { TimeWarp, chooseBreaks, readableScale, type AxisBreak, type Crossing, type Weight } from "./warp.ts";
 
 /** A period by seq: a node down, or a partition. */
@@ -43,6 +43,12 @@ export interface ViewFit {
    * including `until`. A playhead outside them asks for the next window.
    */
   readonly window?: PaymentWindow;
+  /**
+   * The range reaches past the payment's events to the playhead (playheadFit): a fit made with the playhead before
+   * the payment's first event or after its last. Once the playhead is back among the payment's events, the view fits
+   * the payment alone again.
+   */
+  readonly widened?: boolean;
 }
 
 /** The part of a busy payment a view shows (ViewFit.window). */
@@ -259,14 +265,43 @@ function rangeOf(warp: TimeWarp, a: number, b: number, pad: number = FIT_PAD): V
  * a payment without events.
  */
 export function wholeFit(model: FitSource, events: readonly number[], plotPx: number, atNs?: number): ViewFit | null {
+  return playheadFit((head) => wholeRange(model, events, plotPx, atNs, head), atNs);
+}
+
+/** wholeFit, its range taken out to `head` when given. */
+function wholeRange(model: FitSource, events: readonly number[], plotPx: number, atNs: number | undefined, head: number | undefined): ViewFit | null {
   const first = events[0];
   const last = events.at(-1);
   if (first === undefined || last === undefined) return null;
-  const a = model.timeOf(first);
-  const b = model.timeOf(last);
+  const a = Math.min(model.timeOf(first), head ?? Infinity);
+  const b = Math.max(model.timeOf(last), head ?? -Infinity);
   const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
   const warp = warpFor(model, events, plotPx, { extra, weights: weightsOf(model, events), foldTimers: true, pad: PAYMENT_PAD });
-  return rangeOf(warp, a, roomAfter(model, events, warp, a, b, plotPx), PAYMENT_PAD);
+  return widen(rangeOf(warp, a, roomAfter(model, events, warp, a, b, plotPx), PAYMENT_PAD), head);
+}
+
+/** A fit made out to the playhead is marked so (ViewFit.widened). */
+function widen(fit: ViewFit, head: number | undefined): ViewFit {
+  return head === undefined ? fit : { ...fit, widened: true };
+}
+
+/**
+ * The fit of a payment that keeps the playhead at `atNs` in view: the payment's own fit (`fit` without a time) when
+ * the window it opens shows the playhead, as it does for a playhead among the payment's events or close before
+ * them, where the axis runs at the fitted scale. Otherwise the fit made out to the playhead: the playhead's time is
+ * an anchor of the axis, so the idle time between it and the payment goes into a break, the payment keeps its room,
+ * and the plot is not left empty on either side of it.
+ */
+export function playheadFit(fit: (head: number | undefined) => ViewFit | null, atNs: number | undefined): ViewFit | null {
+  const own = fit(undefined);
+  return own === null || atNs === undefined || shows(own, atNs) ? own : fit(atNs);
+}
+
+/** Whether the viewport fitted to `fit` shows virtual time t (TimelineViewport.fit). */
+export function shows(fit: ViewFit, t: number): boolean {
+  const w = fittedWindow(fit.from, fit.to);
+  const u = fit.warp.u(t);
+  return u >= w.t0 && u <= w.t1;
 }
 
 /**
@@ -437,6 +472,11 @@ function outageStart(model: FitSource, events: readonly number[], p: number, atN
 export function paymentFit(model: FitSource, events: readonly number[], plotPx: number, atNs?: number): ViewFit | null {
   const w = windowOf(model, events, plotPx, atNs);
   if (w === null) return wholeFit(model, events, plotPx, atNs);
+  return playheadFit((head) => windowRange(model, events, plotPx, w, atNs, head), atNs);
+}
+
+/** The view of the window `w` of a busy payment (paymentFit), its range taken out to `head` when given. */
+function windowRange(model: FitSource, events: readonly number[], plotPx: number, w: { lo: number; hi: number; serves?: number | undefined }, atNs: number | undefined, head: number | undefined): ViewFit | null {
   const part = events.slice(w.lo, w.hi);
   const first = part[0];
   const last = part.at(-1);
@@ -446,7 +486,7 @@ export function paymentFit(model: FitSource, events: readonly number[], plotPx: 
   const served = w.serves === undefined ? undefined : events[w.serves];
   const until = Math.min(next === undefined ? Infinity : model.timeOf(next), served === undefined ? Infinity : model.timeOf(served));
   // The playhead between the window's last event and the next one (another payment's event) stays in view.
-  const a = model.timeOf(first);
+  const a = Math.min(model.timeOf(first), head ?? Infinity);
   const b = atNs !== undefined && atNs >= a && atNs < until ? Math.max(model.timeOf(last), atNs) : model.timeOf(last);
   const extra = atNs !== undefined && atNs >= a && atNs <= b ? [atNs] : [];
   // A window of timers alone (the deadlines after a payment's last message) keeps the stretches between them: folded,
@@ -458,7 +498,7 @@ export function paymentFit(model: FitSource, events: readonly number[], plotPx: 
   // messages at once (StatusReply and DebitCommit) would otherwise end a few pixels after them, with no room for
   // either label.
   const end = Math.max(b, roomAfter(model, part, warp, a, b, plotPx));
-  return { ...rangeOf(warp, a, end, PAYMENT_PAD), window: { first, last, since, until } };
+  return widen({ ...rangeOf(warp, a, end, PAYMENT_PAD), window: { first, last, since, until } }, head);
 }
 
 /**

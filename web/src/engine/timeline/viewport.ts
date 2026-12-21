@@ -34,6 +34,21 @@ export const READABLE_BIN_PX = 100;
 /** Most labelled marks (messages sent, state changes) a strip that wide can carry legibly. */
 export const READABLE_MARKS = 8;
 
+/** The span fit() gives [fromNs, toNs] before its margins: at least MIN_FIT_NS, so an instant has room. */
+function fittedSpan(fromNs: number, toNs: number): number {
+  return Math.max(MIN_FIT_NS, toNs - fromNs);
+}
+
+/**
+ * The window fit() opens on [fromNs, toNs]: the range with FIT_PAD of the plot on each side. It leaves out the
+ * clamps of fit() to the finest scale and to the run's ends, which hold only at a run's extremes.
+ */
+export function fittedWindow(fromNs: number, toNs: number): { readonly t0: number; readonly t1: number } {
+  const mid = (fromNs + toNs) / 2;
+  const half = fittedSpan(fromNs, toNs) / (2 * (1 - 2 * FIT_PAD));
+  return { t0: mid - half, t1: mid + half };
+}
+
 /** A range of events by sequence number, both ends included. */
 export interface SeqRange {
   readonly from: number;
@@ -109,7 +124,7 @@ export class TimelineViewport {
   /** Fits [fromNs, toNs] into the plot with a margin and resets the zoom level to FIT_ZOOM. */
   fit(fromNs: number, toNs: number): void {
     const mid = (fromNs + toNs) / 2;
-    const span = Math.max(MIN_FIT_NS, toNs - fromNs);
+    const span = fittedSpan(fromNs, toNs);
     this.fitNsPerPx = Math.max(MIN_NS_PER_PX, span / (this.width * (1 - 2 * FIT_PAD)));
     this.level = FIT_ZOOM;
     this.nsPerPx = this.scaleFor(this.level);

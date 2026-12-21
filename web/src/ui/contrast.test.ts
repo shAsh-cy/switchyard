@@ -116,6 +116,8 @@ const PAIRS: readonly Pair[] = [
   { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
   { fg: "accent", bg: "yard-panel", min: UI, what: "primary button on a board" },
   ...each(YARD_ASPECTS, SURFACES, UI, "a lamp or a detection bar's edge on a card"),
+  // The departure board: its words, and the stations under them on a phone, on the split-flap tiles.
+  ...each(["text", "text-muted"], ["board-tile"], TEXT, "board tile text"),
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */
