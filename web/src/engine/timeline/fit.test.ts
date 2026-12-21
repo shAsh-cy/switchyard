@@ -8,7 +8,9 @@ import { PaymentModels } from "../payment/models.ts";
 import { RunTraffic } from "../payment/traffic.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { onLanes, paymentFit, playheadFit, shows, wholeFit, type ViewFit } from "./fit.ts";
+import { isQuiet, onLanes, paymentFit, playheadFit, shows, wholeFit, type ViewFit } from "./fit.ts";
+import { CANVAS_SIZES } from "./canvasSizes.ts";
+import { plotWidthFor } from "./renderer.ts";
 import { TimelineModel } from "./model.ts";
 import { TimeWarp } from "./warp.ts";
 import { FIT_PAD, fittedWindow } from "./viewport.ts";
@@ -24,7 +26,7 @@ function story(id: StoryId) {
   const source = onLanes(model, model.lanesFor(s.focusTxn), s.focusTxn, new RunTraffic(model, payment));
   const events = index.eventsOf(s.focusTxn);
   const steps = (payment?.captions ?? []).map((c) => c.seq);
-  return { model, source, events, steps };
+  return { model, source, events, steps, decoder: d };
 }
 
 /** Where virtual time t falls in the window a fit opens, as a share of its width (0 the left edge, 1 the right). */
@@ -53,12 +55,18 @@ describe("a payment's fit and the playhead", () => {
     expect(at(fit, first)).toBeLessThan(FIT_PAD + 0.03);
   });
 
-  it("keeps the plain fit for a playhead close before the payment, where the axis runs at the fitted scale", () => {
-    // The opening of the clean story: the playhead at 0 s, the payment's first event 0.04 s later.
+  it("takes in a playhead close before the payment on the axis's fitted extent, where the ruler reads its time", () => {
+    // The opening of the clean story: the playhead at 0 s, the payment's first event 0.04 s later. Before the fitted
+    // extent the axis runs at real time, so the playhead's line stood just left of the first event, among ticks of
+    // 0.045 s and on, labelled 0.000 s.
     const fit = wholeFit(clean.source, clean.events, DESKTOP, 0);
     if (fit === null) throw new Error("no fit");
-    expect(fit.widened).toBeUndefined();
+    expect(fit.widened).toBe(true);
     expect(shows(fit, 0)).toBe(true);
+    expect(fit.warp.extent?.from).toBeLessThanOrEqual(0);
+    expect(fit.warp.breakAt(0)).toBeNull();
+    // A playhead among the payment's events keeps the payment's own fit.
+    expect(wholeFit(clean.source, clean.events, DESKTOP, first)?.widened).toBeUndefined();
   });
 
   it("takes in a playhead after the payment's last event, with the idle time between in a break", () => {
@@ -104,6 +112,56 @@ describe("a payment's fit and the playhead", () => {
           const fit = paymentFit(s.source, s.events, plot, t);
           if (fit === null) throw new Error("no fit");
           expect(shows(fit, t), `${id} at ${String(plot)} px, event ${String(seq)}`).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+describe("a busy payment's window fills the plot from the left", () => {
+  /**
+   * Where the window opened at `seq` has its first event other than a timer, or the playhead if that comes first, as a
+   * share of the plot: near 0 when the window's events fill it from the left edge.
+   */
+  function leftmost(s: ReturnType<typeof story>, plot: number, seq: number): number {
+    const t = s.model.timeAt(seq);
+    const fit = paymentFit(s.source, s.events, plot, t);
+    if (fit === null) throw new Error("no fit");
+    const w = fittedWindow(fit.from, fit.to);
+    const shown = s.events.filter((e) => !isQuiet(s.decoder.kind(e)) && fit.warp.u(s.model.timeOf(e)) >= w.t0 && fit.warp.u(s.model.timeOf(e)) <= w.t1);
+    return Math.min(at(fit, t), ...shown.map((e) => at(fit, s.model.timeOf(e))));
+  }
+
+  it("takes in the burst before a stale deadline ignored a few milliseconds before the window's events", () => {
+    // The caught bug at the bank's CancelReply (event 249), on the train graph of a 1920 px screen: the switch's stale
+    // reserve deadline at 2.3724 s, then 5 ms idle to the credit deadline; the plot was empty left of 2.3777 s.
+    const bug = story("bug");
+    for (const width of [890, 944, 964]) {
+      const fit = paymentFit(bug.source, bug.events, plotWidthFor(width), bug.model.timeAt(249));
+      if (fit === null) throw new Error("no fit");
+      expect(leftmost(bug, plotWidthFor(width), 249), `${String(width)} px`).toBeLessThan(0.1);
+      expect(fit.warp.breaks.length, `${String(width)} px`).toBeGreaterThan(0);
+      expect(shows(fit, bug.model.timeAt(249))).toBe(true);
+    }
+  });
+
+  it("takes in the burst before a window of one instant, the violation's or a payment's last timer", () => {
+    for (const [id, seq] of [["bug", 272], ["timeout", 99]] as const) {
+      const s = story(id);
+      expect(leftmost(s, plotWidthFor(944), seq), id).toBeLessThan(0.1);
+    }
+  });
+
+  it("is not empty on the left at any step of the five stories", () => {
+    // The one exception keeps the step where a step opened inside a payment reads best (stories.layout.test.ts,
+    // STEP_PLACEMENT_MISSES): the reply-lost payment's credit deadline, 1.6 ms after a stale reserve deadline, at 1366 px.
+    const kept = new Set(["already-credited 890 71", "already-credited 890 72", "already-credited 890 73"]);
+    for (const id of ["clean", "timeout", "already-credited", "recovery", "bug"] as const) {
+      const s = story(id);
+      for (const width of [...new Set([...CANVAS_SIZES.map((c) => c.width), 944, 1100])]) {
+        for (const seq of [0, ...s.steps]) {
+          if (kept.has(`${id} ${String(width)} ${String(seq)}`)) continue;
+          expect(leftmost(s, plotWidthFor(width), seq), `${id} at ${String(width)} px, event ${String(seq)}`).toBeLessThan(0.2);
         }
       }
     }

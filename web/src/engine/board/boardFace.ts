@@ -9,18 +9,35 @@ export interface BoardWidths {
   readonly outcome: FlapFit;
 }
 
-const fit = (width: number, word = 0): FlapFit => ({ width, word });
+const fit = (width: number): FlapFit => ({ width });
 
 /**
- * Every station is drawn this wide ("switch", "client", "bank10"), every time this wide ("0.055 s"), and every
- * outcome as wide as the longest ("duplicate, ignored").
+ * The message column's cells before the board has measured its column, and the fewest it is given: a message name
+ * and the start of its outcome ("CreditReply CRED…").
  */
-export const WIDE: BoardWidths = { time: fit(7), station: fit(6), message: fit(0), outcome: fit(18) };
+export const MESSAGE_CELLS = 40;
+export const MIN_MESSAGE_CELLS = 16;
+
 /**
- * On a phone the stations go under the message, the outcome keeps only its text's width, and a word longer than a
- * message name ("ALREADY_CREDITED") is cut, so the message column stays narrow enough for the row to fit 360 px.
+ * The cells of every column, so each row is one line: every station is drawn this wide ("switch", "client",
+ * "bank10"), every time this wide ("0.055 s"), every outcome as wide as the longest ("duplicate, ignored"), and every
+ * message as wide as the column has room for (`message`, measured by the view), a longer one cut to an ellipsis cell.
  */
-export const NARROW: BoardWidths = { time: fit(7), station: fit(0, 12), message: fit(0, 12), outcome: fit(0, 10) };
+export function wideWidths(message: number = MESSAGE_CELLS): BoardWidths {
+  return { time: fit(7), station: fit(6), message: fit(Math.max(MIN_MESSAGE_CELLS, message)), outcome: fit(18) };
+}
+
+/**
+ * On a phone the stations go on a line of their own under the message, as wide as the message, and the outcome is as
+ * wide as its common words and a blank ("on the line", "delivered"), so the row fits 360 px; a longer one is cut to an ellipsis cell.
+ */
+export function narrowWidths(message: number = MESSAGE_CELLS): BoardWidths {
+  const m = fit(Math.max(NARROW_MIN_MESSAGE_CELLS, message));
+  return { time: fit(7), station: fit(6), message: m, outcome: fit(11) };
+}
+
+/** The fewest message cells on a phone: a 360 px screen has room for about this many beside the time and outcome. */
+const NARROW_MIN_MESSAGE_CELLS = 10;
 
 /** One row of the board at an event: its faces and how the playhead stands to it. */
 export interface FaceRow {

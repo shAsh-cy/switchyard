@@ -6,7 +6,8 @@ import { Store } from "../session/store.ts";
 import type { TraceIndex } from "../state/traceIndex.ts";
 import { chainFit, onLanes, paymentFit, wholeFit, type FitSource, type PaymentWindow, type ViewFit } from "./fit.ts";
 import type { Lane, TimelineModel } from "./model.ts";
-import { gutterFor, plotWidthFor, type RenderStats, type TimelinePalette, type TimelineViewState } from "./renderer.ts";
+import { gutterFor, plotWidthFor } from "./plotGeometry.ts";
+import type { RenderStats, TimelinePalette, TimelineViewState } from "./renderer.ts";
 import { FIT_ZOOM, FOLLOW_MARGIN, TimelineViewport, clampZoom, type SeqRange } from "./viewport.ts";
 import { TimeWarp } from "./warp.ts";
 
@@ -170,6 +171,13 @@ export class TimelineView {
   private view: Mutable<TimelineViewState> | null = null;
   /** A node-down or partition period of the payment's lanes falls within the fitted payment. */
   private bands = false;
+  /**
+   * Whether the graph draws: its canvas is on screen and the page has had its first idle moment (Timeline.tsx). While
+   * it does not, the loop's step leaves the view dirty and the fit a new size asks for waits, so the first frame
+   * on screen draws the current event at once.
+   */
+  private shown = true;
+  private fitPending = false;
 
   private readonly pointers = new Map<number, Pointer>();
   private moved = 0;
@@ -238,6 +246,16 @@ export class TimelineView {
     this.invalidate();
   }
 
+  /**
+   * Whether the graph may draw (`shown`): off while its canvas is off screen and before the page's first idle moment,
+   * so the first paint and playback below the fold pay for no drawing. Shown again, the next frame draws.
+   */
+  setShown(shown: boolean): void {
+    if (shown === this.shown) return;
+    this.shown = shown;
+    if (shown) this.invalidate();
+  }
+
   /** The canvas's size in CSS pixels and its device pixel ratio. */
   resize(width: number, height: number, dpr: number): void {
     if (width === this.width && height === this.height && dpr === this.dpr) return;
@@ -248,11 +266,20 @@ export class TimelineView {
     this.dpr = dpr;
     this.renderer?.resize(width, height, dpr);
     this.vp.setWidth(plotWidthFor(width));
-    // Segment widths and a busy payment's window follow the plot's width: a new width fits again.
-    if (first || (widened && this.fitTo === null)) this.refit();
-    if (this.fitTo !== null && (first || widened)) this.fitChain(this.fitTo);
+    // Segment widths and a busy payment's window follow the plot's width: a new width fits again, at once when the
+    // graph is drawn, else at its next draw.
+    if (first || widened) {
+      if (this.shown) this.fitForSize(first);
+      else this.fitPending = true;
+    }
     this.publishLayout();
     this.invalidate();
+  }
+
+  /** Fits the payment, or the freeze-frame's chain, to a new size; `first` on the first size. */
+  private fitForSize(first: boolean): void {
+    if (first || this.fitTo === null) this.refit();
+    if (this.fitTo !== null) this.fitChain(this.fitTo);
   }
 
   /** Forgets measured text after the web fonts load: boxes sized for the fallback face would cut the real glyphs. */
@@ -350,7 +377,7 @@ export class TimelineView {
     // flight, the next one can only start at the next event.
     const flying = this.renderer?.flying ?? 0;
     if (this.motion && f.playing && (flying > 0 ? f.position !== this.drawnAt : Math.floor(f.position) !== Math.floor(this.drawnAt))) this.dirty = true;
-    if (this.dirty) this.draw();
+    if (this.dirty && this.shown) this.draw();
     // The controller keeps its loop running while it plays; a change wakes it again.
     return false;
   };
@@ -479,6 +506,10 @@ export class TimelineView {
     const vp = this.vp;
     const f = this.src.controller.frame;
     this.nameTraffic(f.selectedTxn);
+    if (this.fitPending) {
+      this.fitPending = false;
+      this.fitForSize(true);
+    }
     if (f.selectedTxn !== this.fittedTxn) this.refit();
     const events = this.paymentEvents(f.selectedTxn);
     // The scene changes only at events: the current event is the playhead's.

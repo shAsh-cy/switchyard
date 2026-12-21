@@ -165,8 +165,9 @@
   --yard-car-text: #0c1015;
   --yard-dim: rgba(12, 16, 21, 0.5);
 
-  /* Board: the departure board's split-flap tiles, a step up from the panel. */
-  --board-tile: #1d242e;
+  /* Board: the departure board's split-flap tiles, 3:1 against the panel and the lit row, and their letters. */
+  --board-tile: #626b78;
+  --board-text: #ffffff;
   color-scheme: dark;
 }
 
@@ -240,7 +241,8 @@
   --yard-car-text: #ffffff;
   --yard-dim: rgba(230, 234, 239, 0.5);
 
-  /* Board: the departure board's split-flap tiles, toned from the plate toward the panel. */
-  --board-tile: #f1f3f6;
+  /* Board: the departure board's split-flap tiles, dark on the light panel as on a station's board, and their letters. */
+  --board-tile: #2a313b;
+  --board-text: #f3f5f8;
   color-scheme: light;
 }

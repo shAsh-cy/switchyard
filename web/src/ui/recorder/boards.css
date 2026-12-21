@@ -3,7 +3,7 @@
    weighbridge (LedgerTab.tsx, ConservationMeter.tsx). Words sit on
    nameplates in the yard's signal colours, which contrast.test.ts checks on
    --yard-plate and --yard-panel. The departure board's words are split-flap
-   tiles on --board-tile. The flip is the one motion: it runs once on the row
+   tiles of --board-text on --board-tile. The flip is the one motion: it runs once on the row
    that changed at the playhead's event, never on its own, and not at all
    under prefers-reduced-motion. */
 
@@ -78,17 +78,33 @@
   border-top: 2px solid var(--yard-track-off);
 }
 
-/* The departure board's face: every character on its own tile of one fixed width, split across the middle. A word
-   keeps its tiles on one line; a long text wraps between words. --flap-w is in the board's monospace characters. */
+/* The departure board's face: every character on its own tile of one fixed width, split across the middle, and every
+   row one line of a fixed number of tiles per column (boardFace.ts): a longer text ends on an ellipsis tile and shows
+   whole in its tooltip. --flap-w is in the board's monospace characters. */
+.board-departures tbody td {
+  white-space: nowrap;
+  overflow: hidden;
+  overflow-wrap: normal;
+}
+
+/* The tile the message column is measured by (DepartureRows.tsx): a tile is --flap-w wide whatever it holds, so it
+   holds nothing; laid out, never seen. */
+.board-probe {
+  position: absolute;
+  visibility: hidden;
+}
+
 .board table {
   --flap-w: 1.25ch;
   --flap-cell: calc(var(--flap-w) + 1px);
-  /* A tile: split across the middle behind its character, so the split never strikes through a letter. */
+  /* A tile: split across the middle behind its character by a line a shade darker than the tile, never as light as the
+     letter, so the split never reads as a stroke through it. */
+  --flap-split: color-mix(in srgb, var(--board-tile), #000 35%);
   --flap-tile: linear-gradient(
     to bottom,
     var(--board-tile) calc(50% - 0.5px),
-    var(--yard-panel) calc(50% - 0.5px),
-    var(--yard-panel) calc(50% + 0.5px),
+    var(--flap-split) calc(50% - 0.5px),
+    var(--flap-split) calc(50% + 0.5px),
     var(--board-tile) calc(50% + 0.5px)
   );
   /* The frame and mark of a key that goes to an event (.board-go). */
@@ -124,11 +140,7 @@
 
 .board-flap {
   display: inline;
-  color: var(--text);
-}
-
-.board-flap[data-muted="true"] {
-  color: var(--text-muted);
+  color: var(--board-text);
 }
 
 .flap-word {
@@ -185,7 +197,7 @@
   }
 }
 
-/* On a phone the stations go under the message, in the muted ink. */
+/* On a phone the stations go on a line of their own under the message. */
 .board-route {
   display: block;
 }

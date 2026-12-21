@@ -120,8 +120,10 @@ const PAIRS: readonly Pair[] = [
   { fg: "yard-track-on", bg: "yard-plate", min: UI, what: "lit track under the current view" },
   { fg: "accent", bg: "yard-panel", min: UI, what: "primary button on a board" },
   ...each(YARD_ASPECTS, SURFACES, UI, "a lamp or a detection bar's edge on a card"),
-  // The departure board: its words, and the stations under them on a phone, on the split-flap tiles.
-  ...each(["text", "text-muted"], ["board-tile"], TEXT, "board tile text"),
+  // The departure board: its letters on the split-flap tiles, and the tiles on the board's rows, plain and lit, so the
+  // face of fixed cells reads in both themes.
+  { fg: "board-text", bg: "board-tile", min: TEXT, what: "board tile text" },
+  ...each(["board-tile"], YARD_SURFACES, UI, "board tile on its row"),
 ];
 
 /** Colour tokens that carry no information and are exempt, with the reason. */

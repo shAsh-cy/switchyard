@@ -99,11 +99,21 @@ export function storyCaptions(src: CaptionSources): Caption[] {
     const c = teller.caption(s);
     if (c !== null) out.push(c);
   }
-  // The last step says how the payment ends.
+  // The last step says how the payment ends, in one sentence.
   const last = out.at(-1);
   const end = last === undefined ? null : outcome(src, last.seq);
-  if (last !== undefined && end !== null) out[out.length - 1] = { ...last, text: `${last.text} ${end}` };
+  if (last !== undefined && end !== null) out[out.length - 1] = { ...last, text: endWith(end, last.text) };
   return out;
+}
+
+/**
+ * The outcome and the last step's caption as one sentence: the caption joined on after the outcome when it is one
+ * sentence itself, the outcome alone when it is more.
+ */
+function endWith(end: string, text: string): string {
+  if (/[.!?]\s+\S/.test(text) || !text.endsWith(".")) return end;
+  const clause = text.startsWith("The ") ? `the ${text.slice(4)}` : text;
+  return `${end.slice(0, -1)}, and ${clause}`;
 }
 
 /**

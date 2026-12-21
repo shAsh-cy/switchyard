@@ -7,6 +7,9 @@ import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, ne
 import { overlaps, type Box } from "../geometry.ts";
 import { CLIENT_LANE, FlightStatus, type Band, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
+import { NARROW, RIGHT_PAD, gutterFor, plotWidthFor } from "./plotGeometry.ts";
+
+export { gutterFor, plotWidthFor };
 
 export interface TimelinePalette {
   readonly bg: string;
@@ -146,8 +149,6 @@ const WIDTH_CACHE = 4000;
 const TIMER_KINDS = 256;
 /** Height of the ruler's lower row, which holds the tick labels; the playhead's time sits above it. */
 const TICK_ROW = 14;
-const RIGHT_PAD = 12;
-const NARROW = 560;
 /** Shortest drawn arrow, so a message lost the instant it was sent still points somewhere. */
 const MIN_ARROW_PX = 18;
 /** How far inside the plot an arrow that leaves or enters the window ends, so its break mark is whole. */
@@ -318,18 +319,6 @@ export function lanesFor(width: number, bottom: number, lanes: number): { top: n
 const NARROW_CLIENT_H = 24;
 
 /**
- * Width of the lane-label gutter for a canvas width. On a narrow canvas (a
- * phone) the gutter holds an accent bar, the node's name, and its role in
- * six characters under it, so the plot keeps at least 270 of a 338 px canvas.
- */
-export function gutterFor(width: number): number {
-  return width < NARROW ? NARROW_GUTTER : 116;
-}
-
-/** The gutter of a narrow canvas: the accent bar, and a name and a role of six characters each at 11 px. */
-const NARROW_GUTTER = 56;
-
-/**
  * Height of the note row under the lanes for a canvas width: none on a
  * phone, whose canvas draws no notes (compactLabels).
  */
@@ -342,11 +331,6 @@ function noteRows(bottom: number, height: number): number[] {
   const out: number[] = [];
   for (let y = bottom + 3; y + LABEL_H <= height; y += NOTE_H) out.push(y);
   return out;
-}
-
-/** Width of the time plot for a canvas width: what a viewport must span. */
-export function plotWidthFor(width: number): number {
-  return Math.max(1, width - gutterFor(width) - RIGHT_PAD);
 }
 
 interface Geometry {

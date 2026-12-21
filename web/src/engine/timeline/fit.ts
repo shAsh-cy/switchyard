@@ -287,14 +287,24 @@ function widen(fit: ViewFit, head: number | undefined): ViewFit {
 
 /**
  * The fit of a payment that keeps the playhead at `atNs` in view: the payment's own fit (`fit` without a time) when
- * the window it opens shows the playhead, as it does for a playhead among the payment's events or close before
- * them, where the axis runs at the fitted scale. Otherwise the fit made out to the playhead: the playhead's time is
+ * the window it opens shows the playhead on its fitted extent, as it does for a playhead among the payment's events or
+ * after them within the room kept for their labels. Otherwise the fit made out to the playhead: the playhead's time is
  * an anchor of the axis, so the idle time between it and the payment goes into a break, the payment keeps its room,
  * and the plot is not left empty on either side of it.
  */
 export function playheadFit(fit: (head: number | undefined) => ViewFit | null, atNs: number | undefined): ViewFit | null {
   const own = fit(undefined);
-  return own === null || atNs === undefined || shows(own, atNs) ? own : fit(atNs);
+  return own === null || atNs === undefined || (shows(own, atNs) && !beforeExtent(own, atNs)) ? own : fit(atNs);
+}
+
+/**
+ * Whether time t is before the fitted extent of an axis that has one: there the axis runs at real time, not at the
+ * scale of its first segment, so the playhead's line would stand among the ruler's times at a time they do not read
+ * (0 s just left of a tick of 0.045 s).
+ */
+function beforeExtent(fit: ViewFit, t: number): boolean {
+  const e = fit.warp.extent;
+  return e !== null && t < e.from;
 }
 
 /** Whether the viewport fitted to `fit` shows virtual time t (TimelineViewport.fit). */
@@ -376,7 +386,7 @@ function edgeWorth(gap: number, usual: number): number {
  * fits. Null when the whole payment fits, or it has at most SHORT_PAYMENT
  * events.
  */
-function windowOf(model: FitSource, events: readonly number[], plotPx: number, atNs: number | undefined): { lo: number; hi: number; serves?: number | undefined } | null {
+function windowOf(model: FitSource, events: readonly number[], plotPx: number, atNs: number | undefined): Window | null {
   // A phone labels the few arrows nearest the playhead only, so its window is a burst, not what its labels fill.
   const room = Math.max(plotPx * LABEL_PX_PER_PLOT_PX, MIN_WINDOW_LABEL_PX);
   const ask = labelDemands(model, events);
@@ -436,8 +446,46 @@ function windowOf(model: FitSource, events: readonly number[], plotPx: number, a
     if ((sum[p + 1] ?? 0) - (sum[lo] ?? 0) > cap) break;
   }
   // A window reached back over an outage serves the restart and the step after it only (outageStart).
-  return { lo: best.lo, hi: best.hi, serves: back?.until };
+  const filled = filledFrom(model, events, best.lo, best.hi, (lo) => (sum[best.hi] ?? 0) - (sum[lo] ?? 0) <= room);
+  return { lo: best.lo, hi: best.hi, serves: back?.until, filled: filled === best.lo ? undefined : filled };
 }
+
+/**
+ * Where a window of the events lo to hi (exclusive) starts, so the plot is not left empty on the left (windowOf). A
+ * window whose events other than timers fall at one instant would stand that instant in the middle of the plot; one
+ * that opens on timers (a stale deadline ignored) a few milliseconds before its first other event would leave that
+ * stretch empty, too short against the window's other gaps to be cut. Either takes in the payment's events at the
+ * instant before, so the idle time and the timers between go into a break and the window's events spread from the
+ * left edge; as much of the burst before as the label room `fits`.
+ */
+function filledFrom(model: FitSource, events: readonly number[], lo: number, hi: number, fits: (lo: number) => boolean): number {
+  const loud = (i: number) => !isQuiet(model.decoder.kind(events[i] ?? 0));
+  const t = (i: number) => model.timeOf(events[i] ?? 0);
+  let first = lo;
+  while (first < hi - 1 && !loud(first)) first++;
+  const at = t(first);
+  let spread = false;
+  for (let i = first; i < hi && !spread; i++) spread = loud(i) && t(i) !== at;
+  if (spread && t(lo) === at) return lo;
+  let before = lo - 1;
+  while (before >= 0 && (!loud(before) || t(before) === at)) before--;
+  if (before < 0) return lo;
+  // The whole burst the instant ends: its gaps short against the idle time the break cuts.
+  const idle = t(before + 1) - t(before);
+  while (before > 0 && (t(before) - t(before - 1)) * BURST_GAPS < idle && fits(before - 1)) before--;
+  return before;
+}
+
+/** A busy payment's window (windowOf): its events lo to hi (exclusive) and, when it differs, the start that fills the plot. */
+interface Window {
+  readonly lo: number;
+  readonly hi: number;
+  readonly serves?: number | undefined;
+  readonly filled?: number | undefined;
+}
+
+/** A gap is inside a burst when this many of it fit in the idle time before the window (filledFrom). */
+const BURST_GAPS = 4;
 
 /** How many plots of label room a window may reach back over an outage (windowOf). */
 const OUTAGE_ROOMS = 2;
@@ -472,11 +520,30 @@ function outageStart(model: FitSource, events: readonly number[], p: number, atN
 export function paymentFit(model: FitSource, events: readonly number[], plotPx: number, atNs?: number): ViewFit | null {
   const w = windowOf(model, events, plotPx, atNs);
   if (w === null) return wholeFit(model, events, plotPx, atNs);
-  return playheadFit((head) => windowRange(model, events, plotPx, w, atNs, head), atNs);
+  const fit = (win: Window) => playheadFit((head) => windowRange(model, events, plotPx, win, atNs, head), atNs);
+  if (w.filled === undefined) return fit(w);
+  // The window reached back so the plot is not empty on the left (filledFrom), unless the payment goes on past both
+  // ends of the window as chosen, which stands the playhead's step where a step opened inside a payment reads best,
+  // and the one reached back does not.
+  const filled = fit({ ...w, lo: w.filled, filled: undefined });
+  if (atNs === undefined || filled === null || w.hi >= events.length || placed(filled, atNs)) return filled;
+  const own = fit(w);
+  return own !== null && placed(own, atNs) ? own : filled;
+}
+
+/** Where in the plot a step opened in a busy payment's window reads best, as a share of its width. */
+const PLACED_FROM = 0.35;
+const PLACED_TO = 0.75;
+
+/** Whether the viewport fitted to `fit` stands time t between PLACED_FROM and PLACED_TO of its width. */
+function placed(fit: ViewFit, t: number): boolean {
+  const w = fittedWindow(fit.from, fit.to);
+  const x = (fit.warp.u(t) - w.t0) / (w.t1 - w.t0);
+  return x >= PLACED_FROM && x <= PLACED_TO;
 }
 
 /** The view of the window `w` of a busy payment (paymentFit), its range taken out to `head` when given. */
-function windowRange(model: FitSource, events: readonly number[], plotPx: number, w: { lo: number; hi: number; serves?: number | undefined }, atNs: number | undefined, head: number | undefined): ViewFit | null {
+function windowRange(model: FitSource, events: readonly number[], plotPx: number, w: Window, atNs: number | undefined, head: number | undefined): ViewFit | null {
   const part = events.slice(w.lo, w.hi);
   const first = part[0];
   const last = part.at(-1);

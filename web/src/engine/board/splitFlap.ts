@@ -20,21 +20,22 @@ export interface FlapCell {
   readonly delayMs: number;
 }
 
-/**
- * A word and the blank after it: cells that stay on one line, so a long text wraps only between words. A word longer
- * than the face's longest word is cut into pieces that long.
- */
+/** A word and the blank after it: cells the board keeps together. */
 export type FlapWord = readonly FlapCell[];
 
 /** How a face fits its column. */
 export interface FlapFit {
-  /** Pads the text with blank cells to this many characters; 0 leaves it as long as its text. */
+  /**
+   * The face's cells: a shorter text is padded with blanks, and a longer one is cut to one cell less and ends on an
+   * ellipsis cell, so every row of the column keeps one line of this many cells. 0 leaves it as long as its text.
+   */
   readonly width: number;
-  /** The most cells a word keeps on one line; 0 for no limit. */
-  readonly word: number;
 }
 
-const LOOSE: FlapFit = { width: 0, word: 0 };
+const LOOSE: FlapFit = { width: 0 };
+
+/** The cell that ends a text cut to its column. */
+export const ELLIPSIS = "\u2026";
 
 export interface FlapFace {
   /** The text the face shows, without padding: what a screen reader reads. */
@@ -42,6 +43,8 @@ export interface FlapFace {
   readonly words: readonly FlapWord[];
   /** Whether any cell flips. */
   readonly flips: boolean;
+  /** Whether the text was cut to its column: the board then shows it whole in a tooltip. */
+  readonly cut: boolean;
 }
 
 /** Matches `--dur-base` in src/ui/tokens.css, the length of a flap's fall in boards.css. */
@@ -66,7 +69,7 @@ export class SplitFlap {
   }
 
   private cached(text: string, fit: FlapFit): FlapFace {
-    const key = `${String(fit.width)}|${String(fit.word)}|${text}`;
+    const key = `${String(fit.width)}|${text}`;
     let f = this.still.get(key);
     if (f === undefined) {
       f = layout(text, fit, null);
@@ -76,26 +79,32 @@ export class SplitFlap {
   }
 }
 
+/** What a column of `width` cells shows of `text`: padded with blanks, or cut to an ellipsis cell (FlapFit). */
+function fitted(text: string, width: number): string {
+  if (width <= 0) return text;
+  return text.length > width ? text.slice(0, width - 1) + ELLIPSIS : text.padEnd(width, BLANK);
+}
+
 /** The board's words are ASCII (the trace's names and the board's own words), so a character is a UTF-16 unit. */
 function layout(text: string, fit: FlapFit, previous: string | null): FlapFace {
-  const shown = text.padEnd(fit.width, BLANK);
+  const shown = fitted(text, fit.width);
+  const before = previous === null ? null : fitted(previous, fit.width);
   const words: FlapCell[][] = [];
   let word: FlapCell[] = [];
   let flips = false;
   for (let i = 0; i < shown.length; i++) {
     const ch = shown.charAt(i);
     let was = ch;
-    if (previous !== null) was = i < previous.length ? previous.charAt(i) : BLANK;
+    if (before !== null) was = i < before.length ? before.charAt(i) : BLANK;
     const flip = was !== ch;
     flips ||= flip;
     word.push({ ch, from: flip ? was : null, delayMs: flip ? Math.min(i * FLIP_STAGGER_MS, FLIP_STAGGER_MAX_MS) : 0 });
-    // A word ends at its blank, or where it reaches the longest word; padding past the text stays on its last line.
-    const full = fit.word > 0 && word.length >= fit.word && shown.charAt(i + 1) !== BLANK;
-    if ((ch === BLANK || full) && i < text.length) {
+    // A word ends at its blank; padding past the text stays with its last word.
+    if (ch === BLANK && i < text.length) {
       words.push(word);
       word = [];
     }
   }
   if (word.length > 0) words.push(word);
-  return { text, words, flips };
+  return { text, words, flips, cut: fit.width > 0 && text.length > fit.width };
 }

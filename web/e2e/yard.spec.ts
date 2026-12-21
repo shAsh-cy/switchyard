@@ -384,7 +384,7 @@ test("the light departure board tones its letter tiles toward the panel", async 
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`);
-  const cell = page.locator(".flap-cell").first();
+  const cell = page.locator(".flap-cell:not(.board-probe)").first();
   await expect(cell).toBeVisible({ timeout: 20_000 });
   const tiles = await cell.evaluate((el) => {
     const colour = (v: string) => {

@@ -88,6 +88,6 @@ describe.each(YARD_SIZES)("the caught bug in the yard at $name px", ({ width }) 
     expect(f.texts.find((t) => t.kind === "weighbridge")?.lines[0]).toBe("consequence: unbalanced");
     expect(f.description.join(" ")).toMatch(/Conservation unbalanced, drift \+[\d,.]+ INR: a consequence of the I3 atomicity violation/);
     expect(f.description.join(" ")).toContain(`answered CANCELLED at event ${String(cancel?.send ?? 0)} without a tombstone`);
-    expect(scene.lead(alarm?.seq ?? 0)).toMatch(/^Event \d+ changes the alarm: the yard stops\. The invariant checker stops the run: I3 /);
+    expect(scene.lead(alarm?.seq ?? 0)).toMatch(/^Event \d+ changes the alarm: the yard stops\. Outcome: .*the invariant checker stops the run: I3 /);
   });
 });

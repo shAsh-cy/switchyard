@@ -39,7 +39,7 @@ colour utilities map to tokens only (the default palette is removed):
 | `--ok`, `--warning`, `--violation`, `--muted` | Status. Each has a `-bg` for chips. |
 | `--lane-*` | Lane accents (below). |
 | `--tl-*` | Timeline canvas only, read by `readPalette()` in `src/ui/theme.ts`. |
-| `--board-tile` | The tile behind each character cell of the split-flap departure board. Text on it meets 4.5:1. |
+| `--board-tile`, `--board-text` | The tile behind each character cell of the split-flap departure board, 3:1 against the yard's panel and plate, and its letter, 4.5:1 on the tile. |
 
 Status never relies on colour alone: `Status` and `Chip` add a shape (circle
 ok, triangle warning, diamond violation, square muted) and a word.

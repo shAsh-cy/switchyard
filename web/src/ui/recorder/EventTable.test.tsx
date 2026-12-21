@@ -161,8 +161,25 @@ describe("the departure board", () => {
     for (const k of keys) {
       expect(k.parentElement?.className).toBe("board-go");
       expect(k.getAttribute("style")).toBeNull();
+      // Its tooltip says where it goes, the event its name gives.
+      const to = /go to event (\d+),/.exec(k.getAttribute("aria-label") ?? "")?.[1];
+      expect(k.getAttribute("title")).toBe(`Go to event ${to ?? "?"}`);
     }
     expect(el.querySelector("caption")?.textContent).toContain("A time or an outcome goes to its event.");
+  });
+
+  it("keeps every row one line of cells, a cut message whole in its tooltip and the screen reader's text", async () => {
+    const model = payments.of(clean.focusTxn);
+    const el = await render(model?.cars.at(-1)?.end ?? 1);
+    const messages = [...el.querySelectorAll<HTMLElement>("tbody tr td:nth-child(4) .board-flap")];
+    expect(messages.length).toBeGreaterThan(4);
+    const lengths = new Set(messages.map((m) => m.querySelectorAll(".flap-cell").length));
+    expect(lengths.size).toBe(1);
+    for (const m of messages) {
+      const text = m.dataset.text ?? "";
+      expect(m.querySelector(".sr-only")?.textContent).toBe(text);
+      if (m.getAttribute("title") !== null) expect(m.getAttribute("title")).toBe(text);
+    }
   });
 
   it("asks for a payment when none is selected", async () => {

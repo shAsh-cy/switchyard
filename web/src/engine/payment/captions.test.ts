@@ -85,9 +85,9 @@ describe("story captions", () => {
     expect(t).toContain("The switch's credit deadline fires before the Credit arrives.");
     expect(t).toContain("The Credit from the switch reaches bank2 delayed.");
     expect(t).toContain("bank1 crashes.");
-    // The last step says how the payment ends: the payer keeps the money the payee is credited.
+    // The last step says how the payment ends, in one sentence: the payer keeps the money the payee is credited.
     expect(t.at(-1)).toBe(
-      "The invariant checker stops the run: I3 atomicity is broken at bank2, 500.00 INR. Outcome: the payer keeps the money and the payee gets it too.",
+      "Outcome: the payer keeps the money and the payee gets it too, and the invariant checker stops the run: I3 atomicity is broken at bank2, 500.00 INR.",
     );
     expect(captions.at(-1)?.tone).toBe("violation");
   });
@@ -187,9 +187,9 @@ describe("the captions of the bundled stories", () => {
       }
       if (story.recorded.violation !== null) expect(captions.at(-1)?.tone).toBe("violation");
       // The last step states the outcome in one sentence, and only the last.
-      const end = captions.at(-1)?.text.split(" Outcome: ")[1] ?? "";
-      expect(end).toMatch(/\.$/);
-      expect(end.slice(0, -1)).not.toContain(". ");
+      const end = captions.at(-1)?.text ?? "";
+      expect(end).toMatch(/^Outcome: .*\.$/);
+      expect(end.slice(0, -1)).not.toMatch(/[.!?] /);
       expect(captions.filter((c) => c.text.includes("Outcome:"))).toHaveLength(1);
     });
   }
@@ -198,12 +198,12 @@ describe("the captions of the bundled stories", () => {
     const end = (id: string) => {
       const story = STORIES.find((s) => s.id === id);
       if (story === undefined) throw new Error(`${id} story missing`);
-      return bundled(story).captions(story.focusTxn).at(-1)?.text.split(" Outcome: ")[1] ?? "";
+      return bundled(story).captions(story.focusTxn).at(-1)?.text.split("Outcome: ")[1] ?? "";
     };
-    expect(end("clean")).toMatch(/^[\d,.]+ INR moved from the payer at bank\d to the payee at bank\d; the switch ends at COMPLETED\.$/);
-    expect(end("timeout")).toMatch(/^no money moved and the payer at bank\d keeps its [\d,.]+ INR; the switch ends at REVERSED\.$/);
-    expect(end("recovery")).toContain("; the switch ends at COMPLETED.");
-    expect(end("bug")).toBe("the payer keeps the money and the payee gets it too.");
+    expect(end("clean")).toMatch(/^[\d,.]+ INR moved from the payer at bank\d to the payee at bank\d; the switch ends at COMPLETED, and the PSP ignores its stale client deadline\.$/);
+    expect(end("timeout")).toMatch(/^no money moved and the payer at bank\d keeps its [\d,.]+ INR; the switch ends at REVERSED, and the switch ignores .+\.$/);
+    expect(end("recovery")).toContain("; the switch ends at COMPLETED, and ");
+    expect(end("bug")).toMatch(/^the payer keeps the money and the payee gets it too, and the invariant checker stops the run: I3 atomicity is broken at bank2, [\d,.]+ INR\.$/);
   });
 
   it("narrates the terminal notification in the clean story", () => {

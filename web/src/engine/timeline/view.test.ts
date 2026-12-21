@@ -171,6 +171,26 @@ describe("TimelineView", () => {
     expect(t.visible.get()).toEqual({ from: t.canvas.stats.at(-1)?.from, to: t.canvas.stats.at(-1)?.to });
   });
 
+  it("draws nothing while hidden, keeps up with the playhead, and draws the current event at once when shown", () => {
+    const t = setup();
+    t.view.setShown(false);
+    t.view.resize(900, 300, 1);
+    const last = events.at(-1) ?? 1;
+    t.controller.seek(last);
+    for (let i = 0; i < 5; i++) t.frames.frame();
+    expect(t.canvas.views).toHaveLength(0);
+    t.view.setShown(true);
+    expect(t.frames.pending).toBe(true);
+    t.frames.frame();
+    expect(t.canvas.views).toHaveLength(1);
+    // The first frame shown draws the playhead's event, in view.
+    expect(t.canvas.views[0]?.position).toBe(last);
+    expect(t.canvas.stats[0]?.from).toBeLessThanOrEqual(last);
+    expect(t.canvas.stats[0]?.to).toBeGreaterThanOrEqual(last);
+    t.view.setShown(true);
+    expect(t.frames.pending).toBe(false);
+  });
+
   it("moves the messages in flight between events while playing, from one view object and one scene", () => {
     const t = setup();
     t.frames.frame();

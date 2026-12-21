@@ -38,6 +38,21 @@ loop; the next frame draws once, however many changes came in between.
 The step asks for no frame of its own: the controller runs its loop
 while it plays, and a change wakes it again.
 
+### Drawn only on screen, and first when the page is idle
+
+The graph draws only while its canvas is on screen or within half a
+screen of it (an `IntersectionObserver` in `Timeline.tsx`), and its
+first draw waits for the page's first idle moment
+(`requestIdleCallback`, at most 1 s, `setTimeout` where it is missing)
+unless the reader presses or scrolls the wheel on it first. While it
+may not draw (`TimelineView.setShown`), the loop's step leaves the view
+dirty and a new size's fit waits, so the first frame on screen draws
+the current event, fitted, at once. The renderer, most of the graph's
+code, loads on demand beside the first paint. On a phone at 4x CPU the
+first draw was a long task of about 160 ms just after the first paint,
+and the autoplay of a first visit redrew the graph below the fold on
+every step.
+
 ### The scene and the moving messages
 
 The renderer draws everything but the messages in flight (lanes, bands,
@@ -61,9 +76,13 @@ playhead is always in it.
   payment's first event or after its last (the opening of a story, a
   stale deadline ignored after the payment ended, another payment's
   event) is kept in view by the fit, not by panning away from the
-  payment. The payment's own fit is tried first: close before the
-  payment the axis runs at the fitted scale and already shows the
-  playhead. When it does not (`playheadFit`, `fit.ts`), the payment is
+  payment. The payment's own fit is tried first, and kept when it shows
+  the playhead on its fitted extent: among the payment's events, or
+  after them in the room kept for their labels. Before the extent the
+  axis runs at real time, not at the scale of its first segment, so a
+  playhead there (0 s at the opening of the clean story, 0.04 s before
+  its first event) stood among the ruler's ticks at a time they do not
+  read. Otherwise (`playheadFit`, `fit.ts`) the payment is
   fitted again with the playhead's time as one more anchor of the axis,
   so the idle time between goes into a break, the payment keeps its
   room from the left edge of the plot, and the playhead stands just
@@ -73,6 +92,19 @@ playhead is always in it.
   above, and so does a step that brings the playhead back among the
   payment's events after a fit made out to it, so the payment fills the
   plot again.
+- **A window that would leave the left empty.** A busy payment's window
+  (ADR 0020) whose events, timers aside, fall at one instant (the
+  violation, a payment's last timer) would stand that instant in the
+  middle of the plot; one that opens on a stale deadline ignored a few
+  milliseconds before its first other event leaves that stretch empty,
+  too short against the window's other gaps to become a break. Either
+  takes in the burst before it, as far as the label room allows
+  (`filledFrom`, `fit.ts`), so the idle time between goes into a break
+  and the payment fills the plot from the left edge. The one exception
+  keeps the window as chosen: when the payment goes on past both of its
+  ends and the window stands the playhead's step between 35% and 75% of
+  the plot, where the layout tests hold a step opened inside a payment,
+  and the window reached back does not.
 - **By hand.** The code did not tell a window moved by hand from a
   fitted one; it does now. A wheel, a drag, a pinch or the zoom buttons
   mark the window as set by hand, and a step then keeps its zoom and
@@ -133,13 +165,20 @@ it lays nothing out and allocates nothing.
   fits and the published axis; resize and fonts; a renderer attached
   again; detaching.
 - `timeline/fit.test.ts`: the payment's own fit while the playhead is
-  among its events or close before them; a fit out to a playhead after
+  among its events or close before them; a window that takes in the
+  burst before a stale deadline or a lone instant, and no story step
+  whose plot is empty on the left; a fit out to a playhead after
   the last event or long before the first, on a desktop and a phone,
   with the payment from the left edge; every story step of every story
   in view.
 - `timeline/view.test.ts` also: a playhead past the payment fits out to
   it and back; a window zoomed or dragged by hand keeps its zoom on each
   step with the playhead in view, until "Fit the payment".
+- `timeline/view.test.ts`: a hidden view draws nothing while the
+  playhead moves on, and draws the current event in view on the first
+  frame after it is shown. The end-to-end layout probe (`e2e/screens.ts`)
+  brings the graph into view and waits for an idle moment before it
+  reads what was drawn.
 - `e2e/timeline.spec.ts`: the playhead's line is on the canvas, with no
   edge note for it, at the clean story's opening and last step, the
   caught bug's opening, and another payment of that run at the
@@ -151,6 +190,18 @@ it lays nothing out and allocates nothing.
 - `timeline/stories.layout.test.ts` and the end-to-end layout probes are
   unchanged, and every story and size misses as many views as before:
   the scene is drawn as before.
+
+Drawing on screen only, after idle, measured with `npm run build` and
+`vite preview`, the home page loaded fresh at 412x823 with CDP CPU
+throttling at 4x, long tasks from a `PerformanceObserver` over 5 s,
+medians of 4 loads, two rounds alternating the builds, at a load
+average of 8 to 13:
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Long tasks after first paint, total ms (rounds 1, 2) | 2081, 1826 | 1282, 1304 |
+| Longest task after first paint, ms (rounds 1, 2) | 333, 296 | 203, 233 |
+| Initial JavaScript, KB gzip (`npm run size`) | 180.1 | 155.6 |
 
 ## Alternatives rejected
 

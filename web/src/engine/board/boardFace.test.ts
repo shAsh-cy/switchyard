@@ -8,7 +8,7 @@ import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { BoardFace, NARROW, WIDE, type FaceRow } from "./boardFace.ts";
+import { BoardFace, MIN_MESSAGE_CELLS, narrowWidths, wideWidths, type FaceRow } from "./boardFace.ts";
 import type { FlapFace } from "./splitFlap.ts";
 
 const story = STORIES.find((s) => s.id === "clean");
@@ -19,7 +19,7 @@ const board = boards.of(story.focusTxn);
 if (board === null) throw new Error("no board");
 const last = d.length;
 const time = (ns: number) => `${String(ns)} ns`;
-const wide = new BoardFace(board, time, WIDE);
+const wide = new BoardFace(board, time, wideWidths());
 const width = (f: FlapFace) => f.words.flat().length;
 const flipping = (r: FaceRow) => [r.time, r.from, r.to, r.message, r.route, r.outcome].filter((f) => f.flips).length;
 
@@ -75,16 +75,31 @@ describe("the departure board's face", () => {
     expect(a?.time).toBe(b?.time);
   });
 
-  it("pads the stations and outcomes wide, and only the time on a phone", () => {
+  it("gives every row of a column the same cells, on a desktop and on a phone", () => {
     const seq = board.model.cars.at(-1)?.end ?? 1;
-    const row = wide.rows(seq, last).at(-1);
-    if (row === undefined) throw new Error("no row");
-    expect(width(row.from)).toBe(6);
-    expect(width(row.outcome)).toBe(18);
-    const narrow = new BoardFace(board, time, NARROW).rows(seq, last).at(-1);
-    if (narrow === undefined) throw new Error("no row");
-    expect(width(narrow.outcome)).toBe(narrow.outcome.text.length);
-    expect(width(narrow.time)).toBeGreaterThanOrEqual(7);
+    for (const [widths, outcome] of [[wideWidths(24), 18], [narrowWidths(12), 11]] as const) {
+      const rows = new BoardFace(board, time, widths).rows(seq, last);
+      expect(rows.length).toBeGreaterThan(1);
+      for (const r of rows) {
+        expect(width(r.time)).toBe(7);
+        expect(width(r.from)).toBe(6);
+        expect(width(r.message)).toBe(widths.message.width);
+        expect(width(r.route)).toBe(widths.message.width);
+        expect(width(r.outcome)).toBe(outcome);
+      }
+    }
+  });
+
+  it("cuts a message longer than its column to an ellipsis cell, and keeps the whole text for its name and tooltip", () => {
+    const seq = board.model.cars.at(-1)?.end ?? 1;
+    const rows = new BoardFace(board, time, wideWidths(MIN_MESSAGE_CELLS)).rows(seq, last);
+    const long = rows.find((r) => r.message.text.length > MIN_MESSAGE_CELLS);
+    if (long === undefined) throw new Error("no long message");
+    expect(long.message.cut).toBe(true);
+    expect(long.message.words.flat().at(-1)?.ch).toBe("\u2026");
+    expect(rows.find((r) => r.message.text.length <= MIN_MESSAGE_CELLS)?.message.cut).toBe(false);
+    // A column narrower than the fewest cells keeps the fewest.
+    expect(wideWidths(3).message.width).toBe(MIN_MESSAGE_CELLS);
   });
 
   it("shows nothing before the first message leaves", () => {

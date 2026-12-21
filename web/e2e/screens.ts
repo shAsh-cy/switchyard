@@ -79,10 +79,16 @@ export function collectErrors(page: Page): string[] {
 
 /** What the timeline drew in its last frame, from the tests' build (VITE_LAYOUT_PROBE, playwright.config.ts). */
 export async function layoutProbe(page: Page): Promise<LayoutProbe> {
-  // Two frames, so a resize or a fit scheduled by the last step has been drawn.
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  const probe = await page.evaluate(() => (window as Window & { __switchyardLayoutProbe?: () => unknown }).__switchyardLayoutProbe?.() ?? null);
-  expect(probe, "the timeline's layout probe: the e2e app is built with VITE_LAYOUT_PROBE=1").not.toBeNull();
+  // The graph draws only while its canvas is on screen, and first once the page is idle (ADR 0028): bring it into
+  // view, wait for an idle moment, then two frames, so a resize or a fit scheduled by the last step has been drawn.
+  // The page's scroll is put back after, so a screenshot that follows shows what it would have.
+  const y = await page.evaluate(() => window.scrollY);
+  await page.locator("canvas[role=img]").first().scrollIntoViewIfNeeded();
+  const read = () => page.evaluate(() => (window as Window & { __switchyardLayoutProbe?: () => unknown }).__switchyardLayoutProbe?.() ?? null);
+  await expect.poll(read, { message: "the timeline's layout probe: the e2e app is built with VITE_LAYOUT_PROBE=1" }).not.toBeNull();
+  await page.evaluate(() => new Promise((r) => { requestIdleCallback(() => { requestAnimationFrame(() => requestAnimationFrame(r)); }, { timeout: 1000 }); }));
+  const probe = await read();
+  await page.evaluate((top) => { window.scrollTo(0, top); }, y);
   return probe as LayoutProbe;
 }
 

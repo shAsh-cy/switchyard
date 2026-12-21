@@ -3,6 +3,10 @@
 **Live demo: <https://switchyard-2td.pages.dev>**. It runs entirely in your
 browser; the sandbox API is not hosted.
 
+**New to payment systems, Go or simulators?** Read
+[docs/START_HERE.md](docs/START_HERE.md) first: it explains every idea and
+walks you from setup to your first change.
+
 Switchyard is a real-time payment switch in the style of UPI (India's Unified
 Payments Interface), with fake money, whose correctness is shown by
 deterministic simulation testing. A payment service provider (PSP), a switch,
