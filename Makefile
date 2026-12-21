@@ -162,6 +162,7 @@ lighthouse: wasm ## Lighthouse on the production build; report in web/lighthouse
 security: ## govulncheck, npm audit, gitleaks
 	$(GOVULN) ./...
 	cd web && $(NPM) audit --audit-level=high
+	cd web && $(NPM) audit --omit=dev
 	$(GITLEAKS) git --no-banner --redact .
 
 # ---- local development -----------------------------------------------------
