@@ -52,3 +52,31 @@ Rejected:
 - Writing a mutation that makes the replay itself wrong so that "the inbox
   is tested". It would test the replay code, not whether the inbox is
   needed.
+
+## Retention, checked
+
+With retention (ADR 0023) a bank deletes settled records, so one more case
+could make the inbox necessary: a bank that has pruned a payment's record
+while its inbox still holds the request, and a late duplicate that
+arrives then. The state table would take the duplicate as new; only the
+inbox would refuse it. Tried:
+
+- The code. `stagePrune` deletes the transaction record and the inbox
+  records of all five request steps in one `Storage.Update`, and `forget`
+  drops both from memory after it commits. The switch gives every request,
+  retries included, the ID `MsgIDFor(txn, step)` that the prune deletes.
+  No state has the record gone and the inbox entry kept.
+- `TestM01EquivalentAfterPrune` (`internal/core/bank`, `-tags mutation`):
+  for six request sequences that settle a bank, after the prune, a late
+  duplicate of each of the five request kinds gets the same replies and
+  postings with and without M01, and storage holds neither record nor
+  inbox entry. With the prune changed to keep the inbox, the test fails.
+- `switchyard-sim search --mutations M01 --profile retention --duration
+  120s`: 10,150 seeds, no violation. The retention profile never delivers
+  a message after the window, by its assumption, so this checks only that
+  pruning does not change M01's equivalence inside it.
+
+Result: no case where only the inbox stops a duplicate. M01 stays an
+equivalent mutation, and the inbox stays as defence in depth. A message
+that arrives after the window is outside the assumption and is not
+stopped by either, as ADR 0023 says.
