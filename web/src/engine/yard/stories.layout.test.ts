@@ -9,8 +9,8 @@ import { overlaps, type Box } from "../geometry.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { NodeID } from "../../gen/constants.ts";
-import { ADVANCE_PX, CAR_CLEARANCE, LINE_PX } from "./geometry.ts";
-import { YardScene, carText, type SceneFrame, type TextItem } from "./scene.ts";
+import { CAR_CLEARANCE } from "./geometry.ts";
+import { YardScene, carText, inkOf, type SceneFrame } from "./scene.ts";
 import { YARD_SIZES } from "./sizes.ts";
 
 // Every frame of every bundled story, at every yard width the recorder lays
@@ -27,20 +27,16 @@ function model(story: StoryInfo): PaymentModel {
 interface Label {
   readonly what: string;
   readonly box: Box;
-}
-
-/** The box a text item's lines take, from the top left of its box: the route's states in the junction's type. */
-function inked(t: TextItem, advance = ADVANCE_PX): Box {
-  const a = t.kind === "route" ? advance : ADVANCE_PX;
-  return { x: t.box.x, y: t.box.y, w: Math.max(...t.lines.map((l) => l.length)) * a, h: t.lines.length * LINE_PX };
+  /** Drawn over the alarm's veil. */
+  readonly lift: boolean;
 }
 
 function labels(scene: YardScene, f: SceneFrame): Label[] {
   return [
-    ...scene.fixed.map((t) => ({ what: `${t.kind} ${t.lines.join(" ")}`, box: t.box })),
-    ...f.texts.map((t) => ({ what: `${t.kind} ${t.lines.join(" ")}`, box: t.box })),
-    ...f.signals.map((s) => ({ what: `signal ${s.name}`, box: s.box })),
-    ...f.cars.map((c) => ({ what: `car ${c.lines.join(" ")}`, box: c.box })),
+    ...scene.fixed.map((t) => ({ what: `${t.kind} ${t.lines.join(" ")}`, box: t.box, lift: false })),
+    ...f.texts.map((t) => ({ what: `${t.kind} ${t.lines.join(" ")}`, box: t.box, lift: t.lift })),
+    ...f.signals.map((s) => ({ what: `signal ${s.name}`, box: s.box, lift: s.lift })),
+    ...f.cars.map((c) => ({ what: `car ${c.lines.join(" ")}`, box: c.box, lift: true })),
   ];
 }
 
@@ -56,11 +52,20 @@ describe.each(YARD_SIZES)("the yard at $name px", (size) => {
       for (const [i, a] of all.entries()) {
         const b = a.box;
         if (b.x < 0 || b.y < 0 || b.x + b.w > g.width || b.y + b.h > g.height) misses.push(`event ${f.seq}: ${a.what} leaves the canvas`);
-        for (const c of all.slice(i + 1)) if (overlaps(a.box, c.box)) misses.push(`event ${f.seq}: ${a.what} overlaps ${c.what}`);
+        for (const c of all.slice(i + 1)) {
+          // The alarm's plate may stand over what its veil dims: a tall yard's top row.
+          const veiled = (a.what.startsWith("alarm") && !c.lift) || (c.what.startsWith("alarm") && !a.lift);
+          if (overlaps(a.box, c.box) && !veiled) misses.push(`event ${f.seq}: ${a.what} overlaps ${c.what}`);
+        }
       }
       for (const t of [...scene.fixed, ...f.texts]) {
-        const ink = inked(t, g.junction.advance);
-        if (ink.w > t.box.w || ink.h > t.box.h) misses.push(`event ${f.seq}: ${t.kind} ${t.lines.join(" ")} does not fit its box`);
+        // The text, past its plate's edge or signal head, inside its box, and a plate's edge clear of it.
+        const ink = inkOf(t, g.type);
+        const edge = t.kind === "tag" || t.kind === "route" ? 0 : 2;
+        if (ink.x + ink.w > t.box.x + t.box.w - edge || ink.y + ink.h > t.box.y + t.box.h - edge) misses.push(`event ${f.seq}: ${t.kind} ${t.lines.join(" ")} does not fit its box`);
+      }
+      for (const s of f.signals) {
+        if (18 + s.name.length * g.type.advance > s.box.w) misses.push(`event ${f.seq}: signal ${s.name} does not fit its box`);
       }
       for (const c of f.cars) if (c.lines[0] !== c.car.name) misses.push(`event ${f.seq}: a car without its name`);
       for (const s of f.signals) if (s.name === "") misses.push(`event ${f.seq}: an unnamed signal`);
@@ -81,18 +86,16 @@ describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
       for (const c of f.cars) {
         const { from, to } = c.car;
         const lg = scene.geometry.links.find((l) => (l.up === from && l.down === to) || (l.up === to && l.down === from));
-        const places = lg === undefined ? [] : [...lg.slots, ...(lg.loop === null ? [] : [lg.loop])];
+        const places = lg === undefined ? [] : lg.slots;
         if (!places.includes(c.box)) misses.push(`event ${f.seq}: ${c.car.name} from node ${from} to node ${to} is not on their section`);
         // Every copy the network made says so, and a car a tombstone turned back says it was refused.
         if (c.car.duplicate && !c.lines.some((l) => l.includes("duplicate"))) misses.push(`event ${f.seq}: an unmarked duplicate ${c.car.name}`);
         if (c.refused && !c.lines.some((l) => l.includes("refused"))) misses.push(`event ${f.seq}: an unmarked refused ${c.car.name}`);
-        // The text alternative puts the car where it is drawn: on the passing loop only when it is on the loop's place.
+        // The text alternative puts the car on the section it is drawn on, and says when the network holds it back.
         const said = carText(c);
         const section = `${m.station(from)?.name ?? ""} to ${m.station(to)?.name ?? ""}:`;
         if (!f.description.some((l) => l.startsWith(section) && l.includes(said))) misses.push(`event ${f.seq}: ${c.car.name} is not described on its section`);
-        const onLoop = lg?.loop != null && c.box === lg.loop;
-        if (said.includes("passing loop") !== onLoop) misses.push(`event ${f.seq}: ${c.car.name} is drawn ${onLoop ? "on" : "off"} the passing loop but described ${onLoop ? "off" : "on"} it`);
-        if (c.onLoop !== onLoop) misses.push(`event ${f.seq}: ${c.car.name} marked ${c.onLoop ? "on" : "off"} the loop it is ${onLoop ? "on" : "off"}`);
+        if (c.phase === "held" && !c.lines.some((l) => l.includes("delayed") || l.includes("reordered"))) misses.push(`event ${f.seq}: a held ${c.car.name} that does not say so`);
       }
       // No two cars come close enough for a ring or an outline around one to touch the other.
       for (const [i, a] of f.cars.entries()) {
@@ -124,7 +127,7 @@ describe("a payment whose payer is bank2", () => {
     const f = scene.at(reply.send);
     const item = f.cars.find((c) => c.car === reply);
     if (item === undefined || plate === undefined || lg === undefined) throw new Error("not drawn");
-    expect([...lg.slots, ...(lg.loop === null ? [] : [lg.loop])]).toContain(item.box);
+    expect(lg.slots).toContain(item.box);
     // The text alternative says the same section the car is drawn on.
     expect(f.description.find((l) => l.startsWith("bank2 to switch:"))).toContain("ReserveReply");
   });

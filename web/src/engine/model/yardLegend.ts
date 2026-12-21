@@ -19,7 +19,6 @@ export const YARD_ELEMENTS = [
   "lock",
   "section",
   "car",
-  "loop",
   "guard",
   "note",
   "buffer",
@@ -39,7 +38,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   signal: {
     name: "Signal",
-    text: "The payment's state at that actor, named beside the lamp: clear (green) a settled success, caution (amber) in progress, danger (red) failed, reversed (blue) money put back or a tombstone, unlit no record. The switch shows its state on the points instead.",
+    text: "The payment's state at that actor, shown by the lamp in its signal head and named beside it: clear (green) a settled success, caution (amber) in progress, danger (red) failed, reversed (blue) money put back or a tombstone, unlit no record. The switch shows its state by the lit signal on its points instead.",
   },
   tag: {
     name: "Station tag",
@@ -51,31 +50,27 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   section: {
     name: "Sections",
-    text: "Two tracks join each pair of actors that talk: requests run along one, away from the client, and replies along the other. A track lights while a message copy is on it; a red cross means a partition blocks it.",
+    text: "Two tracks join each pair of actors that talk: requests run along one, away from the client, and replies along the other. A track lights while a message copy is on it and stays lit once one has crossed it, so the route the payment has taken shows; a gap marks each end of a section, and a red cross means a partition blocks it.",
   },
   car: {
     name: "Car",
     text: "One copy of a message on the network: its name, then its result or the amount it moves. Retries (trip 2, 3), duplicates, and lost copies (dashed edge) are cars of their own, because the network can lose, copy, delay, and reorder any message.",
   },
-  loop: {
-    name: "Passing loop",
-    text: "Where a message the network reordered or delayed waits while messages sent after it on its link may go first, so a delivery out of order is visible.",
-  },
   guard: {
     name: "Deadline signal",
-    text: "A deadline armed at this end of the section, by the local clock of the actor that armed it. When the reserve deadline fires the switch voids the reservation; when the credit deadline fires it cancels the credit. Deadlines affect liveness only.",
+    text: "The lit head on a section's deadline plate: a deadline is armed over that section, by the local clock of the actor that armed it. When the reserve deadline fires the switch voids the reservation; when the credit deadline fires it cancels the credit. Deadlines affect liveness only.",
   },
   note: {
     name: "Section note",
-    text: "The time an armed deadline has left, or a partition and its direction.",
+    text: "The plate beside a section with the time an armed deadline has left, or a partition and its direction.",
   },
   buffer: {
     name: "Buffer stop",
-    text: "The bar across a bank's end of a section, where a late request meets the cancel or void that came first. Solid with a lock while the bank holds a tombstone: the late DebitReserve or Credit is answered TOMBSTONED, turned back here, and moves no money. Dashed and open where the bank answered a cancel CANCELLED without leaving a tombstone, so nothing stops a late request.",
+    text: "The bar across a bank's end of a section, where a late request meets the cancel or void that came first. The clamp goes on, solid with a lock, while the bank holds a tombstone: the late DebitReserve or Credit is answered TOMBSTONED, turned back here, and moves no money. Its place stays empty, dashed, where the bank answered a cancel CANCELLED without leaving a tombstone, so nothing stops a late request.",
   },
   points: {
     name: "Points",
-    text: "The switch's state machine drawn as its route: one place per state, the lit lines the transitions this payment has taken, the current state outlined in its signal colour.",
+    text: "The switch's state machine drawn as points under the switch: the main line from INITIATED to COMPLETED, sidings to FAILED and REVERSED. The route this payment has taken is lit, the points are thrown to the exit it left each state by, and the signal of the current state is lit in its aspect.",
   },
   manifest: {
     name: "Manifest",
@@ -83,15 +78,15 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   weighbridge: {
     name: "Weighbridge",
-    text: "Money conservation across every bank after the event. Every posting moves an amount between two accounts of one bank, so the total never changes; drift is how far it is off.",
+    text: "Money conservation across every bank after the event, on the beam that joins the banks' manifests. Every posting moves an amount between two accounts of one bank, so the total never changes; drift is how far it is off.",
   },
   phase: {
     name: "Phase board",
-    text: "The simulator's phase: faults are drawn from the seed in the fault phase, then the network heals and every payment settles before the audit.",
+    text: "The plate on the panel's frame with the simulator's phase: faults are drawn from the seed in the fault phase, then the network heals and every payment settles before the audit.",
   },
   alarm: {
     name: "Alarm",
-    text: "An invariant broke after this event. The yard stops and dims all but the message whose delivery broke it, its section, and its station; the recorder walks the causal chain back from here.",
+    text: "An invariant broke after this event. The panel's frame and the alarm lamp turn red, and the yard dims to half all but the message whose delivery broke it, its section, the banks with their manifests, and the weighbridge; the recorder walks the causal chain back from here.",
   },
 };
 
@@ -116,7 +111,6 @@ export const MIN_HIT = 20;
 const LAYER: Readonly<Record<YardElement, number>> = {
   section: 0,
   points: 0,
-  loop: 1,
   station: 1,
   manifest: 1,
   weighbridge: 1,
@@ -162,7 +156,7 @@ const ASPECT_TEXT: Readonly<Record<Aspect, string>> = {
 
 const PHASE_TEXT: Readonly<Record<CarPhase, string>> = {
   running: "On its way.",
-  held: "Reordered or delayed by the network: it waits on the passing loop while messages sent after it may go first.",
+  held: "Reordered or delayed by the network: it waits in its place, outlined, while messages sent after it may go first.",
   arrived: "Delivered.",
   lost: "Lost by the network: it never arrives, and the sender's retry is a new car.",
 };
@@ -199,11 +193,14 @@ function bounds(points: readonly { readonly x: number; readonly y: number }[]): 
   return hit({ x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y });
 }
 
-function sectionDetail(s: LinkState | undefined): string {
+function sectionDetail(s: LinkState | undefined, cars: readonly CarItem[]): string {
   if (s === undefined) return "";
   const words: string[] = [];
-  if (s.requestLit) words.push("a request is on its way");
-  if (s.replyLit) words.push("a reply is on its way");
+  const requestOn = cars.some((c) => c.car.kind === "request");
+  const replyOn = cars.some((c) => c.car.kind === "reply");
+  if (requestOn) words.push("a request is on its way");
+  if (replyOn) words.push("a reply is on its way");
+  if ((s.requestLit && !requestOn) || (s.replyLit && !replyOn)) words.push("lit behind a message that has crossed it");
   if (s.blocked) words.push("a partition blocks it");
   if (s.refused) words.push("a tombstone turned a request back");
   if (words.length === 0) return "Nothing is on it.";
@@ -246,8 +243,7 @@ export function legendSpots(scene: YardScene, seq: number): LegendSpot[] {
   g.links.forEach((lg, i) => {
     const between = `${name(lg.up)} and ${name(lg.down)}`;
     const s = f.links[i];
-    add("section", `section-${String(i)}`, `Sections between ${between}`, sectionDetail(s), bounds([...lg.request, ...lg.reply]));
-    if (lg.loop !== null) add("loop", `loop-${String(i)}`, `Passing loop between ${between}`, "", lg.loop);
+    add("section", `section-${String(i)}`, `Sections between ${between}`, sectionDetail(s, f.cars.filter((c) => c.car.link === lg.link && c.phase !== "lost")), bounds([...lg.request, ...lg.reply]));
     if (s?.guard != null) add("guard", `guard-${String(i)}`, `Deadline signal between ${between}`, "", around(s.guard));
     if (s !== undefined && (s.refused || s.clamp !== "none")) {
       add("buffer", `buffer-${String(i)}`, `Buffer stop at ${name(lg.down)}`, bufferDetail(s, name(lg.down)), hitBehind(lg.clamp.box, lg.clamp.ux, lg.clamp.uy));

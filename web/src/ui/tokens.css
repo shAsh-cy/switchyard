@@ -163,7 +163,7 @@
   --yard-reversed: #8fb8ff;
   --yard-car: #dde3ea;
   --yard-car-text: #0c1015;
-  --yard-dim: rgba(12, 16, 21, 0.72);
+  --yard-dim: rgba(12, 16, 21, 0.5);
 
   /* Board: the departure board's split-flap tiles, a step up from the panel. */
   --board-tile: #1d242e;
@@ -238,7 +238,7 @@
   --yard-reversed: #1d58b8;
   --yard-car: #1e252e;
   --yard-car-text: #ffffff;
-  --yard-dim: rgba(230, 234, 239, 0.74);
+  --yard-dim: rgba(230, 234, 239, 0.5);
 
   /* Board: the departure board's split-flap tiles, toned from the plate toward the panel. */
   --board-tile: #f1f3f6;

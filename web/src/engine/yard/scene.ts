@@ -1,4 +1,4 @@
-import { InvariantID, phaseNames } from "../../gen/constants.ts";
+import { InvariantID, NodeID, phaseNames, stateNames } from "../../gen/constants.ts";
 import { nodeName } from "../model/ids.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
@@ -8,7 +8,7 @@ import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, Paym
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
 import type { Box } from "../geometry.ts";
-import { ADVANCE_PX, CAR_CHARS, CAR_LINES, LINE_PX, layoutYard, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
+import { CAR_CHARS, CAR_LINES, HEAD_H, HEAD_ROOM, PLATE_PAD, layoutYard, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
 
 /**
  * What the yard draws at each frame of a payment, worked out once per
@@ -23,14 +23,42 @@ export type Tone = "text" | "muted" | Aspect;
 
 export type LabelKind = "plate" | "route" | "car" | "signal" | "tag" | "note" | "manifest" | "weighbridge" | "alarm" | "phase";
 
-/** A drawn text: its lines, written from the top left of its box. */
+/** A drawn text: its lines, written insetOf(kind) in from the left of its box. */
 export interface TextItem {
   readonly kind: LabelKind;
-  /** Drawn over the veil of a violation: the alarm, the weighbridge, and the manifest where it happened. */
+  /** Drawn over the veil of a violation: the alarm, the weighbridge, the banks' manifests, and the open buffer stop's tag. */
   readonly lift: boolean;
   readonly box: Box;
   readonly lines: readonly string[];
   readonly tone: Tone;
+}
+
+/** Labels drawn on a framed plate of their own, written PLATE_PAD in and down from its edge. */
+const FRAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "note", "manifest", "weighbridge", "alarm", "phase"]);
+
+/** Labels whose first line is written in the station names' type: a nameplate's name and the alarm's invariant. */
+const NAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "alarm"]);
+
+/** How far in from the left of its box a label is written: past a plate's edge and past a signal head. */
+export function insetOf(kind: LabelKind): number {
+  return (FRAMED.has(kind) ? PLATE_PAD : 0) + (kind === "route" || kind === "note" || kind === "alarm" ? HEAD_ROOM : 0);
+}
+
+/** Whether a label stands on a framed plate of its own. */
+export function framed(kind: LabelKind): boolean {
+  return FRAMED.has(kind);
+}
+
+/** Where a label's text is drawn, in CSS pixels: the box its lines take in the yard's type. */
+export function inkOf(t: TextItem, type: YardType): Box {
+  const top = framed(t.kind) ? 4 : t.kind === "route" || t.kind === "signal" ? Math.max(0, (HEAD_H - type.line) / 2) : 0;
+  const named = NAMED.has(t.kind);
+  const first = t.lines[0]?.length ?? 0;
+  const rest = Math.max(0, ...t.lines.slice(1).map((l) => l.length));
+  const adv = t.kind === "route" ? type.routeAdvance : type.advance;
+  const w = Math.max(first * (named ? type.nameAdvance : adv), rest * adv);
+  const h = (named && t.lines.length > 0 ? type.nameLine - type.line : 0) + t.lines.length * type.line;
+  return { x: t.box.x + insetOf(t.kind), y: t.box.y + top, w, h };
 }
 
 export interface CarItem {
@@ -41,7 +69,6 @@ export interface CarItem {
   readonly box: Box;
   /** The message name, then its outcome or load, then what else is true of it. */
   readonly lines: readonly string[];
-  readonly onLoop: boolean;
   /** The direction of travel on screen, -1, 0, or 1 on each axis. */
   readonly dx: number;
   readonly dy: number;
@@ -66,7 +93,7 @@ export interface PlateState {
 }
 
 export interface LinkState {
-  /** A car runs on the request section, or on the reply section: the section is lit. */
+  /** The section is lit: a car is on it, or the payment has taken it (a car crossed it to its station). */
   readonly requestLit: boolean;
   readonly replyLit: boolean;
   readonly blocked: boolean;
@@ -77,7 +104,7 @@ export interface LinkState {
    * where the station answered a cancel without one, else none drawn.
    */
   readonly clamp: Clamp;
-  /** The guarding signal of an armed deadline, at the end of the station that armed it, or null. */
+  /** The signal head of an armed deadline, on the link's deadline plate, or null. */
   readonly guard: Point | null;
   /** The violation's route: drawn while everything else dims. */
   readonly isolated: boolean;
@@ -93,7 +120,11 @@ export interface SceneFrame {
   readonly plates: readonly PlateState[];
   /** In the order of the geometry's links. */
   readonly links: readonly LinkState[];
-  readonly route: { readonly state: number; readonly aspect: Aspect; readonly lit: readonly boolean[] };
+  /**
+   * The switch's points: its state and that state's aspect, the transitions taken (by junction edge), and where each
+   * set of points lies (by JunctionGeo.points): the exit the route left by, else its normal exit.
+   */
+  readonly route: { readonly state: number; readonly aspect: Aspect; readonly lit: readonly boolean[]; readonly blades: readonly number[] };
   /** A violation is shown: everything but the offending car and its route dims. */
   readonly alarm: boolean;
   /** Cars with no free place, and car words with no room on their car: zero in a legible frame. */
@@ -151,10 +182,11 @@ export class YardScene {
     });
     this.fixed = fixedLabels(this.geometry, model.stations);
     const unguarded = cancelsWithoutTombstone(model);
-    this.frames = model.frames.map((fr) => place(this.geometry, model, fr, unguarded));
+    const taken = sectionsTaken(model);
+    this.frames = model.frames.map((fr) => place(this.geometry, model, fr, { unguarded, taken }));
     this.told = new Map(model.captions.map((c) => [c.seq, c.text]));
     this.seqs = Int32Array.from(this.frames, (fr) => fr.seq);
-    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0), unguarded);
+    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0), { unguarded, taken });
   }
 
   /**
@@ -251,20 +283,12 @@ function target(c: CarAt): number {
 }
 
 /**
- * Places a link's cars: held cars on the passing loop, the rest along the
- * link in order of where they want to be (a request's older copies further
- * down, a reply's further up), each in its own place.
+ * Places a link's cars, each in its own place, in order of where they want
+ * to be (a request's older copies further down, a reply's further up); a
+ * held car waits in its place and says so.
  */
-function placeLink(lg: LinkGeo, cars: readonly CarAt[], out: { car: CarAt; box: Box; onLoop: boolean }[]): number {
-  const rest: CarAt[] = [];
-  let loopFree = lg.loop !== null;
-  for (const c of cars) {
-    if (c.phase === "held" && loopFree && lg.loop !== null) {
-      out.push({ car: c, box: lg.loop, onLoop: true });
-      loopFree = false;
-    } else rest.push(c);
-  }
-  rest.sort((a, b) => target(a) - target(b) || (a.car.kind === "request" ? b.car.send - a.car.send : a.car.send - b.car.send));
+function placeLink(lg: LinkGeo, cars: readonly CarAt[], out: { car: CarAt; box: Box }[]): number {
+  const rest = [...cars].sort((a, b) => target(a) - target(b) || (a.car.kind === "request" ? b.car.send - a.car.send : a.car.send - b.car.send));
   const n = lg.slots.length;
   const k = Math.min(rest.length, n);
   let next = 0;
@@ -273,10 +297,30 @@ function placeLink(lg: LinkGeo, cars: readonly CarAt[], out: { car: CarAt; box: 
     // As near its place as the cars before it allow, leaving a place for each car after it.
     const idx = c === undefined ? next : Math.min(Math.max(Math.round(target(c) * (n - 1)), next), n - (k - i));
     const slot = lg.slots[idx];
-    if (c !== undefined && slot !== undefined) out.push({ car: c, box: slot, onLoop: false });
+    if (c !== undefined && slot !== undefined) out.push({ car: c, box: slot });
     next = idx + 1;
   }
   return rest.length - k;
+}
+
+/**
+ * The sections the payment has taken by each of its frames: a section is taken once a car has crossed it to its
+ * station, and stays lit behind it. By frame index, one bit per section: 2 * link for requests, 2 * link + 1 for replies.
+ */
+function sectionsTaken(model: PaymentModel): ReadonlyMap<number, number> {
+  const out = new Map<number, number>();
+  for (const fr of model.frames) {
+    let bits = 0;
+    for (const c of model.cars) if (!c.lost && c.end <= fr.seq && fr.seq > 0) bits |= 1 << (2 * c.link + (c.kind === "request" ? 0 : 1));
+    out.set(fr.seq, bits);
+  }
+  return out;
+}
+
+/** What placing a frame reads besides the frame: the cancels answered without a tombstone, and the sections taken. */
+interface Context {
+  readonly unguarded: ReadonlyMap<number, number>;
+  readonly taken: ReadonlyMap<number, number>;
 }
 
 /**
@@ -291,14 +335,14 @@ function cancelsWithoutTombstone(model: PaymentModel): ReadonlyMap<number, numbe
   return out;
 }
 
-function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded: ReadonlyMap<number, number>): SceneFrame {
+function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Context): SceneFrame {
   const v = fr.violation;
   const alarm = v !== null;
   let cars: CarAt[] = [...fr.cars];
   if (v?.car != null && !cars.some((c) => c.car === v.car)) cars.push({ car: v.car, phase: "arrived" });
   if (alarm) cars = cars.filter((c) => c.car === v.car || c.car.link === v.car?.link);
   let overflow = 0;
-  const placed: { car: CarAt; box: Box; onLoop: boolean }[] = [];
+  const placed: { car: CarAt; box: Box }[] = [];
   for (const lg of g.links) overflow += placeLink(lg, cars.filter((c) => c.car.link === lg.link), placed);
   const carItems: CarItem[] = placed.map((p) => {
     const words = pack(carWords(p.car), CAR_CHARS, CAR_LINES - 1);
@@ -313,7 +357,6 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
       phase: p.car.phase,
       box: p.box,
       lines: [p.car.car.name, ...words.lines],
-      onLoop: p.onLoop,
       dx: vertical ? 0 : sign * Math.sign(b.x - a.x),
       dy: vertical ? sign * Math.sign(b.y - a.y) : 0,
       offending: p.car.car === v?.car,
@@ -326,8 +369,10 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     const i = model.stations.findIndex((s) => s.node === pg.node);
     const st = fr.stations[i];
     if (st === undefined) return { down: false, committing: false };
-    const lift = v?.node === pg.node;
-    const open = openStop(st, fr.seq, unguarded);
+    // Under an alarm the banks stand over the veil: the payer's voided hold and the payee's credit together are the money.
+    const bank = pg.node >= NodeID.FirstBank;
+    const lift = v?.node === pg.node || (alarm && bank);
+    const open = openStop(st, fr.seq, cx.unguarded);
     st.signals.forEach((sig, j) => {
       const b = pg.signals[j];
       if (b !== undefined) signals.push({ box: b, aspect: st.down ? "dark" : sig.aspect, name: sig.name, lift });
@@ -335,34 +380,42 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     const tag = tagOf(st, open);
     // The bug's cause, a cancel answered without a tombstone, stays drawn over an alarm's veil.
     if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift: lift || open });
-    if (pg.manifest !== null && fr.ledger !== null) {
-      const rows = fr.ledger.filter((r) => accountBankOf(r, model) === pg.node);
-      texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...rows.map(manifestLine)], tone: "text", lift });
+    if (pg.manifest !== null) {
+      const rows = (fr.ledger ?? []).filter((r) => accountBankOf(r, model) === pg.node);
+      const lines = rows.length === 0 ? ["no postings yet"] : rows.map(manifestLine);
+      texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...lines], tone: "text", lift });
     }
     return { down: st.down, committing: st.committing };
   });
+  const taken = cx.taken.get(fr.seq) ?? 0;
   const links = g.links.map((lg): LinkState => {
     const notes: string[] = [];
-    let guard: Point | null = null;
+    let armed = false;
     for (const da of fr.deadlines) {
       if (da.deadline.link !== lg.link) continue;
-      guard = da.deadline.node === lg.down ? lg.downEnd : lg.upEnd;
+      armed = true;
       notes.push(da.deadline.name, deadlineNote(da, fr.timeNs));
     }
     const block = fr.blocked.find((b) => b.link === lg.link);
     if (block !== undefined) notes.push(block.oneWay ? `partition ${nodeName(block.from)}>${nodeName(block.to)}` : "partitioned");
-    const packed = notes.slice(0, 2);
-    overflow += notes.length - packed.length;
+    // A narrow plate breaks a line after a comma: "1.977 s left," then "stale".
+    const chars = Math.floor((lg.note.w - PLATE_PAD - HEAD_ROOM - PLATE_PAD) / g.type.advance);
+    const room = Math.floor((lg.note.h - 8) / g.type.line);
+    const wrapped = notes.flatMap((l) => (l.length <= chars ? [l] : pack(l.split(", "), chars, room).lines));
+    const packed = wrapped.slice(0, room);
+    overflow += wrapped.length - packed.length;
     if (packed.length > 0) texts.push({ kind: "note", box: lg.note, lines: packed, tone: block !== undefined ? "danger" : "caution", lift: false });
     const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
     const down = fr.stations.find((s) => s.station.node === lg.down);
+    const requestOn = here.some((c) => c.car.kind === "request");
+    const replyOn = here.some((c) => c.car.kind === "reply");
     return {
-      clamp: down === undefined ? "none" : down.tombstone ? "locked" : openStop(down, fr.seq, unguarded) ? "open" : "none",
-      requestLit: here.some((c) => c.car.kind === "request"),
-      replyLit: here.some((c) => c.car.kind === "reply"),
+      clamp: down === undefined ? "none" : down.tombstone ? "locked" : openStop(down, fr.seq, cx.unguarded) ? "open" : "none",
+      requestLit: requestOn || (taken & (1 << (2 * lg.link))) !== 0,
+      replyLit: replyOn || (taken & (1 << (2 * lg.link + 1))) !== 0,
       blocked: block !== undefined,
       refused: fr.cars.some((c) => c.car.link === lg.link && c.car.refused && c.phase === "arrived"),
-      guard,
+      guard: armed ? { x: lg.note.x + PLATE_PAD + HEAD_ROOM / 2 - 3, y: lg.note.y + lg.note.h / 2 } : null,
       isolated: alarm && v.car?.link === lg.link,
     };
   });
@@ -374,9 +427,11 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     tone: fr.conservation === "unbalanced" ? "danger" : "text",
     lift: true,
   });
-  if (fr.phase !== 0) texts.push({ kind: "phase", box: g.phase, lines: [`phase ${phaseNames[fr.phase] ?? String(fr.phase)}`], tone: "muted", lift: false });
+  texts.push({ kind: "phase", box: g.phase, lines: [`phase ${phaseNames[fr.phase] ?? "not started"}`], tone: "muted", lift: false });
   if (v !== null) texts.push({ kind: "alarm", box: g.alarm, lines: [`${v.name} broken`, `at ${nodeName(v.node)}, event ${String(v.seq)}`], tone: "danger", lift: true });
   const lit = g.junction.edges.map((_, i) => fr.route.taken.includes(i));
+  // Each set of points lies on the exit the route left by, else on its normal exit.
+  const blades = g.junction.points.map((pt) => pt.exits.find((e) => lit[e] === true) ?? pt.exits[0] ?? -1);
   const spots: YardSpot[] = [];
   for (const pg of g.plates) {
     const s = model.station(pg.node);
@@ -395,11 +450,11 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, unguarded
     texts,
     plates,
     links,
-    route: { state: fr.route.state, aspect: aspectOf(fr.route.state), lit },
+    route: { state: fr.route.state, aspect: aspectOf(fr.route.state), lit, blades },
     alarm,
     overflow,
     spots,
-    description: describe(model, fr, carItems, unguarded),
+    description: describe(model, fr, carItems, cx.unguarded, links),
   };
 }
 
@@ -454,8 +509,7 @@ export function carText(c: CarItem): string {
   const waiting = c.car.reordered ? "reordered: later cars pass it" : "delayed";
   const where: Record<CarPhase, string> = {
     running: `on its way to ${nodeName(c.car.to)}`,
-    // Said where it is drawn: on the passing loop's own place, or on the section where the loop has no room for it.
-    held: c.onLoop ? `waiting on the passing loop, ${waiting}` : `${waiting}, on its way to ${nodeName(c.car.to)}`,
+    held: `${waiting}, on its way to ${nodeName(c.car.to)}`,
     arrived: `arrived at ${nodeName(c.car.to)}${c.car.ignored ? ", ignored" : ""}${c.car.refused ? ", refused by a tombstone" : ""}`,
     lost: "lost",
   };
@@ -486,17 +540,22 @@ export const YARD_ELEMENTS: Readonly<Record<PaymentPart, string>> = {
 };
 
 /** The text alternative of a frame: every section, every station, and the panel. */
-function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[], unguarded: ReadonlyMap<number, number>): string[] {
+function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[], unguarded: ReadonlyMap<number, number>, links: readonly LinkState[]): string[] {
   const out: string[] = [];
   const name = (node: number) => model.station(node)?.name ?? nodeName(node);
   for (const l of model.links) {
     for (const [from, to] of sections(l)) {
       const here = cars.filter((c) => c.car.from === from && c.car.to === to);
       const blocked = fr.blocked.some((b) => b.link === l.id && (!b.oneWay || (b.from === from && b.to === to)));
-      const what = here.length === 0 ? "empty" : here.map(carText).join("; ");
+      const s = links[l.id];
+      const lit = from === l.up ? s?.requestLit : s?.replyLit;
+      const what = here.length === 0 ? (lit === true ? "empty, lit behind the payment" : "empty") : here.map(carText).join("; ");
       out.push(`${name(from)} to ${name(to)}: ${what}${blocked ? "; partitioned" : ""}.`);
     }
   }
+  // The switch's points: the states of its route so far, the last one's signal lit.
+  const route = [fr.route.transitions[0]?.from ?? fr.route.state, ...fr.route.transitions.map((r) => r.to)].filter((x) => x !== 0);
+  out.push(`Points of the switch: ${route.length === 0 ? "no state yet" : `route ${route.map((x) => stateNames[x] ?? "").join(", ")}, signal lit at the last`}.`);
   fr.stations.forEach((st) => {
     const cancelled = unguarded.get(st.station.node);
     const sig = st.signals.map((s) => s.name).join(" and ");
@@ -545,9 +604,3 @@ function sections(l: Link): [number, number][] {
   ];
 }
 
-/** The width of a label's widest line, for overlap checks. */
-export function labelWidth(lines: readonly string[]): number {
-  return Math.max(0, ...lines.map((l) => l.length)) * ADVANCE_PX;
-}
-
-export { LINE_PX };

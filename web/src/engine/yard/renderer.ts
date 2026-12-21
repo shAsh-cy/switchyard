@@ -1,8 +1,8 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
-import { CAR_PAD, CLAMP_HALF, CLAMP_LOCK, FONT_PX, LINE_PX, type LinkGeo, type Point, type YardGeometry } from "./geometry.ts";
-import { bladeTip, clamp01, ease, enterPose, leavePose, lockClosure, movePose, newPose, reachedBy, restPose, shown, type CarPose, type Ends } from "./motion.ts";
-import type { CarItem, Clamp, SceneFrame, TextItem, Tone, YardScene } from "./scene.ts";
+import { BLADE, CAR_PAD, CLAMP_HALF, CLAMP_LOCK, DESK_TYPE, HEAD_H, HEAD_W, PLATE_PAD, type JunctionGeo, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
+import { clamp01, ease, enterPose, leavePose, lerp, lockClosure, movePose, newPose, reachedBy, restPose, shown, throwOf, type CarPose, type Ends } from "./motion.ts";
+import { framed, insetOf, type CarItem, type Clamp, type SceneFrame, type TextItem, type Tone, type YardScene } from "./scene.ts";
 
 /** The yard's colours and face, read from the design tokens of the active theme (src/ui/yard/palette.ts). */
 export interface YardPalette {
@@ -53,15 +53,18 @@ export interface Layer {
   resize(width: number, height: number): void;
 }
 
-const TRACK_W = 2;
-const LIT_W = 3;
+/** Track, lit or not, on the links and on the points: solid mimic-panel track. */
+export const TRACK_W = 6;
+const FRAME_W = 2;
+/** The panel's frame while the alarm sounds. */
+export const ALARM_FRAME_W = 6;
+const PLATE_EDGE = 1.5;
 const LAMP_R = 4;
-const PAD = 6;
 const NO_DASH: number[] = [];
 const DASH: number[] = [4, 3];
-const LOCK_W = 8;
-/** The buffer stop's bar, across both sections: thick enough to read as a barrier at a glance. */
-const BAR_W = 6;
+const LOCK_W = 10;
+/** The clamp's bar across both sections: as thick as track, so it reads as a part of the points. */
+export const BAR_W = 8;
 /** How far a lock's shackle stands open above its body. */
 const SHACKLE_LIFT = 4;
 /** The arrowhead that shows a car's direction: this far beyond the car's leading edge, and as wide each side. */
@@ -69,11 +72,11 @@ const HEAD = 5;
 const SELECT_GAP = 3;
 
 /**
- * Draws the yard on a 2D canvas. The fixed parts (panel, track, nameplates,
- * the switch's route) are drawn once per scene, size, and palette into a
- * layer and copied each frame; a frame draws only what changes, from the
- * scene frames' precomputed items and the pure motion functions, and
- * allocates nothing.
+ * Draws the yard on a 2D canvas. The fixed parts (panel, unlit track,
+ * nameplates, the points' track) are drawn once per scene, size, and
+ * palette into a layer and copied each frame; a frame draws only what
+ * changes, from the scene frames' precomputed items and the pure motion
+ * functions, and allocates nothing.
  */
 export class CanvasYardRenderer implements YardRenderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -85,10 +88,11 @@ export class CanvasYardRenderer implements YardRenderer {
   private height = 0;
   private dpr = 1;
   private fixedValid = false;
+  private type: YardType = DESK_TYPE;
   private font = "";
   private bold = "";
-  /** The switch's states on the route, in the junction's own size (JunctionGeo.fontPx). */
-  private routeBold = "";
+  private nameBold = "";
+  private route = "";
   /** Per scene: each link's ends for a request (index 2 * link) and a reply (2 * link + 1), and each plate's index by node. */
   private ends: Ends[] = [];
   private plateOf = new Map<number, number>();
@@ -123,16 +127,23 @@ export class CanvasYardRenderer implements YardRenderer {
       { from: l.downEnd, to: l.upEnd },
     ]);
     this.plateOf = new Map((g?.plates ?? []).map((pg, i) => [pg.node, i]));
-    const face = this.palette?.font ?? "";
-    this.routeBold = `600 ${String(g?.junction.fontPx ?? FONT_PX)}px ${face}`;
+    this.type = g?.type ?? DESK_TYPE;
+    this.fonts();
   }
 
   setPalette(palette: YardPalette): void {
     this.palette = palette;
-    this.font = `${String(FONT_PX)}px ${palette.font}`;
-    this.bold = `600 ${String(FONT_PX)}px ${palette.font}`;
-    this.routeBold = `600 ${String(this.scene?.geometry.junction.fontPx ?? FONT_PX)}px ${palette.font}`;
+    this.fonts();
     this.fixedValid = false;
+  }
+
+  private fonts(): void {
+    const face = this.palette?.font ?? "";
+    const t = this.type;
+    this.font = `${String(t.font)}px ${face}`;
+    this.bold = `600 ${String(t.font)}px ${face}`;
+    this.nameBold = `600 ${String(t.name)}px ${face}`;
+    this.route = `${String(t.route)}px ${face}`;
   }
 
   setSelection(selection: YardSelection): void {
@@ -155,40 +166,53 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const a = from ?? to;
     const k = from === null ? 1 : clamp01(t);
+    const e = ease(k);
     const g = scene.geometry;
     this.drawLinks(ctx, p, g, a, to, k, false);
-    this.drawRoute(ctx, p, g, a, to, k);
+    this.drawPoints(ctx, p, g.junction, a, to, k);
     this.drawPlates(ctx, p, g, a, to, k);
     for (let i = 0; i < to.signals.length; i++) {
       const s = to.signals[i];
-      if (s !== undefined) this.lamp(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, ease(k), s.name);
+      if (s !== undefined) this.signal(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, e, s.name);
     }
     for (const t2 of to.texts) if (t2.kind !== "alarm") this.text(ctx, p, t2);
-    const veil = shown(a.alarm, to.alarm, ease(k));
-    if (veil > 0) {
-      // Everything so far dims; the violation's route, its car, and the alarm are drawn over the veil.
-      ctx.globalAlpha = veil;
-      ctx.fillStyle = p.dim;
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.globalAlpha = 1;
-      this.drawLinks(ctx, p, g, a, to, k, true);
-      // A buffer stop left open is the bug's cause: it stays drawn over the veil wherever it is.
-      for (let i = 0; i < g.links.length; i++) {
-        const l = g.links[i];
-        const s = to.links[i];
-        if (l !== undefined && s !== undefined && !s.isolated && s.clamp === "open") this.clamp(ctx, p, l, a.links[i]?.clamp ?? s.clamp, s.clamp, ease(k));
-      }
-      for (let i = 0; i < to.signals.length; i++) {
-        const s = to.signals[i];
-        if (s?.lift === true) this.lamp(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, ease(k), s.name);
-      }
-      for (const t2 of to.texts) {
-        if (t2.kind === "alarm") this.alarmBox(ctx, p, t2, veil);
-        else if (t2.lift) this.text(ctx, p, t2);
-      }
-    }
+    const veil = shown(a.alarm, to.alarm, e);
+    if (veil > 0) this.drawAlarm(ctx, p, g, a, to, k, veil);
     // Cars last: under a violation only the cars of its route are left, and they stand over the veil.
     this.drawCars(ctx, p, a, to, from === null ? 1 : k, from !== null);
+  }
+
+  /**
+   * The alarm takes the panel: everything so far dims to about half; the violation's route, the banks with their
+   * manifests and signals, the weighbridge and the open buffer stop are drawn again over the veil; the panel's frame
+   * turns to the alarm's colour and the alarm's lamp lights.
+   */
+  private drawAlarm(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, to: SceneFrame, k: number, veil: number): void {
+    const e = ease(k);
+    ctx.globalAlpha = veil;
+    ctx.fillStyle = p.dim;
+    ctx.fillRect(0, 0, this.width, this.height);
+    ctx.globalAlpha = 1;
+    this.drawLinks(ctx, p, g, a, to, k, true);
+    // A buffer stop left open is the bug's cause: it stays drawn over the veil wherever it is.
+    for (let i = 0; i < g.links.length; i++) {
+      const l = g.links[i];
+      const s = to.links[i];
+      if (l !== undefined && s !== undefined && !s.isolated && s.clamp === "open") this.clamp(ctx, p, l, a.links[i]?.clamp ?? s.clamp, s.clamp, e);
+    }
+    for (let i = 0; i < to.signals.length; i++) {
+      const s = to.signals[i];
+      if (s?.lift === true) this.signal(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, e, s.name);
+    }
+    // The beam from the manifests to the weighbridge, under the plates it joins.
+    for (const b of g.beam) this.line(ctx, b, p.muted, 2);
+    for (const t2 of to.texts) if (t2.lift && t2.kind !== "alarm") this.text(ctx, p, t2);
+    ctx.globalAlpha = veil;
+    ctx.strokeStyle = p.danger;
+    ctx.lineWidth = ALARM_FRAME_W;
+    ctx.strokeRect(ALARM_FRAME_W / 2, ALARM_FRAME_W / 2, this.width - ALARM_FRAME_W, this.height - ALARM_FRAME_W);
+    ctx.globalAlpha = 1;
+    for (const t2 of to.texts) if (t2.kind === "alarm") this.alarmPlate(ctx, p, t2, veil);
   }
 
   private drawFixed(ctx: CanvasRenderingContext2D, p: YardPalette): void {
@@ -199,52 +223,67 @@ export class CanvasYardRenderer implements YardRenderer {
     if (scene === null) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const g = scene.geometry;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
+    ctx.strokeStyle = p.trackOff;
+    ctx.lineWidth = FRAME_W;
+    ctx.strokeRect(FRAME_W / 2, FRAME_W / 2, g.width - FRAME_W, g.height - FRAME_W);
+    ctx.lineJoin = "miter";
+    ctx.lineCap = "butt";
     for (const l of g.links) {
       this.line(ctx, l.request, p.trackOff, TRACK_W);
       this.line(ctx, l.reply, p.trackOff, TRACK_W);
-      if (l.loopTrack.length > 0) this.line(ctx, l.loopTrack, p.trackOff, TRACK_W);
     }
-    for (const e of g.junction.edges) this.segment(ctx, e.from, e.to, p.trackOff, TRACK_W);
+    const j = g.junction;
+    this.line(ctx, j.lead, p.trackOff, FRAME_W);
+    this.frame(ctx, j.box, p.panel, p.trackOff);
+    for (const ed of j.edges) this.line(ctx, ed.path, p.trackOff, TRACK_W);
+    for (const b of g.beam) this.line(ctx, b, p.trackOff, FRAME_W);
     for (const t of scene.fixed) {
-      if (t.kind === "plate") {
-        ctx.fillStyle = p.plate;
-        ctx.fillRect(t.box.x, t.box.y, t.box.w, t.box.h);
-        ctx.strokeStyle = p.trackOff;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(t.box.x + 0.5, t.box.y + 0.5, t.box.w - 1, t.box.h - 1);
-        this.lines(ctx, t.lines, t.box.x + PAD, t.box.y + 3, p.text, p.muted);
-      } else {
-        ctx.fillStyle = p.panel;
-        ctx.fillRect(t.box.x, t.box.y, t.box.w, t.box.h);
-        this.routeName(ctx, t.lines[0] ?? "", t.box, p.muted);
-      }
+      if (t.kind !== "plate") continue;
+      this.frame(ctx, t.box, p.plate, p.muted);
+      this.lines(ctx, t.lines, t.box.x + insetOf(t.kind), t.box.y + 4, p.text, p.muted, true);
     }
   }
 
+  /** A framed plate: its fill and its edge, inside its box. */
+  private frame(ctx: CanvasRenderingContext2D, b: Box, fill: string, edge: string, width = PLATE_EDGE): void {
+    ctx.fillStyle = fill;
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = edge;
+    ctx.lineWidth = width;
+    ctx.strokeRect(b.x + width / 2, b.y + width / 2, b.w - width, b.h - width);
+  }
+
   private drawLinks(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number, isolated: boolean): void {
+    const e = ease(k);
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
     for (let i = 0; i < g.links.length; i++) {
       const l = g.links[i];
       const s = f.links[i];
       if (l === undefined || s?.isolated !== isolated) continue;
-      if (s.requestLit || isolated) this.line(ctx, l.request, isolated ? p.danger : p.trackOn, LIT_W);
-      if (s.replyLit || isolated) this.line(ctx, l.reply, isolated ? p.danger : p.trackOn, LIT_W);
-      if (s.guard !== null) this.disc(ctx, s.guard.x, s.guard.y, LAMP_R, p.caution);
+      const was = a.links[i] ?? s;
+      if (isolated) {
+        this.line(ctx, l.request, p.danger, TRACK_W);
+        this.line(ctx, l.reply, p.danger, TRACK_W);
+      } else {
+        // A section lights as a car enters it and stays lit once the payment has taken it.
+        this.line(ctx, l.request, p.trackOn, TRACK_W, shown(was.requestLit, s.requestLit, e));
+        this.line(ctx, l.reply, p.trackOn, TRACK_W, shown(was.replyLit, s.replyLit, e));
+      }
       if (s.blocked) this.cross(ctx, l.track, p.danger);
       if (s.refused) {
         ctx.fillStyle = p.reversed;
-        ctx.fillRect(l.buffer.x - 3, l.buffer.y - 6, 6, 12);
+        ctx.fillRect(l.buffer.x - 3, l.buffer.y - 8, 6, 16);
       }
-      this.clamp(ctx, p, l, a.links[i]?.clamp ?? s.clamp, s.clamp, ease(k));
+      this.clamp(ctx, p, l, was.clamp, s.clamp, e);
     }
   }
 
   /**
-   * The clamp at a link's buffer stop: a bar across both sections, clamped
-   * and locked (solid, with its lock) while a tombstone stands, left open
-   * (dashed) where a cancel was answered without one. Going on, the clamp
-   * swings across the sections.
+   * The clamp at a link's buffer stop: a bar across both sections with its
+   * lock, put on (solid) while a tombstone stands; where a cancel was
+   * answered without one, the clamp's place is left empty (a dashed outline
+   * and an open lock). Going on, the bar closes across the sections.
    */
   private clamp(ctx: CanvasRenderingContext2D, p: YardPalette, l: LinkGeo, before: Clamp, after: Clamp, e: number): void {
     const state = after === "none" ? before : after;
@@ -252,65 +291,136 @@ export class CanvasYardRenderer implements YardRenderer {
     const amount = before === after ? 1 : after === "none" ? 1 - e : e;
     if (amount <= 0) return;
     const { at, ux, uy } = l.clamp;
-    const cx = at.x;
-    const cy = at.y;
-    const half = CLAMP_HALF * amount;
+    const half = CLAMP_HALF * (state === "locked" ? amount : 1);
     const colour = state === "locked" ? p.reversed : p.danger;
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = BAR_W;
-    ctx.lineCap = "butt";
-    ctx.setLineDash(state === "locked" ? NO_DASH : DASH);
-    ctx.beginPath();
-    ctx.moveTo(cx + uy * half, cy - ux * half);
-    ctx.lineTo(cx - uy * half, cy + ux * half);
-    ctx.stroke();
-    ctx.setLineDash(NO_DASH);
-    ctx.lineCap = "round";
+    ctx.globalAlpha = state === "locked" ? 1 : amount;
     if (state === "locked") {
-      ctx.globalAlpha = amount;
-      this.padlock(ctx, colour, cx + uy * half, cy - ux * half);
-      ctx.globalAlpha = 1;
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = BAR_W;
+      ctx.lineCap = "butt";
+      ctx.beginPath();
+      ctx.moveTo(at.x + uy * half, at.y - ux * half);
+      ctx.lineTo(at.x - uy * half, at.y + ux * half);
+      ctx.stroke();
+    } else {
+      // The empty place: the bar's outline, dashed, where the clamp would be.
+      const bx = Math.abs(uy) * CLAMP_HALF + Math.abs(ux) * (BAR_W / 2);
+      const by = Math.abs(ux) * CLAMP_HALF + Math.abs(uy) * (BAR_W / 2);
+      ctx.setLineDash(DASH);
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(at.x - bx, at.y - by, 2 * bx, 2 * by);
+      ctx.setLineDash(NO_DASH);
     }
+    const lx = at.x + uy * (CLAMP_HALF + CLAMP_LOCK / 2 + 1);
+    const ly = at.y - ux * (CLAMP_HALF + CLAMP_LOCK / 2 + 1);
+    ctx.globalAlpha = amount;
+    this.padlock(ctx, colour, lx, ly, state === "locked");
+    ctx.globalAlpha = 1;
   }
 
-  /** A closed padlock centred on (x, y), inside a CLAMP_LOCK square: a shackle over a solid body. */
-  private padlock(ctx: CanvasRenderingContext2D, colour: string, x: number, y: number): void {
+  /** A padlock centred on (x, y), inside a CLAMP_LOCK square: a shackle over a body, solid when locked, outlined and open when not. */
+  private padlock(ctx: CanvasRenderingContext2D, colour: string, x: number, y: number, locked: boolean): void {
     const s = CLAMP_LOCK;
     const body = s * 0.6;
     ctx.fillStyle = colour;
-    ctx.fillRect(x - s / 2, y + s / 2 - body, s, body);
     ctx.strokeStyle = colour;
     ctx.lineWidth = 1.5;
+    if (locked) ctx.fillRect(x - s / 2, y + s / 2 - body, s, body);
+    else ctx.strokeRect(x - s / 2 + 0.75, y + s / 2 - body + 0.75, s - 1.5, body - 1.5);
     ctx.beginPath();
-    ctx.arc(x, y + s / 2 - body, s * 0.28, Math.PI, 0);
+    ctx.arc(x, y + s / 2 - body - (locked ? 0 : 2), s * 0.28, Math.PI, 0);
     ctx.stroke();
   }
 
-  private drawRoute(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number): void {
-    const j = g.junction;
+  /**
+   * The switch's points: the route taken lit (a transition the switch takes now lights from its state to the next),
+   * the points of each state lying on the exit the route left by, thrown as the switch leaves the state, and a
+   * signal head at each state, lit at the current one.
+   */
+  private drawPoints(ctx: CanvasRenderingContext2D, p: YardPalette, j: JunctionGeo, a: SceneFrame, f: SceneFrame, k: number): void {
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
+    // The blades: each exit is cut at its points but the one the blade lies on.
+    for (const pt of j.points) {
+      for (const ex of pt.exits) {
+        const ed = j.edges[ex];
+        if (ed !== undefined) this.partial(ctx, ed.path, BLADE / ed.length, p.panel, TRACK_W + 2);
+      }
+    }
+    const thrown = throwOf(k);
     for (let i = 0; i < j.edges.length; i++) {
       if (f.route.lit[i] !== true) continue;
-      const e = j.edges[i];
-      if (e === undefined) continue;
-      // A transition the switch takes at this event: the blade swings from its state onto the next.
-      const tip = a.route.lit[i] === true ? e.to : bladeTip(e.from, e.to, k, this.tip);
-      this.segment(ctx, e.from, tip, p.trackOn, LIT_W);
+      const ed = j.edges[i];
+      if (ed === undefined) continue;
+      // A transition the switch takes now: the points are thrown, then the route lights from its state to the next.
+      const share = a.route.lit[i] === true ? 1 : clamp01((k - 0.3) / 0.7);
+      if (share > 0) this.partial(ctx, ed.path, ease(share), p.trackOn, TRACK_W);
+    }
+    for (let i = 0; i < j.points.length; i++) {
+      const pt = j.points[i];
+      const now = f.route.blades[i];
+      if (pt === undefined || now === undefined) continue;
+      const was = a.route.blades[i] ?? now;
+      const lit = f.route.lit[now] === true;
+      this.blade(ctx, j, pt.at, was, now, was === now ? 1 : thrown, lit ? p.trackOn : p.trackOff);
     }
     const moved = a.route.state !== f.route.state;
+    const e = ease(k);
     for (const n of j.nodes) {
       const on = n.state === f.route.state;
-      const was = moved && n.state === a.route.state;
-      ctx.fillStyle = on ? p.plate : p.panel;
-      ctx.fillRect(n.box.x, n.box.y, n.box.w, n.box.h);
-      if (on || was) {
-        ctx.globalAlpha = on ? (moved ? ease(k) : 1) : 1 - ease(k);
-        ctx.strokeStyle = aspectColour(p, on ? f.route.aspect : a.route.aspect);
-        ctx.lineWidth = 1.5;
-        ctx.strokeRect(n.box.x - 1, n.box.y - 1, n.box.w + 2, n.box.h + 2);
-        ctx.globalAlpha = 1;
-      }
-      this.routeName(ctx, n.lines[0] ?? "", n.box, on ? p.text : p.muted);
+      const was = n.state === a.route.state;
+      const before: Aspect = was ? a.route.aspect : "dark";
+      const after: Aspect = on ? f.route.aspect : "dark";
+      this.head(ctx, p, n.box.x, n.box.y, moved ? before : after, after, e);
+      this.named(ctx, n.lines[0] ?? "", n.box.x, n.box.y, this.route, on ? p.text : p.muted);
     }
+  }
+
+  /** A blade at `at`, lying on exit `from` turning to exit `to`, `t` of the way. */
+  private blade(ctx: CanvasRenderingContext2D, j: JunctionGeo, at: Point, from: number, to: number, t: number, colour: string): void {
+    const angle = lerp(this.direction(j, from, at), this.direction(j, to, at), t);
+    this.tip.x = at.x + Math.cos(angle) * BLADE;
+    this.tip.y = at.y + Math.sin(angle) * BLADE;
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = TRACK_W;
+    ctx.beginPath();
+    ctx.moveTo(at.x, at.y);
+    ctx.lineTo(this.tip.x, this.tip.y);
+    ctx.stroke();
+  }
+
+  /** The direction an exit leaves its points in, in radians. */
+  private direction(j: JunctionGeo, exit: number, at: Point): number {
+    const next = j.edges[exit]?.path[1] ?? at;
+    return Math.atan2(next.y - at.y, next.x - at.x);
+  }
+
+  /** The first `share` (0 to 1) of a polyline's length. */
+  private partial(ctx: CanvasRenderingContext2D, pts: readonly Point[], share: number, colour: string, width: number): void {
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      if (a !== undefined && b !== undefined) total += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    let left = total * clamp01(share);
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    const first = pts[0];
+    if (first === undefined) return;
+    ctx.moveTo(first.x, first.y);
+    for (let i = 1; i < pts.length && left > 0; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      if (a === undefined || b === undefined) continue;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const u = len === 0 ? 1 : Math.min(1, left / len);
+      ctx.lineTo(lerp(a.x, b.x, u), lerp(a.y, b.y, u));
+      left -= len;
+    }
+    ctx.stroke();
   }
 
   private drawPlates(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number): void {
@@ -330,17 +440,17 @@ export class CanvasYardRenderer implements YardRenderer {
       const closed = lockClosure(was.committing, s.committing, k);
       if (closed > 0) {
         // The lock closes on a commit: the step's state is durable before any car leaves.
-        const x = pg.lock.x - LOCK_W - 2;
-        const y = pg.lock.y + 2;
+        const x = pg.lock.x - LOCK_W - 3;
+        const y = pg.lock.y + 3;
         ctx.globalAlpha = clamp01(closed * 2);
         ctx.fillStyle = p.caution;
-        ctx.fillRect(x, y + 4, LOCK_W, 6);
+        ctx.fillRect(x, y + 5, LOCK_W, 7);
         ctx.strokeStyle = p.caution;
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(x + 2, y - (1 - closed) * SHACKLE_LIFT, LOCK_W - 4, 5);
+        ctx.strokeRect(x + 2, y - (1 - closed) * SHACKLE_LIFT, LOCK_W - 4, 6);
         ctx.globalAlpha = 1;
       }
-      if (this.selection.node === pg.node) this.ring(ctx, p, pg.box);
+      if (this.selection.node === pg.node) this.ringAt(ctx, p, pg.box.x, pg.box.y, pg.box.w, pg.box.h);
     }
   }
 
@@ -389,15 +499,15 @@ export class CanvasYardRenderer implements YardRenderer {
       ctx.setLineDash(NO_DASH);
       ctx.globalAlpha = pose.alpha;
     }
-    if (c.offending || c.refused || (c.onLoop && c.phase !== "lost")) {
+    if (c.offending || c.refused || c.phase === "held") {
       // The car that broke an invariant in the alarm's colour; one a tombstone turned back in the buffer stop's; one
-      // waiting on the passing loop in a neutral colour.
+      // the network holds back in a neutral colour.
       ctx.strokeStyle = c.offending ? p.danger : c.refused ? p.reversed : p.muted;
       ctx.lineWidth = c.offending || c.refused ? 3 : 1.5;
       ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
     }
     const ink = pose.dark >= 0.5 ? p.muted : p.carText;
-    this.lines(ctx, c.lines, x + CAR_PAD, y + 2, ink, ink);
+    this.lines(ctx, c.lines, x + CAR_PAD, y + 3, ink, ink, false);
     // Direction of travel: an arrowhead just outside the leading edge, in the gap before the next place.
     const cx = x + w / 2 + (c.dx * w) / 2;
     const cy = y + h / 2 + (c.dy * h) / 2;
@@ -412,68 +522,92 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.globalAlpha = 1;
   }
 
-  private ring(ctx: CanvasRenderingContext2D, p: YardPalette, b: Box): void {
-    this.ringAt(ctx, p, b.x, b.y, b.w, b.h);
-  }
-
   private ringAt(ctx: CanvasRenderingContext2D, p: YardPalette, x: number, y: number, w: number, h: number): void {
     ctx.strokeStyle = p.select;
     ctx.lineWidth = 2;
     ctx.strokeRect(x - SELECT_GAP, y - SELECT_GAP, w + 2 * SELECT_GAP, h + 2 * SELECT_GAP);
   }
 
-  /** A signal's lamp, changing from its aspect before to its aspect after, and the state's name beside it. */
-  private lamp(ctx: CanvasRenderingContext2D, p: YardPalette, b: Box, before: Aspect, after: Aspect, e: number, name: string): void {
-    const y = b.y + b.h / 2;
-    const x = b.x + LAMP_R + 1;
+  /**
+   * A colour-light signal head at (x, y): a housing on a short post with one lamp, changing from its aspect before to
+   * its aspect after; unlit (dark) it shows the lamp's glass only.
+   */
+  private head(ctx: CanvasRenderingContext2D, p: YardPalette, x: number, y: number, before: Aspect, after: Aspect, e: number): void {
+    const hh = HEAD_H - 4;
+    ctx.fillStyle = p.muted;
+    ctx.fillRect(x + HEAD_W / 2 - 1, y + hh, 2, HEAD_H - hh);
+    ctx.fillStyle = p.plate;
+    ctx.beginPath();
+    ctx.roundRect(x, y, HEAD_W, hh, 3);
+    ctx.fill();
+    ctx.strokeStyle = p.muted;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    const lx = x + HEAD_W / 2;
+    const ly = y + hh / 2;
     if (before !== after && e < 1) {
-      this.disc(ctx, x, y, LAMP_R, aspectColour(p, before));
+      this.disc(ctx, lx, ly, LAMP_R, aspectColour(p, before));
       ctx.globalAlpha = e;
     }
-    this.disc(ctx, x, y, LAMP_R, aspectColour(p, after));
+    this.disc(ctx, lx, ly, LAMP_R, aspectColour(p, after));
     ctx.globalAlpha = 1;
-    ctx.font = this.font;
+  }
+
+  /** A station's signal: its head, and the state's name beside it in the aspect's colour. */
+  private signal(ctx: CanvasRenderingContext2D, p: YardPalette, b: Box, before: Aspect, after: Aspect, e: number, name: string): void {
+    const y = b.y + (b.h - HEAD_H) / 2;
+    this.head(ctx, p, b.x, y, before, after, e);
+    this.named(ctx, name, b.x, y, this.bold, after === "dark" ? p.muted : aspectColour(p, after));
+  }
+
+  /** A state's name after the signal head at (x, y). */
+  private named(ctx: CanvasRenderingContext2D, name: string, x: number, y: number, font: string, colour: string): void {
+    ctx.font = font;
+    ctx.fillStyle = colour;
+    ctx.textBaseline = "middle";
+    ctx.fillText(name, x + HEAD_W + 6, y + HEAD_H / 2);
     ctx.textBaseline = "top";
-    ctx.fillStyle = after === "dark" ? p.muted : aspectColour(p, after);
-    ctx.fillText(name, b.x + 2 * LAMP_R + 6, b.y + 2);
   }
 
   private text(ctx: CanvasRenderingContext2D, p: YardPalette, t: TextItem): void {
     const colour = toneColour(p, t.tone);
-    this.lines(ctx, t.lines, t.box.x, t.box.y + 1, t.kind === "manifest" ? p.muted : colour, colour);
+    const b = t.box;
+    if (framed(t.kind)) {
+      // An instrument plate: framed in its tone where it warns, else in the plates' edge colour.
+      this.frame(ctx, b, p.plate, t.tone === "text" || t.tone === "muted" ? p.muted : colour);
+      if (t.kind === "note") this.head(ctx, p, b.x + PLATE_PAD, b.y + (b.h - HEAD_H) / 2, "caution", t.tone === "danger" ? "danger" : "caution", 1);
+      this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y + 4, t.kind === "manifest" ? p.text : colour, t.kind === "weighbridge" ? colour : p.text, false);
+      return;
+    }
+    this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y, colour, colour, false);
   }
 
-  private alarmBox(ctx: CanvasRenderingContext2D, p: YardPalette, t: TextItem, alpha: number): void {
+  private alarmPlate(ctx: CanvasRenderingContext2D, p: YardPalette, t: TextItem, alpha: number): void {
+    const b = t.box;
     ctx.globalAlpha = alpha;
-    ctx.fillStyle = p.panel;
-    ctx.fillRect(t.box.x, t.box.y, t.box.w, t.box.h);
-    ctx.strokeStyle = p.danger;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(t.box.x + 1, t.box.y + 1, t.box.w - 2, t.box.h - 2);
-    this.lines(ctx, t.lines, t.box.x + PAD, t.box.y + 4, p.danger, p.text);
+    this.frame(ctx, b, p.plate, p.danger, 3);
+    this.head(ctx, p, b.x + PLATE_PAD, b.y + (b.h - HEAD_H) / 2, "dark", "danger", 1);
+    this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y + 4, p.danger, p.text, true);
     ctx.globalAlpha = 1;
   }
 
-  /** A state's name on the switch's route, whole, in the junction's size, centred in its box's height. */
-  private routeName(ctx: CanvasRenderingContext2D, name: string, b: Box, colour: string): void {
-    ctx.textBaseline = "middle";
-    ctx.font = this.routeBold;
-    ctx.fillStyle = colour;
-    ctx.fillText(name, b.x + 3, b.y + b.h / 2);
+  /** Writes lines from (x, y): the first in `first` (bold, in the names' type when `named`), the rest in `rest`. */
+  private lines(ctx: CanvasRenderingContext2D, lines: readonly string[], x: number, y: number, first: string, rest: string, named: boolean): void {
+    const t = this.type;
     ctx.textBaseline = "top";
-  }
-
-  /** Writes lines from (x, y): the first in `first` (bold), the rest in `rest`. */
-  private lines(ctx: CanvasRenderingContext2D, lines: readonly string[], x: number, y: number, first: string, rest: string): void {
-    ctx.textBaseline = "top";
+    let at = y;
     for (let i = 0; i < lines.length; i++) {
-      ctx.font = i === 0 ? this.bold : this.font;
+      ctx.font = i === 0 ? (named ? this.nameBold : this.bold) : this.font;
       ctx.fillStyle = i === 0 ? first : rest;
-      ctx.fillText(lines[i] ?? "", x, y + i * LINE_PX);
+      ctx.fillText(lines[i] ?? "", x, at + 1);
+      at += i === 0 && named ? t.nameLine : t.line;
     }
   }
 
-  private line(ctx: CanvasRenderingContext2D, pts: readonly Point[], colour: string, width: number): void {
+  /** A polyline, `alpha` strong. */
+  private line(ctx: CanvasRenderingContext2D, pts: readonly Point[], colour: string, width: number, alpha = 1): void {
+    if (alpha <= 0) return;
+    ctx.globalAlpha = alpha;
     ctx.strokeStyle = colour;
     ctx.lineWidth = width;
     ctx.beginPath();
@@ -484,15 +618,7 @@ export class CanvasYardRenderer implements YardRenderer {
       first = false;
     }
     ctx.stroke();
-  }
-
-  private segment(ctx: CanvasRenderingContext2D, a: Point, b: Point, colour: string, width: number): void {
-    ctx.strokeStyle = colour;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
-    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   private disc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string): void {
@@ -510,12 +636,12 @@ export class CanvasYardRenderer implements YardRenderer {
     const x = (a.x + b.x) / 2;
     const y = (a.y + b.y) / 2;
     ctx.strokeStyle = colour;
-    ctx.lineWidth = LIT_W;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(x - 7, y - 7);
-    ctx.lineTo(x + 7, y + 7);
-    ctx.moveTo(x + 7, y - 7);
-    ctx.lineTo(x - 7, y + 7);
+    ctx.moveTo(x - 9, y - 9);
+    ctx.lineTo(x + 9, y + 9);
+    ctx.moveTo(x + 9, y - 9);
+    ctx.lineTo(x - 9, y + 9);
     ctx.stroke();
   }
 }

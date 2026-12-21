@@ -29,18 +29,25 @@ the playhead goes forward by one to four of the payment's frames
 - a car runs its section, enters from its origin end, leaves into the
   station it reached, goes dark in place when lost, and turns back half
   a car's length at the buffer stop when a tombstone refuses it;
-- the switch's blades swing when its route changes, and the route's
-  outline crossfades to the new state;
+- the switch's points are thrown in the first 40% of a move that changes
+  its route (the blade turns from the exit it lay on to the one the route
+  takes), then the route lights from the state it leaves to the next, and
+  the signal of the old state goes out as the new one lights;
+- a section lights as a car enters it and stays lit behind it;
 - a lamp crossfades to its new aspect when a station commits a state;
 - the commit lock closes in the first 35% of the move, and cars from a
   committing station leave after it closes, because the protocol commits
   before it sends (docs/PROTOCOL.md);
-- the clamp goes on at the buffer stop: solid and locked while a
-  tombstone stands, a dashed open bar after a cancel answered without
-  one (`StationAt.cancelledWithoutTombstone`, read from the trace);
+- the clamp goes on at the buffer stop, closing across the sections:
+  solid and locked while a tombstone stands; after a cancel answered
+  without one its place stays empty, a dashed outline with an open lock
+  (`StationAt.cancelledWithoutTombstone`, read from the trace), and the
+  late Credit rolls through it;
 - a crashed station's plate goes dark and relights on recovery;
-- the alarm's veil dims everything but the violation's link, car,
-  station, weighbridge and alarm.
+- the alarm takes the panel: its frame turns red, the alarm plate's
+  lamp lights, and a veil dims everything to half but the violation's
+  link and cars, the banks with their signals and manifests, the open
+  buffer stop and the weighbridge.
 
 The move is eased (cubic in and out) and lasts 360 ms, or 80% of the
 step's dwell while playing, so it ends before the next step begins. A
@@ -66,14 +73,17 @@ frames of the bug story at 1366 x 768 in headless Chromium:
 
 | Frames | Mean ms | p95 ms |
 | --- | --- | --- |
-| at rest, in order | 3.40 | 14.10 |
-| moving, 22 steps a move | 1.18 | 2.20 |
-| scrubbing, far jumps | 1.10 | 3.00 |
+| at rest, in order | 1.56 | 2.40 |
+| moving, 22 steps a move | 1.23 | 2.00 |
+| scrubbing, far jumps | 1.24 | 1.90 |
 
-Playwright headless Chromium on a shared WSL2 machine at a load average
-of 30 to 50, so the samples are noisy: the frames at rest ran first, in
-the busiest part of the run, and their p95 is the outlier. Every kind
-stays inside a 16.7 ms frame.
+Measured with the yard drawn as a mimic panel (solid track, signal
+heads, the switch's points), in Playwright headless Chromium on a shared
+WSL2 machine, so the samples are noisy. Every kind stays inside a
+16.7 ms frame. Captured frames show the motion: a move of the points
+draws the route part-lit with both lamps crossfading, and the next frame
+is the settled one; under reduced motion the first frame after a step is
+already the settled one, identical to the animated run's.
 
 ### Story pace
 
@@ -130,7 +140,10 @@ disabled with the reason when the simulator failed to load.
 - **Phone.** Below 880 px the yard is compact: the spine links are one
   car long with their two car places either side of the track, notes
   stand beside the plates, manifests are as tall as the payment's ledger
-  rows. It is 606 px high at 340 px wide instead of 820.
+  rows, the points stand at the foot, and the alarm's plate stands over
+  the client's row when it sounds. It is 608 px high at 340 px wide, in a
+  10 px type with 12 px station names; from 600 px wide a tall yard uses
+  the desk's 12 px type, 694 px high at 806 px.
 - **Phone order.** The story strip, the compact yard, the step list,
   then the caption row, the transport, the scrubber and the train graph;
   the first visit's note, the seed controls and the evidence board come

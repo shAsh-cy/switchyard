@@ -82,9 +82,11 @@ if (params.get("bench") === "timeline") {
     laterVisit,
   });
   const first = routes.start();
-  // Load the simulator once the first trace is on screen, so its download
-  // does not delay first paint. A request that needs it starts it earlier.
-  void first.finally(() => engine.start());
+  // Load the simulator once the first trace is on screen and the page is idle, so starting its workers and
+  // fetching the other stories do not compete with the first frames. A request that needs it starts it earlier.
+  void first.finally(() => {
+    whenIdle(() => void engine.start());
+  });
 
   createRoot(root).render(
     <StrictMode>
@@ -93,6 +95,15 @@ if (params.get("bench") === "timeline") {
       </ServicesContext.Provider>
     </StrictMode>,
   );
+}
+
+/** How long work left for an idle moment may wait for one. */
+const IDLE_TIMEOUT_MS = 2000;
+
+/** Runs `work` when the browser is idle, or after IDLE_TIMEOUT_MS at the latest. */
+function whenIdle(work: () => void): void {
+  if (typeof window.requestIdleCallback === "function") window.requestIdleCallback(work, { timeout: IDLE_TIMEOUT_MS });
+  else window.setTimeout(work, 0);
 }
 
 /** Compiles sim.wasm and starts the worker pool, or fails with a reason the banner shows. */

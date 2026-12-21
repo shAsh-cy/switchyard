@@ -58,16 +58,53 @@ view of the payment draws. `PaymentModels.of(txn)` returns the shared
 ### Geometry
 
 `layoutYard(spec)` (`yard/geometry.ts`) is a pure function of the
-stations and the width. From 880 px it lays out a wide yard 340 px high:
+stations and the width. From 880 px it lays out a wide yard 343 px high:
 client and PSP across the top, the switch in the middle with the payer
-bank to its left and the payee bank to its right, the switch's route
-under it, a manifest under each bank. Below 880 px it lays out a tall
-yard down one spine, the banks side by side under the switch, its height
-computed (compact since ADR 0025: 606 px high at 340 px). Every label has a box sized from a fixed monospace advance
-(6 px a character, 12 px a line), each link has up to three car places
-and a passing loop where there is room. The widths the recorder lays out
-are listed in `yard/sizes.ts`: 892 and 966 px (desktop, wide), 710 and
-340 px (tablet and phone, tall), as measured in Chromium.
+bank to its left and the payee bank to its right, a manifest under each
+bank, and the switch's points under the switch, 367 px from INITIATED to
+COMPLETED (more than a third of the yard). Below 880 px it lays out a
+tall yard down one spine, the banks side by side under the switch, the
+points at the foot, its height computed (694 px at 806 px wide, 608 px
+on a 340 px phone). A tall yard has no row of its own for the alarm: its
+plate stands over the client's row, which the alarm's veil dims, and the
+phase plate stands beside the client.
+
+Every label has a box sized from the monospace advance (0.6 of the type
+size) of the yard's type: from 600 px wide, labels 12 px on 15 px lines
+and station names 14 px (`DESK_TYPE`); on a phone, labels 10 px on
+11 px lines and names 12 px (`PHONE_TYPE`). A car holds three lines of 19 characters.
+Each link has two car places, the most any bundled story has on a link
+at once; a car the network holds back waits in its place, outlined, and
+says "delayed" or "reordered". The widths the recorder lays out are
+listed in `yard/sizes.ts`: 892 and 966 px (desktop, wide), 806 px (a
+1280 px screen), 710 and 340 px (tablet and phone, tall), as measured in
+Chromium.
+
+What is drawn, and why each shape is there:
+
+- **Track.** Each section is solid mimic-panel track 6 px wide, stopping
+  4 px short of the plates at its ends, so its ends show. A section is
+  lit while a car is on it, and stays lit once a car has crossed it, so
+  the route the payment has taken shows behind it.
+- **Signals.** A colour-light signal head (housing, lamp, post) at each
+  station, its state's exact name beside it in the aspect's colour.
+- **Points.** The switch's state machine is drawn as points on a plate
+  joined to the switch: the main line INITIATED, DEBIT_RESERVED,
+  CREDIT_POSTED, COMPLETED; a siding off INITIATED to FAILED; a loop from
+  DEBIT_RESERVED through CREDIT_UNCERTAIN back to CREDIT_POSTED; a siding
+  under them through REVERSAL_PENDING to REVERSED. Each transition is
+  track in track weight; the route taken is lit; at a state the route can
+  leave more than one way a blade lies on the exit it left by (else on
+  the main line) and is thrown when the switch moves; every state has a
+  signal head, lit at the current state.
+- **Instrument plates.** The deadlines (with the deadline's signal head),
+  the manifests (under their banks), the phase (on the panel's top
+  corner) and the weighbridge (conservation and drift, on a beam that
+  joins the two manifests) are framed plates beside what they describe.
+- **Buffer stop.** A clamp across a bank's end of a link: on, solid with
+  a lock, while the bank holds a tombstone; where the bank answered a
+  cancel CANCELLED without one, its place stays empty, a dashed outline
+  with an open lock.
 
 `YardScene` (`yard/scene.ts`) places every frame of the model in the
 geometry once, when the payment or the width changes: car boxes and
@@ -100,8 +137,9 @@ once cars move every animation frame, and the recorder's timeline already
 draws with canvas, so both views share one approach to palettes, device
 pixels and the frame loop.
 
-The canvas renderer draws the fixed parts (panel, tracks,
-loops, nameplates, route labels) once per scene, size and palette into an
+The canvas renderer draws the fixed parts (panel and frame, unlit
+track, the points' plate and unlit track, the beam, nameplates) once per
+scene, size and palette into an
 offscreen layer, and each frame copies that layer and draws only what
 changes from the scene frame's precomputed items, with constant dash
 arrays and no allocation. A new way of drawing the yard is a new
@@ -127,10 +165,18 @@ assistive technology. Motion between frames runs from the same loop
   picker, so its canvas keeps the sizes its layout tests draw.
 - **Countdowns use the frame's own time.** A deadline's time left is
   computed at the virtual time of the frame's event.
-- **The switch's signal is its route.** The switch shows no lamp; its
-  current state is outlined on the route in its aspect.
-- **A violation stops the yard.** Everything but the violation's link,
-  its car, its station, the weighbridge and the alarm is dimmed.
+- **The switch's signal is on its points.** The switch's nameplate has
+  no lamp; the signal of its current state on the points is lit in its
+  aspect.
+- **A violation stops the yard.** The panel's frame turns red and the
+  alarm plate's lamp lights; everything else dims to half but the
+  violation's link and its cars, the banks with their signals and
+  manifests (the payer's voided hold beside the payee's credit), the
+  open buffer stop and the weighbridge.
+- **Rest states.** Before the first event the yard is idle, not blank:
+  its track unlit, every signal unlit, the manifests saying "no postings
+  yet" and the phase plate "phase not started". After the last event the
+  route the payment took stays lit end to end with the final manifests.
 - **Tokens.** The yard has its own palette in `web/src/ui/tokens.css`
   for both themes, and `contrast.test.ts` checks its pairs.
 

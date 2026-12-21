@@ -10,7 +10,7 @@ import type { CarItem } from "./scene.ts";
  * t in [0, 1]. Only what the event changed moves: a car leaves its station
  * and runs to its place on the section, runs on into the station it
  * reaches, goes dark where it is lost, or is turned back at a buffer stop;
- * blades swing onto the switch's new route; lamps change; a lock closes; a
+ * points are thrown and the switch's route lights on; lamps change; a lock closes; a
  * clamp goes on; a station goes dark; the alarm veil falls.
  */
 
@@ -102,8 +102,8 @@ function centredAt(out: CarPose, b: Box, x: number, y: number): void {
 
 /**
  * A car that is on screen before and after the event: it moves from its
- * place to its new one (on to the far end on arrival, onto the passing loop
- * when held, along when another car takes its place), and goes dark when
+ * place to its new one (on to the far end on arrival, back a place when
+ * another car passes it, along when another car takes its place), and goes dark when
  * it is lost.
  */
 export function movePose(a: CarItem, b: CarItem, t: number, out: CarPose): CarPose {
@@ -179,10 +179,10 @@ export function restPose(b: CarItem, out: CarPose): CarPose {
   return out;
 }
 
-/** Where a swinging blade's tip is: from the junction it leaves toward the state it sets, written into `out`. */
-export function bladeTip(from: Point, to: Point, t: number, out: { x: number; y: number }): { x: number; y: number } {
-  const e = ease(t);
-  out.x = lerp(from.x, to.x, e);
-  out.y = lerp(from.y, to.y, e);
-  return out;
+/** The share of a transition in which points are thrown; the route lights from the state after it. */
+export const THROW_SHARE = 0.4;
+
+/** How far points have been thrown partway through a transition: over its first THROW_SHARE, eased. */
+export function throwOf(t: number): number {
+  return ease(t / THROW_SHARE);
 }

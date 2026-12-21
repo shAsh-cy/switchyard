@@ -852,7 +852,7 @@ describe("views", () => {
     expect(legend()?.querySelector("[data-testid='legend-drawn-buffer']")?.textContent).toBe(`Drawn in ${title("timeout")}; ${title("bug")}, before the alarm; ${title("bug")}, at the alarm`);
     // Every part has its words once, by id, for the controls over the drawing to point at.
     const glossary = legend()?.querySelector("[data-testid='legend-glossary']");
-    expect(glossary?.querySelectorAll("dd[id^='legend-text-']")).toHaveLength(15);
+    expect(glossary?.querySelectorAll("dd[id^='legend-text-']")).toHaveLength(14);
     expect(glossary?.querySelector("#legend-text-points")?.textContent).toContain("state machine");
     // A part the stories draw is a button that shows it; the alarm is in the bug's story.
     expect(glossary?.querySelector("[data-testid='legend-find-alarm']")).not.toBeNull();

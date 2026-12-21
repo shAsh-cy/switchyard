@@ -12,7 +12,7 @@ import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { Store } from "../session/store.ts";
 import { MAX_MOTION_FRAMES, MOTION_MS } from "./motion.ts";
-import { CanvasYardRenderer, NO_SELECTION, aspectColour, type Layer, type YardPalette, type YardRenderer, type YardSelection } from "./renderer.ts";
+import { BAR_W, CanvasYardRenderer, NO_SELECTION, TRACK_W, aspectColour, type Layer, type YardPalette, type YardRenderer, type YardSelection } from "./renderer.ts";
 import { YardScene, type SceneFrame } from "./scene.ts";
 import { YardStage } from "./stage.ts";
 
@@ -113,7 +113,8 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
       ];
       for (const w of want) expect(main.texts, `event ${String(f.seq)}`).toContain(w);
     }
-    for (const t of scene.fixed) for (const l of t.lines) expect(fixed.texts).toContain(l);
+    // The nameplates are fixed; the points' names change colour with the state, so each frame writes them.
+    for (const t of scene.fixed) for (const l of t.lines) expect(t.kind === "plate" ? fixed.texts : main.texts).toContain(l);
   });
 
   it("outlines lost and waiting cars in a neutral colour, keeping the signal colours for signals and the alarm", () => {
@@ -123,10 +124,12 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
     r.setPalette(PALETTE);
     r.resize(890, scene.geometry.height, 1);
     for (const f of scene.all()) {
-      if (!f.cars.some((c) => c.phase === "lost" || c.onLoop)) continue;
+      if (!f.cars.some((c) => c.phase === "lost" || c.phase === "held")) continue;
       main.outlines.length = 0;
       r.render(f, null, 1);
-      for (const o of main.outlines.filter((x) => x.dashed)) expect(o.colour, `event ${String(f.seq)}`).toBe("muted");
+      // A lost car's broken outline; the clamp's empty place is dashed in the alarm's colour, as the buffer stop's tests say.
+      const onCar = (o: { x: number; y: number }) => f.cars.some((c) => o.x === c.box.x - 0.5 && o.y === c.box.y - 0.5);
+      for (const o of main.outlines.filter((x) => x.dashed && onCar(x))) expect(o.colour, `event ${String(f.seq)}`).toBe("muted");
       // The outline of a car stands half a pixel outside its box.
       for (const c of f.cars) {
         if (c.offending || c.refused) continue;
@@ -258,9 +261,9 @@ describe("the buffer stop", () => {
     return r.log;
   };
 
-  it("is a bar 6 px thick with a padlock while a tombstone stands", () => {
+  it("is a bar as thick as track with a padlock while a tombstone stands", () => {
     const log = draw("timeout", (_, scene) => scene.all().find((f) => f.links.some((l) => l.clamp === "locked")));
-    const bar = log.indexOf("stroke reversed 6");
+    const bar = log.indexOf(`stroke reversed ${String(BAR_W)}`);
     expect(bar).toBeGreaterThanOrEqual(0);
     // The padlock: its body, then its shackle's arc.
     expect(log.slice(bar + 1, bar + 4)).toEqual(["fill reversed", "arc", "stroke reversed 1.5"]);
@@ -270,7 +273,9 @@ describe("the buffer stop", () => {
     const log = draw("bug", (_, scene) => scene.all().find((f) => f.alarm));
     const veil = log.indexOf("fill dim");
     expect(veil).toBeGreaterThanOrEqual(0);
-    expect(log.slice(veil).filter((x) => x === "stroke danger 6").length).toBeGreaterThanOrEqual(1);
+    // The violation's section in the alarm's colour, and the open padlock's shackle at the empty clamp's place.
+    expect(log.slice(veil)).toContain(`stroke danger ${String(TRACK_W)}`);
+    expect(log.slice(veil)).toContain("stroke danger 1.5");
   });
 });
 

@@ -105,6 +105,10 @@ const PAIRS: readonly Pair[] = [
   ...each(["yard-track-off", "yard-track-on", "yard-car", ...YARD_ASPECTS], ["yard-panel"], UI, "yard mark"),
   { fg: "yard-track-on", bg: "yard-track-off", min: UI, what: "lit track against unlit track" },
   { fg: "yard-car-text", bg: "yard-car", min: TEXT, what: "car label" },
+  // A signal head: its lamp in the aspect's colour inside a housing of the plates' colour; the housing, its post, and
+  // the edges of the plates in the muted colour on the panel. The points' plate is filled with the panel.
+  ...each(YARD_ASPECTS, ["yard-plate"], UI, "signal lamp in its head"),
+  { fg: "text-muted", bg: "yard-panel", min: UI, what: "signal head, its post, and a plate's edge" },
   // The train graph in the yard's palette: its lanes' track, its state chips and dots and delivered replies in their
   // signal colours on the lanes, and the lane accents on the nameplates in its gutter.
   ...each(["yard-track-off", ...YARD_ASPECTS], TL_SURFACES, UI, "train graph mark"),

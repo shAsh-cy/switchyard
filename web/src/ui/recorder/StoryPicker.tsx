@@ -52,15 +52,18 @@ export function StoryPicker({ stories, firstRun, current, onPick, onDismiss, red
       const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
       list.style.setProperty("--strip-end", `${String(Math.max(0, list.clientWidth - last.offsetWidth - gap))}px`);
     };
+    // Every position is read before --strip-end is written, so placing the strip lays the page out once, not twice.
     const place = () => {
       if (!phone.matches) return;
+      const item = current === null ? undefined : list.children[stories.findIndex((s) => s.id === current)];
+      let scrollTo: number | null = null;
+      if (item instanceof HTMLElement) {
+        const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
+        const right = left + item.offsetWidth;
+        if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) scrollTo = Math.max(0, left);
+      }
       room();
-      if (current === null) return;
-      const item = list.children[stories.findIndex((s) => s.id === current)];
-      if (!(item instanceof HTMLElement)) return;
-      const left = item.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft;
-      const right = left + item.offsetWidth;
-      if (left < list.scrollLeft || right > list.scrollLeft + list.clientWidth) list.scrollLeft = Math.max(0, left);
+      if (scrollTo !== null) list.scrollLeft = scrollTo;
     };
     place();
     phone.addEventListener("change", place);

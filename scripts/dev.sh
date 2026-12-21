@@ -11,6 +11,7 @@
 #                            restart
 #   SWITCHYARD_ADDR          127.0.0.1:8080
 #   SWITCHYARD_WEB_ORIGIN    http://localhost:5173 (the Vite default)
+#   VITE_API_URL             http://${SWITCHYARD_ADDR}, the server below
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,6 +51,13 @@ export SWITCHYARD_KEY_PEPPER="${SWITCHYARD_KEY_PEPPER:-$(random_hex)}"
 export SWITCHYARD_LINK_KEY="${SWITCHYARD_LINK_KEY:-$(random_hex)}"
 export SWITCHYARD_ADDR="${SWITCHYARD_ADDR:-127.0.0.1:8080}"
 export SWITCHYARD_WEB_ORIGIN="${SWITCHYARD_WEB_ORIGIN:-http://localhost:5173}"
+# The web app's Sandbox view calls the server started below; without this
+# it would say that no sandbox API is available.
+# An address without a host (":8080", as in .env.example) listens on every
+# interface; the browser reaches it on the loopback address.
+api_addr="${SWITCHYARD_ADDR}"
+[[ "${api_addr}" == :* ]] && api_addr="127.0.0.1${api_addr}"
+export VITE_API_URL="${VITE_API_URL:-http://${api_addr}}"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/swdev.XXXXXX")"
 "${GO}" build -o "${work}/switchyard-server" ./cmd/switchyard-server

@@ -384,17 +384,21 @@ test("the light departure board tones its letter tiles toward the panel", async 
   await page.emulateMedia({ colorScheme: "light" });
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(`/?seed=${clean.seed}&profile=${clean.profile}&at=30&txn=${clean.focusTxn}`);
-  const flap = page.locator(".board-flap").first();
-  await expect(flap).toBeVisible({ timeout: 20_000 });
-  const tiles = await flap.evaluate((el) => {
-    const probe = document.createElement("span");
-    probe.style.color = "var(--yard-plate)";
-    document.body.append(probe);
-    const plate = getComputedStyle(probe).color;
-    probe.remove();
-    return { theme: document.documentElement.dataset.theme ?? "", image: getComputedStyle(el).backgroundImage, plate };
+  const cell = page.locator(".flap-cell").first();
+  await expect(cell).toBeVisible({ timeout: 20_000 });
+  const tiles = await cell.evaluate((el) => {
+    const colour = (v: string) => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${v})`;
+      document.body.append(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    };
+    return { theme: document.documentElement.dataset.theme ?? "", image: getComputedStyle(el).backgroundImage, plate: colour("--yard-plate"), tile: colour("--board-tile") };
   });
   expect(tiles.theme).toBe("light");
-  // White tiles on the light panel were noise; they are mixed toward the panel instead.
+  // Each character cell is drawn on --board-tile, not on white plate tiles, which were noise on the light panel.
+  expect(tiles.image).toContain(tiles.tile);
   expect(tiles.image).not.toContain(tiles.plate);
 });

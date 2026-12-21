@@ -5,7 +5,7 @@ import {
   MIN_MOTION_MS,
   MOTION_MS,
   MOTION_SHARE,
-  bladeTip,
+  THROW_SHARE,
   departure,
   ease,
   enterPose,
@@ -16,6 +16,7 @@ import {
   newPose,
   restPose,
   shown,
+  throwOf,
   transitionMs,
 } from "./motion.ts";
 import type { CarItem } from "./scene.ts";
@@ -29,7 +30,6 @@ function item(phase: CarPhase, x: number, y: number, car: Partial<Car> = {}): Ca
     phase,
     box: { x, y, w: 120, h: 40 },
     lines: ["Credit"],
-    onLoop: false,
     dx: 1,
     dy: 0,
     offending: false,
@@ -161,10 +161,11 @@ describe("car poses", () => {
   });
 });
 
-describe("blades", () => {
-  it("swing from the state the switch leaves to the one it sets", () => {
-    const out = { x: 0, y: 0 };
-    expect(bladeTip({ x: 0, y: 0 }, { x: 100, y: 50 }, 0, out)).toEqual({ x: 0, y: 0 });
-    expect(bladeTip({ x: 0, y: 0 }, { x: 100, y: 50 }, 1, out)).toEqual({ x: 100, y: 50 });
+describe("points", () => {
+  it("are thrown in the first part of a move, before the route lights on", () => {
+    expect(throwOf(0)).toBe(0);
+    expect(throwOf(THROW_SHARE / 2)).toBeCloseTo(0.5);
+    expect(throwOf(THROW_SHARE)).toBe(1);
+    expect(throwOf(1)).toBe(1);
   });
 });

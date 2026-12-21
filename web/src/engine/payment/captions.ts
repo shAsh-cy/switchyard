@@ -99,7 +99,43 @@ export function storyCaptions(src: CaptionSources): Caption[] {
     const c = teller.caption(s);
     if (c !== null) out.push(c);
   }
+  // The last step says how the payment ends.
+  const last = out.at(-1);
+  const end = last === undefined ? null : outcome(src, last.seq);
+  if (last !== undefined && end !== null) out[out.length - 1] = { ...last, text: `${last.text} ${end}` };
   return out;
+}
+
+/**
+ * The payment's outcome by event `upTo`, in one sentence: where its money is, from the postings to the payer's and
+ * the payee's accounts, and the switch's last state. Null without the payment's facts.
+ */
+export function outcome(src: CaptionSources, upTo: number): string | null {
+  const f = src.facts;
+  if (f === null) return null;
+  const d = src.decoder;
+  // Net, what the payer has paid and the payee received: a posting moves its amount from its first account to its second.
+  let paid = 0n;
+  let got = 0n;
+  let state = 0;
+  for (const s of src.events) {
+    if (s > upTo) break;
+    const k = d.kind(s);
+    if (k === EventKind.EvTransition && d.node(s) === NodeID.NodeSwitch) state = d.stateTo(s);
+    if (k !== EventKind.EvPosting) continue;
+    const a = d.amount(s);
+    if (d.account(s) === f.payer) paid += a;
+    if (d.account2(s) === f.payer) paid -= a;
+    if (d.account2(s) === f.payee) got += a;
+    if (d.account(s) === f.payee) got -= a;
+  }
+  const amount = inr(f.amount);
+  const payer = `the payer at ${nodeName(f.remitter)}`;
+  const payee = `the payee at ${nodeName(f.beneficiary)}`;
+  // Money created: the violation's caption before it names the invariant, the bank and the amount.
+  if (got > 0n && paid <= 0n) return "Outcome: the payer keeps the money and the payee gets it too.";
+  const money = got > 0n ? `${amount} moved from ${payer} to ${payee}` : paid > 0n ? `${payer} paid ${amount} that ${payee} never got` : `no money moved and ${payer} keeps its ${amount}`;
+  return `Outcome: ${money}; the switch ends at ${stateName(state)}.`;
 }
 
 class Teller {

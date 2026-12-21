@@ -60,7 +60,7 @@ class SvgYard {
     const fixed = document.createElementNS(SVG_NS, "g");
     fixed.append(bg);
     for (const l of g.links) {
-      for (const pts of [l.request, l.reply, l.loopTrack]) {
+      for (const pts of [l.request, l.reply]) {
         if (pts.length > 0) fixed.append(this.el("polyline", { points: pts.map((q) => `${String(q.x)},${String(q.y)}`).join(" "), stroke: p.trackOff, fill: "none", "stroke-width": 2 }));
       }
     }
