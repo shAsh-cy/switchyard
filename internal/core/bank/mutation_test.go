@@ -107,6 +107,63 @@ func TestM01RepliesEqualInboxReplies(t *testing.T) {
 	}
 }
 
+// TestM01EquivalentAfterPrune checks the one place where the inbox could
+// outlast the state table: a late duplicate that reaches a bank after it
+// pruned the transaction. The prune deletes the record and its inbox
+// records in one commit, so no state has the record gone and the inbox
+// still holding the request; the duplicate then finds neither, and a bank
+// with the replay answers it exactly as a bank without it (ADR 0017).
+func TestM01EquivalentAfterPrune(t *testing.T) {
+	kinds := []core.MsgKind{core.MsgDebitReserve, core.MsgDebitCommit, core.MsgDebitVoid, core.MsgCredit, core.MsgCreditCancel}
+	settling := [][]core.MsgKind{
+		{core.MsgDebitReserve, core.MsgDebitCommit},
+		{core.MsgDebitReserve, core.MsgDebitVoid},
+		{core.MsgDebitVoid},
+		{core.MsgCredit},
+		{core.MsgCreditCancel},
+		{core.MsgCredit, core.MsgCreditCancel},
+	}
+	for _, seq := range settling {
+		for _, late := range kinds {
+			plain, m01 := retained(t), retainedMutated(t, mutation.M01)
+			for _, f := range []*fixture{plain, m01} {
+				for _, k := range seq {
+					f.send(req(k, core.MsgIDFor(txn, stepOf(k))))
+				}
+				f.at(int64(window/core.Second) + 1)
+				f.fire()
+				if f.keys(core.SpaceTxn) != 0 || f.keys(core.SpaceInbox) != 0 {
+					t.Fatalf("%v: the prune left %d records and %d inbox entries", seq, f.keys(core.SpaceTxn), f.keys(core.SpaceInbox))
+				}
+				f.rig.Net.Take()
+				f.rig.Obs.Take()
+				f.send(req(late, core.MsgIDFor(txn, stepOf(late))))
+			}
+			a, b := plain.rig.Net.Take(), m01.rig.Net.Take()
+			pa, pb := postings(plain.rig.Obs.Take()), postings(m01.rig.Obs.Take())
+			if len(a) != len(b) || pa != pb {
+				t.Fatalf("%v then late %s: %d and %d replies, %d and %d postings", seq, late, len(a), len(b), pa, pb)
+			}
+			for i := range a {
+				if a[i] != b[i] {
+					t.Fatalf("%v then late %s: reply %+v without the inbox, %+v with it", seq, late, b[i], a[i])
+				}
+			}
+		}
+	}
+}
+
+// retainedMutated returns a fixture whose bank prunes with a 10 s window
+// and runs with mutation id enabled.
+func retainedMutated(t *testing.T, id mutation.ID) *fixture {
+	t.Helper()
+	f := mutated(t, id)
+	f.rig.Env.Config.Retention = window
+	f.restart()
+	f.rig.Reset()
+	return f
+}
+
 // TestM12AppliesDuplicates shows that a duplicated DebitReserve or Credit,
 // same msg_id, posts a second time.
 func TestM12AppliesDuplicates(t *testing.T) {
