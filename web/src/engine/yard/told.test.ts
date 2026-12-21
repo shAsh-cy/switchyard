@@ -54,8 +54,11 @@ describe.each(YARD_SIZES)("the yard's words at $name px", (size) => {
   });
 });
 
-/** Words the yard's key does not use for what it names: points, a locked buffer stop, a delayed or reordered car. */
-const OFF_KEY = /\bheld\b|clamp|fenced|switch's route/;
+/**
+ * Words the yard's key does not use for what it names: points, a delayed or reordered car. "clamp" is the key's
+ * word only as the buffer stop's clamp, on its label.
+ */
+const OFF_KEY = /\bheld\b|\bclamped\b|fenced|switch's route/;
 
 describe("the yard's words", () => {
   it.each(stories.map((s) => [s.story.id, s] as const))("are the key's words in every frame of %s", (_, { model: m }) => {

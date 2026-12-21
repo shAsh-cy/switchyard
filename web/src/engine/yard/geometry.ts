@@ -52,8 +52,8 @@ export interface YardType {
 
 /** From a tablet up: no label under 12 px, station names 14 px. */
 export const DESK_TYPE: YardType = { font: 12, advance: 7.2, line: 15, name: 14, nameAdvance: 8.4, nameLine: 18, route: 12, routeAdvance: 7.2 };
-/** A phone: the yard fits a first screen above the step list. */
-export const PHONE_TYPE: YardType = { font: 10, advance: 6, line: 11, name: 12, nameAdvance: 7.2, nameLine: 14, route: 8, routeAdvance: 4.8 };
+/** A phone: no label under 11 px, so the yard still fits a first screen above the step list. */
+export const PHONE_TYPE: YardType = { font: 11, advance: 6.6, line: 12, name: 13, nameAdvance: 7.8, nameLine: 15, route: 11, routeAdvance: 6.8 };
 /** From this width the desk type is used. */
 const DESK_TYPE_MIN = 600;
 
@@ -68,7 +68,11 @@ export interface PlateGeo {
   readonly box: Box;
   /** One per signal, in the order of the station's signals: the signal head at the left, the state's name after it. */
   readonly signals: readonly Box[];
-  /** Where the station's status tag goes: down, restarted, tombstone, clock jump. */
+  /**
+   * Where the station's status tag goes: down, restarted, clock jump; at a bank also the label of the clamp at its
+   * buffer stop, a framed plate first in the bank's column, under the clamp in a wide yard and under the bank's plate in
+   * a tall one.
+   */
   readonly tag: Box;
   /** The bank's manifest plate (its ledger rows), null for other stations. */
   readonly manifest: Box | null;
@@ -90,16 +94,38 @@ export interface LinkGeo {
   readonly slots: readonly Box[];
   /** The deadline plate of the link: its countdown, with the deadline's signal head at its left. */
   readonly note: Box;
+  /**
+   * Where each section shows its direction: an arrowhead on the request section (pointing to the down station) and
+   * one on the reply section (pointing back), side by side on the longest stretch of track no car place covers.
+   */
+  readonly arrows: { readonly request: Arrow; readonly reply: Arrow };
+  /**
+   * The place of a car that ran through an open buffer stop into its station: the last place, moved up to the station
+   * across the clamp's place on a level link, and up to the clamp's bar on one that runs down, where the bar would
+   * cross the car's words.
+   */
+  readonly stand: Box;
   /** The link's ends. */
   readonly upEnd: Point;
   readonly downEnd: Point;
   /** The buffer stop at the down end, where a car a tombstone refuses is turned back. */
   readonly buffer: Point;
   /**
-   * The clamp at the buffer stop: its centre, the unit direction of the track into the station, and the box its bar
-   * and lock cover, which no car place comes near, so a car on the link never runs over it.
+   * The clamp at the buffer stop: its centre, the unit direction of the track into the station, the centre of its
+   * lock beside the bar, and the box its bar and lock cover, which no car place comes near, so a car on the link never
+   * runs over it.
    */
-  readonly clamp: { readonly at: Point; readonly ux: number; readonly uy: number; readonly box: Box };
+  readonly clamp: { readonly at: Point; readonly ux: number; readonly uy: number; readonly lock: Point; readonly box: Box };
+  /** The stub from the clamp's bar down to its label, the bank's tag plate under it in a wide yard; null in a tall one, where the label stands under the bank's plate. */
+  readonly leader: readonly [Point, Point] | null;
+}
+
+/** An arrowhead on a section: its centre and the unit direction it points in. */
+export interface Arrow {
+  readonly x: number;
+  readonly y: number;
+  readonly ux: number;
+  readonly uy: number;
 }
 
 export interface JunctionNode {
@@ -128,13 +154,13 @@ export interface JunctionPoints {
 
 /** The switch's points: one place per switch state and one track per transition (diagramEdges order). */
 export interface JunctionGeo {
-  /** The instrument plate the points are drawn on; the names are in the yard type's route size. */
+  /** The instrument plate the points are drawn on, titled; the names are in the yard type's route size. */
   readonly box: Box;
+  /** The plate's title, what the points show: at its top left, or on a phone on two lines under the last siding. */
+  readonly title: { readonly at: Point; readonly lines: readonly string[] };
   readonly nodes: readonly JunctionNode[];
   readonly edges: readonly JunctionEdge[];
   readonly points: readonly JunctionPoints[];
-  /** The bracket from the switch's nameplate to the plate of its points. */
-  readonly lead: readonly [Point, Point];
 }
 
 export interface YardGeometry {
@@ -148,13 +174,16 @@ export interface YardGeometry {
   /** By link id: links[i].link is i. */
   readonly links: readonly LinkGeo[];
   readonly junction: JunctionGeo;
-  /** The panel's alarm plate, where a violation is named beside its lamp. */
+  /**
+   * The panel's alarm plate, where a violation is named beside its lamp; in a tall yard only the lamp, in the panel's
+   * top corner, the violation's words being in the page's verdict under the yard.
+   */
   readonly alarm: Box;
-  /** The simulator phase. */
-  readonly phase: Box;
-  /** The weighbridge: the run's conservation after the event, on the beam that joins the banks' manifests. */
+  /** The simulator's phase: a plate of the run at the panel's top right in a wide yard; a tall yard leaves it to the text alternative. */
+  readonly phase: Box | null;
+  /** The weighbridge: the run's conservation after the event, a plate under both banks' manifests. */
   readonly weighbridge: Box;
-  /** The beam from each manifest to the weighbridge, as polylines. */
+  /** The stubs that join each manifest to the weighbridge under it, as polylines. */
   readonly beam: readonly (readonly Point[])[];
   /**
    * A corner kept free for the control that opens the yard's key ("What am I looking at?"): as wide as KEY_W where
@@ -176,8 +205,8 @@ export const CAR_CLEARANCE = GAP;
 /** Inside a plate: from its edge to its text. */
 export const PLATE_PAD = 7;
 /** A signal head: its housing's width, and the room from its left to the state's name. */
-export const HEAD_W = 12;
-export const HEAD_H = 18;
+export const HEAD_W = 14;
+export const HEAD_H = 20;
 export const HEAD_ROOM = HEAD_W + 6;
 const SIGNAL_CHARS = 16;
 /** A deadline plate: its signal head, then up to 22 characters a line, two lines. */
@@ -185,19 +214,24 @@ const NOTE_CHARS = 25;
 /** A manifest: "receivable -105,312.23" and room to spare. */
 const MANIFEST_CHARS = 22;
 export const MANIFEST_ROWS = 5;
-const WEIGH_CHARS = 23;
-const PHASE_CHARS = 18;
-/** The centre lines of a link's two sections stand this far either side of the link's centre line. */
-export const TRACK_OFFSET = 5;
+/** The weighbridge, on one line: "consequence: unbalanced, drift +105,312.23 INR". */
+const WEIGH_CHARS = 46;
+/** The phase plate: its title, then "quiesce: payments settle". */
+const PHASE_CHARS = 24;
+/** The centre lines of a link's two sections stand this far either side of the link's centre line: 8 px of panel between two 6 px tracks. */
+export const TRACK_OFFSET = 7;
 /** A section stops this far short of the plates at its ends: its ends show. */
-export const SECTION_GAP = 4;
+export const SECTION_GAP = 8;
+/** A section's arrowhead: its length along the track and its half width across it. */
+export const ARROW_L = 8;
+export const ARROW_HALF = 5;
 /**
  * The clamp at a buffer stop: half its bar's length across the sections, how far inside the link's end its bar
  * stands, and the side of the lock square beside the bar.
  */
-export const CLAMP_HALF = 13;
-const CLAMP_IN = 7;
-export const CLAMP_LOCK = 10;
+export const CLAMP_HALF = 16;
+const CLAMP_IN = 6;
+export const CLAMP_LOCK = 14;
 /** The room the clamp takes at a bank's end of its link, clear of the nearest car place and of its arrowhead. */
 const CLAMP_ROOM = CLAMP_IN + CLAMP_LOCK / 2 + 6;
 /** The room the key's control takes at most: a small button with its words, and its height. */
@@ -210,7 +244,14 @@ export const WIDE_MIN = 880;
 /** The switch's tag in a wide yard: "clock +1.234 s" and room to spare. */
 const SWITCH_TAG_W = 120;
 /** The gap between two cars across a vertical link: the link's two sections run between them. */
-const ACROSS = 24;
+const ACROSS = 28;
+/** In a tall yard, how far right of its plate's left edge a bank's track runs in. */
+const ENTRY = 12;
+/** Half the clamp's bar (renderer.ts BAR_W), and half the dashed outline of its empty place (renderer.ts CLAMP_EDGE). */
+const BAR_HALF = 4;
+const OUTLINE_HALF = 1.5;
+/** Half a track's width (renderer.ts TRACK_W). */
+const TRACK_HALF = 3;
 /** The length of a blade at a set of points. */
 export const BLADE = 14;
 /** The rows of the points, apart, and a state's name above or below its row, this far from the track's centre. */
@@ -299,21 +340,33 @@ function slotsAcross(x: number, y: number, car: CarSize): Box[] {
 
 /**
  * A polyline moved sideways by d (positive: to the left of the direction of travel, in screen axes), with SECTION_GAP
- * cut from both ends, so a section's ends show against the plates.
+ * cut from both ends, so a section's ends show against the plates. At a bend the corner is mitred, so each stretch of
+ * the section runs parallel to the centre line's, d from it.
  */
 function offset(points: readonly Point[], d: number): Point[] {
   const out: Point[] = [];
   const at = (i: number): Point => points[Math.max(0, Math.min(points.length - 1, i))] ?? { x: 0, y: 0 };
   const last = points.length - 1;
+  /** The unit normal, to the left of travel, of the stretch from point i to point i + 1. */
+  const normal = (i: number): Point => {
+    const a = at(i);
+    const b = at(i + 1);
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    return { x: (b.y - a.y) / len, y: -(b.x - a.x) / len };
+  };
   for (let i = 0; i <= last; i++) {
     const p = at(i);
-    const q = at(i + 1);
-    const r = at(i - 1);
-    const dx = (i < last ? q.x - p.x : p.x - r.x) || 0;
-    const dy = (i < last ? q.y - p.y : p.y - r.y) || 0;
-    const len = Math.hypot(dx, dy) || 1;
-    const cut = i === 0 ? SECTION_GAP : i === last ? -SECTION_GAP : 0;
-    out.push({ x: p.x + (dy * d + dx * cut) / len, y: p.y + (dy * cut - dx * d) / len });
+    if (i > 0 && i < last) {
+      const n1 = normal(i - 1);
+      const n2 = normal(i);
+      const k = d / (1 + n1.x * n2.x + n1.y * n2.y);
+      out.push({ x: p.x + (n1.x + n2.x) * k, y: p.y + (n1.y + n2.y) * k });
+      continue;
+    }
+    const n = normal(i === 0 ? 0 : last - 1);
+    // Along the stretch: n turned back a quarter, into the line at the start and out of it at the end.
+    const cut = i === 0 ? SECTION_GAP : -SECTION_GAP;
+    out.push({ x: p.x + n.x * d - n.y * cut, y: p.y + n.y * d + n.x * cut });
   }
   return out;
 }
@@ -325,6 +378,8 @@ interface LinkParts {
   readonly track: readonly Point[];
   readonly slots: readonly Box[];
   readonly note: Box;
+  /** The top of the clamp's label straight under the clamp, where there is one. */
+  readonly labelTop?: number;
 }
 
 function linkGeo(p: LinkParts): LinkGeo {
@@ -335,12 +390,18 @@ function linkGeo(p: LinkParts): LinkGeo {
   const ux = (last.x - prev.x) / len;
   const uy = (last.y - prev.y) / len;
   const at = { x: last.x - ux * CLAMP_IN, y: last.y - uy * CLAMP_IN };
-  // The bar across the sections and the lock past its end, CLAMP_LOCK / 2 round: two corners, `a` along the track
-  // and `c` across it (a link ends straight along an axis).
+  // The lock stands beside the bar: above it on a level link, right of it on one that runs down, away from the
+  // clamp's label under it.
+  const level = Math.abs(ux) >= Math.abs(uy);
+  const px = level ? 0 : 1;
+  const py = level ? -1 : 0;
+  const off = CLAMP_HALF + CLAMP_LOCK / 2 + 2;
+  const lock = { x: at.x + px * off, y: at.y + py * off };
   const r = CLAMP_LOCK / 2;
-  const corner = (a: number, c: number): Point => ({ x: at.x + ux * a + uy * c, y: at.y + uy * a - ux * c });
-  const lo = corner(-r, -CLAMP_HALF - r);
-  const hi = corner(r, CLAMP_HALF + CLAMP_LOCK + r);
+  // The bar runs across the track (along the lock's side), CLAMP_HALF each way, and is a lock's width along it.
+  const xs = [at.x - Math.abs(px) * CLAMP_HALF - Math.abs(ux) * r, at.x + Math.abs(px) * CLAMP_HALF + Math.abs(ux) * r, lock.x - r, lock.x + r];
+  const ys = [at.y - Math.abs(py) * CLAMP_HALF - Math.abs(uy) * r, at.y + Math.abs(py) * CLAMP_HALF + Math.abs(uy) * r, lock.y - r, lock.y + r];
+  const clampBox = box(Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
   return {
     link: p.link,
     up: p.up,
@@ -350,28 +411,115 @@ function linkGeo(p: LinkParts): LinkGeo {
     reply: offset(p.track, -TRACK_OFFSET),
     slots: p.slots,
     note: p.note,
+    arrows: arrowsOf(p.track, [...p.slots, clampBox]),
+    // On a level link the bar crosses the car's end, past its words; on one that runs down it would cross the car's
+    // last line, so there the car stands with its leading edge at the bar's outline.
+    stand: standOf(p.slots.at(-1), level ? last : { x: at.x - ux * (BAR_HALF + OUTLINE_HALF), y: at.y - uy * (BAR_HALF + OUTLINE_HALF) }, ux, uy),
     upEnd: first,
     downEnd: last,
     buffer: last,
-    clamp: { at, ux, uy, box: box(Math.min(lo.x, hi.x), Math.min(lo.y, hi.y), Math.abs(hi.x - lo.x), Math.abs(hi.y - lo.y)) },
+    clamp: { at, ux, uy, lock, box: clampBox },
+    // Down from the bar's end nearest the label: under the clamp on a level link, from its left end on one that runs down.
+    leader: p.labelTop === undefined ? null : level ? [{ x: at.x, y: at.y + CLAMP_HALF }, { x: at.x, y: p.labelTop }] : [{ x: at.x - CLAMP_HALF + 3, y: at.y + BAR_HALF }, { x: at.x - CLAMP_HALF + 3, y: p.labelTop }],
   };
 }
 
-/** A station's column of signals and tag from `top`, and its manifest under them when it is a bank. */
+/** The last car place moved along the track until its leading edge is 2 px short of `end`: the station, or the clamp's bar. */
+function standOf(slot: Box | undefined, end: Point, ux: number, uy: number): Box {
+  if (slot === undefined) return box(end.x, end.y, 0, 0);
+  const lead = (ux > 0 ? slot.x + slot.w : ux < 0 ? -slot.x : 0) + (uy > 0 ? slot.y + slot.h : uy < 0 ? -slot.y : 0);
+  const to = (ux > 0 ? end.x : ux < 0 ? -end.x : 0) + (uy > 0 ? end.y : uy < 0 ? -end.y : 0) - 2;
+  const d = Math.max(0, to - lead);
+  return box(slot.x + Math.sign(ux) * d, slot.y + Math.sign(uy) * d, slot.w, slot.h);
+}
+
+/**
+ * How far along the track an arrowhead's centre stays from a bend: its half length, the most a mitred section's
+ * corner stands along the track from the centre line's (a right angle's TRACK_OFFSET), and room, so each head lies
+ * on a straight stretch of its section.
+ */
+const BEND_CLEAR = ARROW_L / 2 + TRACK_OFFSET + 4;
+
+/**
+ * The arrowheads of a link's two sections: at the middle of the longest stretch of the link's centre line that no car
+ * place, the clamp, a section's end, or a bend covers, each on its section, pointing the way its messages go.
+ */
+function arrowsOf(track: readonly Point[], covers: readonly Box[]): { request: Arrow; reply: Arrow } {
+  const clear = ARROW_L / 2 + 4;
+  const bends = track.slice(1, -1).map((_, i) => pathLength(track.slice(0, i + 2)));
+  const near = (q: Point, c: number) => covers.some((b) => q.x >= b.x - c && q.x <= b.x + b.w + c && q.y >= b.y - c && q.y <= b.y + b.h + c);
+  // The two arrowheads stand either side of the centre line: each clear of every car place.
+  const hit = (q: Point, ux: number, uy: number) => near(q, clear) || near({ x: q.x + uy * TRACK_OFFSET, y: q.y - ux * TRACK_OFFSET }, ARROW_HALF + 3) || near({ x: q.x - uy * TRACK_OFFSET, y: q.y + ux * TRACK_OFFSET }, ARROW_HALF + 3);
+  const total = pathLength(track);
+  let best = { from: 0, to: 0 };
+  let run = -1;
+  for (let d = SECTION_GAP + clear; d <= total - SECTION_GAP - clear; d++) {
+    const here = along(track, d);
+    const free = !hit(here.at, here.ux, here.uy) && bends.every((b) => Math.abs(d - b) >= BEND_CLEAR);
+    if (free && run < 0) run = d;
+    if ((!free || d + 1 > total - SECTION_GAP - clear) && run >= 0) {
+      const end = free ? d : d - 1;
+      if (end - run > best.to - best.from) best = { from: run, to: end };
+      run = -1;
+    }
+  }
+  const mid = along(track, (best.from + best.to) / 2);
+  const { ux, uy } = mid;
+  // Request to the left of travel (offset), reply to its right, as the sections are drawn.
+  return {
+    request: { x: mid.at.x + uy * TRACK_OFFSET, y: mid.at.y - ux * TRACK_OFFSET, ux, uy },
+    reply: { x: mid.at.x - uy * TRACK_OFFSET, y: mid.at.y + ux * TRACK_OFFSET, ux: -ux, uy: -uy },
+  };
+}
+
+/** The point `d` along a polyline and the unit direction there. */
+function along(pts: readonly Point[], d: number): { at: Point; ux: number; uy: number } {
+  let left = d;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1];
+    const b = pts[i];
+    if (a === undefined || b === undefined) continue;
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len === 0) continue;
+    const ux = (b.x - a.x) / len;
+    const uy = (b.y - a.y) / len;
+    if (left <= len || i === pts.length - 1) {
+      const u = Math.min(left, len);
+      return { at: { x: a.x + ux * u, y: a.y + uy * u }, ux, uy };
+    }
+    left -= len;
+  }
+  return { at: pts[0] ?? { x: 0, y: 0 }, ux: 1, uy: 0 };
+}
+
+/**
+ * A station's column from `top`: its signals and its tag under them; a bank's column starts with its tag, a framed
+ * plate tall enough for the clamp's label, then its signals and its manifest.
+ */
 function plateGeo(node: number, plate: Box, signals: number, x: number, w: number, top: number, rows: number, t: YardType): PlateGeo {
   const sh = HEAD_H;
+  const bank = node >= NodeID.FirstBank;
+  const tagH = bank ? tagHeight(t) : t.line + 1;
+  const first = bank ? top + tagH + 2 : top;
   const boxes: Box[] = [];
-  for (let i = 0; i < signals; i++) boxes.push(box(x, top + i * (sh + 2), Math.min(w, signalW(t)), sh));
-  const tagY = top + signals * (sh + 2);
+  for (let i = 0; i < signals; i++) boxes.push(box(x, first + i * (sh + 2), Math.min(w, signalW(t)), sh));
+  const tagY = bank ? top : first + signals * (sh + 2);
+  const after = first + signals * (sh + 2) + (bank ? 2 : tagH + 4);
   const m = plateBox(t, MANIFEST_CHARS, Math.min(rows, MANIFEST_ROWS) + 1);
   return {
     node,
     box: plate,
     signals: boxes,
-    tag: box(x, tagY, w, t.line + 1),
-    manifest: node >= NodeID.FirstBank ? box(x, tagY + t.line + 5, Math.max(w, m.w), m.h) : null,
+    tag: box(x, tagY, w, tagH),
+    // As wide as the column, or as its longest line where the column is narrower (a wide yard's).
+    manifest: bank ? box(x, after, w >= m.w - 2 ? w : m.w, m.h) : null,
     lock: { x: plate.x + plate.w, y: plate.y },
   };
+}
+
+/** A bank's tag: a framed plate of one line. */
+export function tagHeight(t: YardType): number {
+  return t.line + 8;
 }
 
 /** A station whose signals sit to the right of its plate, and its tag under them. */
@@ -379,8 +527,11 @@ function sidePlate(node: number, plate: Box, signals: number, t: YardType): Plat
   return plateGeo(node, plate, signals, plate.x + plate.w + GAP, signalW(t), plate.y, 0, t);
 }
 
-/** Where a state's name stands: above or below its place on the track, or after it on the track's own line. */
-type Side = "above" | "below" | "right";
+/**
+ * Where a state's name stands: above or below its place on the track, after it on the track's own line, or above
+ * ("high") or below ("deep") it on a second line, clear of the names nearer to the track.
+ */
+type Side = "above" | "high" | "below" | "deep" | "right";
 
 interface Place {
   readonly state: number;
@@ -388,6 +539,12 @@ interface Place {
   /** 0 the main line, 1 the siding of CREDIT_UNCERTAIN and FAILED, 2 the siding to REVERSED. */
   readonly row: number;
   readonly side: Side;
+  /** The signal head stands just left of the state's place, its name running on from it, rather than both after it. */
+  readonly back?: boolean;
+  /** How far after the place its signal head stands, where not just after it: clear of a leg that leaves it on a diagonal. */
+  readonly off?: number;
+  /** How far a leg up from the state runs along its row before it rises: the loop's flat bottom, its name under it. */
+  readonly run?: number;
 }
 
 /** The width of a state's signal head and name. */
@@ -395,54 +552,107 @@ function routeLabelW(state: number, t: YardType): number {
   return Math.ceil(HEAD_ROOM + (stateNames[state] ?? "").length * t.routeAdvance);
 }
 
+/** Where a state's label starts, from its place: after it, or with its head just left of it. */
+function labelOffset(p: Place): number {
+  return p.back === true ? -(HEAD_W + 2) : (p.off ?? 8);
+}
+
+/** The title of the points' plate. */
+const JUNCTION_TITLE = "switch points: txn state";
+/** Between two names, or a name and a track that crosses its row. */
+const NAME_GAP = 4;
+/**
+ * A name on a siding's own line after a state that the route leaves on a diagonal up to the main line: its signal
+ * head this far after the place, so the diagonal (rising a pixel a pixel, TRACK_HALF wide each side) has climbed
+ * clear of the head's top before it.
+ */
+const CLEAR_DIAGONAL = 16;
+/** On a phone, the level stretch of FAILED's siding after the diagonal that leaves INITIATED. */
+const SIDING_RUN = 12;
+
 /**
  * Where each state stands on the points, from the left of the track: the main line INITIATED, DEBIT_RESERVED,
  * CREDIT_POSTED, COMPLETED; FAILED on a siding off INITIATED; CREDIT_UNCERTAIN on a loop from DEBIT_RESERVED back to
  * CREDIT_POSTED; REVERSAL_PENDING and REVERSED on the siding under them. Each state is placed as far left as the names
- * before it allow. `compact` (a phone) sets CREDIT_POSTED's name under the main line and COMPLETED's and REVERSED's
- * above theirs, so the points fit a narrow screen.
+ * before it allow. `compact` (a phone) writes the main line's first three names over it, in order, and COMPLETED's
+ * under its end, and the sidings' names under their track, most with the signal head just left of the state's
+ * place, so the points fit a narrow screen.
  */
 function places(t: YardType, compact: boolean): Place[] {
   const S = SwitchState;
   const w = (state: number) => routeLabelW(state, t);
   const after = (x: number, state: number) => x + 8 + w(state);
+  if (compact) {
+    const back = HEAD_W + 2;
+    // The right end of a name whose head stands just left of its place.
+    const end = (x: number, state: number) => x - back + w(state);
+    const init = back;
+    // FAILED at the end of a short level stretch after the diagonal off INITIATED, so its siding reads as track.
+    const fail = init + ROW_GAP + SIDING_RUN;
+    // DEBIT_RESERVED's drop to REVERSAL_PENDING passes clear of FAILED's name.
+    const reserved = Math.ceil(Math.max(end(fail, S.SwitchFailed) + TRACK_HALF, end(init, S.SwitchInitiated) + back) + NAME_GAP);
+    const uncertain = reserved + ROW_GAP + 2;
+    // The loop runs on under the line past CREDIT_UNCERTAIN, over its name, before it rises to CREDIT_POSTED.
+    const run = ROW_GAP;
+    // CREDIT_POSTED's name over the line after DEBIT_RESERVED's, right of where the loop through CREDIT_UNCERTAIN
+    // rejoins it.
+    const posted = Math.max(uncertain + run + ROW_GAP + 18, Math.ceil(end(reserved, S.SwitchDebitReserved) + NAME_GAP + back));
+    const reversed = Math.ceil(end(uncertain, S.SwitchReversalPending) + NAME_GAP + back);
+    // The main line runs on past CREDIT_POSTED to COMPLETED, whose name stands under the line's end and ends with the
+    // longest of the names over it and under the last siding.
+    const right = Math.max(end(posted, S.SwitchCreditPosted), end(reversed, S.SwitchReversed));
+    const completed = Math.max(posted + back, Math.floor(right - w(S.SwitchCompleted) + back));
+    return [
+      { state: S.SwitchInitiated, x: init, row: 0, side: "above", back: true },
+      { state: S.SwitchDebitReserved, x: reserved, row: 0, side: "above", back: true },
+      { state: S.SwitchCreditUncertain, x: uncertain, row: 1, side: "below", run },
+      { state: S.SwitchCreditPosted, x: posted, row: 0, side: "above", back: true },
+      { state: S.SwitchCompleted, x: completed, row: 0, side: "below", back: true },
+      { state: S.SwitchFailed, x: fail, row: 1, side: "below", back: true },
+      { state: S.SwitchReversalPending, x: uncertain, row: 2, side: "below", back: true },
+      { state: S.SwitchReversed, x: Math.max(reversed, completed), row: 2, side: "below", back: true },
+    ];
+  }
   const init = 0;
   const fail = init + ROW_GAP + 14;
   const reserved = Math.max(after(init, S.SwitchInitiated) - 2, after(fail, S.SwitchFailed) + 6);
-  const uncertain = reserved + ROW_GAP + 14;
-  const posted = compact ? uncertain + ROW_GAP + 18 : Math.max(after(reserved, S.SwitchDebitReserved) + 4, uncertain + ROW_GAP + 20);
-  const completed = compact ? Math.max(after(reserved, S.SwitchDebitReserved) - 2, posted + 10) : after(posted, S.SwitchCreditPosted) + 4;
-  const reversed = compact ? Math.max(completed, after(uncertain, S.SwitchCreditUncertain) - 2) : Math.max(completed, after(uncertain, S.SwitchReversalPending) + 2);
+  // The loop runs level for a row's gap under the main line before CREDIT_UNCERTAIN, so it reads as a loop.
+  const uncertain = reserved + 2 * ROW_GAP;
+  const posted = Math.max(after(reserved, S.SwitchDebitReserved) + 4, uncertain + ROW_GAP + 20);
+  const completed = after(posted, S.SwitchCreditPosted) + 4;
+  const reversed = Math.max(completed, after(uncertain, S.SwitchReversalPending) + 2);
   return [
     { state: S.SwitchInitiated, x: init, row: 0, side: "above" },
     { state: S.SwitchDebitReserved, x: reserved, row: 0, side: "above" },
-    { state: S.SwitchCreditUncertain, x: uncertain, row: 1, side: compact ? "below" : "right" },
-    { state: S.SwitchCreditPosted, x: posted, row: 0, side: compact ? "below" : "above" },
-    { state: S.SwitchCompleted, x: completed, row: 0, side: compact ? "above" : "right" },
+    { state: S.SwitchCreditUncertain, x: uncertain, row: 1, side: "right", off: CLEAR_DIAGONAL },
+    { state: S.SwitchCreditPosted, x: posted, row: 0, side: "above" },
+    { state: S.SwitchCompleted, x: completed, row: 0, side: "right" },
     { state: S.SwitchFailed, x: fail, row: 1, side: "right" },
     { state: S.SwitchReversalPending, x: uncertain, row: 2, side: "below" },
-    { state: S.SwitchReversed, x: reversed, row: 2, side: compact ? "above" : "right" },
+    { state: S.SwitchReversed, x: reversed, row: 2, side: "right" },
   ];
 }
 
-/** The rows of the points, down from the main line; a phone leaves room for a name under the loop. */
+/** The rows of the points, apart, down from the main line; a phone leaves room for the names under the first siding. */
 function rowY(row: number, compact: boolean): number {
-  return row === 0 ? 0 : row === 1 ? ROW_GAP : 2 * ROW_GAP + (compact ? HEAD_H + 2 : 0);
+  return row === 0 ? 0 : row === 1 ? ROW_GAP : compact ? ROW_GAP + LABEL_OFF + HEAD_H + 4 : 2 * ROW_GAP;
 }
 
-/** How far right the points reach past their last place: the name after it. */
+/** How far right the points reach past their first place's left: the name after the last one. */
 function reach(ps: readonly Place[], t: YardType): number {
-  return Math.max(...ps.map((p) => p.x + 8 + routeLabelW(p.state, t)));
+  return Math.max(...ps.map((p) => p.x + labelOffset(p) + routeLabelW(p.state, t)));
 }
 
 /**
  * The track of a transition: along a row, straight; to a lower row, straight down from a state that leaves more than
- * one way downward (INITIATED, DEBIT_RESERVED to REVERSAL_PENDING) or on a 45 degree diagonal, then straight in.
+ * one way downward (INITIATED, DEBIT_RESERVED to REVERSAL_PENDING) or on a 45 degree diagonal, then straight in; up
+ * to a higher row, `run` along its own row first, then on a 45 degree diagonal.
  */
-function edgePath(a: Point, b: Point, drop: boolean): Point[] {
+function edgePath(a: Point, b: Point, drop: boolean, run: number): Point[] {
   if (a.y === b.y || a.x === b.x) return [a, b];
   const dy = Math.abs(b.y - a.y);
   if (drop) return [a, { x: a.x, y: b.y }, b];
+  if (run > 0 && b.y < a.y) return [a, { x: a.x + run, y: a.y }, { x: a.x + run + dy, y: b.y }, b];
   return [a, { x: a.x + dy, y: b.y }, b];
 }
 
@@ -456,30 +666,42 @@ function pathLength(p: readonly Point[]): number {
   return n;
 }
 
-/** The height of the points' plate. */
-function junctionHeight(compact: boolean): number {
-  return 2 + HEAD_H + LABEL_OFF + rowY(2, compact) + LABEL_OFF + HEAD_H + 2;
+/**
+ * From the top of the points' plate to the main line: the title, then the names above the line; on a phone the names
+ * alone, the title written under the sidings instead.
+ */
+function headroom(t: YardType, compact: boolean): number {
+  return compact ? 2 + HEAD_H + LABEL_OFF : 4 + t.line + 2 + HEAD_H + LABEL_OFF;
+}
+
+/** The height of the points' plate; on a phone the title's two lines under the last siding. */
+function junctionHeight(t: YardType, compact: boolean): number {
+  return headroom(t, compact) + rowY(2, compact) + LABEL_OFF + (compact ? Math.max(HEAD_H, 2 * t.line) : HEAD_H) + 2;
 }
 
 /**
- * The switch's points on a plate at (x, y), `w` wide, centred in it: a place for each state with its signal head and
- * name, and a track for each transition; `lead` joins the plate to the switch.
+ * The switch's points on a plate at (x, y), `w` wide, centred in it under its title: a place for each state with its
+ * signal head and name, and a track for each transition.
  */
-function junction(x: number, y: number, w: number, t: YardType, lead: Point): JunctionGeo {
+function junction(x: number, y: number, w: number, t: YardType): JunctionGeo {
   const compact = w < 2 * PLATE_PAD + reach(places(t, false), t);
   const ps = places(t, compact);
-  const inner = x + Math.max(PLATE_PAD, Math.floor((w - reach(ps, t)) / 2));
-  const row0 = y + 2 + HEAD_H + LABEL_OFF;
+  // On a phone the first signal head stands close to the plate's edge.
+  const inner = x + Math.max(compact ? 4 : PLATE_PAD, Math.floor((w - reach(ps, t)) / 2));
+  const row0 = y + headroom(t, compact);
   const nodes = ps.map((p): JunctionNode => {
     const at = { x: inner + p.x, y: row0 + rowY(p.row, compact) };
     const name = stateNames[p.state] ?? "";
     const bw = routeLabelW(p.state, t);
-    const by = p.side === "above" ? at.y - LABEL_OFF - HEAD_H : p.side === "below" ? at.y + LABEL_OFF : at.y - HEAD_H / 2;
-    return { state: p.state, at, box: box(at.x + 8, by, bw, HEAD_H), lines: [name] };
+    const above = at.y - LABEL_OFF - HEAD_H;
+    const below = at.y + LABEL_OFF;
+    const by = { above, high: above - HEAD_H - 2, below, deep: below + HEAD_H + 2, right: at.y - HEAD_H / 2 }[p.side];
+    return { state: p.state, at, box: box(at.x + labelOffset(p), by, bw, HEAD_H), lines: [name] };
   });
   const place = (state: number): Point => nodes.find((n) => n.state === state)?.at ?? { x, y };
+  const runOf = (state: number): number => ps.find((p) => p.state === state)?.run ?? 0;
   const edges = diagramEdges.map((e): JunctionEdge => {
-    const path = edgePath(place(e.from), place(e.to), e.to === SwitchState.SwitchReversalPending);
+    const path = edgePath(place(e.from), place(e.to), e.to === SwitchState.SwitchReversalPending, runOf(e.from));
     return { path, length: pathLength(path) };
   });
   const points: JunctionPoints[] = [];
@@ -490,22 +712,24 @@ function junction(x: number, y: number, w: number, t: YardType, lead: Point): Ju
     exits.sort((a, b) => level(b) - level(a));
     if (exits.length > 1) points.push({ state: n.state, at: n.at, exits });
   }
+  // On a phone the title stands under the last siding, left of REVERSAL_PENDING's name, on two lines.
+  const title = compact
+    ? { at: { x: x + PLATE_PAD, y: row0 + rowY(2, compact) + LABEL_OFF }, lines: ["switch points:", "txn state"] }
+    : { at: { x: x + PLATE_PAD, y: y + 4 }, lines: [JUNCTION_TITLE] };
   return {
-    box: box(x, y, w, junctionHeight(compact)),
+    box: box(x, y, w, junctionHeight(t, compact)),
+    title,
     nodes,
     edges,
     points,
-    lead: [lead, { x: lead.x, y }],
   };
 }
 
-/** The beam from the bottom of each manifest down to `y` and along to the weighbridge's side. */
+/** The stub from the bottom of each manifest straight down to the weighbridge under it. */
 function beamOf(manifests: readonly Box[], weigh: Box): Point[][] {
-  const y = weigh.y + weigh.h / 2;
   return manifests.map((m) => {
     const x = m.x + m.w / 2;
-    const side = x < weigh.x ? weigh.x : weigh.x + weigh.w;
-    return [{ x, y: m.y + m.h }, { x, y }, { x: side, y }];
+    return [{ x, y: m.y + m.h }, { x, y: weigh.y }];
   });
 }
 
@@ -581,20 +805,22 @@ function wide(spec: YardSpec): YardGeometry {
         track: [{ x: inner, y: mid }, { x: outer, y: mid }],
         slots: slotsAlong({ x: inner + side * GAP, y: mid }, { x: outer - side * CLAMP_ROOM, y: mid }, car),
         note: box(noteX, below, note.w, note.h),
+        labelTop: pg.tag.y,
       }),
     );
   });
   const jx = M + manifestW + 2 * GAP;
   const jy = below + note.h + 4;
-  const points = junction(jx, jy, W - 2 * jx, t, { x: cx, y: sw.y + PH });
-  // The weighbridge in the corner under the payer's manifest, its beam under the points to the payee's.
-  const weigh = plateBox(t, WEIGH_CHARS, 2);
-  const weighbridge = box(M, Math.ceil(jy + points.box.h + 4 - weigh.h / 2), Math.min(weigh.w, jx - GAP - M), weigh.h);
+  const points = junction(jx, jy, W - 2 * jx, t);
+  // The weighbridge under both manifests and the points, across the yard, each manifest standing on it.
+  const weighY = Math.ceil(Math.max(points.box.y + points.box.h, ...manifests.map((m) => m.y + m.h)) + 4);
+  const weighbridge = box(M, weighY, W - 2 * M, plateBox(t, WEIGH_CHARS, 1).h);
   const key = box(W - M - KEY_W, M, KEY_W, KEY_H);
-  const phaseBox = plateBox(t, PHASE_CHARS, 1);
+  const phaseBox = plateBox(t, PHASE_CHARS, 2);
   const phase = box(W - M - phaseBox.w, key.y + KEY_H + 4, phaseBox.w, phaseBox.h);
   const alarmW = Math.ceil(HEAD_ROOM + 24 * t.nameAdvance) + 2 * PLATE_PAD;
-  const alarm = box(W - M - alarmW, phase.y + phase.h + 4, alarmW, t.nameLine + t.line + 10);
+  // Left of the phase plate, under the PSP's row: over the PSP's link, whose cars an alarm takes away.
+  const alarm = box(phase.x - GAP - alarmW, top + PH + 4, alarmW, alarmHeight(t));
   return {
     orientation: "wide",
     width: W,
@@ -617,8 +843,9 @@ function wide(spec: YardSpec): YardGeometry {
  * through the PSP to the switch, each spine link one car long with its two
  * car places either side of the track and its deadline plate beside the
  * plate it leaves; the banks side by side under the switch, their deadline
- * plates beside the switch; the switch's points at the foot, the
- * weighbridge under them.
+ * plates beside the switch; the weighbridge under both banks' manifests;
+ * the switch's points under it; and at the foot the run's phase plate, where
+ * the alarm stands when it sounds, beside the key's corner.
  */
 function tall(spec: YardSpec): YardGeometry {
   const t = typeFor(spec.width);
@@ -627,8 +854,6 @@ function tall(spec: YardSpec): YardGeometry {
   const M = 8;
   const cx = Math.round(W / 2);
   const PH = plateHeight(t);
-  // The alarm, when it sounds, stands over the client's row, which its veil dims.
-  const alarm = box(M, M, W - 2 * M, t.nameLine + t.line + 10);
   const note = plateBox(t, NOTE_CHARS, 2);
   const plates: PlateGeo[] = [];
   const links: LinkGeo[] = [];
@@ -658,13 +883,13 @@ function tall(spec: YardSpec): YardGeometry {
   };
   const clientW = plateWidth(spec, NodeID.NodeClient, t);
   const client = box(cx - clientW / 2, M, clientW, PH);
-  // The phase plate right of the client, the client's tag under it.
-  const phaseBox = plateBox(t, PHASE_CHARS, 1);
-  const phaseX = client.x + client.w + GAP;
-  const phase = box(phaseX, M, Math.min(phaseBox.w, W - M - phaseX), phaseBox.h);
   const psp = spine(0, NodeID.NodeClient, NodeID.NodePSP, client);
   const sw = spine(1, NodeID.NodePSP, NodeID.NodeSwitch, psp);
-  plates.push({ ...sidePlate(NodeID.NodeClient, client, 0, t), tag: box(phaseX, phase.y + phase.h + 1, phase.w, t.line + 1) });
+  // The key's corner at the top right, and the client's tag between it and the client's plate.
+  const keyW = Math.min(KEY_W, W - M - (client.x + client.w + 2 * GAP + 48));
+  const key = box(W - M - keyW, M, keyW, KEY_H);
+  const clientTagX = client.x + client.w + GAP;
+  plates.push({ ...sidePlate(NodeID.NodeClient, client, 0, t), tag: box(clientTagX, client.y + (PH - t.line - 1) / 2, key.x - GAP - clientTagX, t.line + 1) });
   plates.push(sidePlate(NodeID.NodePSP, psp, signalCount(spec, NodeID.NodePSP), t));
   const sh = t.line + 1;
   // The switch's tag sits under its plate, between the tracks that leave its corners for the banks.
@@ -672,7 +897,8 @@ function tall(spec: YardSpec): YardGeometry {
   plates.push({ node: NodeID.NodeSwitch, box: sw, signals: [], tag: swTag, manifest: null, lock: { x: sw.x + sw.w, y: sw.y } });
   const colW = (W - 2 * M - GAP) / 2;
   const runTop = swTag.y + sh + 4;
-  const runBottom = runTop + 2 * car.h + 3 * GAP;
+  // The bank's plate stands a clamp's room under its second car place.
+  const runBottom = runTop + 2 * car.h + CLAMP_ROOM;
   const rows = spec.manifestRows ?? MANIFEST_ROWS;
   const banks = spec.banks.slice(0, 2);
   const sides = banks.length === 1 ? [1] : [0, 1];
@@ -682,8 +908,11 @@ function tall(spec: YardSpec): YardGeometry {
     const col = sides[i] ?? 1;
     const colX = M + col * (colW + GAP);
     const x = colX + colW / 2;
-    const plate = box(colX, runBottom + GAP, colW, PH);
-    const pg = plateGeo(node, plate, signalCount(spec, node), colX, colW, plate.y + PH + 4, rows, t);
+    // The bank's plate from just left of the track's end to the column's right; its tag (the clamp's label) left of
+    // it, in its row, under the clamp.
+    const plate = box(x - ENTRY, runBottom + GAP, colX + colW - (x - ENTRY), PH);
+    const column = plateGeo(node, plate, signalCount(spec, node), colX, colW, plate.y + PH + 4 - tagHeight(t) - 2, rows, t);
+    const pg = { ...column, tag: box(colX, plate.y + (PH - tagHeight(t)) / 2, plate.x - 4 - colX, tagHeight(t)) };
     plates.push(pg);
     if (pg.manifest !== null) {
       manifests.push(pg.manifest);
@@ -701,27 +930,30 @@ function tall(spec: YardSpec): YardGeometry {
         track: [{ x: corner, y: sw.y + PH }, { x, y: runTop - 8 }, { x, y: plate.y }],
         slots: [box(x - car.w / 2, runTop, car.w, car.h), box(x - car.w / 2, runTop + car.h + GAP, car.w, car.h)],
         note: noteBox,
+        labelTop: pg.tag.y,
       }),
     );
   });
-  const points = junction(M, bottom + GAP, W - 2 * M, t, { x: cx, y: bottom + GAP });
-  const weigh = plateBox(t, WEIGH_CHARS, 2);
-  const weighbridge = box(M, points.box.y + points.box.h + 4, Math.min(weigh.w, W - 2 * M - 64 - GAP), weigh.h);
-  // The key's corner at the foot, right of the weighbridge, as wide as it leaves.
-  const keyW = Math.min(KEY_W, W - 2 * M - weighbridge.w - GAP);
+  const weighbridge = box(M, bottom + 4, W - 2 * M, plateBox(t, WEIGH_CHARS, 1).h);
+  const points = junction(M, weighbridge.y + weighbridge.h + 4, W - 2 * M, t);
   return {
     orientation: "tall",
     width: W,
-    height: weighbridge.y + weighbridge.h + M,
+    height: points.box.y + points.box.h + M,
     type: t,
     car,
     plates: inOrder(spec, plates),
     links: byId(links),
     junction: points,
-    alarm,
-    phase,
+    alarm: box(M, M, HEAD_ROOM + 2 * PLATE_PAD, HEAD_H + 8),
+    phase: null,
     weighbridge,
-    beam: [],
-    key: box(W - M - keyW, weighbridge.y + weighbridge.h - KEY_H, keyW, KEY_H),
+    beam: beamOf(manifests, weighbridge),
+    key,
   };
+}
+
+/** The alarm's plate: the invariant in the names' type, then where and when. */
+function alarmHeight(t: YardType): number {
+  return t.nameLine + t.line + 10;
 }

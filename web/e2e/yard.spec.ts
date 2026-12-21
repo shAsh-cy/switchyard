@@ -205,7 +205,7 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
       await expect(control).toHaveAttribute("aria-expanded", "true");
     }
     const list = sheet.getByTestId("yard-key-list");
-    for (const name of ["Station", "Car", "Buffer stop", "Points", "Weighbridge", "Alarm"]) await expect(list.getByText(name, { exact: true })).toBeVisible();
+    for (const name of ["Station", "Car", "Buffer stop clamp", "Points", "Weighbridge", "Alarm"]) await expect(list.getByText(name, { exact: true })).toBeVisible();
     // Each entry the payment draws has a sample of it, cut from the yard on screen.
     for (const e of ["station", "car", "points"]) {
       const sample = list.getByTestId(`yard-key-sample-${e}`);

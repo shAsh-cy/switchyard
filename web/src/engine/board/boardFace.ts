@@ -12,11 +12,11 @@ export interface BoardWidths {
 const fit = (width: number): FlapFit => ({ width });
 
 /**
- * The message column's cells before the board has measured its column, and the fewest it is given: a message name
- * and the start of its outcome ("CreditReply CRED…").
+ * The message column's cells before the board has measured its column. Measured, the column holds as many as its
+ * rendered width has room for, and at least one, the ellipsis, so a cut message ends on a whole cell inside it.
  */
 export const MESSAGE_CELLS = 40;
-export const MIN_MESSAGE_CELLS = 16;
+const MIN_MESSAGE_CELLS = 1;
 
 /**
  * The cells of every column, so each row is one line: every station is drawn this wide ("switch", "client",
@@ -32,12 +32,19 @@ export function wideWidths(message: number = MESSAGE_CELLS): BoardWidths {
  * wide as its common words and a blank ("on the line", "delivered"), so the row fits 360 px; a longer one is cut to an ellipsis cell.
  */
 export function narrowWidths(message: number = MESSAGE_CELLS): BoardWidths {
-  const m = fit(Math.max(NARROW_MIN_MESSAGE_CELLS, message));
+  const m = fit(Math.max(MIN_MESSAGE_CELLS, message));
   return { time: fit(7), station: fit(6), message: m, outcome: fit(11) };
 }
 
-/** The fewest message cells on a phone: a 360 px screen has room for about this many beside the time and outcome. */
-const NARROW_MIN_MESSAGE_CELLS = 10;
+/**
+ * The height of the board's scroll box that shows whole rows: its header (`head`, the column names, which stay at its
+ * top as it scrolls), then as many rows of height `row` as fit in `room`, and at least one, so no row shows cut in
+ * half at its foot.
+ */
+export function wholeRows(room: number, head: number, row: number): number {
+  if (row <= 0) return room;
+  return head + Math.max(1, Math.floor((room - head) / row)) * row;
+}
 
 /** One row of the board at an event: its faces and how the playhead stands to it. */
 export interface FaceRow {

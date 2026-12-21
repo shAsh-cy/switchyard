@@ -202,7 +202,7 @@ export async function runYardBench(host: HTMLElement): Promise<YardBenchResult[]
   host.append(canvas);
   const ctx = canvas.getContext("2d");
   if (ctx === null) throw new Error("no 2d context");
-  const r = new CanvasYardRenderer(ctx, canvasLayer());
+  const r = new CanvasYardRenderer(ctx, canvasLayer(), canvasLayer());
   r.setScene(scene);
   r.setPalette(palette);
   r.resize(WIDTH, scene.geometry.height, window.devicePixelRatio || 1);

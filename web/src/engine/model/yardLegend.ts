@@ -42,7 +42,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   tag: {
     name: "Station tag",
-    text: "What is true of the actor now: DOWN after a crash, restarted after Recover re-sent its outbox, a clock jump, TOMBSTONED when a cancel or void arrived before its request, CANCELLED, no tombstone when a bank answered a cancel without leaving one, or committed.",
+    text: "What is true of the actor now: DOWN after a crash, restarted after Recover re-sent its outbox, a clock jump, or committed. At a bank the same place labels the clamp at its buffer stop.",
   },
   lock: {
     name: "Commit lock",
@@ -50,7 +50,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   section: {
     name: "Sections",
-    text: "Two tracks join each pair of actors that talk: requests run along one, away from the client, and replies along the other. A track lights while a message copy is on it and stays lit once one has crossed it, so the route the payment has taken shows; a gap marks each end of a section, and a red cross means a partition blocks it.",
+    text: "Two tracks join each pair of actors that talk: requests run along one, away from the client, and replies along the other, each with an arrowhead the way its messages go. A track is occupied (wider, amber) while a message copy is on it and stays lit (white) once one has crossed it, so the route the payment has taken shows behind the message on its way; a gap marks each end of a section, and a red cross means a partition blocks it.",
   },
   car: {
     name: "Car",
@@ -65,28 +65,28 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
     text: "The plate beside a section with the time an armed deadline has left, or a partition and its direction.",
   },
   buffer: {
-    name: "Buffer stop",
-    text: "The bar across a bank's end of a section, where a late request meets the cancel or void that came first. The clamp goes on, solid with a lock, while the bank holds a tombstone: the late DebitReserve or Credit is answered TOMBSTONED, turned back here, and moves no money. Its place stays empty, dashed, where the bank answered a cancel CANCELLED without leaving a tombstone, so nothing stops a late request.",
+    name: "Buffer stop clamp",
+    text: "Where a late request meets the cancel or void that came first, at a bank's end of a section. The clamp goes on, solid with a lock (\"clamp on: tombstone\"), while the bank holds a tombstone: the late DebitReserve or Credit is answered TOMBSTONED, turned back here, and moves no money. Its place stays empty, dashed with an open lock (\"no clamp: no tombstone\"), where the bank cancelled without one, so a late request runs through into the bank.",
   },
   points: {
     name: "Points",
-    text: "The switch's state machine drawn as points under the switch: the main line from INITIATED to COMPLETED, sidings to FAILED and REVERSED. The route this payment has taken is lit, the points are thrown to the exit it left each state by, and the signal of the current state is lit in its aspect.",
+    text: "The switch's state machine for this payment, drawn as points on the plate titled \"switch points: txn state\": the main line from INITIATED to COMPLETED, sidings to FAILED and REVERSED. The route this payment has taken is lit, the points are thrown to the exit it left each state by, and the signal of the current state is lit in its aspect.",
   },
   manifest: {
     name: "Manifest",
-    text: "The bank's postings for this payment: reserve moves the payer's money to holds, commit moves it to settlement payable, void puts it back, and credit pays the payee from settlement receivable.",
+    text: "The bank's postings for this payment: reserve moves the payer's money to holds, commit moves it to settlement payable, void puts it back (listed as \"hold voided\"), and credit pays the payee from settlement receivable.",
   },
   weighbridge: {
     name: "Weighbridge",
-    text: "Money conservation across every bank after the event, on the beam that joins the banks' manifests. Every posting moves an amount between two accounts of one bank, so the total never changes; drift is how far it is off.",
+    text: "Money conservation across every bank after the event, on the plate both banks' manifests stand on. Every posting moves an amount between two accounts of one bank, so the total never changes; drift is how far it is off.",
   },
   phase: {
-    name: "Phase board",
-    text: "The plate on the panel's frame with the simulator's phase: faults are drawn from the seed in the fault phase, then the network heals and every payment settles before the audit.",
+    name: "Simulator phase",
+    text: "The run's phase in the simulator, not a state of the payment: faults are allowed (drawn from the seed) only in the fault phase, then the network heals, every payment settles, and the audit makes its final checks.",
   },
   alarm: {
     name: "Alarm",
-    text: "An invariant broke after this event. The panel's frame and the alarm lamp turn red, and the yard dims to half all but the message whose delivery broke it, its section, the banks with their manifests, and the weighbridge; the recorder walks the causal chain back from here.",
+    text: "An invariant broke after this event. The panel's frame and the alarm lamp turn red, the alarm plate names the invariant (on a phone the verdict under the yard does), and the yard dims all but the message whose delivery broke it, its section, the banks with their manifests, and the weighbridge; the recorder walks the causal chain back from here.",
   },
 };
 
@@ -132,7 +132,9 @@ const TEXT_ELEMENT: Readonly<Record<LabelKind, YardElement | null>> = {
   car: null,
   signal: null,
   tag: "tag",
+  clamp: "tag",
   note: "note",
+  notice: "note",
   manifest: "manifest",
   weighbridge: "weighbridge",
   alarm: "alarm",

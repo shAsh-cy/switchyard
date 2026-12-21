@@ -72,3 +72,55 @@ test("every key that goes to an event is drawn alike, hovered or not, and names 
   }
   await expect(page.locator("#event-table caption")).toContainText("A time or an outcome goes to its event.");
 });
+
+test("the board's scroll box ends on a whole row, at rest and scrolled by rows, at each desktop width", async ({ page }) => {
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [width, height] of [[1920, 1080], [1366, 768], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=${String(bug.events)}&txn=${bug.focusTxn}`);
+    await expect(page.locator("#event-table tbody tr").nth(20)).toBeAttached({ timeout: 20_000 });
+    const box = page.locator("#event-table .board-scroll");
+    // The rows the box shows under its header, and how much of the last one: none cut.
+    const cut = () =>
+      box.evaluate((b) => {
+        const head = b.querySelector("thead th")?.getBoundingClientRect().bottom ?? 0;
+        const foot = b.getBoundingClientRect().bottom;
+        const rows = [...b.querySelectorAll("tbody tr")].map((r) => r.getBoundingClientRect());
+        // A scroll position is a whole device pixel and a row's pitch need not be: a pixel of slack.
+        const below = rows.filter((r) => r.bottom > head + 1 && r.top < foot - 1);
+        const half = below.filter((r) => r.top < head - 1 || r.bottom > foot + 1);
+        return { scrolls: b.scrollHeight > b.clientHeight + 1, shown: below.length, half: half.length };
+      });
+    const still = await cut();
+    expect(still.scrolls, String(width)).toBe(true);
+    expect(still.shown, String(width)).toBeGreaterThan(3);
+    expect(still.half, String(width)).toBe(0);
+    // Scrolled by whole rows, the box still ends on one.
+    await box.evaluate((b) => {
+      const rows = b.querySelectorAll("tbody tr");
+      b.scrollTop = 3 * ((rows[1]?.getBoundingClientRect().top ?? 0) - (rows[0]?.getBoundingClientRect().top ?? 0));
+    });
+    expect((await cut()).half, `${String(width)} scrolled`).toBe(0);
+    // The latest message stays at the top as the board fills.
+    await box.evaluate((b) => { b.scrollTop = 0; });
+  }
+});
+
+test("the board keeps its latest message at the top as the playhead steps on", async ({ page }) => {
+  const bug = story("bug");
+  await page.addInitScript(() => { localStorage.setItem("switchyard.firstRun", "done"); });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/?seed=${bug.seed}&profile=${bug.profile}&mut=${bug.mutations.join(",")}&at=150&txn=${bug.focusTxn}`);
+  await expect(page.locator("#event-table tbody tr").first()).toBeAttached({ timeout: 20_000 });
+  const before = await page.locator("#event-table tbody tr").count();
+  for (let i = 0; i < 40; i++) await page.getByRole("button", { name: "Next event" }).click();
+  const box = page.locator("#event-table .board-scroll");
+  expect(await box.evaluate((b) => b.scrollTop)).toBe(0);
+  const first = await box.locator("tbody tr").first().getAttribute("aria-rowindex");
+  const count = await box.locator("tbody tr").count();
+  expect(count).toBeGreaterThan(before);
+  expect(Number(first)).toBe(count + 1);
+});

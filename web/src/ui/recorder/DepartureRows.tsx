@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { BoardFace, MESSAGE_CELLS, narrowWidths, wideWidths, type FaceRow } from "../../engine/board/boardFace.ts";
+import { BoardFace, MESSAGE_CELLS, narrowWidths, wholeRows, wideWidths, type FaceRow } from "../../engine/board/boardFace.ts";
 import type { FlapFace } from "../../engine/board/splitFlap.ts";
 import type { DepartureBoard } from "../../engine/payment/board.ts";
 import type { RecorderSession } from "../../engine/session/recorderSession.ts";
@@ -60,6 +60,8 @@ export interface DepartureRowsProps {
   readonly last: number;
   readonly seq: number;
   readonly stacked: boolean;
+  /** The board's height, its caption and its scroll box together; null lets the board grow with its rows (a phone). */
+  readonly height: number | null;
 }
 
 /**
@@ -85,54 +87,104 @@ function useMessageCells(head: RefObject<HTMLElement | null>, cell: RefObject<HT
       if (n > 0) setCells(n);
     };
     measure();
+    // The column's width, and the cell's: it changes when the board's monospace face loads after the first measure.
     const ro = new ResizeObserver(measure);
     ro.observe(h);
+    ro.observe(c);
     return () => { ro.disconnect(); };
   }, [head, cell]);
   return cells;
+}
+
+/** The scroll box's height. */
+interface Fit {
+  readonly height: number | null;
+}
+
+/**
+ * The scroll box's height for whole rows (wholeRows): the room the board's height leaves under its caption, measured
+ * from the table's header and rows, again as the table, the caption or the box changes size, so the board at rest
+ * never shows a row cut in half.
+ */
+function useWholeRows(box: RefObject<HTMLElement | null>, table: RefObject<HTMLTableElement | null>, caption: RefObject<HTMLElement | null>, height: number | null): Fit {
+  const [fit, setFit] = useState<Fit>({ height });
+  useLayoutEffect(() => {
+    const b = box.current;
+    const t = table.current;
+    if (b === null || t === null || height === null || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const rows = t.tBodies[0]?.rows;
+      const first = rows?.[0]?.getBoundingClientRect();
+      if (first === undefined) return;
+      const second = rows?.[1]?.getBoundingClientRect();
+      const head = first.top - t.getBoundingClientRect().top;
+      // A horizontal scroll bar, where the table is wider than the box, takes its height from the rows' room.
+      const frame = b.offsetHeight - b.clientHeight;
+      const room = height - (caption.current?.offsetHeight ?? 0) - frame;
+      const next = wholeRows(room, head, second === undefined ? first.height : second.top - first.top) + frame;
+      setFit((f) => (f.height === next ? f : { height: next }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(t);
+    ro.observe(b);
+    if (caption.current !== null) ro.observe(caption.current);
+    return () => { ro.disconnect(); };
+  }, [box, table, caption, height]);
+  return height === null ? { height: null } : fit;
 }
 
 /**
  * The departure board's table (EventTable.tsx): the rows of the payment's messages on a split-flap face, one line
  * each. The message column holds as many cells as its width has room for; a longer message ends on an ellipsis cell.
  */
-export function DepartureRows({ board, session, endNs, last, seq, stacked }: DepartureRowsProps) {
+export function DepartureRows({ board, session, endNs, last, seq, stacked, height }: DepartureRowsProps) {
   const head = useRef<HTMLTableCellElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
+  const shown = useRef<HTMLParagraphElement>(null);
   const cells = useMessageCells(head, probe);
+  const fit = useWholeRows(box, table, shown, height);
   const face = useMemo(() => new BoardFace(board, (ns) => formatAxisPoint(ns, endNs), stacked ? narrowWidths(cells) : wideWidths(cells)), [board, endNs, stacked, cells]);
   const rows = face.rows(seq, last);
   const total = board.rows.length;
+  const caption = `Departures of txn ${board.model.txn.toString()}: ${String(rows.length)} of ${String(total)} messages sent, the latest first. A time or an outcome goes to its event.`;
+  // The caption is shown over the scroll box, not in it, so only the header and whole rows share the box; the table
+  // keeps it as its name.
   return (
-    <table className="board-departures num w-full table-fixed text-sm" data-stacked={stacked ? "true" : undefined} aria-rowcount={total + 1}>
-      <caption className="board-caption">
-        Departures of txn {board.model.txn.toString()}: {rows.length} of {total} messages sent, the latest first. A time or an outcome goes to its event.
-      </caption>
-      <colgroup>
-        <col className="board-col-time" />
-        {!stacked && <col className="board-col-station" />}
-        {!stacked && <col className="board-col-station" />}
-        <col />
-        <col className={stacked ? "board-col-outcome-narrow" : "board-col-outcome"} />
-      </colgroup>
-      <thead>
-        <tr aria-rowindex={1} className="text-left">
-          <th scope="col">Time</th>
-          {!stacked && <th scope="col">From</th>}
-          {!stacked && <th scope="col">To</th>}
-          <th scope="col" ref={head}>
-            {stacked ? "Message, from and to" : "Message"}
-            <span ref={probe} className="flap-cell board-probe" aria-hidden="true" />
-          </th>
-          <th scope="col">Outcome</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <Row key={r.id} row={r} session={session} stacked={stacked} />
-        ))}
-      </tbody>
-    </table>
+    <>
+      <p ref={shown} className="board-caption" aria-hidden="true">{caption}</p>
+      <div ref={box} className="board-scroll" style={fit.height === null ? undefined : { maxHeight: fit.height }}>
+        <table ref={table} className="board-departures num w-full table-fixed text-sm" data-stacked={stacked ? "true" : undefined} aria-rowcount={total + 1}>
+          <caption className="sr-only">{caption}</caption>
+          <colgroup>
+            <col className="board-col-time" />
+            {!stacked && <col className="board-col-station" />}
+            {!stacked && <col className="board-col-station" />}
+            <col />
+            <col className={stacked ? "board-col-outcome-narrow" : "board-col-outcome"} />
+          </colgroup>
+          <thead>
+            <tr aria-rowindex={1} className="text-left">
+              <th scope="col">Time</th>
+              {!stacked && <th scope="col">From</th>}
+              {!stacked && <th scope="col">To</th>}
+              <th scope="col" ref={head}>
+                {stacked ? "Message, from and to" : "Message"}
+                <span ref={probe} className="flap-cell board-probe" aria-hidden="true" />
+              </th>
+              <th scope="col">Outcome</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <Row key={r.id} row={r} session={session} stacked={stacked} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

@@ -147,6 +147,33 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
   the diagram then says how many messages are hidden and the step list
   names every one. On phones the step list is the main view and the
   diagram is an overview that labels only the current step.
+- **Interface issues left after the last review round.** Two review rounds
+  from screenshots at 1920x1080, 1366x768 and 390x844 in both themes were
+  followed by a comprehension test on the caught-bug story, in which a
+  reader given only the screenshots named the product, every station's
+  role, the cause and the outcome. These remain:
+  - the alarm is a red frame, red track and one plate, not a takeover of
+    the whole panel;
+  - a bank's commit lock has no word beside it, because the bank's label
+    place holds the clamp's label; the key explains it;
+  - message cars are drawn as light plates over the track in the dark
+    theme (dark in the light one) and are the heaviest marks in the yard;
+    two cars on one section can hide most of it;
+  - in the light theme, unlit signal heads are faint against the panel;
+  - on a phone, a departure's message is cut to about ten character cells
+    and the full text is in a tooltip, which phones do not show;
+  - outcome cells on the departure board are styled two ways: delivered
+    and lost as buttons, on the line, delayed and reordered as plain text;
+  - in the caught-bug story, the manifests table shows the payer's balance
+    returning with a change of 0.00 at the void, while the yard shows
+    "hold voided";
+  - unexplained to a first reader: "stale" on a deadline plate, "trip N",
+    "tips fully at" on the weighbridge, and the trial balance reading 0.00
+    while money is not conserved;
+  - the story's summary names the violation before step 1;
+  - on the train graph, story 3 at 1366 px opens events 71 to 73 with
+    1.6 ms of empty plot on the left, and at step 0 every later message
+    is drawn faintly.
 - **p99 latency at concurrency 16 missed its 100 ms target** on this
   machine (133.8 ms), following its slower durable commits on the day;
   see Server targets.

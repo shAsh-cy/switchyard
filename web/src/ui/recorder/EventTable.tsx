@@ -17,7 +17,7 @@ export interface EventTableProps {
   readonly selectedTxn: bigint | null;
   /** The run's departure boards (LoadedRun.boards): the board lists the selected payment's cars from its shared model. */
   readonly boards: DepartureBoards;
-  /** Height of the scrolling region in CSS pixels. */
+  /** Height of the board in CSS pixels: its caption, then a scroll box of whole rows. */
   readonly height?: number;
   /** For narrow screens: the stations go under the message, so a row needs three columns, not five. */
   readonly stacked?: boolean;
@@ -41,9 +41,9 @@ export function EventTable({ id, session, run, seq, selectedTxn, boards, height 
     );
   }
   return (
-    <div id={id} className="board overflow-auto" style={stacked ? undefined : { maxHeight: height }} role="region" aria-label="Departure board">
+    <div id={id} className="board" role="region" aria-label="Departure board">
       <Suspense fallback={<p className="p-4 text-sm text-muted">Loading the departures.</p>}>
-        <DepartureRows board={board} session={session} endNs={run.model.endNs} last={run.decoder.length} seq={seq} stacked={stacked} />
+        <DepartureRows board={board} session={session} endNs={run.model.endNs} last={run.decoder.length} seq={seq} stacked={stacked} height={stacked ? null : height} />
       </Suspense>
     </div>
   );

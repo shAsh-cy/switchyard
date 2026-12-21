@@ -10,7 +10,7 @@ import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import type { YardPalette, YardRenderer } from "../yard/renderer.ts";
-import { type SceneFrame, YardScene } from "../yard/scene.ts";
+import { CLAMP_ON, NO_CLAMP, type SceneFrame, YardScene } from "../yard/scene.ts";
 import { YARD_SIZES } from "../yard/sizes.ts";
 import { ELEMENT_TEXT, MIN_HIT, YARD_ELEMENTS, elementsAt, legendSpots, type LegendSpot } from "./yardLegend.ts";
 import { YardLegend, type LegendView } from "./yardLegendStage.ts";
@@ -154,7 +154,8 @@ describe("the yard's legend", () => {
     expect([...(await detail("timeout"))].some((d) => /^Locked: bank\d holds a tombstone/.test(d))).toBe(true);
     expect([...(await detail("bug"))].some((d) => d.startsWith("Open: bank2 answered a cancel CANCELLED without a tombstone"))).toBe(true);
     expect(ELEMENT_TEXT.buffer.text).toMatch(/clamp goes on, solid with a lock.*place stays empty, dashed/);
-    expect(ELEMENT_TEXT.tag.text).toContain("CANCELLED, no tombstone");
+    expect(ELEMENT_TEXT.buffer.text).toContain(`"${NO_CLAMP}"`);
+    expect(ELEMENT_TEXT.buffer.text).toContain(`"${CLAMP_ON}"`);
     // Points name the switch's state machine only.
     for (const e of YARD_ELEMENTS) if (e !== "points" && e !== "signal") expect(ELEMENT_TEXT[e].text, e).not.toMatch(/points/i);
   });

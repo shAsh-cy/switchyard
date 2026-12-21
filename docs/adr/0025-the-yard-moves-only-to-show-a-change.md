@@ -33,7 +33,8 @@ the playhead goes forward by one to four of the payment's frames
   its route (the blade turns from the exit it lay on to the one the route
   takes), then the route lights from the state it leaves to the next, and
   the signal of the old state goes out as the new one lights;
-- a section lights as a car enters it and stays lit behind it;
+- a section turns occupied (wider, in the caution colour) as a car
+  enters it, and stays lit behind the car once it has crossed;
 - a lamp crossfades to its new aspect when a station commits a state;
 - the commit lock closes in the first 35% of the move, and cars from a
   committing station leave after it closes, because the protocol commits
@@ -42,12 +43,15 @@ the playhead goes forward by one to four of the payment's frames
   solid and locked while a tombstone stands; after a cancel answered
   without one its place stays empty, a dashed outline with an open lock
   (`StationAt.cancelledWithoutTombstone`, read from the trace), and the
-  late Credit rolls through it;
+  late Credit rolls through it into the bank and stays drawn across the
+  empty place in the frames after; the empty place is drawn over the
+  cars, so the car is seen passing it;
 - a crashed station's plate goes dark and relights on recovery;
-- the alarm takes the panel: its frame turns red, the alarm plate's
-  lamp lights, and a veil dims everything to half but the violation's
-  link and cars, the banks with their signals and manifests, the open
-  buffer stop and the weighbridge.
+- the alarm takes the panel: its frame turns red, the alarm's lamp
+  lights, and a veil dims everything (by 30% in the dark theme, 25% in
+  the light, so each dimmed mark keeps 3:1) but the violation's link and
+  cars, the banks with their signals and manifests, the open buffer stop
+  and the weighbridge.
 
 The move is eased (cubic in and out) and lasts 360 ms, or 80% of the
 step's dwell while playing, so it ends before the next step begins. A
@@ -65,21 +69,37 @@ loop. `animate(step)` registers a step that runs on every frame after
 the playhead advances and keeps the loop alive while it reports work
 left; `wake()` restarts it after a pause, a step or a seek. The yard's
 move is such a step. The fixed layer is drawn once per scene, size and
-palette; per frame the renderer copies it and draws from precomputed
-items with one reusable pose, so a frame allocates nothing.
+palette. During a move, a second layer is drawn once: a copy of the fixed
+layer with what the move does not change (the target frame's words, and
+the sections, signals and points that are the same in both frames). Per
+frame the renderer copies that layer and draws only what moves or fades:
+the sections, signals and points that change, the stations' plates
+(their locks stand where sections start) and the deadlines' plates (on a
+phone they stand where a bank's section leaves the switch), the alarm,
+the cars and the empty clamps, from precomputed items with one reusable
+pose, so a frame allocates nothing. A frame at rest is drawn once, over
+the fixed layer, without the second. The picture is the one drawing
+everything each frame gives: `renderer.test.ts` checks that both draw
+the same calls in the same styles at every point of every move of every
+story, and that the cached frame makes under half the calls; read back
+in Chromium, every frame of every move of the five stories, wide and on
+a phone, in both themes, is the same to the pixel. It is for the
+Lighthouse budget on a phone (4x slower CPU).
 
 Measured with `?bench=yard` (`web/e2e/yard.spec.ts`), 300 animation
-frames of the bug story at 1366 x 768 in headless Chromium:
+frames of the bug story at 1366 x 768 in headless Chromium, a production
+build, two runs each, before the move layer and after it:
 
-| Frames | Mean ms | p95 ms |
-| --- | --- | --- |
-| at rest, in order | 1.56 | 2.40 |
-| moving, 22 steps a move | 1.23 | 2.00 |
-| scrubbing, far jumps | 1.24 | 1.90 |
+| Frames | Before: mean ms | Before: p95 ms | After: mean ms | After: p95 ms |
+| --- | --- | --- | --- | --- |
+| at rest, in order | 1.28, 1.39 | 1.90, 2.20 | 1.19, 1.46 | 1.40, 2.00 |
+| moving, 22 steps a move | 1.01, 1.13 | 1.40, 1.60 | 0.56, 0.85 | 1.20, 1.50 |
+| scrubbing, far jumps | 1.20, 1.21 | 1.70, 1.70 | 1.17, 1.36 | 1.80, 1.90 |
 
-Measured with the yard drawn as a mimic panel (solid track, signal
-heads, the switch's points), in Playwright headless Chromium on a shared
-WSL2 machine, so the samples are noisy. Every kind stays inside a
+Every kind ran at 60 fps in both. Measured in Playwright headless
+Chromium on a shared WSL2 machine, so the samples are noisy; a move's
+frames cost about half what they did, and frames at rest or scrubbing,
+which draw a new picture each time, are unchanged. Every kind stays inside a
 16.7 ms frame. Captured frames show the motion: a move of the points
 draws the route part-lit with both lamps crossfading, and the next frame
 is the settled one; under reduced motion the first frame after a step is
@@ -140,10 +160,16 @@ disabled with the reason when the simulator failed to load.
 - **Phone.** Below 880 px the yard is compact: the spine links are one
   car long with their two car places either side of the track, notes
   stand beside the plates, manifests are as tall as the payment's ledger
-  rows, the points stand at the foot, and the alarm's plate stands over
-  the client's row when it sounds. It is 608 px high at 340 px wide, in a
-  10 px type with 12 px station names; from 600 px wide a tall yard uses
-  the desk's 12 px type, 694 px high at 806 px.
+  rows, the weighbridge stands under them and the points at the foot. It
+  has no alarm plate and no phase plate: the alarm is its red frame and
+  a lit lamp in the top corner, the violation's words are in the page's
+  verdict, and the phase is in the text alternative. A bank's clamp label
+  shares the row of its nameplate, in short ("no clamp", "clamp on"),
+  the long form being in the text alternative and the key. It is 617 px
+  high at 340 px wide, in an 11 px type with 13 px station names, so the
+  first screen at 390 x 844 holds the story strip, the whole yard and
+  the start of the step list; from 600 px wide a tall yard uses the
+  desk's 12 px type, 706 px high at 806 px.
 - **Phone order.** The story strip, the compact yard, the step list,
   then the caption row, the transport, the scrubber and the train graph;
   the first visit's note, the seed controls and the evidence board come

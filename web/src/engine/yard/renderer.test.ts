@@ -45,6 +45,8 @@ interface Recording {
   readonly calls: Map<string, number>;
   /** The stroke colour of every rectangle outlined, and whether a dash was set for it. */
   readonly outlines: { readonly colour: unknown; readonly dashed: boolean; readonly x: number; readonly y: number }[];
+  /** The stroke colour of every path stroked. */
+  readonly strokes: unknown[];
   readonly canvas: { width: number; height: number; style: Record<string, string> };
 }
 
@@ -53,6 +55,7 @@ function recording(): Recording {
   const texts: string[] = [];
   const calls = new Map<string, number>();
   const outlines: { colour: unknown; dashed: boolean; x: number; y: number }[] = [];
+  const strokes: unknown[] = [];
   const canvas = { width: 0, height: 0, style: {} as Record<string, string> };
   const state: Record<string | symbol, unknown> = { canvas, dash: [] };
   const ctx = new Proxy(state, {
@@ -62,6 +65,7 @@ function recording(): Recording {
         calls.set(String(k), (calls.get(String(k)) ?? 0) + 1);
         if (k === "fillText") texts.push(String(args[0]));
         if (k === "setLineDash") t.dash = args[0];
+        if (k === "stroke") strokes.push(t.strokeStyle);
         if (k === "strokeRect") outlines.push({ colour: t.strokeStyle, dashed: Array.isArray(t.dash) && t.dash.length > 0, x: Number(args[0]), y: Number(args[1]) });
       };
     },
@@ -70,7 +74,7 @@ function recording(): Recording {
       return true;
     },
   }) as unknown as CanvasRenderingContext2D;
-  return { ctx, texts, calls, outlines, canvas };
+  return { ctx, texts, calls, outlines, strokes, canvas };
 }
 
 function layerOf(r: Recording): Layer {
@@ -137,6 +141,24 @@ describe.each(runs)("the canvas renderer on $id", ({ story, src }) => {
         for (const o of edges) expect(o.colour, `event ${String(f.seq)}: ${c.car.label}`).toBe("muted");
       }
     }
+  });
+
+  it("keeps every leg of the points whole: nothing in the panel's colour is stroked over track", () => {
+    const main = recording();
+    const fixed = recording();
+    const r = new CanvasYardRenderer(main.ctx, layerOf(fixed));
+    r.setScene(scene);
+    r.setPalette(PALETTE);
+    r.resize(890, scene.geometry.height, 1);
+    const frames = scene.all();
+    // Still frames and every move between them, the points thrown partway.
+    for (const [i, f] of frames.entries()) {
+      r.render(f, null, 1);
+      r.render(f, frames[i - 1] ?? null, 0.2);
+    }
+    expect(fixed.strokes).toContain("trackOff");
+    expect(main.strokes).toContain("trackOn");
+    expect([...fixed.strokes, ...main.strokes]).not.toContain("panel");
   });
 
   it("sizes the canvas in device pixels and the element in CSS pixels", () => {
@@ -222,6 +244,80 @@ describe.each(runs)("moving between the frames of $id", ({ story, src }) => {
   });
 });
 
+/** A context that logs every drawing call with its arguments and the style it draws in; copies of a layer apart. */
+function ops(): { ctx: CanvasRenderingContext2D; log: string[]; copies: number } {
+  const out = { log: [] as string[], copies: 0, ctx: null as unknown as CanvasRenderingContext2D };
+  const canvas = { width: 0, height: 0, style: {} as Record<string, string> };
+  const state: Record<string | symbol, unknown> = { canvas, dash: [], globalAlpha: 1 };
+  out.ctx = new Proxy(state, {
+    get(t, k) {
+      if (k in t) return t[k];
+      return (...args: unknown[]) => {
+        if (k === "setLineDash") t.dash = args[0];
+        if (k === "setTransform" || k === "setLineDash") return;
+        if (k === "drawImage") {
+          out.copies++;
+          return;
+        }
+        // The style a call paints in: a fill's colour, a stroke's colour, width, ends and dash, a text's face too.
+        const name = String(k);
+        const fill = name === "fill" || name === "fillRect";
+        const stroke = name === "stroke" || name === "strokeRect";
+        const style = name === "fillText" ? [t.fillStyle, t.globalAlpha, t.font, t.textBaseline] : fill ? [t.fillStyle, t.globalAlpha] : stroke ? [t.strokeStyle, t.globalAlpha, t.lineWidth, t.lineCap, t.lineJoin, String(t.dash)] : [];
+        out.log.push(`${name}(${args.map((x) => (typeof x === "number" ? x.toFixed(3) : JSON.stringify(x))).join(",")}) ${style.map(String).join(" ")}`);
+      };
+    },
+    set(t, k, v) {
+      t[k] = v;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return out;
+}
+
+describe.each(runs)("drawing once per move what a move of $id does not change", ({ story, src }) => {
+  const scene = new YardScene(new PaymentModel(src, story.focusTxn), 890);
+
+  it("draws the same picture as drawing it all each frame, at every point of every move, with fewer calls a frame", () => {
+    const setup = (r: CanvasYardRenderer) => {
+      r.setScene(scene);
+      r.setPalette(PALETTE);
+      r.resize(890, scene.geometry.height, 1);
+    };
+    const whole = ops();
+    const plain = new CanvasYardRenderer(whole.ctx, { ctx: ops().ctx, image: {} as CanvasImageSource, resize: () => undefined });
+    const main = ops();
+    const move = ops();
+    const cached = new CanvasYardRenderer(main.ctx, { ctx: ops().ctx, image: {} as CanvasImageSource, resize: () => undefined }, { ctx: move.ctx, image: {} as CanvasImageSource, resize: () => undefined });
+    setup(plain);
+    setup(cached);
+    const frames = scene.all();
+    let before = 0;
+    let after = 0;
+    for (let i = 0; i < frames.length; i++) {
+      const b = frames[i];
+      if (b === undefined) continue;
+      const a = frames[i - 1] ?? null;
+      move.log.length = 0;
+      for (const t of a === null ? [1] : [0, 0.3, 0.7, 1]) {
+        whole.log.length = 0;
+        main.log.length = 0;
+        const drawnOnce = move.log.length;
+        plain.render(b, a, t);
+        cached.render(b, a, t);
+        // The move layer is drawn on the move's first frame only.
+        if (t !== 0 && a !== null) expect(move.log.length).toBe(drawnOnce);
+        const at = `event ${String(b.seq)} at ${String(t)}`;
+        expect([...move.log, ...main.log].sort(), at).toEqual([...whole.log].sort());
+        before += whole.log.length;
+        after += main.log.length;
+      }
+    }
+    // A frame draws at most half the calls it drew without the move layer.
+    expect(after).toBeLessThan(before / 2);
+  });
+});
+
 /** A context that logs each stroke and fill with the style it was drawn in, and each arc, in drawing order. */
 function strokes(): { ctx: CanvasRenderingContext2D; log: string[] } {
   const log: string[] = [];
@@ -266,7 +362,7 @@ describe("the buffer stop", () => {
     const bar = log.indexOf(`stroke reversed ${String(BAR_W)}`);
     expect(bar).toBeGreaterThanOrEqual(0);
     // The padlock: its body, then its shackle's arc.
-    expect(log.slice(bar + 1, bar + 4)).toEqual(["fill reversed", "arc", "stroke reversed 1.5"]);
+    expect(log.slice(bar + 1, bar + 4)).toEqual(["fill reversed", "arc", "stroke reversed 2"]);
   });
 
   it("left open at the caught bug's bank stays drawn over the alarm's veil, with the tag that says why", () => {
@@ -275,7 +371,7 @@ describe("the buffer stop", () => {
     expect(veil).toBeGreaterThanOrEqual(0);
     // The violation's section in the alarm's colour, and the open padlock's shackle at the empty clamp's place.
     expect(log.slice(veil)).toContain(`stroke danger ${String(TRACK_W)}`);
-    expect(log.slice(veil)).toContain("stroke danger 1.5");
+    expect(log.slice(veil)).toContain("stroke danger 2");
   });
 });
 

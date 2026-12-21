@@ -154,7 +154,7 @@
   /* Yard. */
   --yard-panel: #0c1015;
   --yard-plate: #161c24;
-  --yard-track-off: #5d6876;
+  --yard-track-off: #7b8593;
   --yard-track-on: #f4f1e4;
   --yard-lamp-off: #2a323d;
   --yard-clear: #43d17e;
@@ -163,7 +163,7 @@
   --yard-reversed: #8fb8ff;
   --yard-car: #dde3ea;
   --yard-car-text: #0c1015;
-  --yard-dim: rgba(12, 16, 21, 0.5);
+  --yard-dim: rgba(12, 16, 21, 0.3);
 
   /* Board: the departure board's split-flap tiles, 3:1 against the panel and the lit row, and their letters. */
   --board-tile: #626b78;
@@ -230,7 +230,7 @@
 
   --yard-panel: #e6eaef;
   --yard-plate: #ffffff;
-  --yard-track-off: #76818e;
+  --yard-track-off: #5b6672;
   --yard-track-on: #12161b;
   --yard-lamp-off: #c3cad3;
   --yard-clear: #13703b;
@@ -239,7 +239,7 @@
   --yard-reversed: #1d58b8;
   --yard-car: #1e252e;
   --yard-car-text: #ffffff;
-  --yard-dim: rgba(230, 234, 239, 0.5);
+  --yard-dim: rgba(230, 234, 239, 0.25);
 
   /* Board: the departure board's split-flap tiles, dark on the light panel as on a station's board, and their letters. */
   --board-tile: #2a313b;

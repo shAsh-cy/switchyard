@@ -138,7 +138,7 @@ const DECORATIVE: Readonly<Record<string, string>> = {
   "elev-3": "shadow",
   scrim: "backdrop behind a modal sheet",
   "yard-lamp-off": "an unlit lamp; the state's name beside it says there is no record",
-  "yard-dim": "veil over the yard behind a violation's isolated route; the route and the alarm are drawn over it",
+  "yard-dim": "veil over the yard behind a violation's isolated route; what it dims is tested under it below",
 };
 
 const THEMES = ['[data-theme="dark"]', '[data-theme="light"]'] as const;
@@ -166,6 +166,26 @@ describe("theme contrast (WCAG AA)", () => {
         expect(bg, `--${p.bg}`).toBeDefined();
         const r = ratio(fg ?? "", bg ?? "");
         if (r < p.min) failures.push(`${p.what}: --${p.fg} on --${p.bg} is ${r.toFixed(2)}:1, needs ${p.min}:1`);
+      }
+      expect(failures).toEqual([]);
+    });
+  }
+
+  // Under a violation the yard is veiled with --yard-dim (an rgba over the panel); what stays under the veil keeps 3:1
+  // to the veiled panel: the track, the cars, the lamps, and the plates' edges and words.
+  for (const theme of THEMES) {
+    it(`keeps the yard's dimmed marks at 3:1 under the alarm's veil in ${theme}`, () => {
+      const t = hexTokens(theme);
+      const veil = /--yard-dim:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(block(theme));
+      expect(veil, "--yard-dim").not.toBeNull();
+      const [r, g, b, a] = (veil ?? []).slice(1).map(Number) as [number, number, number, number];
+      const over = (hex: string) =>
+        `#${[1, 3, 5].map((i, k) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - a) + ([r, g, b][k] ?? 0) * a).toString(16).padStart(2, "0")).join("")}`;
+      const panel = over(t.get("yard-panel") ?? "");
+      const failures: string[] = [];
+      for (const fg of ["yard-track-off", "yard-track-on", "yard-car", "text", "text-muted", ...YARD_ASPECTS]) {
+        const v = ratio(over(t.get(fg) ?? ""), panel);
+        if (v < UI) failures.push(`dimmed --${fg} on the dimmed panel is ${v.toFixed(2)}:1, needs ${UI}:1`);
       }
       expect(failures).toEqual([]);
     });

@@ -4,8 +4,16 @@ import { Store } from "../session/store.ts";
 import type { Box } from "../geometry.ts";
 import type { TraceDecoder } from "../trace/decoder.ts";
 import { MAX_MOTION_FRAMES, transitionMs } from "./motion.ts";
-import { NO_SELECTION, type YardPalette, type YardRenderer, type YardSelection } from "./renderer.ts";
+import type { YardPalette, YardRenderer } from "./renderer.ts";
 import { YardScene, type SceneFrame, type YardHit, type YardSpot } from "./scene.ts";
+
+/** The car (by PaymentModel.cars index) and the station (by node) selected, shared with the train graph. */
+export interface YardSelection {
+  readonly car: number | null;
+  readonly node: number | null;
+}
+
+export const NO_SELECTION: YardSelection = { car: null, node: null };
 
 /** What the yard's view shows around the canvas: the payment drawn, and the text alternative of the frame drawn. */
 export interface YardView {

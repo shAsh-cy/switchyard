@@ -71,7 +71,9 @@ describe.each(YARD_SIZES)("the yard at $name px", (size) => {
       for (const s of f.signals) if (s.name === "") misses.push(`event ${f.seq}: an unnamed signal`);
       if (f.overflow > 0) misses.push(`event ${f.seq}: ${f.overflow} cars or car words without room`);
       const model = m.frameAt(f.seq);
-      const shown = model.violation?.car != null ? model.cars.length + 1 : model.cars.length;
+      // A request that ran through an open buffer stop stays drawn in its station's place after it arrives.
+      const standing = f.cars.filter((c) => c.box === scene.geometry.links[c.car.link]?.stand && !model.cars.some((x) => x.car === c.car)).length;
+      const shown = (model.violation?.car != null && !model.cars.some((x) => x.car === model.violation?.car) ? model.cars.length + 1 : model.cars.length) + standing;
       if (!f.alarm && f.cars.length !== shown) misses.push(`event ${f.seq}: ${shown - f.cars.length} cars not drawn`);
     }
     expect(misses.slice(0, 20)).toEqual([]);
@@ -86,7 +88,7 @@ describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
       for (const c of f.cars) {
         const { from, to } = c.car;
         const lg = scene.geometry.links.find((l) => (l.up === from && l.down === to) || (l.up === to && l.down === from));
-        const places = lg === undefined ? [] : lg.slots;
+        const places = lg === undefined ? [] : [...lg.slots, lg.stand];
         if (!places.includes(c.box)) misses.push(`event ${f.seq}: ${c.car.name} from node ${from} to node ${to} is not on their section`);
         // Every copy the network made says so, and a car a tombstone turned back says it was refused.
         if (c.car.duplicate && !c.lines.some((l) => l.includes("duplicate"))) misses.push(`event ${f.seq}: an unmarked duplicate ${c.car.name}`);

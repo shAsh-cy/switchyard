@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NodeID, SwitchState, stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
 import { overlaps, type Box } from "../geometry.ts";
-import { DESK_TYPE, HEAD_ROOM, KEY_W, SECTION_GAP, TRACK_OFFSET, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
+import { ARROW_HALF, ARROW_L, DESK_TYPE, HEAD_ROOM, KEY_W, SECTION_GAP, TRACK_OFFSET, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
 import { YARD_SIZES } from "./sizes.ts";
 
 const BANK1 = NodeID.FirstBank;
@@ -76,7 +76,7 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
     expect(g.key.w).toBeGreaterThanOrEqual(64);
     const drawn: Box[] = [
       g.alarm,
-      g.phase,
+      ...(g.phase === null ? [] : [g.phase]),
       g.weighbridge,
       ...g.plates.flatMap((p) => [p.box, ...p.signals, p.tag, ...(p.manifest === null ? [] : [p.manifest])]),
       ...g.links.flatMap((l) => [...l.slots, l.note, l.clamp.box]),
@@ -189,8 +189,9 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
       expect((main.at(-1)?.x ?? 0) - (main[0]?.x ?? 0)).toBeGreaterThanOrEqual(width / 3);
       const sw = g.plates.find((p) => p.node === NodeID.NodeSwitch)?.box;
       expect(j.box.y).toBeGreaterThan((sw?.y ?? 0) + (sw?.h ?? 0));
-      expect(j.lead[0].x).toBe((sw?.x ?? 0) + (sw?.w ?? 0) / 2);
     }
+    // At every width the main line runs to COMPLETED (above), and the plate carries its title.
+    expect(j.title.lines.join(" ")).toBe("switch points: txn state");
     // A set of points at each state the route can leave more than one way, its normal exit along the main line.
     expect(j.points.map((p) => p.state).sort()).toEqual([SwitchState.SwitchInitiated, SwitchState.SwitchDebitReserved, SwitchState.SwitchCreditUncertain].sort());
     for (const p of j.points) {
@@ -199,14 +200,95 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
     }
   });
 
-  it("keeps the panel's boards apart and inside the canvas", () => {
-    // A tall yard's alarm, when it sounds, stands over its top row (the client and the phase), which its veil dims.
-    const boards = g.orientation === "tall" ? [g.phase, g.weighbridge, g.key] : [g.alarm, g.phase, g.weighbridge, g.key];
+  it("lays every leg of the points clear of every signal and name, diagonals too", () => {
+    const j = g.junction;
+    // A track is 6 px wide (renderer.ts TRACK_W): each point of its centre line stays more than half that from a box.
+    const half = 3;
+    for (const [i, e] of j.edges.entries()) {
+      for (const [k, q] of e.path.slice(1).entries()) {
+        const a = e.path[k] ?? q;
+        const n = Math.ceil(Math.hypot(q.x - a.x, q.y - a.y) * 2);
+        for (let s = 0; s <= n; s++) {
+          const x = a.x + ((q.x - a.x) * s) / Math.max(1, n);
+          const y = a.y + ((q.y - a.y) * s) / Math.max(1, n);
+          for (const b of j.nodes.map((m) => m.box)) {
+            const inside = x > b.x - half && x < b.x + b.w + half && y > b.y - half && y < b.y + b.h + half;
+            expect(inside, `${diagramEdges[i]?.label ?? ""} at ${x.toFixed(1)},${y.toFixed(1)}`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
+  it("writes the main line's signals in state order, over it then under it, and runs the line to COMPLETED's", () => {
+    const j = g.junction;
+    const main = [SwitchState.SwitchInitiated, SwitchState.SwitchDebitReserved, SwitchState.SwitchCreditPosted, SwitchState.SwitchCompleted].map((s) => j.nodes.find((n) => n.state === s));
+    const line = main[0]?.at.y ?? 0;
+    // The signal heads, left to right in state order.
+    for (const [i, n] of main.slice(1).entries()) expect(n?.box.x).toBeGreaterThan(main[i]?.box.x ?? Infinity);
+    // Read over the line, then under it: no name over the line comes after one that is not.
+    const over = main.map((n) => (n?.box.y ?? 0) + (n?.box.h ?? 0) <= line);
+    expect(over.slice(over.indexOf(false))).not.toContain(true);
+    // The line ends at COMPLETED's place, its signal head beside the end.
+    const end = Math.max(...j.edges.flatMap((e) => e.path.filter((q) => q.y === line).map((q) => q.x)));
+    const done = main[3];
+    expect(end).toBe(done?.at.x);
+    expect(Math.abs((done?.box.x ?? 0) - end)).toBeLessThanOrEqual(HEAD_ROOM);
+  });
+
+  it("puts each arrowhead of a link that bends on its section, on a straight stretch clear of the bend and of the other head", () => {
+    // A tall yard's bank links leave the switch's corners and bend down to the banks.
+    const bent = g.links.filter((l) => l.track.length > 2);
+    if (g.orientation === "tall") expect(bent.length).toBeGreaterThan(0);
+    for (const l of bent) {
+      for (const [a, section] of [[l.arrows.request, l.request], [l.arrows.reply, l.reply]] as const) {
+        // On a stretch of its section, running the way the head points, and clear of the stretch's ends.
+        const on = section.slice(1).some((q, i) => {
+          const p = section[i] ?? q;
+          const len = Math.hypot(q.x - p.x, q.y - p.y);
+          const t = ((a.x - p.x) * (q.x - p.x) + (a.y - p.y) * (q.y - p.y)) / (len * len);
+          const off = Math.abs((a.x - p.x) * (q.y - p.y) - (a.y - p.y) * (q.x - p.x)) / len;
+          const along = Math.abs(a.ux * (q.x - p.x) + a.uy * (q.y - p.y)) / len;
+          return off < 0.5 && along > 0.999 && t * len >= ARROW_L / 2 && (1 - t) * len >= ARROW_L / 2;
+        });
+        expect(on, `link ${String(l.link)}`).toBe(true);
+      }
+      const { request: r, reply: p } = l.arrows;
+      expect(Math.hypot(r.x - p.x, r.y - p.y), `link ${String(l.link)}`).toBeGreaterThanOrEqual(2 * ARROW_HALF + 3);
+    }
+  });
+
+  it("keeps the panel's boards apart and inside the canvas, the alarm clear of every station", () => {
+    // A tall yard has no phase plate (its text alternative says the phase), and its alarm is a lamp in the top corner.
+    const boards = [g.alarm, ...(g.phase === null ? [] : [g.phase]), g.weighbridge, g.key];
+    expect(g.phase === null).toBe(g.orientation === "tall");
     for (const b of [...boards, g.alarm]) expect(inside(g, b)).toBe(true);
     for (const [i, a] of boards.entries()) for (const b of boards.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
-    if (g.orientation === "tall") {
-      const client = g.plates.find((p) => p.node === NodeID.NodeClient)?.box;
-      expect(g.alarm.y + g.alarm.h).toBeLessThanOrEqual((client?.y ?? 0) + (client?.h ?? 0) + 6);
+    for (const p of g.plates) for (const b of [p.box, ...p.signals, p.tag, ...(p.manifest === null ? [] : [p.manifest])]) expect(overlaps(g.alarm, b)).toBe(false);
+    // The weighbridge stands under both banks' manifests, each joined to it by a stub.
+    const manifests = g.plates.flatMap((p) => (p.manifest === null ? [] : [p.manifest]));
+    for (const m of manifests) {
+      expect(g.weighbridge.y).toBeGreaterThanOrEqual(m.y + m.h);
+      expect(g.weighbridge.x).toBeLessThanOrEqual(m.x);
+      expect(g.weighbridge.x + g.weighbridge.w).toBeGreaterThanOrEqual(m.x + m.w);
+    }
+    expect(g.beam).toHaveLength(manifests.length);
+  });
+
+  it("writes no label under 11 px on a phone", () => {
+    for (const v of [g.type.font, g.type.route, g.type.name]) expect(v).toBeGreaterThanOrEqual(11);
+  });
+
+  it("marks each section's direction with an arrowhead clear of its car places", () => {
+    for (const l of g.links) {
+      for (const [a, back] of [[l.arrows.request, false], [l.arrows.reply, true]] as const) {
+        const b = { x: a.x - 6, y: a.y - 6, w: 12, h: 12 };
+        for (const c of l.slots) expect(overlaps(b, c), `link ${String(l.link)}`).toBe(false);
+        // A request's arrowhead points from the up station toward the down one, a reply's back.
+        const dx = l.downEnd.x - l.upEnd.x;
+        const dy = l.downEnd.y - l.upEnd.y;
+        expect(Math.sign(a.ux * dx + a.uy * dy)).toBe(back ? -1 : 1);
+      }
     }
   });
 });

@@ -8,7 +8,7 @@ import { CheckpointIndex } from "../state/checkpoints.ts";
 import { TraceIndex } from "../state/traceIndex.ts";
 import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
-import { BoardFace, MIN_MESSAGE_CELLS, narrowWidths, wideWidths, type FaceRow } from "./boardFace.ts";
+import { BoardFace, narrowWidths, wholeRows, wideWidths, type FaceRow } from "./boardFace.ts";
 import type { FlapFace } from "./splitFlap.ts";
 
 const story = STORIES.find((s) => s.id === "clean");
@@ -92,14 +92,42 @@ describe("the departure board's face", () => {
 
   it("cuts a message longer than its column to an ellipsis cell, and keeps the whole text for its name and tooltip", () => {
     const seq = board.model.cars.at(-1)?.end ?? 1;
-    const rows = new BoardFace(board, time, wideWidths(MIN_MESSAGE_CELLS)).rows(seq, last);
-    const long = rows.find((r) => r.message.text.length > MIN_MESSAGE_CELLS);
+    const cells = 16;
+    const rows = new BoardFace(board, time, wideWidths(cells)).rows(seq, last);
+    const long = rows.find((r) => r.message.text.length > cells);
     if (long === undefined) throw new Error("no long message");
     expect(long.message.cut).toBe(true);
     expect(long.message.words.flat().at(-1)?.ch).toBe("\u2026");
-    expect(rows.find((r) => r.message.text.length <= MIN_MESSAGE_CELLS)?.message.cut).toBe(false);
-    // A column narrower than the fewest cells keeps the fewest.
-    expect(wideWidths(3).message.width).toBe(MIN_MESSAGE_CELLS);
+    expect(rows.find((r) => r.message.text.length <= cells)?.message.cut).toBe(false);
+  });
+
+  it("gives the message column the cells its measured width has, however few, so a cut ends on a whole cell", () => {
+    const seq = board.model.cars.at(-1)?.end ?? 1;
+    // A narrow right column at 1366 px holds a dozen cells: a message gets a dozen, not a floor wider than the column.
+    for (const widths of [wideWidths(12), narrowWidths(7), wideWidths(3), wideWidths(1)]) {
+      const n = widths.message.width;
+      for (const r of new BoardFace(board, time, widths).rows(seq, last)) {
+        expect(width(r.message)).toBe(n);
+        if (r.message.cut) expect(r.message.words.flat().at(-1)?.ch).toBe("\u2026");
+      }
+    }
+    expect([wideWidths(12), narrowWidths(7), wideWidths(3)].map((w) => w.message.width)).toEqual([12, 7, 3]);
+    // Never none: at least the ellipsis.
+    expect(wideWidths(0).message.width).toBe(1);
+  });
+
+  it("sizes the scroll box to its header and whole rows, never a half row at its foot", () => {
+    // 500 px for the box, a 33 px header, 28.5 px rows: 16 whole rows.
+    expect(wholeRows(500, 33, 28.5)).toBe(33 + 16 * 28.5);
+    for (const [room, head, row] of [[500, 33, 28.5], [360, 30, 27], [260, 29.25, 28.75]] as const) {
+      const h = wholeRows(room, head, row);
+      expect(h).toBeLessThanOrEqual(room);
+      expect(room - h).toBeLessThan(row);
+      expect(Number.isInteger(Math.round(((h - head) / row) * 1e6) / 1e6)).toBe(true);
+    }
+    // At least one row, and the room as it is before a row is measured.
+    expect(wholeRows(40, 33, 28)).toBe(61);
+    expect(wholeRows(500, 33, 0)).toBe(500);
   });
 
   it("shows nothing before the first message leaves", () => {

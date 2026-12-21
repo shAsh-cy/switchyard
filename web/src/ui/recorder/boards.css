@@ -20,6 +20,7 @@
 }
 
 .board-caption {
+  margin: 0;
   padding: var(--space-2) var(--space-2) var(--space-1);
   text-align: left;
   font-family: var(--font-ui);
@@ -85,6 +86,13 @@
   white-space: nowrap;
   overflow: hidden;
   overflow-wrap: normal;
+}
+
+/* The departure board's scroll box, under its caption: its header, which stays at its top, and whole rows
+   (DepartureRows.tsx). No scroll snapping: a browser keeps a snapped row in place as rows are added above it, which
+   would scroll the latest message out of sight. */
+.board-scroll {
+  overflow: auto;
 }
 
 /* The tile the message column is measured by (DepartureRows.tsx): a tile is --flap-w wide whatever it holds, so it

@@ -182,6 +182,21 @@ describe("the departure board", () => {
     }
   });
 
+  it("shows its caption over a scroll box that holds only the header and the rows, the table still named by it", async () => {
+    const model = payments.of(clean.focusTxn);
+    const el = await render(model?.cars.at(-1)?.end ?? 1);
+    const shown = el.querySelector(".board-caption");
+    const box = el.querySelector<HTMLElement>(".board-scroll");
+    expect(shown?.getAttribute("aria-hidden")).toBe("true");
+    expect(shown?.textContent).toBe(el.querySelector("caption")?.textContent);
+    expect(box?.contains(shown ?? null)).toBe(false);
+    expect(box?.querySelector("table")).not.toBeNull();
+    // On a desktop the box scrolls within the board's height (whole rows where it is laid out; e2e/board.spec.ts).
+    expect(box?.style.maxHeight).toBe("260px");
+    const phone = await render(model?.cars.at(-1)?.end ?? 1, clean.focusTxn, true);
+    expect(phone.querySelector<HTMLElement>(".board-scroll")?.style.maxHeight).toBe("");
+  });
+
   it("asks for a payment when none is selected", async () => {
     const el = await render(10, null);
     expect(el.querySelector("table")).toBeNull();

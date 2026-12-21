@@ -1,8 +1,9 @@
 import type { Aspect } from "../payment/types.ts";
 import type { Box } from "../geometry.ts";
-import { BLADE, CAR_PAD, CLAMP_HALF, CLAMP_LOCK, DESK_TYPE, HEAD_H, HEAD_W, PLATE_PAD, type JunctionGeo, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
+import { ARROW_HALF, ARROW_L, BLADE, CAR_PAD, CLAMP_HALF, CLAMP_LOCK, DESK_TYPE, HEAD_H, HEAD_W, PLATE_PAD, type Arrow, type JunctionGeo, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
 import { clamp01, ease, enterPose, leavePose, lerp, lockClosure, movePose, newPose, reachedBy, restPose, shown, throwOf, type CarPose, type Ends } from "./motion.ts";
-import { framed, insetOf, type CarItem, type Clamp, type SceneFrame, type TextItem, type Tone, type YardScene } from "./scene.ts";
+import { NO_SELECTION, type YardSelection } from "./stage.ts";
+import { framed, insetOf, type CarItem, type Clamp, type LinkState, type SceneFrame, type TextItem, type Tone, type YardScene } from "./scene.ts";
 
 /** The yard's colours and face, read from the design tokens of the active theme (src/ui/yard/palette.ts). */
 export interface YardPalette {
@@ -25,13 +26,8 @@ export interface YardPalette {
   readonly font: string;
 }
 
-/** The car (by PaymentModel.cars index) and the station (by node) selected, shared with the train graph. */
-export interface YardSelection {
-  readonly car: number | null;
-  readonly node: number | null;
-}
-
-export const NO_SELECTION: YardSelection = { car: null, node: null };
+// The selection is the stage's, which the recorder loads before the renderer (src/ui/yard/palette.ts).
+export { NO_SELECTION, type YardSelection } from "./stage.ts";
 
 /** Draws a yard scene. A new way of drawing the yard is a new implementation of this interface. */
 export interface YardRenderer {
@@ -55,13 +51,19 @@ export interface Layer {
 
 /** Track, lit or not, on the links and on the points: solid mimic-panel track. */
 export const TRACK_W = 6;
+/** A section with a car on it now: wider than the route behind it, and in the caution colour of something in progress. */
+export const OCCUPIED_W = 8;
 const FRAME_W = 2;
 /** The panel's frame while the alarm sounds. */
 export const ALARM_FRAME_W = 6;
 const PLATE_EDGE = 1.5;
-const LAMP_R = 4;
+/** A signal's lamp: 11 px across. */
+export const LAMP_R = 5.5;
 const NO_DASH: number[] = [];
 const DASH: number[] = [4, 3];
+/** The empty place of a clamp: its bar's outline, dashed, as heavy as track's edge. */
+const CLAMP_DASH: number[] = [6, 4];
+const CLAMP_EDGE = 3;
 const LOCK_W = 10;
 /** The clamp's bar across both sections: as thick as track, so it reads as a part of the points. */
 export const BAR_W = 8;
@@ -72,15 +74,54 @@ const HEAD = 5;
 const SELECT_GAP = 3;
 
 /**
+ * Which parts of a frame a pass draws: all of them; only those a move does not change (`still`), which are drawn once
+ * per move into the move layer; or only those it does (`moving`), drawn over that layer each frame.
+ */
+const ALL = 0;
+const STILL = 1;
+const MOVING = 2;
+type Part = typeof ALL | typeof STILL | typeof MOVING;
+
+/** Whether a pass of `part` draws a piece that the move does or does not change. */
+function drawn(part: Part, changes: boolean): boolean {
+  return part === ALL || (part === MOVING) === changes;
+}
+
+/** Whether a move changes how a link is drawn: its sections, the cross of a partition, a refusal, its clamp. */
+function linkChanges(a: LinkState | undefined, b: LinkState): boolean {
+  if (a === undefined) return true;
+  return a.requestLit !== b.requestLit || a.replyLit !== b.replyLit || a.requestOn !== b.requestOn || a.replyOn !== b.replyOn || a.blocked !== b.blocked || a.refused !== b.refused || a.clamp !== b.clamp || a.isolated !== b.isolated;
+}
+
+function sameFlags(a: readonly (boolean | number)[], b: readonly (boolean | number)[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** Whether a move changes the switch's points: its state, its signal, the route lit, or a blade. */
+function routeChanges(a: SceneFrame, b: SceneFrame): boolean {
+  return a.route.state !== b.route.state || a.route.aspect !== b.route.aspect || !sameFlags(a.route.lit, b.route.lit) || !sameFlags(a.route.blades, b.route.blades);
+}
+
+/**
  * Draws the yard on a 2D canvas. The fixed parts (panel, unlit track,
  * nameplates, the points' track) are drawn once per scene, size, and
- * palette into a layer and copied each frame; a frame draws only what
- * changes, from the scene frames' precomputed items and the pure motion
+ * palette into a layer. Given a second layer, the parts a move does not
+ * change (its words, the sections, signals, plates and points it leaves as
+ * they were) are drawn over a copy of the first once per move, and each
+ * frame copies that and draws only what moves or fades; without one, each
+ * frame draws everything over the fixed layer, the same picture. A frame
+ * draws from the scene frames' precomputed items and the pure motion
  * functions, and allocates nothing.
  */
 export class CanvasYardRenderer implements YardRenderer {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly layer: Layer;
+  private readonly move: Layer | null;
+  /** The move the move layer holds: its frames, or none drawn since the fixed layer, the selection or the size changed. */
+  private movedFrom: SceneFrame | null = null;
+  private movedTo: SceneFrame | null = null;
   private scene: YardScene | null = null;
   private palette: YardPalette | null = null;
   private selection: YardSelection = NO_SELECTION;
@@ -99,9 +140,10 @@ export class CanvasYardRenderer implements YardRenderer {
   private readonly pose: CarPose = newPose();
   private readonly tip = { x: 0, y: 0 };
 
-  constructor(ctx: CanvasRenderingContext2D, layer: Layer) {
+  constructor(ctx: CanvasRenderingContext2D, layer: Layer, move: Layer | null = null) {
     this.ctx = ctx;
     this.layer = layer;
+    this.move = move;
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {
@@ -115,6 +157,7 @@ export class CanvasYardRenderer implements YardRenderer {
     c.style.width = `${String(cssWidth)}px`;
     c.style.height = `${String(cssHeight)}px`;
     this.layer.resize(c.width, c.height);
+    this.move?.resize(c.width, c.height);
     this.fixedValid = false;
   }
 
@@ -148,6 +191,7 @@ export class CanvasYardRenderer implements YardRenderer {
 
   setSelection(selection: YardSelection): void {
     this.selection = selection;
+    this.movedTo = null;
   }
 
   render(to: SceneFrame, from: SceneFrame | null, t: number): void {
@@ -158,28 +202,62 @@ export class CanvasYardRenderer implements YardRenderer {
     if (!this.fixedValid) {
       this.drawFixed(this.layer.ctx, p);
       this.fixedValid = true;
+      this.movedTo = null;
     }
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.layer.image, 0, 0);
     const scene = this.scene;
-    if (scene === null) return;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const a = from ?? to;
     const k = from === null ? 1 : clamp01(t);
+    // A frame at rest is drawn once; only a move, drawn many times, is worth its layer.
+    const move = from === null ? null : this.move;
+    let under = this.layer.image;
+    if (scene !== null && move !== null) {
+      if (this.movedTo !== to || this.movedFrom !== a) {
+        this.copy(move.ctx, this.layer.image);
+        this.drawFrame(move.ctx, p, scene.geometry, a, to, k, STILL);
+        this.movedFrom = a;
+        this.movedTo = to;
+      }
+      under = move.image;
+    }
+    this.copy(ctx, under);
+    if (scene !== null) this.drawFrame(ctx, p, scene.geometry, a, to, k, move === null ? ALL : MOVING);
+  }
+
+  /** Copies a layer onto a canvas and sets it up to draw the yard in CSS pixels. */
+  private copy(ctx: CanvasRenderingContext2D, image: CanvasImageSource): void {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(image, 0, 0);
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // Glyphs at the type's exact advance, as the geometry measures them, not rounded to whole pixels by hinting.
+    ctx.textRendering = "geometricPrecision";
+  }
+
+  /**
+   * Draws the `part` of the move from `a` to `to`, `k` of the way. The parts a move changes are apart on the panel
+   * from the parts it does not, but for the stations' plates and the deadlines' plates, which are drawn each frame;
+   * so drawing the second under the first gives the picture drawing all in order does.
+   */
+  private drawFrame(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, to: SceneFrame, k: number, part: Part): void {
     const e = ease(k);
-    const g = scene.geometry;
-    this.drawLinks(ctx, p, g, a, to, k, false);
-    this.drawPoints(ctx, p, g.junction, a, to, k);
-    this.drawPlates(ctx, p, g, a, to, k);
+    this.drawLinks(ctx, p, g, a, to, k, false, part);
+    if (drawn(part, routeChanges(a, to))) this.drawPoints(ctx, p, g.junction, a, to, k);
+    this.drawPlates(ctx, p, g, a, to, k, part);
     for (let i = 0; i < to.signals.length; i++) {
       const s = to.signals[i];
-      if (s !== undefined) this.signal(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, e, s.name);
+      if (s === undefined) continue;
+      const was = a.signals[i]?.aspect ?? s.aspect;
+      if (drawn(part, was !== s.aspect)) this.signal(ctx, p, s.box, was, s.aspect, e, s.name);
     }
-    for (const t2 of to.texts) if (t2.kind !== "alarm") this.text(ctx, p, t2);
+    // The words of a frame are its own, whatever the move: drawn once per move, but for the deadlines' plates, which
+    // stand where a bank's section leaves the switch on a phone and are drawn over it each frame, as without the layer.
+    for (const t2 of to.texts) if (t2.kind !== "alarm" && drawn(part, t2.kind === "note" || t2.kind === "notice")) this.text(ctx, p, t2);
+    if (part === STILL) return;
     const veil = shown(a.alarm, to.alarm, e);
     if (veil > 0) this.drawAlarm(ctx, p, g, a, to, k, veil);
     // Cars last: under a violation only the cars of its route are left, and they stand over the veil.
-    this.drawCars(ctx, p, a, to, from === null ? 1 : k, from !== null);
+    this.drawCars(ctx, p, a, to, a === to ? 1 : k, a !== to);
+    // A clamp's empty place over them: a request that ran through it stands across it, or up to it (LinkGeo.stand).
+    this.drawClamps(ctx, p, g, a, to, e, "open", ALL);
   }
 
   /**
@@ -193,18 +271,12 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.fillStyle = p.dim;
     ctx.fillRect(0, 0, this.width, this.height);
     ctx.globalAlpha = 1;
-    this.drawLinks(ctx, p, g, a, to, k, true);
-    // A buffer stop left open is the bug's cause: it stays drawn over the veil wherever it is.
-    for (let i = 0; i < g.links.length; i++) {
-      const l = g.links[i];
-      const s = to.links[i];
-      if (l !== undefined && s !== undefined && !s.isolated && s.clamp === "open") this.clamp(ctx, p, l, a.links[i]?.clamp ?? s.clamp, s.clamp, e);
-    }
+    this.drawLinks(ctx, p, g, a, to, k, true, ALL);
     for (let i = 0; i < to.signals.length; i++) {
       const s = to.signals[i];
       if (s?.lift === true) this.signal(ctx, p, s.box, a.signals[i]?.aspect ?? s.aspect, s.aspect, e, s.name);
     }
-    // The beam from the manifests to the weighbridge, under the plates it joins.
+    // The stubs from the manifests to the weighbridge, which stand over the veil with them.
     for (const b of g.beam) this.line(ctx, b, p.muted, 2);
     for (const t2 of to.texts) if (t2.lift && t2.kind !== "alarm") this.text(ctx, p, t2);
     ctx.globalAlpha = veil;
@@ -222,6 +294,8 @@ export class CanvasYardRenderer implements YardRenderer {
     const scene = this.scene;
     if (scene === null) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // Glyphs at the type's exact advance, as the geometry measures them, not rounded to whole pixels by hinting.
+    ctx.textRendering = "geometricPrecision";
     const g = scene.geometry;
     ctx.strokeStyle = p.trackOff;
     ctx.lineWidth = FRAME_W;
@@ -231,12 +305,20 @@ export class CanvasYardRenderer implements YardRenderer {
     for (const l of g.links) {
       this.line(ctx, l.request, p.trackOff, TRACK_W);
       this.line(ctx, l.reply, p.trackOff, TRACK_W);
+      this.arrow(ctx, l.arrows.request, p.trackOff, 0);
+      this.arrow(ctx, l.arrows.reply, p.trackOff, 0);
     }
     const j = g.junction;
-    this.line(ctx, j.lead, p.trackOff, FRAME_W);
-    this.frame(ctx, j.box, p.panel, p.trackOff);
+    this.frame(ctx, j.box, p.panel, p.muted);
+    ctx.font = this.bold;
+    ctx.fillStyle = p.muted;
+    ctx.textBaseline = "top";
+    for (let i = 0; i < j.title.lines.length; i++) ctx.fillText(j.title.lines[i] ?? "", j.title.at.x, j.title.at.y + 1 + i * this.type.line);
     for (const ed of j.edges) this.line(ctx, ed.path, p.trackOff, TRACK_W);
-    for (const b of g.beam) this.line(ctx, b, p.trackOff, FRAME_W);
+    // Where two legs meet at a state, their butt ends leave the outside of the corner open: it is filled, so the
+    // track turns as one.
+    for (const n of j.nodes) if (this.meeting(j, n.at, null, null) > 1) this.corner(ctx, n.at, p.trackOff);
+    for (const b of g.beam) this.line(ctx, b, p.muted, 2);
     for (const t of scene.fixed) {
       if (t.kind !== "plate") continue;
       this.frame(ctx, t.box, p.plate, p.muted);
@@ -253,48 +335,90 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.strokeRect(b.x + width / 2, b.y + width / 2, b.w - width, b.h - width);
   }
 
-  private drawLinks(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number, isolated: boolean): void {
+  private drawLinks(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number, isolated: boolean, part: Part): void {
     const e = ease(k);
     ctx.lineCap = "butt";
     ctx.lineJoin = "miter";
     for (let i = 0; i < g.links.length; i++) {
       const l = g.links[i];
       const s = f.links[i];
-      if (l === undefined || s?.isolated !== isolated) continue;
+      if (l === undefined || s?.isolated !== isolated || !drawn(part, linkChanges(a.links[i], s))) continue;
       const was = a.links[i] ?? s;
       if (isolated) {
-        this.line(ctx, l.request, p.danger, TRACK_W);
-        this.line(ctx, l.reply, p.danger, TRACK_W);
+        this.section(ctx, l.request, l.arrows.request, p.danger, TRACK_W, 1);
+        this.section(ctx, l.reply, l.arrows.reply, p.danger, TRACK_W, 1);
       } else {
-        // A section lights as a car enters it and stays lit once the payment has taken it.
-        this.line(ctx, l.request, p.trackOn, TRACK_W, shown(was.requestLit, s.requestLit, e));
-        this.line(ctx, l.reply, p.trackOn, TRACK_W, shown(was.replyLit, s.replyLit, e));
+        // A section lights as a car enters it and stays lit once the payment has taken it; while a car is on it, it
+        // is occupied: wider, in the caution colour.
+        this.section(ctx, l.request, l.arrows.request, p.trackOn, TRACK_W, shown(was.requestLit, s.requestLit, e));
+        this.section(ctx, l.reply, l.arrows.reply, p.trackOn, TRACK_W, shown(was.replyLit, s.replyLit, e));
+        this.section(ctx, l.request, l.arrows.request, p.caution, OCCUPIED_W, shown(was.requestOn, s.requestOn, e));
+        this.section(ctx, l.reply, l.arrows.reply, p.caution, OCCUPIED_W, shown(was.replyOn, s.replyOn, e));
       }
       if (s.blocked) this.cross(ctx, l.track, p.danger);
       if (s.refused) {
         ctx.fillStyle = p.reversed;
         ctx.fillRect(l.buffer.x - 3, l.buffer.y - 8, 6, 16);
       }
-      this.clamp(ctx, p, l, was.clamp, s.clamp, e);
+    }
+    if (!isolated) this.drawClamps(ctx, p, g, a, f, e, "locked", part);
+  }
+
+  /** A section's track and its arrowhead, `alpha` strong. */
+  private section(ctx: CanvasRenderingContext2D, pts: readonly Point[], head: Arrow, colour: string, width: number, alpha: number): void {
+    if (alpha <= 0) return;
+    this.line(ctx, pts, colour, width, alpha);
+    this.arrow(ctx, head, colour, width - TRACK_W, alpha);
+  }
+
+  /** An arrowhead on a section, pointing the way its messages go, `grow` px wider each side for an occupied section. */
+  private arrow(ctx: CanvasRenderingContext2D, a: Arrow, colour: string, grow: number, alpha = 1): void {
+    const half = ARROW_HALF + grow / 2;
+    const l = ARROW_L / 2;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    ctx.moveTo(a.x + a.ux * l, a.y + a.uy * l);
+    ctx.lineTo(a.x - a.ux * l - a.uy * half, a.y - a.uy * l + a.ux * half);
+    ctx.lineTo(a.x - a.ux * l + a.uy * half, a.y - a.uy * l - a.ux * half);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  /** The clamps of the links in `state` in either frame: the locked ones under the cars, the empty places over them. */
+  private drawClamps(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, e: number, state: Clamp, part: Part): void {
+    for (let i = 0; i < g.links.length; i++) {
+      const l = g.links[i];
+      const s = f.links[i];
+      // A locked clamp is drawn with its link's sections, in the same pass.
+      if (l === undefined || s === undefined || !drawn(part, linkChanges(a.links[i], s))) continue;
+      const was = a.links[i]?.clamp ?? s.clamp;
+      if (was === state || s.clamp === state) this.clamp(ctx, p, l, was, s.clamp, e);
     }
   }
 
   /**
    * The clamp at a link's buffer stop: a bar across both sections with its
    * lock, put on (solid) while a tombstone stands; where a cancel was
-   * answered without one, the clamp's place is left empty (a dashed outline
-   * and an open lock). Going on, the bar closes across the sections.
+   * answered without one, the clamp's place is left empty (the bar's dashed
+   * outline at track weight and an open lock). Going on, the bar closes
+   * across the sections. A stub joins it to its label where the label
+   * stands under it.
    */
   private clamp(ctx: CanvasRenderingContext2D, p: YardPalette, l: LinkGeo, before: Clamp, after: Clamp, e: number): void {
     const state = after === "none" ? before : after;
     if (state === "none") return;
     const amount = before === after ? 1 : after === "none" ? 1 - e : e;
     if (amount <= 0) return;
-    const { at, ux, uy } = l.clamp;
-    const half = CLAMP_HALF * (state === "locked" ? amount : 1);
-    const colour = state === "locked" ? p.reversed : p.danger;
-    ctx.globalAlpha = state === "locked" ? 1 : amount;
-    if (state === "locked") {
+    const { at, ux, uy, lock } = l.clamp;
+    const locked = state === "locked";
+    const colour = locked ? p.reversed : p.danger;
+    ctx.globalAlpha = amount;
+    if (l.leader !== null) this.line(ctx, l.leader, colour, 2, amount);
+    ctx.globalAlpha = locked ? 1 : amount;
+    const half = CLAMP_HALF * (locked ? amount : 1);
+    if (locked) {
       ctx.strokeStyle = colour;
       ctx.lineWidth = BAR_W;
       ctx.lineCap = "butt";
@@ -306,16 +430,14 @@ export class CanvasYardRenderer implements YardRenderer {
       // The empty place: the bar's outline, dashed, where the clamp would be.
       const bx = Math.abs(uy) * CLAMP_HALF + Math.abs(ux) * (BAR_W / 2);
       const by = Math.abs(ux) * CLAMP_HALF + Math.abs(uy) * (BAR_W / 2);
-      ctx.setLineDash(DASH);
+      ctx.setLineDash(CLAMP_DASH);
       ctx.strokeStyle = colour;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = CLAMP_EDGE;
       ctx.strokeRect(at.x - bx, at.y - by, 2 * bx, 2 * by);
       ctx.setLineDash(NO_DASH);
     }
-    const lx = at.x + uy * (CLAMP_HALF + CLAMP_LOCK / 2 + 1);
-    const ly = at.y - ux * (CLAMP_HALF + CLAMP_LOCK / 2 + 1);
     ctx.globalAlpha = amount;
-    this.padlock(ctx, colour, lx, ly, state === "locked");
+    this.padlock(ctx, colour, lock.x, lock.y, locked);
     ctx.globalAlpha = 1;
   }
 
@@ -325,29 +447,23 @@ export class CanvasYardRenderer implements YardRenderer {
     const body = s * 0.6;
     ctx.fillStyle = colour;
     ctx.strokeStyle = colour;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 2;
     if (locked) ctx.fillRect(x - s / 2, y + s / 2 - body, s, body);
-    else ctx.strokeRect(x - s / 2 + 0.75, y + s / 2 - body + 0.75, s - 1.5, body - 1.5);
+    else ctx.strokeRect(x - s / 2 + 1, y + s / 2 - body + 1, s - 2, body - 2);
     ctx.beginPath();
-    ctx.arc(x, y + s / 2 - body - (locked ? 0 : 2), s * 0.28, Math.PI, 0);
+    ctx.arc(x, y + s / 2 - body - (locked ? 0 : 3), s * 0.3, Math.PI, 0);
     ctx.stroke();
   }
 
   /**
    * The switch's points: the route taken lit (a transition the switch takes now lights from its state to the next),
    * the points of each state lying on the exit the route left by, thrown as the switch leaves the state, and a
-   * signal head at each state, lit at the current one.
+   * signal head at each state, lit at the current one. Every leg stays whole track from the line it leaves to the
+   * line it reaches, lit or not: the blade lies along its exit, in that exit's colour, and shows as it swings.
    */
   private drawPoints(ctx: CanvasRenderingContext2D, p: YardPalette, j: JunctionGeo, a: SceneFrame, f: SceneFrame, k: number): void {
     ctx.lineCap = "butt";
     ctx.lineJoin = "miter";
-    // The blades: each exit is cut at its points but the one the blade lies on.
-    for (const pt of j.points) {
-      for (const ex of pt.exits) {
-        const ed = j.edges[ex];
-        if (ed !== undefined) this.partial(ctx, ed.path, BLADE / ed.length, p.panel, TRACK_W + 2);
-      }
-    }
     const thrown = throwOf(k);
     for (let i = 0; i < j.edges.length; i++) {
       if (f.route.lit[i] !== true) continue;
@@ -357,6 +473,8 @@ export class CanvasYardRenderer implements YardRenderer {
       const share = a.route.lit[i] === true ? 1 : clamp01((k - 0.3) / 0.7);
       if (share > 0) this.partial(ctx, ed.path, ease(share), p.trackOn, TRACK_W);
     }
+    // The lit route turns as one where it runs from one leg into the next.
+    for (const n of j.nodes) if (this.meeting(j, n.at, a.route.lit, f.route.lit) > 1) this.corner(ctx, n.at, p.trackOn);
     for (let i = 0; i < j.points.length; i++) {
       const pt = j.points[i];
       const now = f.route.blades[i];
@@ -375,6 +493,30 @@ export class CanvasYardRenderer implements YardRenderer {
       this.head(ctx, p, n.box.x, n.box.y, moved ? before : after, after, e);
       this.named(ctx, n.lines[0] ?? "", n.box.x, n.box.y, this.route, on ? p.text : p.muted);
     }
+  }
+
+  /**
+   * How many legs meet at a state's place: all of them, or with `before` and `now`, those of the route lit before a
+   * move, ending there, and at most one lit now, leaving it.
+   */
+  private meeting(j: JunctionGeo, at: Point, before: readonly boolean[] | null, now: readonly boolean[] | null): number {
+    let into = 0;
+    let out = 0;
+    for (let i = 0; i < j.edges.length; i++) {
+      const path = j.edges[i]?.path;
+      const first = path?.[0];
+      const last = path?.at(-1);
+      if (first === undefined || last === undefined) continue;
+      if (last.x === at.x && last.y === at.y && (before === null || before[i] === true)) into++;
+      if (first.x === at.x && first.y === at.y && (now === null || now[i] === true)) out++;
+    }
+    return before === null ? into + out : into + Math.min(1, out);
+  }
+
+  /** The square where two legs of track meet, TRACK_W across. */
+  private corner(ctx: CanvasRenderingContext2D, at: Point, colour: string): void {
+    ctx.fillStyle = colour;
+    ctx.fillRect(at.x - TRACK_W / 2, at.y - TRACK_W / 2, TRACK_W, TRACK_W);
   }
 
   /** A blade at `at`, lying on exit `from` turning to exit `to`, `t` of the way. */
@@ -423,12 +565,14 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.stroke();
   }
 
-  private drawPlates(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number): void {
+  private drawPlates(ctx: CanvasRenderingContext2D, p: YardPalette, g: YardGeometry, a: SceneFrame, f: SceneFrame, k: number, part: Part): void {
     for (let i = 0; i < g.plates.length; i++) {
       const pg = g.plates[i];
       const s = f.plates[i];
       if (pg === undefined || s === undefined) continue;
       const was = a.plates[i] ?? s;
+      // Every frame: a lock stands at the plate's corner, where its sections start.
+      if (part === STILL) continue;
       // A station that crashes goes dark; one that restarts lights up again.
       const dark = shown(was.down, s.down, ease(k));
       if (dark > 0) {
@@ -529,22 +673,25 @@ export class CanvasYardRenderer implements YardRenderer {
   }
 
   /**
-   * A colour-light signal head at (x, y): a housing on a short post with one lamp, changing from its aspect before to
-   * its aspect after; unlit (dark) it shows the lamp's glass only.
+   * A colour-light signal head at (x, y), HEAD_W by HEAD_H: a dark backplate (the panel's colour, edged) with a hood
+   * over one lamp, on a post with a foot, the lamp changing from its aspect before to its aspect after; unlit (dark)
+   * it shows the lamp's glass only.
    */
   private head(ctx: CanvasRenderingContext2D, p: YardPalette, x: number, y: number, before: Aspect, after: Aspect, e: number): void {
-    const hh = HEAD_H - 4;
+    const hh = HEAD_H - 5;
+    const lx = x + HEAD_W / 2;
+    // The post and its foot.
     ctx.fillStyle = p.muted;
-    ctx.fillRect(x + HEAD_W / 2 - 1, y + hh, 2, HEAD_H - hh);
-    ctx.fillStyle = p.plate;
+    ctx.fillRect(lx - 1, y + hh, 2, HEAD_H - hh);
+    ctx.fillRect(lx - 3, y + HEAD_H - 1.5, 6, 1.5);
+    ctx.fillStyle = p.panel;
     ctx.beginPath();
-    ctx.roundRect(x, y, HEAD_W, hh, 3);
+    ctx.roundRect(x, y, HEAD_W, hh, [HEAD_W / 2, HEAD_W / 2, 2, 2]);
     ctx.fill();
     ctx.strokeStyle = p.muted;
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    const lx = x + HEAD_W / 2;
-    const ly = y + hh / 2;
+    const ly = y + hh / 2 + 0.5;
     if (before !== after && e < 1) {
       this.disc(ctx, lx, ly, LAMP_R, aspectColour(p, before));
       ctx.globalAlpha = e;
@@ -573,10 +720,13 @@ export class CanvasYardRenderer implements YardRenderer {
     const colour = toneColour(p, t.tone);
     const b = t.box;
     if (framed(t.kind)) {
-      // An instrument plate: framed in its tone where it warns, else in the plates' edge colour.
-      this.frame(ctx, b, p.plate, t.tone === "text" || t.tone === "muted" ? p.muted : colour);
+      // An instrument plate: framed in its tone where it warns, else in the plates' edge colour; a manifest's marked
+      // postings in its tone.
+      const plain = t.tone === "text" || t.tone === "muted" || t.kind === "manifest";
+      this.frame(ctx, b, p.plate, plain ? p.muted : colour);
       if (t.kind === "note") this.head(ctx, p, b.x + PLATE_PAD, b.y + (b.h - HEAD_H) / 2, "caution", t.tone === "danger" ? "danger" : "caution", 1);
-      this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y + 4, t.kind === "manifest" ? p.text : colour, t.kind === "weighbridge" ? colour : p.text, false);
+      const first = t.kind === "manifest" || t.kind === "phase" ? p.text : colour;
+      this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y + 4, first, t.kind === "weighbridge" || t.kind === "clamp" ? colour : p.text, false, t.marked, colour);
       return;
     }
     this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y, colour, colour, false);
@@ -591,14 +741,18 @@ export class CanvasYardRenderer implements YardRenderer {
     ctx.globalAlpha = 1;
   }
 
-  /** Writes lines from (x, y): the first in `first` (bold, in the names' type when `named`), the rest in `rest`. */
-  private lines(ctx: CanvasRenderingContext2D, lines: readonly string[], x: number, y: number, first: string, rest: string, named: boolean): void {
+  /**
+   * Writes lines from (x, y): the first in `first` (bold, in the names' type when `named`), the rest in `rest`, and
+   * the lines `marked` names in `mark`, bold.
+   */
+  private lines(ctx: CanvasRenderingContext2D, lines: readonly string[], x: number, y: number, first: string, rest: string, named: boolean, marked?: readonly number[], mark = rest): void {
     const t = this.type;
     ctx.textBaseline = "top";
     let at = y;
     for (let i = 0; i < lines.length; i++) {
-      ctx.font = i === 0 ? (named ? this.nameBold : this.bold) : this.font;
-      ctx.fillStyle = i === 0 ? first : rest;
+      const hot = marked?.includes(i) === true;
+      ctx.font = i === 0 ? (named ? this.nameBold : this.bold) : hot ? this.bold : this.font;
+      ctx.fillStyle = i === 0 ? first : hot ? mark : rest;
       ctx.fillText(lines[i] ?? "", x, at + 1);
       at += i === 0 && named ? t.nameLine : t.line;
     }

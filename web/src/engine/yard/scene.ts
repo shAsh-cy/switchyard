@@ -1,4 +1,4 @@
-import { InvariantID, NodeID, phaseNames, stateNames } from "../../gen/constants.ts";
+import { InvariantID, NodeID, Phase, phaseNames, stateNames } from "../../gen/constants.ts";
 import { nodeName } from "../model/ids.ts";
 import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
@@ -8,7 +8,7 @@ import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, Paym
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
 import type { Box } from "../geometry.ts";
-import { CAR_CHARS, CAR_LINES, HEAD_H, HEAD_ROOM, PLATE_PAD, layoutYard, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
+import { CAR_CHARS, CAR_LINES, HEAD_H, HEAD_ROOM, HEAD_W, PLATE_PAD, layoutYard, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
 
 /**
  * What the yard draws at each frame of a payment, worked out once per
@@ -21,7 +21,7 @@ import { CAR_CHARS, CAR_LINES, HEAD_H, HEAD_ROOM, PLATE_PAD, layoutYard, type Li
 /** The colour role of a text: plain, secondary, or a signal aspect. */
 export type Tone = "text" | "muted" | Aspect;
 
-export type LabelKind = "plate" | "route" | "car" | "signal" | "tag" | "note" | "manifest" | "weighbridge" | "alarm" | "phase";
+export type LabelKind = "plate" | "route" | "car" | "signal" | "tag" | "clamp" | "note" | "notice" | "manifest" | "weighbridge" | "alarm" | "phase";
 
 /** A drawn text: its lines, written insetOf(kind) in from the left of its box. */
 export interface TextItem {
@@ -31,10 +31,15 @@ export interface TextItem {
   readonly box: Box;
   readonly lines: readonly string[];
   readonly tone: Tone;
+  /** The lines (by index) written in the tone's colour rather than the text colour: a manifest's postings that made money under an alarm. */
+  readonly marked?: readonly number[];
 }
 
-/** Labels drawn on a framed plate of their own, written PLATE_PAD in and down from its edge. */
-const FRAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "note", "manifest", "weighbridge", "alarm", "phase"]);
+/**
+ * Labels drawn on a framed plate of their own, written PLATE_PAD in and down from its edge: a "note" is a deadline's
+ * plate with its signal head; a "notice" one too narrow for the head; a "clamp" the label of a buffer stop's clamp.
+ */
+const FRAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "clamp", "note", "notice", "manifest", "weighbridge", "alarm", "phase"]);
 
 /** Labels whose first line is written in the station names' type: a nameplate's name and the alarm's invariant. */
 const NAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "alarm"]);
@@ -96,6 +101,9 @@ export interface LinkState {
   /** The section is lit: a car is on it, or the payment has taken it (a car crossed it to its station). */
   readonly requestLit: boolean;
   readonly replyLit: boolean;
+  /** A car is on the section now: it is drawn occupied, apart from the route already taken. */
+  readonly requestOn: boolean;
+  readonly replyOn: boolean;
   readonly blocked: boolean;
   /** A tombstone turned a car back at the buffer stop. */
   readonly refused: boolean;
@@ -178,15 +186,15 @@ export class YardScene {
       banks,
       plates: model.stations.map((s, i) => ({ node: s.node, name: s.name, role: s.role, signals: first?.stations[i]?.signals.length ?? 0 })),
       width,
-      manifestRows: manifestRows(model, banks),
+      manifestRows: manifestRows(model, banks, voidedHolds(model)),
     });
     this.fixed = fixedLabels(this.geometry, model.stations);
     const unguarded = cancelsWithoutTombstone(model);
-    const taken = sectionsTaken(model);
-    this.frames = model.frames.map((fr) => place(this.geometry, model, fr, { unguarded, taken }));
+    const cx: Context = { unguarded, taken: sectionsTaken(model), through: throughCars(model, unguarded), voided: voidedHolds(model) };
+    this.frames = model.frames.map((fr) => place(this.geometry, model, fr, cx));
     this.told = new Map(model.captions.map((c) => [c.seq, c.text]));
     this.seqs = Int32Array.from(this.frames, (fr) => fr.seq);
-    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0), { unguarded, taken });
+    this.before = this.frames[0] ?? place(this.geometry, model, model.frameAt(0), cx);
   }
 
   /**
@@ -317,10 +325,44 @@ function sectionsTaken(model: PaymentModel): ReadonlyMap<number, number> {
   return out;
 }
 
-/** What placing a frame reads besides the frame: the cancels answered without a tombstone, and the sections taken. */
+/**
+ * What placing a frame reads besides the frame: the cancels answered without a tombstone, the sections taken, the
+ * requests that ran through an open buffer stop, and the holds voided at the payer bank by each frame.
+ */
 interface Context {
   readonly unguarded: ReadonlyMap<number, number>;
   readonly taken: ReadonlyMap<number, number>;
+  readonly through: readonly Car[];
+  readonly voided: ReadonlyMap<number, bigint>;
+}
+
+/**
+ * The requests applied at a station after it answered a cancel CANCELLED without a tombstone: delivered, not refused,
+ * to a station whose buffer stop stood open when they arrived. They ran through the clamp's empty place.
+ */
+function throughCars(model: PaymentModel, unguarded: ReadonlyMap<number, number>): Car[] {
+  return model.cars.filter((c) => {
+    const open = unguarded.get(c.to);
+    return c.kind === "request" && !c.lost && !c.refused && open !== undefined && open <= c.end && model.frameAt(c.end).stations.some((st) => st.station.node === c.to && !st.tombstone);
+  });
+}
+
+/**
+ * The hold the payer bank voided by each frame: a hold the payment's postings made, put back to the payer, so the
+ * holds account's change for the payment returned to zero with the payer's. By frame seq; absent while none is.
+ */
+function voidedHolds(model: PaymentModel): ReadonlyMap<number, bigint> {
+  const out = new Map<number, bigint>();
+  let held = 0n;
+  for (const fr of model.frames) {
+    const rows = fr.ledger ?? [];
+    const holds = rows.find((r) => r.role === "holds")?.change ?? 0n;
+    const payer = rows.find((r) => r.role === "payer")?.change ?? 0n;
+    const payable = rows.find((r) => r.role === "payable")?.change ?? 0n;
+    if (holds > held) held = holds;
+    if (held > 0n && holds === 0n && payer === 0n && payable === 0n) out.set(fr.seq, held);
+  }
+  return out;
 }
 
 /**
@@ -339,11 +381,17 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
   const v = fr.violation;
   const alarm = v !== null;
   let cars: CarAt[] = [...fr.cars];
+  // A request that ran through an open buffer stop into its station stands there, at the clamp's empty place (LinkGeo.stand).
+  for (const c of cx.through) if (c.end < fr.seq && !cars.some((x) => x.car === c)) cars.push({ car: c, phase: "arrived" });
   if (v?.car != null && !cars.some((c) => c.car === v.car)) cars.push({ car: v.car, phase: "arrived" });
   if (alarm) cars = cars.filter((c) => c.car === v.car || c.car.link === v.car?.link);
   let overflow = 0;
   const placed: { car: CarAt; box: Box }[] = [];
   for (const lg of g.links) overflow += placeLink(lg, cars.filter((c) => c.car.link === lg.link), placed);
+  for (const p of placed) {
+    const lg = g.links[p.car.car.link];
+    if (lg !== undefined && p.car.phase === "arrived" && cx.through.includes(p.car.car)) p.box = lg.stand;
+  }
   const carItems: CarItem[] = placed.map((p) => {
     const words = pack(carWords(p.car), CAR_CHARS, CAR_LINES - 1);
     overflow += words.left;
@@ -377,13 +425,13 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
       const b = pg.signals[j];
       if (b !== undefined) signals.push({ box: b, aspect: st.down ? "dark" : sig.aspect, name: sig.name, lift });
     });
-    const tag = tagOf(st, open);
+    const tag = tagOf(st, open, Math.floor((pg.tag.w - 2 * PLATE_PAD) / g.type.advance));
     // The bug's cause, a cancel answered without a tombstone, stays drawn over an alarm's veil.
-    if (tag !== null) texts.push({ kind: "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift: lift || open });
+    if (tag !== null) texts.push({ kind: tag.clamp ? "clamp" : "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift: lift || open });
     if (pg.manifest !== null) {
-      const rows = (fr.ledger ?? []).filter((r) => accountBankOf(r, model) === pg.node);
-      const lines = rows.length === 0 ? ["no postings yet"] : rows.map(manifestLine);
-      texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...lines], tone: "text", lift });
+      const m = manifestOf(model, fr, pg.node, cx.voided.get(fr.seq) ?? null);
+      // Under an alarm the payer's voided hold and the payee's credit are marked alike: together they are the money made.
+      texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...m.lines], tone: alarm ? "danger" : "reversed", lift, marked: alarm ? m.marked : m.marked.filter((i) => i === m.voided) });
     }
     return { down: st.down, committing: st.committing };
   });
@@ -398,24 +446,31 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
     }
     const block = fr.blocked.find((b) => b.link === lg.link);
     if (block !== undefined) notes.push(block.oneWay ? `partition ${nodeName(block.from)}>${nodeName(block.to)}` : "partitioned");
-    // A narrow plate breaks a line after a comma: "1.977 s left," then "stale".
-    const chars = Math.floor((lg.note.w - PLATE_PAD - HEAD_ROOM - PLATE_PAD) / g.type.advance);
+    // A narrow plate breaks a line after a comma: "1.977 s left," then "stale"; one too narrow for a deadline's name
+    // beside its signal head leaves the head out (a "notice"), its caution frame still saying a deadline is armed.
+    const headed = Math.floor((lg.note.w - PLATE_PAD - HEAD_ROOM - PLATE_PAD) / g.type.advance);
+    const kind = notes.every((l, i) => i % 2 === 1 || l.length <= headed) ? "note" : "notice";
+    const chars = kind === "note" ? headed : Math.floor((lg.note.w - 2 * PLATE_PAD) / g.type.advance);
     const room = Math.floor((lg.note.h - 8) / g.type.line);
     const wrapped = notes.flatMap((l) => (l.length <= chars ? [l] : pack(l.split(", "), chars, room).lines));
     const packed = wrapped.slice(0, room);
     overflow += wrapped.length - packed.length;
-    if (packed.length > 0) texts.push({ kind: "note", box: lg.note, lines: packed, tone: block !== undefined ? "danger" : "caution", lift: false });
+    if (packed.length > 0) texts.push({ kind, box: lg.note, lines: packed, tone: block !== undefined ? "danger" : "caution", lift: false });
     const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
     const down = fr.stations.find((s) => s.station.node === lg.down);
-    const requestOn = here.some((c) => c.car.kind === "request");
-    const replyOn = here.some((c) => c.car.kind === "reply");
+    // A car standing at its station after running through an open buffer stop has left the section.
+    const moving = here.filter((c) => c.phase !== "arrived" || !cx.through.includes(c.car));
+    const requestOn = moving.some((c) => c.car.kind === "request");
+    const replyOn = moving.some((c) => c.car.kind === "reply");
     return {
       clamp: down === undefined ? "none" : down.tombstone ? "locked" : openStop(down, fr.seq, cx.unguarded) ? "open" : "none",
       requestLit: requestOn || (taken & (1 << (2 * lg.link))) !== 0,
       replyLit: replyOn || (taken & (1 << (2 * lg.link + 1))) !== 0,
+      requestOn,
+      replyOn,
       blocked: block !== undefined,
       refused: fr.cars.some((c) => c.car.link === lg.link && c.car.refused && c.phase === "arrived"),
-      guard: armed ? { x: lg.note.x + PLATE_PAD + HEAD_ROOM / 2 - 3, y: lg.note.y + lg.note.h / 2 } : null,
+      guard: armed && kind === "note" ? { x: lg.note.x + PLATE_PAD + HEAD_W / 2, y: lg.note.y + lg.note.h / 2 } : null,
       isolated: alarm && v.car?.link === lg.link,
     };
   });
@@ -423,12 +478,14 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
     kind: "weighbridge",
     box: g.weighbridge,
     // Under an alarm another invariant raised, an imbalance is what the violation did, not what caught it.
-    lines: [consequence(fr) ? "consequence: unbalanced" : `conservation ${fr.conservation}`, `drift ${formatDelta(fr.drift)} INR`],
+    lines: [`${consequence(fr) ? "consequence: unbalanced" : `conservation ${fr.conservation}`}, drift ${formatDelta(fr.drift)} INR`],
     tone: fr.conservation === "unbalanced" ? "danger" : "text",
     lift: true,
   });
-  texts.push({ kind: "phase", box: g.phase, lines: [`phase ${phaseNames[fr.phase] ?? "not started"}`], tone: "muted", lift: false });
-  if (v !== null) texts.push({ kind: "alarm", box: g.alarm, lines: [`${v.name} broken`, `at ${nodeName(v.node)}, event ${String(v.seq)}`], tone: "danger", lift: true });
+  if (g.phase !== null) texts.push({ kind: "phase", box: g.phase, lines: ["simulator phase", PHASE_WORDS[fr.phase] ?? "not started"], tone: "muted", lift: false });
+  // A tall yard's alarm is its lamp alone; the page's verdict under the yard says what broke.
+  const said = g.orientation === "wide" ? [`${v?.name ?? ""} broken`, `at ${nodeName(v?.node ?? 0)}, event ${String(v?.seq ?? 0)}`] : [];
+  if (v !== null) texts.push({ kind: "alarm", box: g.alarm, lines: said, tone: "danger", lift: true });
   const lit = g.junction.edges.map((_, i) => fr.route.taken.includes(i));
   // Each set of points lies on the exit the route left by, else on its normal exit.
   const blades = g.junction.points.map((pt) => pt.exits.find((e) => lit[e] === true) ?? pt.exits[0] ?? -1);
@@ -458,13 +515,29 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
   };
 }
 
-/** The most ledger rows any bank's manifest lists in any frame of the payment, so a manifest is no taller than it needs. */
-function manifestRows(model: PaymentModel, banks: readonly number[]): number {
+/** The most lines any bank's manifest lists in any frame of the payment, so a manifest is no taller than it needs. */
+function manifestRows(model: PaymentModel, banks: readonly number[], voided: ReadonlyMap<number, bigint>): number {
   let most = 1;
-  for (const fr of model.frames) {
-    for (const b of banks) most = Math.max(most, fr.ledger?.filter((r) => accountBankOf(r, model) === b).length ?? 0);
-  }
+  for (const fr of model.frames) for (const b of banks) most = Math.max(most, manifestOf(model, fr, b, voided.get(fr.seq) ?? null).lines.length);
   return most;
+}
+
+/**
+ * A bank's manifest after a frame: its accounts' changes for the payment, and at the payer bank, once a hold has been
+ * voided, the void as a posting of its own. `marked` names the lines that moved money to the payee or back to the
+ * payer: drawn in the alarm's colour under an alarm, since together they show the money a violation made; `voided`
+ * is the void's line, drawn in the reversed colour without an alarm, or -1.
+ */
+function manifestOf(model: PaymentModel, fr: PaymentFrame, node: number, voided: bigint | null): { lines: string[]; marked: number[]; voided: number } {
+  const rows = (fr.ledger ?? []).filter((r) => accountBankOf(r, model) === node);
+  if (rows.length === 0) return { lines: ["no postings yet"], marked: [], voided: -1 };
+  const lines = rows.map(manifestLine);
+  // Line indices count the plate's title as line 0.
+  const marked = rows.flatMap((r, i) => (r.role === "payee" && r.change > 0n ? [i + 1] : []));
+  const payer = model.facts?.remitter === node;
+  if (!payer || voided === null) return { lines, marked, voided: -1 };
+  lines.push(`hold voided ${formatPaise(voided)}`);
+  return { lines, marked: [...marked, lines.length], voided: lines.length };
 }
 
 function accountBankOf(r: PaymentLedgerRow, model: PaymentModel): number {
@@ -473,8 +546,11 @@ function accountBankOf(r: PaymentLedgerRow, model: PaymentModel): number {
   return r.role === "receivable" || r.role === "payee" ? f.beneficiary : f.remitter;
 }
 
+/** The width of a manifest's role column: "receivable". */
+const MANIFEST_ROLE = 10;
+
 function manifestLine(r: PaymentLedgerRow): string {
-  return `${r.role.padEnd(10)} ${formatDelta(r.change)}`;
+  return `${r.role.padEnd(MANIFEST_ROLE)} ${formatDelta(r.change)}`;
 }
 
 /**
@@ -486,15 +562,42 @@ function openStop(st: StationAt, seq: number, unguarded: ReadonlyMap<number, num
   return !st.tombstone && answered !== undefined && answered <= seq;
 }
 
-function tagOf(st: StationAt, open: boolean): { text: string; tone: Tone } | null {
-  if (st.down) return { text: "DOWN", tone: "danger" };
-  if (st.restarted) return { text: "restarted", tone: "caution" };
-  if (st.clockJumpNs !== 0) return { text: `clock ${st.clockJumpNs > 0 ? "+" : ""}${formatTimeNs(st.clockJumpNs)}`, tone: "caution" };
-  if (st.tombstone) return { text: "TOMBSTONED", tone: "reversed" };
-  if (open) return { text: "CANCELLED, no tombstone", tone: "danger" };
-  if (st.committing) return { text: "committed", tone: "muted" };
+/** The label of a clamp put on at a buffer stop, and of its empty place. */
+export const CLAMP_ON = "clamp on: tombstone";
+export const NO_CLAMP = "no clamp: no tombstone";
+
+/** The clamp's labels where a phone's tag has room for fewer words; the text alternative and the key say the rest. */
+export const CLAMP_ON_SHORT = "clamp on";
+export const NO_CLAMP_SHORT = "no clamp";
+
+/**
+ * A station's tag, in at most `chars` characters where a shorter form exists; at a bank, the clamp's label at its
+ * buffer stop (`clamp`), drawn on a plate joined to the clamp.
+ */
+function tagOf(st: StationAt, open: boolean, chars: number): { text: string; tone: Tone; clamp: boolean } | null {
+  const fit = (long: string, short: string) => (long.length <= chars ? long : short);
+  if (st.down) return { text: "DOWN", tone: "danger", clamp: false };
+  if (st.restarted) return { text: "restarted", tone: "caution", clamp: false };
+  if (st.clockJumpNs !== 0) {
+    const jump = `${st.clockJumpNs > 0 ? "+" : ""}${formatTimeNs(st.clockJumpNs)}`;
+    return { text: fit(`clock ${jump}`, jump), tone: "caution", clamp: false };
+  }
+  if (st.tombstone) return { text: fit(CLAMP_ON, CLAMP_ON_SHORT), tone: "reversed", clamp: true };
+  if (open) return { text: fit(NO_CLAMP, NO_CLAMP_SHORT), tone: "danger", clamp: true };
+  if (st.committing) return { text: "committed", tone: "muted", clamp: false };
   return null;
 }
+
+/**
+ * The simulator's phases as the phase plate says them: the trace's name of each, and what it allows, in the How it
+ * works view's words, so the fault phase of a calm run does not read as a fault.
+ */
+const PHASE_WORDS: Readonly<Record<number, string>> = {
+  [Phase.PhaseFault]: `${phaseNames[Phase.PhaseFault] ?? ""}: faults allowed`,
+  [Phase.PhaseHeal]: `${phaseNames[Phase.PhaseHeal] ?? ""}: network heals`,
+  [Phase.PhaseQuiesce]: `${phaseNames[Phase.PhaseQuiesce] ?? ""}: payments settle`,
+  [Phase.PhaseAudit]: `${phaseNames[Phase.PhaseAudit] ?? ""}: final checks`,
+};
 
 /** A car as the text alternative says it: what it carries, what it is, and where it is drawn. */
 export function carText(c: CarItem): string {
@@ -576,6 +679,7 @@ function describe(model: PaymentModel, fr: PaymentFrame, cars: readonly CarItem[
     const dl = da.deadline;
     out.push(`${dl.name} of ${name(dl.node)}: ${deadlineNote(da, fr.timeNs)}.`);
   }
+  out.push(`Simulator phase: ${PHASE_WORDS[fr.phase] ?? "not started"}.`);
   if (fr.ledger !== null) out.push(`Ledger: ${fr.ledger.map((r) => `${r.role} ${formatDelta(r.change)} INR`).join(", ")}.`);
   const caught = fr.violation === null ? "" : `: a consequence of the ${fr.violation.name} violation, which the alarm names`;
   out.push(`Conservation ${fr.conservation}, drift ${formatDelta(fr.drift)} INR${consequence(fr) ? caught : ""}.`);
