@@ -202,3 +202,28 @@ func TestReportMentionsTarget(t *testing.T) {
 		}
 	}
 }
+
+func TestReportExplainsMissedP99(t *testing.T) {
+	stages := func(each string) stageSamples {
+		s := newStageSamples()
+		s.add(`commits;desc=7, commit-each;desc="` + each + `"`)
+		return s
+	}
+	level := func(c int, latency time.Duration, each string) levelResult {
+		return levelResult{concurrency: c, runs: []loadResult{{concurrency: c, elapsed: time.Second,
+			latencies: []time.Duration{latency}, stages: stages(each)}}}
+	}
+	for _, c := range []struct {
+		p99  time.Duration
+		want bool
+	}{{150 * time.Millisecond, true}, {50 * time.Millisecond, false}} {
+		r := report{opts: options{duration: time.Second, runs: 1, identities: 1},
+			loads: []levelResult{level(1, 20*time.Millisecond, "3.5 3.5"), level(targetConcurrency, c.p99, "7.1 7.1")}}
+		var b bytes.Buffer
+		r.writeTargets(&b)
+		reason := "the median actor commit took 3.5 ms at concurrency 1 and 7.1 ms at concurrency 16"
+		if got := strings.Contains(b.String(), reason); got != c.want {
+			t.Errorf("p99 %s: reason shown %v, want %v:\n%s", c.p99, got, c.want, b.String())
+		}
+	}
+}
