@@ -13,6 +13,16 @@ updates:
     groups:
       web-dev:
         dependency-type: development
+    # A new major version of the lint stack or the compiler breaks the
+    # group's install (eslint-plugin-jsx-a11y's peer range) and needs a
+    # deliberate upgrade; minor and patch updates still come grouped.
+    ignore:
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directories:
       - /

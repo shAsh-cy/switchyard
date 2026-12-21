@@ -255,14 +255,37 @@ func (r *report) writeTargets(b *bytes.Buffer) {
 	} else {
 		b.WriteString("| Target | Limit | Measured | Verdict |\n|---|---|---|---|\n")
 	}
+	missedP99 := false
 	if l, ok := r.level(targetConcurrency); ok {
 		got := percentile(l.medianRun().latencies, p99)
+		missedP99 = got > targetP99
 		fmt.Fprintf(b, "| p99 at concurrency %d (median run) | %s | %s | %s |\n",
-			targetConcurrency, ms(targetP99), ms(got), verdict[got <= targetP99])
+			targetConcurrency, ms(targetP99), ms(got), verdict[!missedP99])
 	}
 	per := r.roundTrips.perPayment()
 	fmt.Fprintf(b, "| Database round trips per payment | %d | %.1f | %s |\n\n",
 		targetRoundTrips, per, verdict[per > 0 && per <= targetRoundTrips])
+	if missedP99 {
+		r.writeP99Reason(b)
+	}
+}
+
+// writeP99Reason states what the tail latency followed in these runs: the
+// time of one durable actor commit, at concurrency 1 and at the target's.
+// The target is reported as missed, not retuned to be met.
+func (r *report) writeP99Reason(b *bytes.Buffer) {
+	one, okOne := r.level(1)
+	at, okAt := r.level(targetConcurrency)
+	if !okOne || !okAt {
+		return
+	}
+	c1, cAt := one.pooled(), at.pooled()
+	fmt.Fprintf(b, "The p99 at concurrency %d is not met in these runs. A payment's response waits for its "+
+		"sequential durable commits, and the median actor commit took %s at concurrency 1 and %s at "+
+		"concurrency %d, so the tail follows how fast this machine's disk commits under load. "+
+		"docs/STATUS.md (Server targets) records the comparison runs.\n\n",
+		targetConcurrency, ms(percentile(c1.sortedEach(), p50)), ms(percentile(cAt.sortedEach(), p50)),
+		targetConcurrency)
 }
 
 func (r *report) writeStorms(b *bytes.Buffer) {

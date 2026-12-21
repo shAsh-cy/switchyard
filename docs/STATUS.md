@@ -116,7 +116,9 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 
 - **One equivalent mutation.** Removing the bank's inbox deduplication
   (M01) is not detected, because the bank's per-payment state already
-  refuses a second apply. The inbox stays as defence in depth
+  refuses a second apply, and pruning deletes a payment's record and its
+  inbox entries in one commit, so no case was found where only the inbox
+  stops a duplicate. The inbox stays as defence in depth
   ([ADR 0017](adr/0017-keep-the-bank-inbox.md)).
 - **Clock faults are bounded.** The simulator tests clock offsets up to
   10 s, drift up to 5,000 ppm and jumps up to 5 s. Safety does not depend
@@ -163,8 +165,7 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 
 ## Follow-ups
 
-1. A mutation that only the bank inbox can catch, or remove the inbox.
-2. Host the sandbox API (the steps are in [DEPLOY.md](DEPLOY.md)) and
+1. Host the sandbox API (the steps are in [DEPLOY.md](DEPLOY.md)) and
    observe the hosted proxy's forwarded addresses.
 
 ## detlint exceptions
