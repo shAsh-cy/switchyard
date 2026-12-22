@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { overlaps, type Box } from "../geometry.ts";
-import { LabelPlacer, layoutBadges, moveOffLines, segmentHitsBox } from "./labels.ts";
+import { LabelPlacer, layoutBadges, moveOffLines, segmentHitsBox, withoutOverlaps } from "./labels.ts";
 
 describe("segmentHitsBox", () => {
   const box = { x: 10, y: 10, w: 20, h: 10 };
@@ -15,6 +15,49 @@ describe("segmentHitsBox", () => {
     expect(segmentHitsBox({ x0: 0, y0: 0, x1: 40, y1: 5 }, box)).toBe(false);
     expect(segmentHitsBox({ x0: 0, y0: 15, x1: 8, y1: 15 }, box)).toBe(false);
     expect(segmentHitsBox({ x0: 0, y0: 30, x1: 40, y1: 25 }, box)).toBe(false);
+  });
+});
+
+describe("withoutOverlaps", () => {
+  const at = (name: string, x: number, y: number, w = 20, h = 10) => ({ name, box: { x, y, w, h } });
+
+  it("keeps texts that do not overlap, edges touching included, in their order", () => {
+    const texts = [at("a", 0, 0), at("b", 20, 0), at("c", 0, 10)];
+    expect(withoutOverlaps(texts)).toEqual({ kept: texts, dropped: [] });
+  });
+
+  it("leaves out the later of two texts that overlap, so priority decides", () => {
+    const first = at("first", 0, 0);
+    const second = at("second", 10, 5);
+    const third = at("third", 15, 8);
+    const { kept, dropped } = withoutOverlaps([first, second, third]);
+    expect(kept.map((t) => t.name)).toEqual(["first"]);
+    expect(dropped.map((t) => t.name)).toEqual(["second", "third"]);
+  });
+
+  it("compares with the texts kept only: one left out does not push out another", () => {
+    const { kept } = withoutOverlaps([at("a", 0, 0), at("b", 15, 0), at("c", 30, 0)]);
+    expect(kept.map((t) => t.name)).toEqual(["a", "c"]);
+  });
+
+  it("leaves out a text over a box drawn elsewhere", () => {
+    const { kept, dropped } = withoutOverlaps([at("a", 0, 0), at("b", 40, 0)], [{ x: 45, y: 2, w: 4, h: 4 }]);
+    expect(kept.map((t) => t.name)).toEqual(["a"]);
+    expect(dropped.map((t) => t.name)).toEqual(["b"]);
+  });
+
+  it("leaves no two kept texts overlapping, for any boxes", () => {
+    let seed = 7;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    for (let round = 0; round < 50; round++) {
+      const texts = Array.from({ length: 40 }, (_, i) => at(String(i), rand() * 200, rand() * 100, 5 + rand() * 40, 8 + rand() * 8));
+      const { kept, dropped } = withoutOverlaps(texts);
+      expect(kept.length + dropped.length).toBe(texts.length);
+      kept.forEach((a, i) => {
+        for (const b of kept.slice(i + 1)) expect(overlaps(a.box, b.box)).toBe(false);
+      });
+      for (const d of dropped) expect(kept.some((k) => overlaps(k.box, d.box))).toBe(true);
+    }
   });
 });
 

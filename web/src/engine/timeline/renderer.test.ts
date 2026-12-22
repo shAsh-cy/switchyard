@@ -172,6 +172,25 @@ describe("CanvasTimelineRenderer", () => {
     return { r, ...f };
   };
 
+  it("draws no two texts over each other, and counts each label left out in a hidden-labels note, at any zoom", () => {
+    // From the whole payment squeezed into a narrow plot to a close view of its first burst, with all traffic or not.
+    for (const width of [520, 900, 1440]) {
+      const r = renderer(width, 300).r;
+      for (const k of [1, 0.5, 0.2, 0.05]) {
+        const first = model.timeOf(events[0] ?? 1);
+        const vp = viewport(first, first + (model.timeOf(events.at(-1) ?? 1) - first) * k, width);
+        for (const allTraffic of [false, true]) {
+          const stats = r.render(view({ t0: vp.t0, nsPerPx: vp.nsPerPx, allTraffic, lanes: allTraffic ? model.lanesWithOthers(1n) : model.lanesFor(1n) }));
+          const texts = r.texts;
+          texts.forEach((a, i) => {
+            for (const b of texts.slice(i + 1)) expect(overlaps(a.box, b.box), `"${a.text}" and "${b.text}" at ${String(width)} px, ${String(k)}`).toBe(false);
+          });
+          if (stats.unlabelled > 0) expect(texts.some((t) => /^\d+ (labels? hidden, zoom in|hidden)$/.test(t.text))).toBe(true);
+        }
+      }
+    }
+  });
+
   it("calls a held message that a later one overtook reordered, and every other held one delayed", () => {
     const base = new BinaryTraceDecoder(m05Story(m05));
     const held = model.flightEnd[model.flightStatus.indexOf(FlightStatus.Delayed)] ?? 0;
@@ -452,29 +471,38 @@ describe("CanvasTimelineRenderer", () => {
     expect(sends.length).toBeGreaterThan(0);
   });
 
-  // The budget is the per-frame assertion below; the timeout only bounds the whole run on a loaded machine.
-  it("renders a 100,000-event trace within a 60 fps frame budget while scrubbing", () => {
+  // The frame's work is bounded by what is in view, not by the trace: only the window's events are visited and only
+  // what lies in it reaches the canvas. Asserting this on counts, not milliseconds, keeps the correctness gate
+  // independent of the machine's load; the time is logged, and the browser's frame budgets are in the benchmarks.
+  // The timeout only bounds the whole run on a loaded machine.
+  it("renders a 100,000-event trace with each frame's work bounded by its view while scrubbing", () => {
     const big = new TimelineModel(new BinaryTraceDecoder(benchmarkTrace(2800)));
     expect(big.length).toBeGreaterThanOrEqual(100_000);
     const bigIndex = new TraceIndex(big.decoder);
     expect(bigIndex.violations).toEqual([]);
-    const { ctx } = fakeContext();
+    const { ctx, calls } = fakeContext();
     const r = new CanvasTimelineRenderer(ctx);
     r.setModel(big);
     r.resize(1440, 420, 2);
     const frames = 600;
-    const results: Record<string, number> = {};
+    const ms: Record<string, number> = {};
     const meanGap = (big.endNs - big.startNs) / big.length;
     const paymentEvents = bigIndex.eventsOf(5n);
     const traffic = new RunTraffic(big, null);
-    // About 400 and about 4,000 events in view, all traffic drawn behind the payment.
+    // About 400 and about 4,000 events in view, all traffic drawn behind the payment. The bounds are about 1.5 times
+    // the most measured on this deterministic trace (in the window 440 and 4,249 events, drawn 159 and 1,504, canvas
+    // calls 1,187 and 8,707); a frame that visited the whole trace would make some 100,000 or more.
+    const bounds = { near: { window: 600, drawn: 250, calls: 1_800 }, far: { window: 6_000, drawn: 2_300, calls: 13_000 } } as const;
     for (const [name, perPx] of [["near", 0.3], ["far", 3]] as const) {
       const nsPerPx = meanGap * perPx;
-      const t0 = performance.now();
+      const most = { window: 0, drawn: 0, calls: 0 };
+      let spent = 0;
       for (let i = 0; i < frames; i++) {
         const position = (i * 997) % big.length;
         const playheadNs = big.timeOf(position);
-        r.render(
+        calls.clear();
+        const t0 = performance.now();
+        const stats = r.render(
           view({
             position,
             playheadNs,
@@ -487,14 +515,21 @@ describe("CanvasTimelineRenderer", () => {
             traffic,
           }),
         );
+        spent += performance.now() - t0;
+        let n = 0;
+        for (const c of calls.values()) n += c;
+        most.window = Math.max(most.window, stats.to - stats.from + 1);
+        most.drawn = Math.max(most.drawn, stats.events);
+        most.calls = Math.max(most.calls, n);
       }
-      results[name] = (performance.now() - t0) / frames;
+      ms[name] = spent / frames;
+      expect(most.window, `events in the ${name} window`).toBeLessThanOrEqual(bounds[name].window);
+      expect(most.drawn, `events drawn in the ${name} view`).toBeLessThanOrEqual(bounds[name].drawn);
+      expect(most.calls, `canvas calls a frame in the ${name} view`).toBeLessThanOrEqual(bounds[name].calls);
     }
     console.log(
-      `timeline frame cost on ${big.length} events (JS side, no rasterisation): ` +
-        `${results.near?.toFixed(3)} ms near, ${results.far?.toFixed(3)} ms far`,
+      `timeline frame cost on ${String(big.length)} events (JS side, no rasterisation): ` +
+        `${ms.near?.toFixed(3) ?? "?"} ms near, ${ms.far?.toFixed(3) ?? "?"} ms far`,
     );
-    expect(results.near).toBeLessThan(16.7);
-    expect(results.far).toBeLessThan(16.7);
   }, 60_000);
 });

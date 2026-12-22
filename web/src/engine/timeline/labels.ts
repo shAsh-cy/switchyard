@@ -167,6 +167,21 @@ export class LabelPlacer {
 }
 
 /**
+ * The last pass over a frame's texts: each in turn is kept unless its box overlaps one kept before it or one of
+ * `fixed` (text drawn elsewhere, such as the ruler's), so no two texts drawn overlap whatever the passes before
+ * placed. Texts come in priority order, so the lower priority of two that overlap is the one left out.
+ */
+export function withoutOverlaps<T extends { readonly box: Box }>(texts: readonly T[], fixed: readonly Box[] = []): { kept: T[]; dropped: T[] } {
+  const kept: T[] = [];
+  const dropped: T[] = [];
+  for (const t of texts) {
+    if (fixed.some((b) => overlaps(t.box, b)) || kept.some((k) => overlaps(t.box, k.box))) dropped.push(t);
+    else kept.push(t);
+  }
+  return { kept, dropped };
+}
+
+/**
  * Moves a box of width w so it lies inside [min, max], keeping it as close to
  * x as possible. A box wider than the range starts at min.
  */

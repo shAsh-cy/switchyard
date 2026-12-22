@@ -29,7 +29,7 @@ SEED        ?= 1
 GO_COVERAGE_MIN := 80
 
 .PHONY: help tools check-fast check full fmt-check vet build lint detlint test determinism \
-        smoke soak web-check web-install pg-test pg-parity wasm wasm-parity wasm-node-test e2e \
+        smoke soak web-check web-install pg-test pg-parity wasm wasm-parity wasm-node-test e2e e2e-budgets \
         mutation-table mutation-table-reduced bench security dev sim gen gen-check hooks \
         coverage lighthouse
 
@@ -146,8 +146,11 @@ web-check: ## web typecheck, lint, tests, build, size budgets
 # (see docs/STATUS.md); used only if the directory exists.
 PW_SYSLIBS := $(wildcard $(HOME)/.cache/ms-playwright/syslibs/root/usr/lib/x86_64-linux-gnu)
 
-e2e: wasm ## Playwright end-to-end tests
+e2e: wasm ## Playwright end-to-end tests (time budgets logged, not asserted)
 	cd web && LD_LIBRARY_PATH="$(PW_SYSLIBS):$${LD_LIBRARY_PATH:-}" $(NPM) run e2e
+
+e2e-budgets: wasm ## browser time budgets (frame times, first frame), the @budget tests; needs a quiet machine
+	cd web && E2E_BUDGETS=1 LD_LIBRARY_PATH="$(PW_SYSLIBS):$${LD_LIBRARY_PATH:-}" $(NPM) run e2e -- --grep @budget
 
 # ---- quality gates -------------------------------------------------------
 

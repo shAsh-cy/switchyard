@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { EventKind, TraceHeaderSize, TraceRecordOffset, TraceRecordSize } from "../src/gen/constants.ts";
+import { BUDGET, withinBudget } from "./budgets.ts";
 import { expectBadgesClear, expectKnownCanvas, parkPointer } from "./screens.ts";
 import { fixtures, freezeFrameUrl, story, violation, violationSeq, type Story } from "./stories.ts";
 
@@ -98,7 +99,7 @@ function collectErrors(page: Page): string[] {
 // applies to the median of the runs, and the report keeps their range.
 const COLD_LOADS = 3;
 
-test("plays the bundled story within about a second while the simulator loads", async ({ browser }) => {
+test("plays the bundled story within about a second while the simulator loads", BUDGET, async ({ browser }) => {
   const frames: number[] = [];
   const readies: number[] = [];
   for (let i = 0; i < COLD_LOADS; i++) {
@@ -122,7 +123,7 @@ test("plays the bundled story within about a second while the simulator loads", 
   }
   const median = measureRuns("first_playing_frame", frames, "ms after navigation start, median of cold loads");
   measureRuns("wasm_ready", readies, "ms after navigation start, median of cold loads");
-  expect(median).toBeLessThan(1500);
+  withinBudget(median, 1500, "first playing frame ms");
 });
 
 test("replays a seed in WebAssembly, hunts a mutation, copies the link, and reloads to the same frame", async ({ page }) => {
@@ -617,7 +618,7 @@ for (const width of [360, 390]) {
   });
 }
 
-test("timeline renders a 100,000-event trace at 60 fps while scrubbing", async ({ page }) => {
+test("timeline renders a 100,000-event trace at 60 fps while scrubbing", BUDGET, async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 900 });
   await page.goto("/?bench=timeline");
   const result = page.locator("#bench-result");
@@ -627,5 +628,5 @@ test("timeline renders a 100,000-event trace at 60 fps while scrubbing", async (
   measure("timeline_frame_mean", r.meanMs, `ms per frame, ${r.events} events, all traffic behind a payment`);
   measure("timeline_frame_p95", r.p95Ms, `ms per frame, ${r.events} events, all traffic behind a payment`);
   expect(r.events).toBeGreaterThanOrEqual(100_000);
-  expect(r.p95Ms).toBeLessThan(16.7);
+  withinBudget(r.p95Ms, 16.7, "timeline p95 frame ms");
 });

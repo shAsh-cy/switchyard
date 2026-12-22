@@ -179,3 +179,16 @@ On this shared machine `make lighthouse` failed its budget at the same
 code (performance 74 to 89 at load average 11 to 16, blocking time 409
 to 1,469 ms, largest contentful paint 0.76 s); the same build has scored
 from 73 to 100 here with load, so the hosted runner's figures stand.
+
+## make e2e-budgets
+
+Time budgets depend on the machine, so the correctness gate does not
+assert them. `make e2e` (and `make full`) runs the browser tests that
+measure frame times, the first playing frame and the caught bug's playing
+time, and logs the numbers; `make e2e-budgets` runs only those tests,
+tagged `@budget`, with `E2E_BUDGETS=1`, and asserts the budgets: p95
+frame times under one 60 fps frame for the yard and the train graph, the
+first playing frame under 1.5 s, and the caught-bug story under 20 s. It
+runs in the `browser-budgets` job of `.github/workflows/quality.yml` and
+should be run locally only on a quiet machine. Unit tests assert work done
+(draw calls, items laid out), not milliseconds.

@@ -218,3 +218,37 @@ average of 8 to 13:
   event than drawing straight onto the canvas.
 - While a message is in flight during playback the graph is copied on
   every frame.
+
+## Amendments
+
+- **The 100,000-event unit test asserts work, not time.** It failed
+  `make full` on a loaded machine at 21 ms a frame, though nothing it
+  guards had changed. It now asserts, for the near and far views, that
+  a frame visits only the window's events and makes a bounded number
+  of canvas calls (at most 600 and 6,000 events in the window, 250 and
+  2,300 drawn, 1,800 and 13,000 calls; measured 440 and 4,249, 159 and
+  1,504, 1,187 and 8,707), which is what culling keeps. It still logs
+  the milliseconds; frame-time budgets belong to the benchmark job.
+- **A label's lane is read against the lanes drawn.** A payment within
+  one bank has three lanes of its own, and with all traffic the graph
+  adds one for each other bank. The layout tests read the lane a label,
+  a fault glyph or an arrow's end lies in by the payment's three lanes,
+  not the four drawn, so a label in its own lane read as one in another
+  and most one-bank runs failed the rule that a message's label lies in
+  its own lanes. The tests now read lanes as drawn; the renderer was
+  right.
+- **No text overlaps other text, in any run.** The label passes place
+  through one placer and keep apart on the bundled stories, but nothing
+  held that for every run. A last pass (`withoutOverlaps`, `labels.ts`)
+  now keeps the texts in the lanes in order of priority and leaves out
+  each that overlaps one kept: the labels of the narrated step's arrow
+  and of the messages in flight, the notes at arrows' ends cut by the
+  window's edge, band names, the violation and the state chips, timer
+  labels, then the other arrows' labels. What it leaves out is counted
+  in the "N labels hidden" notes, and an arrow's label left out counts
+  as an arrow unlabelled. The notes under the lanes, which have their
+  own row and placer, pass through it again with the rest; the ruler
+  and the lane names have regions of their own. `stories.layout.test.ts`
+  checks every text drawn on the canvas, the ruler's, the lane names
+  and the playhead's time included, in every view a reader reaches
+  ("draws no overlapping text in any view a reader reaches").

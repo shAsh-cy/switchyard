@@ -3,7 +3,7 @@ import type { TrafficText } from "../payment/traffic.ts";
 import type { Aspect } from "../payment/types.ts";
 import { nodeName } from "../model/ids.ts";
 import { finestStep, formatAxisPoint, formatAxisSpan, formatAxisTime, formatSpans, timeTicks, unitSuffix, type Tick } from "./axis.ts";
-import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, segmentHitsBox, segmentsCross, type Badge, type Segment } from "./labels.ts";
+import { BADGE_GAP, BADGE_LEADER_MAX, FAN_SPAN, LabelPlacer, diamondDistance, nearDisc, type Diamond, type Disc, boxToSegment, boxToSegmentLength, clampInto, entersBand, nearestOnBox, nearestOnSegment, layoutBadges, moveOffLines, segmentHitsBox, segmentsCross, withoutOverlaps, type Badge, type Segment } from "./labels.ts";
 import { overlaps, type Box } from "../geometry.ts";
 import { CLIENT_LANE, FlightStatus, type Band, type Lane, type TimelineModel } from "./model.ts";
 import { TimeWarp, type AxisBreak } from "./warp.ts";
@@ -2097,8 +2097,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       const texts = labelled ? this.compactLabels(g, v, m, arrows, events, o) : { texts: [], labels: 0, unlabelled: 0 };
       this.summaryNotes = [];
       this.noteTitles = [];
-      for (const t of texts.texts) this.drawText(v.palette, t);
-      this.chips = texts.texts;
+      // The narrated step's label before its chip: no two texts overlap.
+      const kept = withoutOverlaps(texts.texts).kept;
+      for (const t of kept) this.drawText(v.palette, t);
+      this.chips = kept;
       this.drawBadges(v.palette, badges);
       return { events: drawn, flights: flights.length, labels: texts.labels, unlabelled: texts.unlabelled, before: outside?.before.length ?? 0, after: outside?.after.length ?? 0 };
     }
@@ -2171,7 +2173,10 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
         if (cost(last) < cost(laid)) laid = last;
       }
     }
-    const { states, deadlines, arrowTexts, missed, bands } = laid;
+    const { arrowTexts, missed } = laid;
+    // No text may overlap another, whatever the passes above placed: the last pass keeps the texts in the lanes in
+    // order of priority and leaves out each that overlaps one kept, counting it in the hidden-labels notes.
+    const { states, deadlines, bands } = this.clearOfEachOther(laid, priority, missed);
     // Notes about the window share the row under the lanes, so they never cover a lane: the edge notes and
     // the break notes, and the hidden-labels ones. When one finds no room, the notes take their short forms.
     let notes: PlacedText[] = [];
@@ -2249,8 +2254,11 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // A label that counts a burst of retries ("Credit ×2") names the others of the burst too: it stays.
     const drop = (t: PlacedText) => t.flight !== undefined && t.edge !== true && (inLane.has(t.flight) || both.has(t.flight)) && !BURST_COUNT.test(t.text);
     arrowTexts.texts = arrowTexts.texts.filter((t) => !drop(t));
-    for (const t of [...bands, ...arrowTexts.texts, ...states, ...deadlines, ...summaries, ...notes]) this.drawText(v.palette, t);
-    this.chips = [...states, ...deadlines, ...arrowTexts.texts, ...summaries, ...notes, ...bands];
+    // The notes under the lanes have a row of their own; this keeps any that would overlap a text kept above out too.
+    const shown = new Set(withoutOverlaps([...bands, ...arrowTexts.texts, ...states, ...deadlines, ...notes, ...summaries]).kept);
+    const keep = (list: readonly PlacedText[]) => list.filter((t) => shown.has(t));
+    for (const t of keep([...bands, ...arrowTexts.texts, ...states, ...deadlines, ...summaries, ...notes])) this.drawText(v.palette, t);
+    this.chips = keep([...states, ...deadlines, ...arrowTexts.texts, ...summaries, ...notes, ...bands]);
     this.drawBadges(v.palette, badges);
     return {
       events: drawn,
@@ -2260,6 +2268,38 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
       before: outside?.before.length ?? 0,
       after: outside?.after.length ?? 0,
     };
+  }
+
+  /**
+   * The texts in the lanes of the layout kept, with each that overlaps one before it left out, in this order of
+   * priority: the labels of the narrated step's arrow and of the payment's messages in flight, the notes at arrows'
+   * ends cut by the window's edge, the names of node-down and partition bands, the violation's and the state chips,
+   * the timers' labels, and last the other arrows' labels. What is left out is added to `missed`, so the hidden-labels
+   * notes count it, and an arrow's label left out counts as an arrow unlabelled.
+   */
+  private clearOfEachOther(
+    laid: { states: PlacedText[]; deadlines: PlacedText[]; bands: PlacedText[]; arrowTexts: { texts: PlacedText[]; labels: number; unlabelled: number } },
+    priority: ReadonlySet<number>,
+    missed: Missed[],
+  ): { states: PlacedText[]; deadlines: PlacedText[]; bands: PlacedText[] } {
+    const a = laid.arrowTexts;
+    const label = (t: PlacedText) => t.flight !== undefined && t.edge !== true;
+    const first = a.texts.filter((t) => label(t) && priority.has(t.flight ?? -1));
+    const ends = a.texts.filter((t) => !label(t));
+    const others = a.texts.filter((t) => label(t) && !priority.has(t.flight ?? -1));
+    const { dropped } = withoutOverlaps([...first, ...ends, ...laid.bands, ...laid.states, ...laid.deadlines, ...others]);
+    if (dropped.length === 0) return laid;
+    const out = new Set(dropped);
+    for (const t of dropped) {
+      missed.push({ x: t.leader?.x ?? t.box.x + t.box.w / 2, name: t.tip ?? t.text });
+      if (label(t)) {
+        a.labels--;
+        a.unlabelled++;
+      }
+    }
+    a.texts = a.texts.filter((t) => !out.has(t));
+    const keep = (list: readonly PlacedText[]) => list.filter((t) => !out.has(t));
+    return { states: keep(laid.states), deadlines: keep(laid.deadlines), bands: keep(laid.bands) };
   }
 
   /**

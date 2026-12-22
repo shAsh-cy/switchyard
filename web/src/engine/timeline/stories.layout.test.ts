@@ -113,8 +113,8 @@ interface DrawnShape {
  */
 class DrawLog {
   shapes: DrawnShape[] = [];
-  /** The text filled, where. */
-  texts: { text: string; x: number; y: number }[] = [];
+  /** The text filled, where, in which font and alignment, and inside which clip. */
+  texts: { text: string; x: number; y: number; font: string; align: string; baseline: string; clip: Box | null }[] = [];
   reset(): void {
     this.shapes = [];
     this.texts = [];
@@ -201,7 +201,10 @@ function recordingContext(log: DrawLog): CanvasRenderingContext2D {
     get(target, key) {
       if (typeof key !== "string") return undefined;
       if (key === "canvas") return undefined;
-      if (key === "fillText") return (text: string, x: number, y: number) => log.texts.push({ text, x, y });
+      if (key === "fillText") {
+        return (text: string, x: number, y: number) =>
+          log.texts.push({ text, x, y, font: String(target.font), align: typeof target.textAlign === "string" ? target.textAlign : "start", baseline: typeof target.textBaseline === "string" ? target.textBaseline : "alphabetic", clip });
+      }
       if (key === "measureText") {
         return (text: string) => {
           const font = typeof target.font === "string" ? target.font : "";
@@ -376,6 +379,50 @@ function expectDrawnClear(log: DrawLog, where: string): void {
   }
 }
 
+/**
+ * The box of each text on the canvas, as filled: its advance for its font's size wide (as measureText gives it) and its
+ * font's size high, placed by its alignment and baseline, and cut to the clip in force. Text wholly outside its clip is
+ * not on the canvas and has no box. The same text drawn again at the same place (the violation's mark, drawn again over
+ * the step badges) is one text.
+ */
+function drawnTextBoxes(log: DrawLog): { text: string; box: Box }[] {
+  const out: { text: string; box: Box }[] = [];
+  const seen = new Set<string>();
+  for (const t of log.texts) {
+    const key = `${t.text}@${String(t.x)},${String(t.y)},${t.font}`;
+    if (t.text.trim() === "" || seen.has(key)) continue;
+    seen.add(key);
+    const size = Number(/(\d+(?:\.\d+)?)px/.exec(t.font)?.[1] ?? 11);
+    const w = t.text.length * advance(size);
+    const x = t.align === "center" ? t.x - w / 2 : t.align === "right" || t.align === "end" ? t.x - w : t.x;
+    const y = t.baseline === "middle" ? t.y - size / 2 : t.baseline === "top" ? t.y : t.baseline === "bottom" ? t.y - size : t.y - size * 0.8;
+    let box: Box = { x, y, w, h: size };
+    const c = t.clip;
+    if (c !== null) {
+      const x0 = Math.max(box.x, c.x);
+      const y0 = Math.max(box.y, c.y);
+      const x1 = Math.min(box.x + box.w, c.x + c.w);
+      const y1 = Math.min(box.y + box.h, c.y + c.h);
+      if (x1 <= x0 || y1 <= y0) continue;
+      box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }
+    out.push({ text: t.text, box });
+  }
+  return out;
+}
+
+/** No text on the canvas overlaps other text: labels, chips, notes, the ruler's and the lanes' names, the playhead's time. */
+function expectNoTextOverlap(log: DrawLog, where: string): void {
+  const boxes = drawnTextBoxes(log);
+  boxes.forEach((a, i) => {
+    for (const b of boxes.slice(i + 1)) {
+      if (overlaps(a.box, b.box)) {
+        expect.fail(`"${a.text}" at ${a.box.x.toFixed(0)},${a.box.y.toFixed(0)} overlaps "${b.text}" at ${b.box.x.toFixed(0)},${b.box.y.toFixed(0)} ${where}`);
+      }
+    }
+  });
+}
+
 const palette: TimelinePalette = {
   bg: "#000", laneBg: "#111", laneBgAlt: "#121", grid: "#222", text: "#fff", textDim: "#aaa",
   lanes: ["#a00", "#0a0", "#00a", "#aa0"], delivered: "#fff", dropped: "#f00", duplicate: "#fa0",
@@ -522,9 +569,12 @@ function lastOf(l: Loaded, v: View): number {
   return l.model.timeOf(v.fit.window?.last ?? l.events.at(-1) ?? 1);
 }
 
-/** The lanes a message touches, in the drawn lane order; the client's lane is -1. */
-function touched(l: Loaded, send: number): number[] {
-  const laneOf = (n: number) => (n === NodeID.NodeClient ? -1 : l.lanes.findIndex((ln) => ln.nodes.includes(n)));
+/**
+ * The lanes a message touches, in the order of the lanes drawn (with all traffic, the payment's and then the other
+ * banks'); the client's lane is -1.
+ */
+function touched(l: Loaded, lanes: readonly Lane[], send: number): number[] {
+  const laneOf = (n: number) => (n === NodeID.NodeClient ? -1 : lanes.findIndex((ln) => ln.nodes.includes(n)));
   return [laneOf(l.d.node(send)), laneOf(l.d.peer(send))];
 }
 
@@ -577,7 +627,7 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     }
     // A message's label lies in its own lanes, on or beside its own arrow.
     if (a.flight !== undefined) {
-      expect(touched(l, a.flight), name).toContain(r.laneAt(a.box.y + a.box.h / 2, l.lanes.length));
+      expect(touched(l, view.lanes, a.flight), name).toContain(r.laneAt(a.box.y + a.box.h / 2, view.lanes.length));
       const own = pieces.filter((p) => p.send === a.flight);
       const gap = Math.min(...own.map((p) => boxToSegment(a.box, p).length));
       expect(gap, `${name} from its arrow`).toBeLessThanOrEqual(LEADER_MAX + 0.5);
@@ -617,16 +667,16 @@ function expectRules(l: Loaded, size: Size, v: View, r: CanvasTimelineRenderer, 
     if (a.box.w < a.text.length * advance(a.size) - 0.5) expect.fail(`${name} on a pill narrower than its text`);
     for (const d of r.inFlightDots) if (overlaps(a.box, { x: d.x - 4, y: d.y - 4, w: 8, h: 8 })) expect.fail(`${name} under the dot of message ${String(d.send)}`);
   }
-  for (const f of r.faultGlyphs) expect(touched(l, f.send), `glyph of message ${String(f.send)} ${where}`).toContain(r.laneAt(f.y, l.lanes.length));
+  for (const f of r.faultGlyphs) expect(touched(l, view.lanes, f.send), `glyph of message ${String(f.send)} ${where}`).toContain(r.laneAt(f.y, view.lanes.length));
   // 10. The visible ends of every arrow lie on its own lanes.
   for (const p of pieces) {
-    const own = touched(l, p.send);
+    const own = touched(l, view.lanes, p.send);
     for (const [x, y] of [
       [p.x0, p.y0],
       [p.x1, p.y1],
     ] as const) {
       if (x < left || x > size.width - RIGHT_PAD) continue;
-      const lane = r.laneAt(y, l.lanes.length);
+      const lane = r.laneAt(y, view.lanes.length);
       if (lane === null || !own.includes(lane)) expect.fail(`an end of message ${String(p.send)} at ${x.toFixed(0)},${y.toFixed(0)} ${where} not on its lanes ${own.join(",")}`);
     }
   }
@@ -1007,6 +1057,14 @@ describe.each(STORIES)("the $id story's focus payment", (s) => {
     // list, not the canvas, is the primary view of a payment there.
     if (!phone) expect(placed.length, placed.slice(0, 6).join("\n")).toBeLessThanOrEqual(STEP_PLACEMENT_MISSES[`${s.id} ${size.name}`] ?? 0);
 
+  }, SWEEP_TIMEOUT_MS);
+
+  // Every size, as the layout rules; the story names the test, and each failure names its size.
+  it.each(SIZES.map((size) => [s.id, size] as const))("draws no overlapping text in any view a reader reaches of %s", (_id, size) => {
+    for (const { v, seq, all, where } of views(l, size)) {
+      const { r } = draw(l, s, size, v, at(l, seq, all));
+      expectNoTextOverlap(drawnBy(r), `${where} at ${size.name} px`);
+    }
   }, SWEEP_TIMEOUT_MS);
 });
 

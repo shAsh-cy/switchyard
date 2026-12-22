@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { BUDGET, withinBudget } from "./budgets.ts";
 import { freezeFrameUrl, story, violationSeq } from "./stories.ts";
 
 // The yard: what it costs to draw (ADR 0022, ADR 0025), where it sits on a
@@ -19,7 +20,7 @@ interface Result {
 /** One 60 fps frame. */
 const FRAME_MS = 1000 / 60;
 
-test("the yard draws every frame of the bug story, moving and scrubbing, within a 60 fps frame", async ({ page }) => {
+test("the yard draws every frame of the bug story, moving and scrubbing, within a 60 fps frame", BUDGET, async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/?bench=yard");
   const result = page.locator("#bench-result");
@@ -31,7 +32,7 @@ test("the yard draws every frame of the bug story, moving and scrubbing, within 
   expect(canvas?.sceneFrames).toBeGreaterThan(50);
   expect(svg?.sceneFrames).toBe(canvas?.sceneFrames);
   for (const name of ["canvas", "canvas-motion", "canvas-scrub"]) {
-    expect(rs.find((r) => r.renderer === name)?.p95Ms, name).toBeLessThan(FRAME_MS);
+    withinBudget(rs.find((r) => r.renderer === name)?.p95Ms, FRAME_MS, `${name} p95 frame ms`);
   }
 });
 
@@ -289,7 +290,7 @@ test("a phone keeps the page still while the story plays, scrolling only its ste
   expect(Math.max(...samples.map((s) => s.listTop))).toBeGreaterThan(0);
 });
 
-test("watching a bug get caught plays the bug story in under 20 s, a caption for every step", async ({ page }) => {
+test("watching a bug get caught plays the bug story in under 20 s, a caption for every step", BUDGET, async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto("/");
@@ -312,7 +313,7 @@ test("watching a bug get caught plays the bug story in under 20 s, a caption for
   await expect(page.getByTestId("violation-card")).toBeVisible({ timeout: 30_000 });
   const elapsed = Date.now() - start;
   console.log(`bug story played in ${String(elapsed)} ms`);
-  expect(elapsed).toBeLessThan(20_000);
+  withinBudget(elapsed, 20_000, "bug story ms");
   const seen = await page.evaluate(() => [...(window as unknown as { seenSteps: Set<string> }).seenSteps]);
   const last = await page.getByTestId("caption-counter").textContent();
   const total = Number(/of (\d+)/.exec(last ?? "")?.[1] ?? Number.NaN);
