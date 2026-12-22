@@ -42,7 +42,7 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
   },
   tag: {
     name: "Station tag",
-    text: "What is true of the actor now: DOWN after a crash, restarted after Recover re-sent its outbox, a clock jump, or committed. At a bank the same place labels the clamp at its buffer stop.",
+    text: "What is true of the actor now: DOWN after a crash, restarted after Recover re-sent its outbox, a clock jump, or committed. At a bank the same place labels the clamp at its buffer stop; a bank that commits while it does says committed by its commit lock, just above its plate or above the clamp's label.",
   },
   lock: {
     name: "Commit lock",
@@ -139,6 +139,7 @@ const TEXT_ELEMENT: Readonly<Record<LabelKind, YardElement | null>> = {
   weighbridge: "weighbridge",
   alarm: "alarm",
   phase: "phase",
+  hidden: null,
 };
 
 const STATION_ROLE: Readonly<Record<number, string>> = {

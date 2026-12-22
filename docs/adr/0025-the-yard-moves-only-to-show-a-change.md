@@ -38,7 +38,11 @@ the playhead goes forward by one to four of the payment's frames
 - a lamp crossfades to its new aspect when a station commits a state;
 - the commit lock closes in the first 35% of the move, and cars from a
   committing station leave after it closes, because the protocol commits
-  before it sends (docs/PROTOCOL.md);
+  before it sends (docs/PROTOCOL.md); its word, "committed", is part of
+  the frame's words, not of the move, in the tag's place or, at a bank
+  whose tag labels the clamp, beside the lock (ADR 0022); so is the
+  chip that counts the labels a frame has no room for, which appears and
+  goes with the frame, without a fade;
 - the clamp goes on at the buffer stop, closing across the sections:
   solid and locked while a tombstone stands; after a cancel answered
   without one its place stays empty, a dashed outline with an open lock

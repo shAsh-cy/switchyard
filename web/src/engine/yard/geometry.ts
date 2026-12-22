@@ -66,6 +66,11 @@ export interface CarSize {
 export interface PlateGeo {
   readonly node: number;
   readonly box: Box;
+  /**
+   * The station's role as its nameplate writes it under the name: one line, or two where one would not fit the plate
+   * or would leave a bank's link fewer than two car places ("payer and" over "payee bank"); none where it has none.
+   */
+  readonly role: readonly string[];
   /** One per signal, in the order of the station's signals: the signal head at the left, the state's name after it. */
   readonly signals: readonly Box[];
   /**
@@ -78,6 +83,12 @@ export interface PlateGeo {
   readonly manifest: Box | null;
   /** Where the lock that closes on a commit is drawn: the plate's top right corner. */
   readonly lock: Point;
+  /**
+   * Where a bank's tag says "committed" while the tag's place holds the clamp's label: just above the plate, ending
+   * at its lock, in a wide yard; just above the clamp's label in a tall one. Null for other stations, whose tag place
+   * says it, and where a tall yard's tag is too narrow for the word.
+   */
+  readonly committed: Box | null;
 }
 
 export interface LinkGeo {
@@ -288,9 +299,30 @@ function plateHeight(t: YardType): number {
   return t.nameLine + t.line + 6;
 }
 
-function plateWidth(spec: YardSpec, node: number, t: YardType): number {
+function plateWidth(spec: YardSpec, node: number, t: YardType, role: readonly string[] = roleOf(spec, node)): number {
   const p = spec.plates.find((q) => q.node === node);
-  return Math.ceil(Math.max(50, (p?.name.length ?? 0) * t.nameAdvance, (p?.role.length ?? 0) * t.advance)) + 2 * PLATE_PAD;
+  return Math.ceil(Math.max(50, (p?.name.length ?? 0) * t.nameAdvance, ...role.map((l) => l.length * t.advance))) + 2 * PLATE_PAD;
+}
+
+/** A station's role on one line, or none. */
+function roleOf(spec: YardSpec, node: number): string[] {
+  const role = spec.plates.find((q) => q.node === node)?.role ?? "";
+  return role === "" ? [] : [role];
+}
+
+/** A role broken at the space that leaves its longer line shortest: "payer and payee bank" as "payer and", "payee bank". */
+export function wrapRole(role: string): string[] {
+  let best = [role];
+  for (let i = role.indexOf(" "); i > 0; i = role.indexOf(" ", i + 1)) {
+    const two = [role.slice(0, i), role.slice(i + 1)];
+    if (Math.max(...two.map((l) => l.length)) < Math.max(...best.map((l) => l.length))) best = two;
+  }
+  return best;
+}
+
+/** A nameplate's height: its name and its role's lines, at least one. */
+function plateH(t: YardType, role: readonly string[]): number {
+  return plateHeight(t) + Math.max(0, role.length - 1) * t.line;
 }
 
 /** A station's signal: its head and a state's name of SIGNAL_CHARS, as tall as the head. */
@@ -496,7 +528,7 @@ function along(pts: readonly Point[], d: number): { at: Point; ux: number; uy: n
  * A station's column from `top`: its signals and its tag under them; a bank's column starts with its tag, a framed
  * plate tall enough for the clamp's label, then its signals and its manifest.
  */
-function plateGeo(node: number, plate: Box, signals: number, x: number, w: number, top: number, rows: number, t: YardType): PlateGeo {
+function plateGeo(node: number, plate: Box, role: readonly string[], signals: number, x: number, w: number, top: number, rows: number, t: YardType): PlateGeo {
   const sh = HEAD_H;
   const bank = node >= NodeID.FirstBank;
   const tagH = bank ? tagHeight(t) : t.line + 1;
@@ -509,12 +541,34 @@ function plateGeo(node: number, plate: Box, signals: number, x: number, w: numbe
   return {
     node,
     box: plate,
+    role,
     signals: boxes,
     tag: box(x, tagY, w, tagH),
     // As wide as the column, or as its longest line where the column is narrower (a wide yard's).
     manifest: bank ? box(x, after, w >= m.w - 2 ? w : m.w, m.h) : null,
     lock: { x: plate.x + plate.w, y: plate.y },
+    committed: null,
   };
+}
+
+/** The word a bank's commit says beside its lock while its tag labels the clamp (PlateGeo.committed). */
+export const COMMITTED = "committed";
+
+/** The box of COMMITTED in the yard's type, as tall as its line: a tag's text, unframed. */
+function committedSize(t: YardType): { w: number; h: number } {
+  return { w: Math.ceil(COMMITTED.length * t.advance), h: t.line };
+}
+
+/** Just above a wide yard's bank plate, ending 1 px short of its lock's corner, 1 px clear of the plate. */
+function committedAbove(plate: Box, t: YardType): Box {
+  const c = committedSize(t);
+  return box(plate.x + plate.w - c.w - 1, plate.y - c.h - 1, c.w, c.h);
+}
+
+/** Just above a tall yard's tag (the clamp's label), at its left, where the tag is wide enough for the word. */
+function committedOver(tag: Box, t: YardType): Box | null {
+  const c = committedSize(t);
+  return c.w <= tag.w ? box(tag.x, tag.y - c.h - 2, c.w, c.h) : null;
 }
 
 /** A bank's tag: a framed plate of one line. */
@@ -523,8 +577,8 @@ export function tagHeight(t: YardType): number {
 }
 
 /** A station whose signals sit to the right of its plate, and its tag under them. */
-function sidePlate(node: number, plate: Box, signals: number, t: YardType): PlateGeo {
-  return plateGeo(node, plate, signals, plate.x + plate.w + GAP, signalW(t), plate.y, 0, t);
+function sidePlate(spec: YardSpec, node: number, plate: Box, t: YardType): PlateGeo {
+  return plateGeo(node, plate, roleOf(spec, node), signalCount(spec, node), plate.x + plate.w + GAP, signalW(t), plate.y, 0, t);
 }
 
 /**
@@ -760,7 +814,8 @@ function wide(spec: YardSpec): YardGeometry {
       down: NodeID.NodePSP,
       track: [{ x: client.x + client.w, y: y0 }, { x: psp.x, y: y0 }],
       slots: slotsAlong({ x: client.x + client.w + GAP, y: y0 }, { x: psp.x - GAP, y: y0 }, car),
-      note: box(M, client.y + PH + t.line + 8, note.w, note.h),
+      // 2 px under the client's tag, so the payer bank's "committed" has its line between this plate and the bank's.
+      note: box(M, client.y + PH + 3 + t.line + 1 + 2, note.w, note.h),
     }),
   );
   links.push(
@@ -776,10 +831,10 @@ function wide(spec: YardSpec): YardGeometry {
   );
   const below = Math.ceil(mid + car.h / 2 + 4);
   const plates: PlateGeo[] = [
-    { ...sidePlate(NodeID.NodeClient, client, 0, t), tag: box(client.x, client.y + PH + 3, client.w, t.line + 1) },
-    sidePlate(NodeID.NodePSP, psp, signalCount(spec, NodeID.NodePSP), t),
+    { ...sidePlate(spec, NodeID.NodeClient, client, t), tag: box(client.x, client.y + PH + 3, client.w, t.line + 1) },
+    sidePlate(spec, NodeID.NodePSP, psp, t),
     // The switch's tag stands under its plate, between the deadline plates of its links to the banks.
-    { node: NodeID.NodeSwitch, box: sw, signals: [], tag: box(cx - SWITCH_TAG_W / 2, below, SWITCH_TAG_W, t.line + 1), manifest: null, lock: { x: sw.x + sw.w, y: sw.y } },
+    { node: NodeID.NodeSwitch, box: sw, role: roleOf(spec, NodeID.NodeSwitch), signals: [], tag: box(cx - SWITCH_TAG_W / 2, below, SWITCH_TAG_W, t.line + 1), manifest: null, lock: { x: sw.x + sw.w, y: sw.y }, committed: null },
   ];
   const sides = spec.banks.length === 1 ? [1] : [-1, 1];
   const rows = spec.manifestRows ?? MANIFEST_ROWS;
@@ -787,13 +842,22 @@ function wide(spec: YardSpec): YardGeometry {
   const manifests: Box[] = [];
   spec.banks.slice(0, 2).forEach((node, i) => {
     const side = sides[i] ?? 1;
-    const bw = plateWidth(spec, node, t);
-    const plate = box(side < 0 ? M : W - M - bw, sw.y, bw, PH);
+    const inner = side < 0 ? sw.x : sw.x + sw.w;
+    // The link's room for car places between the switch and a plate bw wide at the yard's edge.
+    const run = (bw: number) => Math.abs(inner - (side < 0 ? M + bw : W - M - bw)) - GAP - CLAMP_ROOM;
+    // A bank paying itself, "payer and payee bank", writes its role on two lines where one would leave its link fewer
+    // than two car places; the yard has room over its plate, at the right with nothing left of the switch.
+    const one = roleOf(spec, node);
+    const short = run(plateWidth(spec, node, t, one)) < MAX_SLOTS * car.w + (MAX_SLOTS - 1) * GAP;
+    const role = spec.banks.length === 1 && short ? one.flatMap(wrapRole) : one;
+    const bw = plateWidth(spec, node, t, role);
+    const ph = plateH(t, role);
+    // Centred on the link's track, so a two-line role's plate reaches above and below the switch's.
+    const plate = box(side < 0 ? M : W - M - bw, mid - ph / 2, bw, ph);
     const colX = side < 0 ? M : W - M - manifestW;
-    const pg = plateGeo(node, plate, signalCount(spec, node), colX, manifestW, below, rows, t);
+    const pg = { ...plateGeo(node, plate, role, signalCount(spec, node), colX, manifestW, below, rows, t), committed: committedAbove(plate, t) };
     plates.push(pg);
     if (pg.manifest !== null) manifests.push(pg.manifest);
-    const inner = side < 0 ? sw.x : sw.x + sw.w;
     const outer = side < 0 ? plate.x + plate.w : plate.x;
     // The deadline plate under the link, near the switch that arms the deadline, clear of the switch's tag.
     const noteX = side < 0 ? cx - SWITCH_TAG_W / 2 - GAP - note.w : cx + SWITCH_TAG_W / 2 + GAP;
@@ -889,12 +953,12 @@ function tall(spec: YardSpec): YardGeometry {
   const keyW = Math.min(KEY_W, W - M - (client.x + client.w + 2 * GAP + 48));
   const key = box(W - M - keyW, M, keyW, KEY_H);
   const clientTagX = client.x + client.w + GAP;
-  plates.push({ ...sidePlate(NodeID.NodeClient, client, 0, t), tag: box(clientTagX, client.y + (PH - t.line - 1) / 2, key.x - GAP - clientTagX, t.line + 1) });
-  plates.push(sidePlate(NodeID.NodePSP, psp, signalCount(spec, NodeID.NodePSP), t));
+  plates.push({ ...sidePlate(spec, NodeID.NodeClient, client, t), tag: box(clientTagX, client.y + (PH - t.line - 1) / 2, key.x - GAP - clientTagX, t.line + 1) });
+  plates.push(sidePlate(spec, NodeID.NodePSP, psp, t));
   const sh = t.line + 1;
   // The switch's tag sits under its plate, between the tracks that leave its corners for the banks.
   const swTag = box(sw.x, sw.y + PH + 2, sw.w, sh);
-  plates.push({ node: NodeID.NodeSwitch, box: sw, signals: [], tag: swTag, manifest: null, lock: { x: sw.x + sw.w, y: sw.y } });
+  plates.push({ node: NodeID.NodeSwitch, box: sw, role: roleOf(spec, NodeID.NodeSwitch), signals: [], tag: swTag, manifest: null, lock: { x: sw.x + sw.w, y: sw.y }, committed: null });
   const colW = (W - 2 * M - GAP) / 2;
   const runTop = swTag.y + sh + 4;
   // The bank's plate stands a clamp's room under its second car place.
@@ -910,9 +974,14 @@ function tall(spec: YardSpec): YardGeometry {
     const x = colX + colW / 2;
     // The bank's plate from just left of the track's end to the column's right; its tag (the clamp's label) left of
     // it, in its row, under the clamp.
-    const plate = box(x - ENTRY, runBottom + GAP, colX + colW - (x - ENTRY), PH);
-    const column = plateGeo(node, plate, signalCount(spec, node), colX, colW, plate.y + PH + 4 - tagHeight(t) - 2, rows, t);
-    const pg = { ...column, tag: box(colX, plate.y + (PH - tagHeight(t)) / 2, plate.x - 4 - colX, tagHeight(t)) };
+    const pw = colX + colW - (x - ENTRY);
+    // A role too long for the plate's line takes two ("payer and payee bank" on a phone).
+    const one = roleOf(spec, node);
+    const role = plateWidth(spec, node, t, one) > pw ? one.flatMap(wrapRole) : one;
+    const plate = box(x - ENTRY, runBottom + GAP, pw, plateH(t, role));
+    const column = plateGeo(node, plate, role, signalCount(spec, node), colX, colW, plate.y + plate.h + 4 - tagHeight(t) - 2, rows, t);
+    const tag = box(colX, plate.y + (plate.h - tagHeight(t)) / 2, plate.x - 4 - colX, tagHeight(t));
+    const pg = { ...column, tag, committed: committedOver(tag, t) };
     plates.push(pg);
     if (pg.manifest !== null) {
       manifests.push(pg.manifest);

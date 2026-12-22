@@ -10,7 +10,7 @@ import { TimelineModel } from "../timeline/model.ts";
 import { BinaryTraceDecoder } from "../trace/decoder.ts";
 import { NodeID } from "../../gen/constants.ts";
 import { CAR_CLEARANCE } from "./geometry.ts";
-import { YardScene, carText, inkOf, type SceneFrame } from "./scene.ts";
+import { YardScene, carLineInkOf, carText, inkOf, lineInkOf, signalInkOf, type SceneFrame } from "./scene.ts";
 import { YARD_SIZES } from "./sizes.ts";
 
 // Every frame of every bundled story, at every yard width the recorder lays
@@ -78,6 +78,34 @@ describe.each(YARD_SIZES)("the yard at $name px", (size) => {
     }
     expect(misses.slice(0, 20)).toEqual([]);
   });
+
+  it.each(stories.map((s) => [s.story.id, s] as const))("draws no overlapping text in any frame of %s", (_, { model: m }) => {
+    const scene = new YardScene(m, size.width);
+    const type = scene.geometry.type;
+    const misses: string[] = [];
+    for (const f of scene.all()) {
+      // Every line of text the frame writes, where its glyphs go, and which label it belongs to.
+      const inks: { what: string; owner: number; ink: Box; lift: boolean; alarm: boolean }[] = [];
+      [...scene.fixed, ...f.texts].forEach((t, o) => {
+        t.lines.forEach((l, i) => inks.push({ what: `${t.kind} ${l}`, owner: o, ink: lineInkOf(t, i, type), lift: scene.fixed.includes(t) ? false : t.lift, alarm: t.kind === "alarm" }));
+      });
+      f.signals.forEach((sg, o) => {
+        if (sg.name !== "") inks.push({ what: `signal ${sg.name}`, owner: 1000 + o, ink: signalInkOf(sg, type), lift: sg.lift, alarm: false });
+      });
+      f.cars.forEach((c, o) => {
+        c.lines.forEach((l, i) => inks.push({ what: `car ${l}`, owner: 2000 + o, ink: carLineInkOf(c, i, type), lift: true, alarm: false }));
+      });
+      for (const [i, a] of inks.entries()) {
+        for (const c of inks.slice(i + 1)) {
+          if (a.owner === c.owner || !overlaps(a.ink, c.ink)) continue;
+          // The alarm's plate may stand over what its veil dims.
+          if ((a.alarm && !c.lift) || (c.alarm && !a.lift)) continue;
+          misses.push(`event ${String(f.seq)}: ${a.what} overlaps ${c.what}`);
+        }
+      }
+    }
+    expect(misses.slice(0, 20)).toEqual([]);
+  });
 });
 
 describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
@@ -105,6 +133,35 @@ describe.each(YARD_SIZES)("the yard's cars at $name px", (size) => {
       }
     }
     expect(misses.slice(0, 20)).toEqual([]);
+  });
+});
+
+describe.each(YARD_SIZES)("a committing bank at $name px", (size) => {
+  it("says committed in every frame of every story, beside the clamp's label when that holds its tag's place", () => {
+    let beside = 0;
+    for (const { story, model: m } of stories) {
+      const scene = new YardScene(m, size.width);
+      for (const f of scene.all()) {
+        scene.geometry.plates.forEach((pg, i) => {
+          if (pg.node < NodeID.FirstBank || f.plates[i]?.committing !== true) return;
+          const at = (b: Box | null) => f.texts.find((t) => t.box === b);
+          const tag = at(pg.tag);
+          const word = at(pg.committed);
+          const where = `${story.id}, event ${String(f.seq)}, node ${String(pg.node)}`;
+          if (tag?.lines[0] === "committed") {
+            expect(word, where).toBeUndefined();
+            return;
+          }
+          expect(word?.lines, where).toEqual(["committed"]);
+          expect(tag?.kind, where).toBe("clamp");
+          // A wide yard's tag has room for the clamp's whole label: the word tombstone stays beside committed.
+          if (scene.geometry.orientation === "wide") expect(tag?.lines[0], where).toContain("tombstone");
+          beside++;
+        });
+      }
+    }
+    // The stories have a bank that commits while a tombstone stands (the timeout story's cancel).
+    expect(beside).toBeGreaterThan(0);
   });
 });
 

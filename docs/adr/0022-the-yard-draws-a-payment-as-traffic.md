@@ -136,12 +136,56 @@ What is drawn, and why each shape is there:
   it arrives: across it, at the station, on a level link; on a link that
   runs down (a tall yard's bank), where the bar would cross the car's
   last line of words, with its leading edge at the bar's outline.
+- **A payment within one bank.** Its one bank is drawn on the right,
+  both roles on its plate ("payer and payee bank"). The switch arms the
+  reserve and the credit deadline over the same section, so its deadline
+  plate writes a line for each ("reserve 1.977 s left", "credit 1.500 s
+  left"), shortened as far as the plate needs ("reserve 977.1 ms,
+  stale", "reserve stale"; the text alternative keeps the whole note)
+  rather than dropping one. Where the role on one line would leave the
+  bank's link a single car place (a wide yard) or does not fit the plate
+  (a phone), it takes two lines ("payer and" over "payee bank"): a wide
+  yard's plate is centred on the track, reaching into the free room over
+  it, and a phone's one-bank yard is a line taller. Its manifest lists
+  all five roles, so a voided hold's line takes the place of the holds
+  account's line, which the void brought back to zero, rather than a
+  sixth line that would make the wide yard taller than 380 px.
+- **Commit lock.** A station that commits closes the lock at its plate's
+  top right corner, and its tag says "committed". At a bank the tag's
+  place may hold the clamp's label; then "committed" stands by the lock
+  instead, just above the plate and ending at the lock in a wide yard
+  (the client's deadline plate stands 2 px under the client's tag to
+  leave the payer bank that line), and just above the clamp's label in a
+  tall one, where the tag is wide enough for the word (it is at every
+  width the recorder lays out, the phone's included), so neither label
+  gives way to the other and no yard grows.
 
 `YardScene` (`yard/scene.ts`) places every frame of the model in the
 geometry once, when the payment or the width changes: car boxes and
 labels, signals, notes, manifests, the weighbridge (conservation), the
 phase board and the alarm, and a text alternative per frame. `at(seq)`
 returns the precomputed frame without allocating.
+
+No text is written over other text, in any frame of any run. A last
+pass over each frame (`settle` in `yard/scene.ts`) takes its lines in
+the order in which labels give way and keeps a line only where its
+glyphs overlap no line kept before it; the alarm's plate may stand over
+what its veil dims. The order, highest first: the alarm; the station
+names and the points' state names, which never give way (the geometry
+keeps them clear of every other label's place); a car's name; a
+signal's state name; a car's other words; a station's tag and the
+clamp's label; the weighbridge and the phase plate; a deadline's plate;
+a manifest. Within a label a lower line gives way first and takes the
+lines under it with it, so a manifest loses its last postings, never a
+line from its middle. What a frame leaves out, these lines with the cars
+and car words without a place and the deadline lines without room on
+their plate, is counted on the train graph's chip, "N labels hidden",
+drawn only when there are any in the yard's bottom right corner, at the
+free end of the weighbridge's row (on a phone, where the weighbridge's
+line leaves too little room, "N hidden", then the line without its lead
+word, "balanced, drift +0.00 INR"; then the top left corner where
+nothing of the frame stands), and said at the end of the frame's text
+alternative.
 
 ### Canvas, not SVG
 
@@ -232,7 +276,11 @@ assistive technology. Motion between frames runs from the same loop
   banks and with one.
 - `yard/stories.layout.test.ts`: every frame of every bundled story at
   every yard width is legible: no overlap, inside the canvas, every label
-  fits, every car drawn and named, every signal named.
+  fits, every car drawn and named, every signal named. And no text overlaps
+  other text in any frame, checked glyph box by glyph box apart from the
+  legibility test, which compares the labels' boxes.
+- `yard/scene.test.ts`: a payment within one bank's deadlines, its
+  manifest, the last pass's order of giving way, and the chip.
 - `yard/renderer.test.ts`: the canvas renderer writes every label of
   every frame, caches the fixed layer, and the stage draws from the
   playback controller.

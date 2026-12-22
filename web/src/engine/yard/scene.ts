@@ -1,14 +1,14 @@
-import { InvariantID, NodeID, Phase, phaseNames, stateNames } from "../../gen/constants.ts";
+import { Duration, InvariantID, NodeID, Phase, phaseNames, stateNames } from "../../gen/constants.ts";
 import { nodeName } from "../model/ids.ts";
-import { formatDelta, formatPaise, formatTimeNs } from "../model/units.ts";
+import { formatDelta, formatPaise, formatTimeIn, formatTimeNs, timeUnit } from "../model/units.ts";
 import { remainingNs, type PaymentModel } from "../payment/model.ts";
 import { aspectOf } from "../payment/parts.ts";
 import { tripText } from "../payment/trips.ts";
 import type { Aspect, Car, CarAt, CarPhase, DeadlineAt, Link, PaymentFrame, PaymentPart, Station, StationAt } from "../payment/types.ts";
 import type { PaymentLedgerRow } from "../payment/ledger.ts";
 import { upperBound } from "../state/traceIndex.ts";
-import type { Box } from "../geometry.ts";
-import { CAR_CHARS, CAR_LINES, HEAD_H, HEAD_ROOM, HEAD_W, PLATE_PAD, layoutYard, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
+import { overlaps, type Box } from "../geometry.ts";
+import { CAR_CHARS, CAR_LINES, CAR_PAD, COMMITTED, HEAD_H, HEAD_ROOM, HEAD_W, MANIFEST_ROWS, PLATE_PAD, layoutYard, type LinkGeo, type Point, type YardGeometry, type YardType } from "./geometry.ts";
 
 /**
  * What the yard draws at each frame of a payment, worked out once per
@@ -21,7 +21,7 @@ import { CAR_CHARS, CAR_LINES, HEAD_H, HEAD_ROOM, HEAD_W, PLATE_PAD, layoutYard,
 /** The colour role of a text: plain, secondary, or a signal aspect. */
 export type Tone = "text" | "muted" | Aspect;
 
-export type LabelKind = "plate" | "route" | "car" | "signal" | "tag" | "clamp" | "note" | "notice" | "manifest" | "weighbridge" | "alarm" | "phase";
+export type LabelKind = "plate" | "route" | "car" | "signal" | "tag" | "clamp" | "note" | "notice" | "manifest" | "weighbridge" | "alarm" | "phase" | "hidden";
 
 /** A drawn text: its lines, written insetOf(kind) in from the left of its box. */
 export interface TextItem {
@@ -44,9 +44,19 @@ const FRAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "clamp", "no
 /** Labels whose first line is written in the station names' type: a nameplate's name and the alarm's invariant. */
 const NAMED: ReadonlySet<LabelKind> = new Set<LabelKind>(["plate", "alarm"]);
 
+/** Inside the chip that counts the labels a frame has no room for: from its outline to its words. */
+export const CHIP_PAD = 4;
+
 /** How far in from the left of its box a label is written: past a plate's edge and past a signal head. */
 export function insetOf(kind: LabelKind): number {
+  if (kind === "hidden") return CHIP_PAD;
   return (FRAMED.has(kind) ? PLATE_PAD : 0) + (kind === "route" || kind === "note" || kind === "alarm" ? HEAD_ROOM : 0);
+}
+
+/** How far down from the top of its box a label's first line is written. */
+function topOf(kind: LabelKind, type: YardType): number {
+  if (kind === "hidden") return 1;
+  return framed(kind) ? 4 : kind === "route" || kind === "signal" ? Math.max(0, (HEAD_H - type.line) / 2) : 0;
 }
 
 /** Whether a label stands on a framed plate of its own. */
@@ -56,7 +66,7 @@ export function framed(kind: LabelKind): boolean {
 
 /** Where a label's text is drawn, in CSS pixels: the box its lines take in the yard's type. */
 export function inkOf(t: TextItem, type: YardType): Box {
-  const top = framed(t.kind) ? 4 : t.kind === "route" || t.kind === "signal" ? Math.max(0, (HEAD_H - type.line) / 2) : 0;
+  const top = topOf(t.kind, type);
   const named = NAMED.has(t.kind);
   const first = t.lines[0]?.length ?? 0;
   const rest = Math.max(0, ...t.lines.slice(1).map((l) => l.length));
@@ -64,6 +74,24 @@ export function inkOf(t: TextItem, type: YardType): Box {
   const w = Math.max(first * (named ? type.nameAdvance : adv), rest * adv);
   const h = (named && t.lines.length > 0 ? type.nameLine - type.line : 0) + t.lines.length * type.line;
   return { x: t.box.x + insetOf(t.kind), y: t.box.y + top, w, h };
+}
+
+/** Where line `i` of a label is written, in CSS pixels. */
+export function lineInkOf(t: TextItem, i: number, type: YardType): Box {
+  const named = NAMED.has(t.kind);
+  const adv = t.kind === "route" ? type.routeAdvance : named && i === 0 ? type.nameAdvance : type.advance;
+  const y = t.box.y + topOf(t.kind, type) + (named && i > 0 ? type.nameLine - type.line : 0) + i * type.line;
+  return { x: t.box.x + insetOf(t.kind), y, w: (t.lines[i]?.length ?? 0) * adv, h: named && i === 0 ? type.nameLine : type.line };
+}
+
+/** Where line `i` of a car's words is written: CAR_PAD in from its side, 3 px down (renderer.ts). */
+export function carLineInkOf(c: CarItem, i: number, type: YardType): Box {
+  return { x: c.box.x + CAR_PAD, y: c.box.y + 3 + i * type.line, w: (c.lines[i]?.length ?? 0) * type.advance, h: type.line };
+}
+
+/** Where a signal's state name is written: after its head, on the head's middle line. */
+export function signalInkOf(s: SignalItem, type: YardType): Box {
+  return { x: s.box.x + HEAD_ROOM, y: s.box.y + (HEAD_H - type.line) / 2, w: s.name.length * type.advance, h: type.line };
 }
 
 export interface CarItem {
@@ -137,6 +165,11 @@ export interface SceneFrame {
   readonly alarm: boolean;
   /** Cars with no free place, and car words with no room on their car: zero in a legible frame. */
   readonly overflow: number;
+  /**
+   * What the picture leaves out for want of room, as the chip in its corner counts it: the overflow, deadline lines
+   * without room on their plate, and the labels the last pass hid rather than write one over another (settle).
+   */
+  readonly hidden: number;
   /** What can be selected in the frame, each where it is drawn: the stations, then the cars. */
   readonly spots: readonly YardSpot[];
   /**
@@ -190,7 +223,7 @@ export class YardScene {
     });
     this.fixed = fixedLabels(this.geometry, model.stations);
     const unguarded = cancelsWithoutTombstone(model);
-    const cx: Context = { unguarded, taken: sectionsTaken(model), through: throughCars(model, unguarded), voided: voidedHolds(model) };
+    const cx: Context = { unguarded, taken: sectionsTaken(model), through: throughCars(model, unguarded), voided: voidedHolds(model), fixed: this.fixed };
     this.frames = model.frames.map((fr) => place(this.geometry, model, fr, cx));
     this.told = new Map(model.captions.map((c) => [c.seq, c.text]));
     this.seqs = Int32Array.from(this.frames, (fr) => fr.seq);
@@ -241,7 +274,7 @@ function fixedLabels(g: YardGeometry, stations: readonly Station[]): TextItem[] 
   for (const p of g.plates) {
     const s = stations.find((x) => x.node === p.node);
     if (s === undefined) continue;
-    out.push({ kind: "plate", box: p.box, lines: s.role === "" ? [s.name] : [s.name, s.role], tone: "text", lift: false });
+    out.push({ kind: "plate", box: p.box, lines: [s.name, ...p.role], tone: "text", lift: false });
   }
   for (const n of g.junction.nodes) out.push({ kind: "route", box: n.box, lines: n.lines, tone: "muted", lift: false });
   return out;
@@ -334,6 +367,8 @@ interface Context {
   readonly taken: ReadonlyMap<number, number>;
   readonly through: readonly Car[];
   readonly voided: ReadonlyMap<number, bigint>;
+  /** The labels that never change, which every frame's words keep clear of. */
+  readonly fixed: readonly TextItem[];
 }
 
 /**
@@ -428,34 +463,25 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
     const tag = tagOf(st, open, Math.floor((pg.tag.w - 2 * PLATE_PAD) / g.type.advance));
     // The bug's cause, a cancel answered without a tombstone, stays drawn over an alarm's veil.
     if (tag !== null) texts.push({ kind: tag.clamp ? "clamp" : "tag", box: pg.tag, lines: [tag.text], tone: tag.tone, lift: lift || open });
+    // A bank's tag place may hold the clamp's label while the bank commits: the word then stands by its own place.
+    if (st.committing && tag !== null && tag.text !== COMMITTED && pg.committed !== null) texts.push({ kind: "tag", box: pg.committed, lines: [COMMITTED], tone: "muted", lift });
     if (pg.manifest !== null) {
-      const m = manifestOf(model, fr, pg.node, cx.voided.get(fr.seq) ?? null);
+      const m = manifestOf(model.facts, fr.ledger, pg.node, cx.voided.get(fr.seq) ?? null);
       // Under an alarm the payer's voided hold and the payee's credit are marked alike: together they are the money made.
       texts.push({ kind: "manifest", box: pg.manifest, lines: [`${nodeName(pg.node)} manifest`, ...m.lines], tone: alarm ? "danger" : "reversed", lift, marked: alarm ? m.marked : m.marked.filter((i) => i === m.voided) });
     }
     return { down: st.down, committing: st.committing };
   });
   const taken = cx.taken.get(fr.seq) ?? 0;
+  let noteDropped = 0;
   const links = g.links.map((lg): LinkState => {
-    const notes: string[] = [];
-    let armed = false;
-    for (const da of fr.deadlines) {
-      if (da.deadline.link !== lg.link) continue;
-      armed = true;
-      notes.push(da.deadline.name, deadlineNote(da, fr.timeNs));
-    }
+    const armedHere = fr.deadlines.filter((da) => da.deadline.link === lg.link);
+    const armed = armedHere.length > 0;
     const block = fr.blocked.find((b) => b.link === lg.link);
-    if (block !== undefined) notes.push(block.oneWay ? `partition ${nodeName(block.from)}>${nodeName(block.to)}` : "partitioned");
-    // A narrow plate breaks a line after a comma: "1.977 s left," then "stale"; one too narrow for a deadline's name
-    // beside its signal head leaves the head out (a "notice"), its caution frame still saying a deadline is armed.
-    const headed = Math.floor((lg.note.w - PLATE_PAD - HEAD_ROOM - PLATE_PAD) / g.type.advance);
-    const kind = notes.every((l, i) => i % 2 === 1 || l.length <= headed) ? "note" : "notice";
-    const chars = kind === "note" ? headed : Math.floor((lg.note.w - 2 * PLATE_PAD) / g.type.advance);
-    const room = Math.floor((lg.note.h - 8) / g.type.line);
-    const wrapped = notes.flatMap((l) => (l.length <= chars ? [l] : pack(l.split(", "), chars, room).lines));
-    const packed = wrapped.slice(0, room);
-    overflow += wrapped.length - packed.length;
-    if (packed.length > 0) texts.push({ kind, box: lg.note, lines: packed, tone: block !== undefined ? "danger" : "caution", lift: false });
+    const blockNote = block === undefined ? null : block.oneWay ? `partition ${nodeName(block.from)}>${nodeName(block.to)}` : "partitioned";
+    const { kind, lines, dropped } = notePlate(lg.note, armedHere, blockNote, fr.timeNs, g.type);
+    noteDropped += dropped;
+    if (lines.length > 0) texts.push({ kind, box: lg.note, lines, tone: block !== undefined ? "danger" : "caution", lift: false });
     const here = cars.filter((c) => c.car.link === lg.link && c.phase !== "lost");
     const down = fr.stations.find((s) => s.station.node === lg.down);
     // A car standing at its station after running through an open buffer stop has left the section.
@@ -500,25 +526,198 @@ function place(g: YardGeometry, model: PaymentModel, fr: PaymentFrame, cx: Conte
     const label = `Car ${carText(c)}. Selects this message and moves the playhead to its send, event ${String(c.car.send)}.`;
     spots.push({ key: `car-${String(c.car.id)}`, label, box: c.box, hit: { kind: "car", car: c.car } });
   }
+  const settled = settle({ fixed: cx.fixed, cars: carItems, signals, texts }, g.type);
+  const hidden = overflow + noteDropped + settled.hidden;
+  const drift = `drift ${formatDelta(fr.drift)} INR`;
+  const chip = hidden > 0 ? hiddenChip(g, hidden, { ...settled, fixed: cx.fixed }, `${fr.conservation}, ${drift}`) : null;
+  const description = describe(model, fr, carItems, cx.unguarded, links);
+  if (hidden > 0) description.push(`${hiddenText(hidden)}: no room for them in the picture; the departure board and the step list carry the same content.`);
   return {
     seq: fr.seq,
-    cars: carItems,
-    signals,
-    texts,
+    cars: settled.cars,
+    signals: settled.signals,
+    texts: chip === null ? settled.texts : [...settled.texts.map((t) => (t.kind === "weighbridge" ? (chip.weighbridge ?? t) : t)), chip.chip],
     plates,
     links,
     route: { state: fr.route.state, aspect: aspectOf(fr.route.state), lit, blades },
     alarm,
-    overflow,
+    overflow: overflow + noteDropped,
+    hidden,
     spots,
-    description: describe(model, fr, carItems, cx.unguarded, links),
+    description,
   };
+}
+
+/** What the chip in the yard's corner says: "3 labels hidden". */
+export function hiddenText(n: number): string {
+  return `${String(n)} ${n === 1 ? "label" : "labels"} hidden`;
+}
+
+/** The words of a frame, before and after the last pass (settle). */
+export interface Words {
+  readonly fixed: readonly TextItem[];
+  readonly cars: readonly CarItem[];
+  readonly signals: readonly SignalItem[];
+  readonly texts: readonly TextItem[];
+}
+
+/**
+ * Which label gives way where two would be written over each other, highest first. The alarm and the fixed labels
+ * (the station names and the points' state names, which the geometry keeps clear of every other label's place) never
+ * give way. Then a car's name, a signal's state name, a car's other words, a station's tag or the clamp's label, the
+ * weighbridge and the phase, a deadline's plate, and last a manifest. Within a label, a lower line gives way before
+ * the lines over it, and a line that gives way takes the lines under it with it, so a manifest loses its last
+ * postings first and never a line from its middle.
+ */
+const GIVES_WAY: Readonly<Record<LabelKind, number>> = {
+  alarm: 0,
+  plate: 1,
+  route: 1,
+  car: 2,
+  signal: 3,
+  tag: 5,
+  clamp: 5,
+  weighbridge: 6,
+  phase: 6,
+  note: 7,
+  notice: 7,
+  manifest: 8,
+  hidden: 9,
+};
+/** A car's words after its name give way after the signals' names and before the tags. */
+const CAR_WORDS = 4;
+const NEVER = GIVES_WAY.plate;
+
+interface Unit {
+  readonly rank: number;
+  readonly line: number;
+  readonly owner: number;
+  readonly ink: Box;
+  readonly lift: boolean;
+  readonly alarm: boolean;
+}
+
+/**
+ * The last pass over a frame's words: no text is written over another. Line by line, in the order of GIVES_WAY, each
+ * line is kept where its ink overlaps no line kept before it, and hidden where it does; the alarm's plate may stand
+ * over what its veil dims. Returns the words left and how many lines were hidden.
+ */
+export function settle(w: Words, type: YardType): { cars: CarItem[]; signals: SignalItem[]; texts: TextItem[]; hidden: number } {
+  const units: Unit[] = [];
+  // How many lines of each label are kept: all at first, then those over the first line that gave way.
+  const owners: { kept: number }[] = [];
+  const own = (lines: number) => owners.push({ kept: lines }) - 1;
+  const add = (rank: number, owner: number, line: number, ink: Box, lift: boolean, alarm = false) => units.push({ rank, line, owner, ink, lift, alarm });
+  for (const t of w.fixed) {
+    const o = own(t.lines.length);
+    t.lines.forEach((_, i) => add(NEVER, o, i, lineInkOf(t, i, type), false));
+  }
+  const texts = w.texts.map((t) => {
+    const o = own(t.lines.length);
+    t.lines.forEach((_, i) => add(GIVES_WAY[t.kind], o, i, lineInkOf(t, i, type), t.lift, t.kind === "alarm"));
+    return o;
+  });
+  const signals = w.signals.map((s) => {
+    const o = own(1);
+    if (s.name !== "") add(GIVES_WAY.signal, o, 0, signalInkOf(s, type), s.lift);
+    return o;
+  });
+  // A car stands over the alarm's veil with the route it is on.
+  const cars = w.cars.map((c) => {
+    const o = own(c.lines.length);
+    c.lines.forEach((_, i) => add(i === 0 ? GIVES_WAY.car : CAR_WORDS, o, i, carLineInkOf(c, i, type), true));
+    return o;
+  });
+  const order = units.map((u, i) => ({ u, i })).sort((a, b) => a.u.rank - b.u.rank || a.u.line - b.u.line || a.i - b.i);
+  const kept: Unit[] = [];
+  let hidden = 0;
+  for (const { u } of order) {
+    const o = owners[u.owner];
+    if (o === undefined) continue;
+    // The alarm's plate stands over what its veil dims.
+    const clash = (k: Unit) => k.owner !== u.owner && overlaps(k.ink, u.ink) && !((k.alarm && !u.lift) || (u.alarm && !k.lift));
+    if (u.rank > NEVER && (u.line >= o.kept || kept.some(clash))) {
+      if (u.line < o.kept) {
+        hidden += o.kept - u.line;
+        o.kept = u.line;
+      }
+      continue;
+    }
+    kept.push(u);
+  }
+  const keep = (o: number) => owners[o]?.kept ?? 0;
+  return {
+    texts: w.texts.flatMap((t, i) => {
+      const n = keep(texts[i] ?? -1);
+      if (n === t.lines.length) return [t];
+      return n === 0 ? [] : [{ ...t, lines: t.lines.slice(0, n), ...(t.marked === undefined ? {} : { marked: t.marked.filter((m) => m < n) }) }];
+    }),
+    signals: w.signals.map((s, i) => (keep(signals[i] ?? -1) === 1 || s.name === "" ? s : { ...s, name: "" })),
+    cars: w.cars.map((c, i) => (keep(cars[i] ?? -1) === c.lines.length ? c : { ...c, lines: c.lines.slice(0, keep(cars[i] ?? -1)) })),
+    hidden,
+  };
+}
+
+/**
+ * The chip that counts what a frame leaves out, in a free corner of the yard: the bottom right, the free end of the
+ * weighbridge's row, whose line is at most 46 characters across a yard-wide plate. Where a phone's weighbridge line
+ * leaves too little room, "3 hidden"; then the weighbridge's line without its lead word (`short`: "balanced, drift
+ * +0.00 INR", returned as `weighbridge`; the text alternative keeps the whole line); then the top left corner where
+ * nothing of the frame stands. None where no corner is free: the text alternative still says it.
+ */
+export function hiddenChip(g: YardGeometry, n: number, words: Words, short: string): { chip: TextItem; weighbridge: TextItem | null } | null {
+  const wb = g.weighbridge;
+  const h = g.type.line + 2;
+  const weigh = words.texts.find((t) => t.kind === "weighbridge");
+  const forms = [hiddenText(n), `${String(n)} hidden`];
+  const chip = (text: string, x: number, y: number): TextItem => ({ kind: "hidden", box: { x, y, w: chipWidth(text, g.type), h }, lines: [text], tone: "muted", lift: true });
+  for (const line of weigh === undefined ? [null] : [weigh, { ...weigh, lines: [short] }]) {
+    const ink = line === null ? null : inkOf(line, g.type);
+    const free = ink === null ? wb.x : ink.x + ink.w + 2 * g.type.advance;
+    for (const text of forms) {
+      const x = wb.x + wb.w - PLATE_PAD - chipWidth(text, g.type);
+      if (x >= free) return { chip: chip(text, x, wb.y + (wb.h - h) / 2), weighbridge: line === weigh ? null : line };
+    }
+  }
+  const taken = [...words.fixed.map((t) => t.box), ...words.texts.map((t) => t.box), ...words.cars.map((c) => c.box), ...words.signals.map((s) => s.box), ...g.plates.map((p) => p.box), g.key];
+  for (const text of forms) {
+    const corner = chip(text, g.alarm.x, g.alarm.y + (g.alarm.h - h) / 2);
+    if (!taken.some((b) => overlaps(b, corner.box, 2))) return { chip: corner, weighbridge: null };
+  }
+  return null;
+}
+
+/** A chip's width: its words and the room either side of them. */
+function chipWidth(text: string, type: YardType): number {
+  return Math.ceil(text.length * type.advance) + 2 * CHIP_PAD;
+}
+
+/**
+ * What a link's deadline plate says: each deadline armed over the link, by name and time left, then a partition that
+ * blocks it; and how many lines had no room. A narrow plate breaks a line after a comma ("1.977 s left," then
+ * "stale"); one too narrow for a deadline's name beside its signal head leaves the head out (a "notice"), its caution
+ * frame still saying a deadline is armed. Two deadlines on one plate, as a payment within one bank arms the reserve
+ * and the credit deadline over the same section, take a line each (sharedNote): "reserve 1.977 s left".
+ */
+export function notePlate(note: Box, armed: readonly DeadlineAt[], block: string | null, nowNs: number, type: YardType): { kind: "note" | "notice"; lines: string[]; dropped: number } {
+  const headed = Math.floor((note.w - PLATE_PAD - HEAD_ROOM - PLATE_PAD) / type.advance);
+  const plain = Math.floor((note.w - 2 * PLATE_PAD) / type.advance);
+  const shared = armed.length > 1;
+  const notesIn = (chars: number) => [...(shared ? armed.map((da) => sharedNote(da, nowNs, chars)) : armed.flatMap((da) => [da.deadline.name, deadlineNote(da, nowNs)])), ...(block === null ? [] : [block])];
+  // Each line that names a deadline fits beside the signal head.
+  const named = (l: string, i: number) => (shared ? i >= armed.length : i % 2 === 1) || l.length <= headed;
+  const kind = notesIn(headed).every(named) ? "note" : "notice";
+  const chars = kind === "note" ? headed : plain;
+  const room = Math.floor((note.h - 8) / type.line);
+  const wrapped = notesIn(chars).flatMap((l) => (l.length <= chars ? [l] : pack(l.split(", "), chars, room).lines));
+  const lines = wrapped.slice(0, room);
+  return { kind, lines, dropped: wrapped.length - lines.length };
 }
 
 /** The most lines any bank's manifest lists in any frame of the payment, so a manifest is no taller than it needs. */
 function manifestRows(model: PaymentModel, banks: readonly number[], voided: ReadonlyMap<number, bigint>): number {
   let most = 1;
-  for (const fr of model.frames) for (const b of banks) most = Math.max(most, manifestOf(model, fr, b, voided.get(fr.seq) ?? null).lines.length);
+  for (const fr of model.frames) for (const b of banks) most = Math.max(most, manifestOf(model.facts, fr.ledger, b, voided.get(fr.seq) ?? null).lines.length);
   return most;
 }
 
@@ -528,20 +727,33 @@ function manifestRows(model: PaymentModel, banks: readonly number[], voided: Rea
  * payer: drawn in the alarm's colour under an alarm, since together they show the money a violation made; `voided`
  * is the void's line, drawn in the reversed colour without an alarm, or -1.
  */
-function manifestOf(model: PaymentModel, fr: PaymentFrame, node: number, voided: bigint | null): { lines: string[]; marked: number[]; voided: number } {
-  const rows = (fr.ledger ?? []).filter((r) => accountBankOf(r, model) === node);
+export function manifestOf(facts: BankFacts | null, ledger: readonly PaymentLedgerRow[] | null, node: number, voided: bigint | null): { lines: string[]; marked: number[]; voided: number } {
+  const rows = (ledger ?? []).filter((r) => accountBankOf(r, facts) === node);
   if (rows.length === 0) return { lines: ["no postings yet"], marked: [], voided: -1 };
   const lines = rows.map(manifestLine);
   // Line indices count the plate's title as line 0.
   const marked = rows.flatMap((r, i) => (r.role === "payee" && r.change > 0n ? [i + 1] : []));
-  const payer = model.facts?.remitter === node;
+  const payer = facts?.remitter === node;
   if (!payer || voided === null) return { lines, marked, voided: -1 };
-  lines.push(`hold voided ${formatPaise(voided)}`);
+  const line = `hold voided ${formatPaise(voided)}`;
+  // A bank paying itself lists all five roles; with no room for a sixth line, the void stands in the place of the
+  // holds account's line, which it brought back to zero.
+  const holds = rows.findIndex((r) => r.role === "holds");
+  if (lines.length >= MANIFEST_ROWS && holds >= 0) {
+    lines[holds] = line;
+    return { lines, marked: [...marked, holds + 1], voided: holds + 1 };
+  }
+  lines.push(line);
   return { lines, marked: [...marked, lines.length], voided: lines.length };
 }
 
-function accountBankOf(r: PaymentLedgerRow, model: PaymentModel): number {
-  const f = model.facts;
+/** The banks of a payment: its payer's and its payee's, the same bank for a payment within one. */
+export interface BankFacts {
+  readonly remitter: number;
+  readonly beneficiary: number;
+}
+
+function accountBankOf(r: PaymentLedgerRow, f: BankFacts | null): number {
   if (f === null) return -1;
   return r.role === "receivable" || r.role === "payee" ? f.beneficiary : f.remitter;
 }
@@ -584,7 +796,7 @@ function tagOf(st: StationAt, open: boolean, chars: number): { text: string; ton
   }
   if (st.tombstone) return { text: fit(CLAMP_ON, CLAMP_ON_SHORT), tone: "reversed", clamp: true };
   if (open) return { text: fit(NO_CLAMP, NO_CLAMP_SHORT), tone: "danger", clamp: true };
-  if (st.committing) return { text: "committed", tone: "muted", clamp: false };
+  if (st.committing) return { text: COMMITTED, tone: "muted", clamp: false };
   return null;
 }
 
@@ -699,6 +911,25 @@ function consequence(fr: PaymentFrame): boolean {
 function deadlineNote(da: DeadlineAt, nowNs: number): string {
   if (!da.fired) return `${formatTimeNs(remainingNs(da.deadline, nowNs))} left${da.stale ? ", stale" : ""}`;
   return da.deadline.stale ? "fires, stale" : "fires now";
+}
+
+/**
+ * A deadline's note on one line of at most `chars`, for a plate it shares with another deadline: its name without
+ * "deadline", then the note, shortened as far as the line needs ("reserve 1.977 s left, stale", "reserve 1.977 s,
+ * stale", "reserve stale"); the text alternative keeps the whole note.
+ */
+export function sharedNote(da: DeadlineAt, nowNs: number, chars: number): string {
+  const who = da.deadline.name.replace(/ deadline$/, "");
+  const left = remainingNs(da.deadline, nowNs);
+  const time = formatTimeNs(left);
+  const unit = timeUnit(left);
+  const tenth = formatTimeIn(left, unit, unit.ns >= Duration.Millisecond ? 1 : 0);
+  const forms = da.fired
+    ? [`${who} ${deadlineNote(da, nowNs)}`, `${who} fires`]
+    : da.stale
+      ? [`${who} ${time} left, stale`, `${who} ${time}, stale`, `${who} ${tenth}, stale`, `${who} stale`]
+      : [`${who} ${time} left`, `${who} ${time}`, `${who} ${tenth}`];
+  return forms.find((f) => f.length <= chars) ?? forms[forms.length - 1] ?? who;
 }
 
 function sections(l: Link): [number, number][] {

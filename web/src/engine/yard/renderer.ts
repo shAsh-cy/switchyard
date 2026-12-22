@@ -729,6 +729,12 @@ export class CanvasYardRenderer implements YardRenderer {
       this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y + 4, first, t.kind === "weighbridge" || t.kind === "clamp" ? colour : p.text, false, t.marked, colour);
       return;
     }
+    if (t.kind === "hidden") {
+      // The count of labels without room, outlined as the train graph's chip is (Legend.tsx, "N labels hidden").
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(b.x + 0.5, b.y + 0.5, b.w - 1, b.h - 1);
+    }
     this.lines(ctx, t.lines, b.x + insetOf(t.kind), b.y, colour, colour, false);
   }
 

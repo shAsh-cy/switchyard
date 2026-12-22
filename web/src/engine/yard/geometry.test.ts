@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NodeID, SwitchState, stateNames } from "../../gen/constants.ts";
 import { diagramEdges, diagramNodes } from "../model/stateDiagram.ts";
 import { overlaps, type Box } from "../geometry.ts";
-import { ARROW_HALF, ARROW_L, DESK_TYPE, HEAD_ROOM, KEY_W, SECTION_GAP, TRACK_OFFSET, WIDE_MIN, layoutYard, textWidth, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
+import { ARROW_HALF, ARROW_L, COMMITTED, DESK_TYPE, HEAD_ROOM, KEY_W, PLATE_PAD, SECTION_GAP, TRACK_OFFSET, WIDE_MIN, layoutYard, textWidth, wrapRole, type Point, type YardGeometry, type YardSpec } from "./geometry.ts";
 import { YARD_SIZES } from "./sizes.ts";
 
 const BANK1 = NodeID.FirstBank;
@@ -92,6 +92,21 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
     }
   });
 
+  it("writes each station's name and role whole on its nameplate, the role on two lines only where one does not fit", () => {
+    for (const p of g.plates) {
+      const sp = s.plates.find((q) => q.node === p.node);
+      expect(p.role.join(" ")).toBe(sp?.role ?? "");
+      const w = Math.max((sp?.name.length ?? 0) * g.type.nameAdvance, ...p.role.map((l) => l.length * g.type.advance));
+      expect(w, `plate ${String(p.node)}`).toBeLessThanOrEqual(p.box.w - 2 * PLATE_PAD);
+      expect(g.type.nameLine + p.role.length * g.type.line).toBeLessThanOrEqual(p.box.h - 2);
+      if (p.role.length > 1) expect(banks).toEqual([p.node]);
+    }
+  });
+
+  it("gives each bank's commit its word by the lock or over the clamp's label, clear of everything else", () => {
+    expectCommittedClear(g, banks);
+  });
+
   it("keeps each buffer stop's clamp clear of every car place and a car's arrowhead", () => {
     // The arrowhead a car draws beyond its leading edge (renderer.ts HEAD).
     const head = 5;
@@ -118,9 +133,9 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
       expect(near(l.downEnd, down), `link ${String(l.link)} down end`).toBe(true);
       expect(l.request.length).toBe(l.track.length);
       expect(l.reply.length).toBe(l.track.length);
-      // Two cars on every link, as no bundled story has more on one link at once; one where a bank paying itself has
-      // the long nameplate "payer and payee bank" on a desktop's narrowest yard.
-      expect(l.slots.length).toBeGreaterThanOrEqual(banks.length === 1 && g.orientation === "wide" && banks.includes(l.down) ? 1 : 2);
+      // Two cars on every link, as no bundled story has more on one link at once: a bank paying itself too, whose long
+      // role ("payer and payee bank") takes two lines where one would leave its link a single car place.
+      expect(l.slots.length).toBeGreaterThanOrEqual(2);
       const places = l.slots;
       for (const c of places) {
         expect(c.w).toBe(g.car.w);
@@ -290,6 +305,57 @@ describe.each(cases)("the yard at $name", ({ width, banks }) => {
         expect(Math.sign(a.ux * dx + a.uy * dy)).toBe(back ? -1 : 1);
       }
     }
+  });
+});
+
+/**
+ * Every bank has a place for "committed" for when its tag labels the clamp: a wide yard's just above the plate, ending
+ * at the lock in its top right corner; a tall yard's just above the clamp's label. It is inside the canvas and clear of
+ * every other box the yard lays out, so it takes no room from them.
+ */
+function expectCommittedClear(g: YardGeometry, banks: readonly number[]): void {
+  const others: Box[] = [
+    g.alarm,
+    g.key,
+    ...(g.phase === null ? [] : [g.phase]),
+    g.weighbridge,
+    g.junction.box,
+    ...g.plates.flatMap((p) => [p.box, ...p.signals, p.tag, ...(p.manifest === null ? [] : [p.manifest]), ...(p.committed === null || banks.includes(p.node) ? [] : [p.committed])]),
+    ...g.links.flatMap((l) => [...l.slots, l.note, l.clamp.box]),
+  ];
+  const words: Box[] = [];
+  for (const p of g.plates.filter((x) => banks.includes(x.node))) {
+    const c = p.committed;
+    if (c === null) throw new Error(`bank ${String(p.node)} has no place for its commit's word`);
+    expect(inside(g, c)).toBe(true);
+    expect(c.w).toBeGreaterThanOrEqual(textWidth(COMMITTED.length, g.type));
+    expect(c.h).toBeGreaterThanOrEqual(g.type.line);
+    if (g.orientation === "wide") {
+      expect(c.x + c.w).toBeLessThanOrEqual(p.lock.x);
+      expect(c.x + c.w).toBeGreaterThan(p.lock.x - 4);
+      expect(c.y + c.h).toBeLessThanOrEqual(p.box.y);
+    } else {
+      expect(c.x).toBe(p.tag.x);
+      expect(c.y + c.h).toBeLessThanOrEqual(p.tag.y);
+    }
+    for (const o of others) expect(overlaps(c, o), `bank ${String(p.node)}: committed over ${JSON.stringify(o)}`).toBe(false);
+    words.push(c);
+  }
+  for (const [i, a] of words.entries()) for (const b of words.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+  for (const p of g.plates.filter((x) => !banks.includes(x.node))) expect(p.committed).toBeNull();
+}
+
+describe.each([880, 1200, 1500, 1800])("a wide yard %i px wide, as on a 1920 px screen", (width) => {
+  it.each([{ banks: [BANK1, BANK2] }, { banks: [BANK2, BANK1] }, { banks: [BANK1] }])("gives each of banks $banks its commit's word by the lock", ({ banks }) => {
+    expectCommittedClear(layoutYard(spec(width, banks)), banks);
+  });
+});
+
+describe("wrapRole", () => {
+  it("breaks a role where its longer line is shortest", () => {
+    expect(wrapRole("payer and payee bank")).toEqual(["payer and", "payee bank"]);
+    expect(wrapRole("payer bank")).toEqual(["payer", "bank"]);
+    expect(wrapRole("bank")).toEqual(["bank"]);
   });
 });
 
