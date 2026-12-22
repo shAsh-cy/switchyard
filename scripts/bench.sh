@@ -176,6 +176,42 @@ load_section() {
   tail -n +3 "${work}/load.md"
 }
 
+# The browser numbers are measured by `make e2e`, not here: this section
+# copies them from web/e2e/report.json with its date and commit.
+browser_section() {
+  local report="web/e2e/report.json"
+  echo "## Browser"
+  echo
+  if [[ ! -r "${report}" ]]; then
+    echo "Not measured: ${report} is missing; run \`make e2e\`."
+    echo
+    return
+  fi
+  echo "From \`${report}\` (written by \`make e2e\`)."
+  echo
+  # The single-quoted text is JavaScript for node, whose ${...} is not the shell's.
+  # shellcheck disable=SC2016
+  "${NODE:-node}" -e '
+    const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    console.log(`Measured ${r.measured_at} at commit \`${r.commit}\` in ${r.browser}.\n`);
+    console.log("| Measure | Value | Unit |");
+    console.log("|---|---|---|");
+    for (const [k, v] of Object.entries(r)) {
+      if (v === null || typeof v !== "object") continue;
+      const range = v.min === undefined ? "" : ` (${v.min} to ${v.max}, ${v.runs} runs)`;
+      console.log(`| ${k} | ${v.value}${range} | ${v.unit} |`);
+    }' "${report}" || fail "cannot read ${report}"
+  echo
+  echo "The simulator starts as soon as the first run is shown. Starting it only when"
+  echo "the page was idle once delayed wasm_ready by about a second on a first visit,"
+  echo "whose autoplay leaves the page seldom idle: from first frame to simulator ready"
+  echo "took a median of 1.8 s with the idle start and 0.8 s without it, in alternating"
+  echo "cold loads of the two builds on one loaded machine, and 1.1 s before the yard's"
+  echo "and train graph's renderers were loaded lazily, which therefore did not cause it."
+  echo "The idle start was reverted."
+  echo
+}
+
 {
   echo "# Benchmarks"
   echo
@@ -187,6 +223,7 @@ load_section() {
   go_bench_section
   server_section
   load_section
+  browser_section
 } >"${work}/BENCHMARKS.md"
 
 mv "${work}/BENCHMARKS.md" "${target}"

@@ -58,7 +58,7 @@ below has figures from dedicated runners.
 | Switch deciding commit to HTTP response, p50 | 4.9 ms | `make bench` |
 | Database round trips per payment | 10.6; 1.0 per read of a payment, an account, or the account list | `make bench` (TCP proxy count) |
 | Retry storm, 400 payments | 1,839 duplicate debits with a new idempotency key per request, 0 with one key per payment | `make bench` |
-| Initial JavaScript | 178.1 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
+| Initial JavaScript | 154.4 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
 | WebAssembly module | 758.9 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
 | Time to first playing frame | 497 ms, median of 3 cold loads | `make e2e` (web/e2e/report.json) |
 | The caught bug, from one click to the alarm | 16.1 s at normal speed (budget 20 s) | `make e2e` (`yard.spec.ts`) |
@@ -174,6 +174,32 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
   - on the train graph, story 3 at 1366 px opens events 71 to 73 with
     1.6 ms of empty plot on the left, and at step 0 every later message
     is drawn faintly.
+- **The layout rules are tuned to the five bundled stories.** The yard's
+  and the train graph's layout tests (`stories.layout.test.ts` in
+  `web/src/engine/yard` and `web/src/engine/timeline`) pass on every
+  bundled story at every width. Run over 200 random seeds of each fault
+  profile, in the bundled stories' world (one payment, one account, two
+  banks, a 1 s fault phase, focused on txn 1, with up to 3 unlabelled
+  arrows allowed), they pass much less often:
+
+  | Profile | Two-bank payments, both rules | Payer and payee in one bank |
+  |---|---|---|
+  | calm | 81% | 0% |
+  | clocks | 79% | 0% |
+  | partitions | 81% | 0% |
+  | crashy | 66% | 0% |
+  | lossy | 21% | 0% |
+  | swarm | 11% | 0% |
+  | retention | 8% | 0% |
+  | timeouts | 2% | 0% |
+  | all 1,600 seeds | 44% of 728 (yard 74%, train graph 44%) | 0% of 872 |
+
+  The yard is laid out for a payment between two banks, so a payment
+  within one bank fails it almost always, and faults add messages the
+  rules were not tuned for. When a rule fails, the run still plays and is
+  correct, but some words are lost: a car or plate overlaps another or
+  has no room for its words, or an arrow on the train graph is drawn
+  without its message name or the current step sits near its edge.
 - **p99 latency at concurrency 16 missed its 100 ms target** on this
   machine (133.8 ms), following its slower durable commits on the day;
   see Server targets.
