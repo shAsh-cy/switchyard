@@ -60,11 +60,11 @@ below has figures from dedicated runners.
 | Retry storm, 400 payments | 1,839 duplicate debits with a new idempotency key per request, 0 with one key per payment | `make bench` |
 | Initial JavaScript | 154.4 KB gzip (budget 180 KB) | `cd web && npm run build && npm run size` |
 | WebAssembly module | 758.9 KB brotli (budget 1.5 MB) | `make wasm && cd web && npm run build && npm run size` |
-| Time to first playing frame | 497 ms, median of 3 cold loads | `make e2e` (web/e2e/report.json) |
+| Time to first playing frame | 192 ms, median of 3 cold loads; simulator ready at 390 ms (GitHub-hosted runner) | `make e2e` (web/e2e/report.json) |
 | The caught bug, from one click to the alarm | 16.1 s at normal speed (budget 20 s) | `make e2e` (`yard.spec.ts`) |
-| Yard frame cost, every frame of the bug story | 0.98 ms mean, 1.8 ms p95, 60 fps | `make e2e` (`?bench=yard`) |
-| Timeline frame cost, 106,965 events | 2.12 ms mean, 3.1 ms p95 | `make e2e` (`?bench=timeline`) |
-| Browser bug hunt | 60.4 seeds/s on 4 workers (M09, calm profile) | `make e2e` |
+| Yard frame cost, every frame of the bug story | 0.68 ms mean, 0.9 ms p95 at rest; 0.37 ms mean, 0.6 ms p95 moving; 60 fps (GitHub-hosted runner) | `make e2e` (`?bench=yard`) |
+| Timeline frame cost, 106,965 events | 0.97 ms mean, 1.1 ms p95 (GitHub-hosted runner) | `make e2e` (`?bench=timeline`) |
+| Browser bug hunt | 101.1 seeds/s on 4 workers (M09, calm profile, GitHub-hosted runner) | `make e2e` |
 | Go statement coverage of `internal/` | 93.3% (gate 80%) | `make coverage` |
 | Web line coverage of `web/src/engine` | 96.9% (gate 80%) | `make coverage` |
 | Duplicated code | 0.71% Go, 0.80% TypeScript | `make coverage` ([QUALITY.md](QUALITY.md)) |
@@ -203,15 +203,18 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 - **p99 latency at concurrency 16 missed its 100 ms target** on this
   machine (133.8 ms), following its slower durable commits on the day;
   see Server targets.
-- **The first screen waits for the first run.** The page carries the first
+- **Lighthouse is close to its budget.** The page carries the first
   story's trace so the yard and its steps paint in the first frame
-  (largest contentful paint 0.8 s), but the header now appears with them
-  (about 370 ms unthrottled, 100 ms later than before) and decoding the
-  run before the first render raised Lighthouse's total blocking time on
-  a hosted runner from 60 to 230 ms; two of five runs scored 92 and 93
-  against the budget of 95 (median 96).
-- **Performance figures come from one shared machine.** See the note above
-  the measured numbers.
+  (largest contentful paint 0.8 s). The train graph and the yard's
+  renderer load after the first script, and the graph draws only on
+  screen, after the page is idle. On a GitHub-hosted runner the median of
+  5 runs scores 97 against the budget of 95 (runs 94 to 98; total blocking
+  time 180 ms, `quality` workflow run 51072272939); one run in five can
+  fall just under the budget.
+- **Performance figures come from one shared machine,** except the browser
+  and Lighthouse figures marked as from a GitHub-hosted runner: the
+  development machine stayed loaded by other work throughout the last
+  measurement window. See the note above the measured numbers.
 - **History.** Three commit subjects on `main` exceed 72 characters and a
   few early commits do not pass the full gate on their own; `main` is
   never rewritten.

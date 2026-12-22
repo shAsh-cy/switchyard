@@ -193,7 +193,7 @@ browser_section() {
   # shellcheck disable=SC2016
   "${NODE:-node}" -e '
     const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-    console.log(`Measured ${r.measured_at} at commit \`${r.commit}\` in ${r.browser}.\n`);
+    console.log(`Measured ${r.measured_at} at commit \`${r.commit}\` in ${r.browser}${r.machine ? `, on a ${r.machine}` : ""}.\n`);
     console.log("| Measure | Value | Unit |");
     console.log("|---|---|---|");
     for (const [k, v] of Object.entries(r)) {
@@ -206,7 +206,8 @@ browser_section() {
   echo "the page was idle once delayed wasm_ready by about a second on a first visit,"
   echo "whose autoplay leaves the page seldom idle: from first frame to simulator ready"
   echo "took a median of 1.8 s with the idle start and 0.8 s without it, in alternating"
-  echo "cold loads of the two builds on one loaded machine, and 1.1 s before the yard's"
+  echo "cold loads of the two builds on the development machine while it was loaded by"
+  echo "other work, and 1.1 s before the yard's"
   echo "and train graph's renderers were loaded lazily, which therefore did not cause it."
   echo "The idle start was reverted."
   echo

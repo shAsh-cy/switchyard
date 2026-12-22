@@ -151,3 +151,26 @@ The p99 at concurrency 16 is not met in these runs. A payment's response waits f
 
 Without reused keys every retry is a new payment, so duplicate debits are expected. With one key per payment the server must debit each payment exactly once.
 
+## Browser
+
+From `web/e2e/report.json` (written by `make e2e`).
+
+Measured 2026-12-22T13:48:02.317Z at commit `ca3300a47c62be195fb8fc600b10c876aab4d6da` in chromium 159.0.8154.6, on a GitHub-hosted ubuntu-24.04 runner, full workflow run 51072273023.
+
+| Measure | Value | Unit |
+|---|---|---|
+| first_playing_frame | 192 (190 to 203, 3 runs) | ms after navigation start, median of cold loads |
+| wasm_ready | 390 (389 to 408, 3 runs) | ms after navigation start, median of cold loads |
+| hunt_throughput | 101.1 | seeds per second (M09, calm profile, 4 workers) |
+| timeline_frame_mean | 0.97 | ms per frame, 106965 events, all traffic behind a payment |
+| timeline_frame_p95 | 1.1 | ms per frame, 106965 events, all traffic behind a payment |
+
+The simulator starts as soon as the first run is shown. Starting it only when
+the page was idle once delayed wasm_ready by about a second on a first visit,
+whose autoplay leaves the page seldom idle: from first frame to simulator ready
+took a median of 1.8 s with the idle start and 0.8 s without it, in alternating
+cold loads of the two builds on the development machine while it was loaded by
+other work, and 1.1 s before the yard's
+and train graph's renderers were loaded lazily, which therefore did not cause it.
+The idle start was reverted.
+

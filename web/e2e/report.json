@@ -1,31 +1,32 @@
 {
-  "measured_at": "2026-12-15T10:06:13.396Z",
-  "commit": "8e5677e6e38ce9e25c63556ef4983259e8948a93",
+  "measured_at": "2026-12-22T13:48:02.317Z",
+  "commit": "ca3300a47c62be195fb8fc600b10c876aab4d6da",
   "browser": "chromium 159.0.8154.6",
+  "machine": "GitHub-hosted ubuntu-24.04 runner, full workflow run 51072273023",
   "first_playing_frame": {
-    "value": 496.9,
+    "value": 192,
     "unit": "ms after navigation start, median of cold loads",
-    "min": 496,
-    "max": 732.4,
+    "min": 190,
+    "max": 203,
     "runs": 3
   },
   "wasm_ready": {
-    "value": 741.9,
+    "value": 390,
     "unit": "ms after navigation start, median of cold loads",
-    "min": 729.5,
-    "max": 1023.2,
+    "min": 389,
+    "max": 408,
     "runs": 3
   },
   "hunt_throughput": {
-    "value": 60.41,
+    "value": 101.1,
     "unit": "seeds per second (M09, calm profile, 4 workers)"
   },
   "timeline_frame_mean": {
-    "value": 2.12,
+    "value": 0.97,
     "unit": "ms per frame, 106965 events, all traffic behind a payment"
   },
   "timeline_frame_p95": {
-    "value": 3.1,
+    "value": 1.1,
     "unit": "ms per frame, 106965 events, all traffic behind a payment"
   }
 }
