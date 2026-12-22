@@ -420,7 +420,8 @@ Dependabot proposes updates. Each workflow grants `contents: read` only.
 
 | Workflow | Trigger | What it runs |
 |---|---|---|
-| `check` | every push and pull request | `make check` and shellcheck on ubuntu-24.04; job `determinism (<os>)` runs the determinism and golden tests (`go test -run 'Determinism\|Golden'` over `./cmd/...`, `./internal/sim/...`, `./internal/trace/...`, with and without `-tags mutation`) on ubuntu-latest (amd64), macos-latest (arm64), and windows-latest (amd64) |
+| `check` | every branch push and pull request | `make check` and shellcheck on ubuntu-24.04; job `determinism (<os>)` runs the determinism and golden tests (`go test -run 'Determinism\|Golden'` over `./cmd/...`, `./internal/sim/...`, `./internal/trace/...`, with and without `-tags mutation`) on ubuntu-latest (amd64) and windows-latest (amd64) |
+| `determinism-macos` | push to `main`, nightly, by hand | the same determinism and golden tests on macos-latest (arm64), apart from `check`: hosted macOS runners are often unavailable, and a job that gets none must not fail the gate or hold back `deploy-demo` |
 | `quality` | every push and pull request | `make coverage`; `make lighthouse` with the performance budget lowered to a gross-regression floor (below) |
 | `full` | push to `main`, by hand | `make full`, then `scripts/bench-gross.sh`; uploads the benchmarks and the reduced mutation table |
 | `docker` | every push and pull request | `scripts/docker-smoke.sh`: image build, compose with PostgreSQL, one payment per scenario, audit |

@@ -1,10 +1,14 @@
 name: check
 
 # The merge gate: make check on every push and pull request, and the
-# determinism and golden tests on Linux, macOS, and Windows. deploy-demo.yml
-# deploys main only after this workflow succeeds.
+# determinism and golden tests on Linux and Windows. deploy-demo.yml deploys
+# main only after this workflow succeeds. macOS runs the same tests in
+# determinism-macos.yml: hosted arm64 runners are often unavailable, and a
+# job that gets no runner must not fail the gate or hold back a deploy.
 on:
+  # Branches only: a tag names a commit its branch push already checked.
   push:
+    branches: ["**"]
   pull_request:
 
 permissions:
@@ -43,8 +47,6 @@ jobs:
           - os: ubuntu-latest
             goarch: amd64
           # macos-latest is Apple silicon (arm64) since macos-14.
-          - os: macos-latest
-            goarch: arm64
           - os: windows-latest
             goarch: amd64
     runs-on: ${{ matrix.os }}

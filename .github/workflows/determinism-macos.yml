@@ -1,0 +1,71 @@
+name: determinism-macos
+
+# The determinism and golden tests of check.yml on macOS (arm64). They run
+# apart from the merge gate: hosted macOS runners are often unavailable,
+# and a job that waits for one must not fail check or hold back
+# deploy-demo. Every push to main, nightly, and on demand, so a commit
+# missed for want of a runner is checked again within a day.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: determinism-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  determinism:
+    name: determinism (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            goarch: amd64
+          # macos-latest is Apple silicon (arm64) since macos-14.
+          - os: windows-latest
+            goarch: amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          tools: "false"
+          web: "false"
+      - name: architecture
+        # Fails if the runner image changes architecture, so the matrix
+        # keeps testing amd64 and arm64.
+        env:
+          WANT_GOARCH: ${{ matrix.goarch }}
+        run: |
+          got="$(go env GOOS)/$(go env GOARCH)"
+          echo "go: $(go env GOVERSION) ${got}"
+          [[ "$(go env GOARCH)" == "${WANT_GOARCH}" ]] || { echo "::error::expected GOARCH ${WANT_GOARCH}, got ${got}"; exit 1; }
+      - name: golden files kept byte for byte
+        # .gitattributes marks testdata as -text; a CRLF here means the
+        # checkout converted line endings and every golden test would fail
+        # for that reason alone.
+        run: |
+          if grep -rlI $'\r' testdata; then
+            echo "::error::testdata has CRLF line endings after checkout"
+            exit 1
+          fi
+      - name: determinism and golden tests
+        run: go test -count=1 -run 'Determinism|Golden' ./cmd/... ./internal/sim/... ./internal/trace/...
+      - name: determinism and golden tests (mutation build)
+        run: go test -count=1 -tags mutation -run 'Determinism|Golden' ./cmd/... ./internal/sim/... ./internal/trace/...

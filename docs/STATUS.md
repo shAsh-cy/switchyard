@@ -107,7 +107,7 @@ worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
 |---|---|---|
 | 1,000,000-seed soak | no violation, 28,884,081,614 events, 27,547,183 virtual seconds, 62 minutes on 4 workers, at `facda0f` (same simulator) | `nightly` workflow, run 49500584223, `count` input |
 | Lighthouse, production build served locally on the runner | performance 93, 96, 98, 92, 98 (median 96), accessibility 100 in each of 5 runs, at `88b9f02` | `quality` workflow, `lighthouse` artifact |
-| Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow, `determinism` jobs |
+| Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow (Linux, Windows) and `determinism-macos` workflow, `determinism` jobs |
 | Live demo, https://switchyard-2td.pages.dev | Lighthouse mobile profile: performance 99 to 100 (median 100), accessibility 100, best practices 100 in each of 5 runs; headers, compressed WebAssembly, first frame and caught-bug deep link checked (4 of 4) | `deploy-demo` workflow, run 49517226158, `lighthouse-live` artifact |
 | Docker image with PostgreSQL | one payment per scenario reached its expected outcome; audit passed | `docker` workflow |
 | Main-branch gate | passed | `full` workflow |
