@@ -27,6 +27,7 @@ export const YARD_ELEMENTS = [
   "weighbridge",
   "phase",
   "alarm",
+  "hidden",
 ] as const;
 export type YardElement = (typeof YARD_ELEMENTS)[number];
 
@@ -84,6 +85,10 @@ export const ELEMENT_TEXT: Readonly<Record<YardElement, { readonly name: string;
     name: "Simulator phase",
     text: "The run's phase in the simulator, not a state of the payment: faults are allowed (drawn from the seed) only in the fault phase, then the network heals, every payment settles, and the audit makes its final checks.",
   },
+  hidden: {
+    name: "N labels hidden",
+    text: "No room for them here without writing over other words: the yard leaves out its lower-priority labels and counts them in this chip, in a free corner; widen the window, or see the departure board.",
+  },
   alarm: {
     name: "Alarm",
     text: "An invariant broke after this event. The panel's frame and the alarm lamp turn red, the alarm plate names the invariant (on a phone the verdict under the yard does), and the yard dims all but the message whose delivery broke it, its section, the banks with their manifests, and the weighbridge; the recorder walks the causal chain back from here.",
@@ -122,6 +127,7 @@ const LAYER: Readonly<Record<YardElement, number>> = {
   guard: 3,
   buffer: 3,
   alarm: 3,
+  hidden: 3,
   car: 4,
 };
 
@@ -139,7 +145,7 @@ const TEXT_ELEMENT: Readonly<Record<LabelKind, YardElement | null>> = {
   weighbridge: "weighbridge",
   alarm: "alarm",
   phase: "phase",
-  hidden: null,
+  hidden: "hidden",
 };
 
 const STATION_ROLE: Readonly<Record<number, string>> = {

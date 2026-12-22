@@ -244,8 +244,9 @@ describe("YardLegend", () => {
     // An element no moment shows changes nothing.
     const shownNot = YARD_ELEMENTS.find((e) => !v.shown.has(e));
     if (shownNot !== undefined) {
+      const before = ready(legend.view.get()).moment;
       legend.find(shownNot);
-      expect(ready(legend.view.get()).moment).toBe(v.moment);
+      expect(ready(legend.view.get()).moment).toBe(before);
     }
   });
 
