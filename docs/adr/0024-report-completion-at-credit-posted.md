@@ -105,8 +105,8 @@ Evidence:
 Measured effect. Short `switchyard-load` runs
 (`scripts/with-postgres.sh switchyard-load -concurrency 1,16 -runs 3
 -duration 5s -round-trips 100 -storm-clients 4 -storm-payments 5`),
-alternating the server built from the commit before this change
-(`e34d7bf`) and after it, two runs each, on the machine of docs/STATUS.md
+alternating the server built from the code before this change
+and after it, two runs each, on the machine of docs/STATUS.md
 while it ran unrelated jobs. The median durable commit took 16 to 20 ms
 instead of about 3 ms, so the latencies are dominated by that load and
 are not comparable with docs/STATUS.md; the full benchmark is to be run on

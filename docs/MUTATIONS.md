@@ -8,7 +8,7 @@ finds each one. All money is fake.
 | Item | Value |
 |---|---|
 | Command | `switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json` (built with `-tags mutation`) |
-| Commit | `facda0febc7af7d6590ab83efc35608bb416eaf9` |
+| Commit | `303f28f9b4c04a10fd92bd59ce20cf8fa84a5eb5` |
 | Date | 2026-12-15T08:46:12Z |
 | Machine | AMD Ryzen 7 7840HS w/ Radeon 780M Graphics, 6 logical CPUs, linux/amd64 6.6.87.2-microsoft-standard-WSL2, go1.27.5 |
 

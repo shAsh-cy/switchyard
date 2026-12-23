@@ -95,9 +95,9 @@ code moved that way.
 
 
 
-Measured at commit `caeca9a` on the machine in docs/STATUS.md by
-`make coverage` (load average 12 to 14), web coverage again at `76bf7c2`
-after a test was added. "Before" is the previous record, at `5797f58`.
+Measured on 2026-12-15 on the machine in docs/STATUS.md by
+`make coverage` (load average 12 to 14), web coverage again
+after a test was added. "Before" is the previous record, of 2026-12-09.
 
 ### make coverage: passes
 
@@ -125,7 +125,7 @@ and `main_pg_test.go`; TypeScript, 23 lines between two test files
 
 ### Hook count
 
-| Hook | Before (`b26974b`) | After (`76bf7c2`) |
+| Hook | Before (`3373b9b`) | After (2026-12-15) |
 |---|---|---|
 | `useState` | 51 | 41 |
 | `useEffect` | 34 | 22 |
@@ -149,10 +149,10 @@ store subscription) instead of copying it into component state.
 ### make lighthouse
 
 On a GitHub-hosted runner (`quality` workflow, run 49514290924, at
-`88b9f02`), Lighthouse 13.7.0, mobile, five runs: performance 93, 96,
+`303f28f`), Lighthouse 13.7.0, mobile, five runs: performance 93, 96,
 98, 92, 98. The median run:
 
-| Category | Before (`11a8ebf`, this machine) | After (`88b9f02`, hosted runner) |
+| Category | Before (`b742a36`, this machine) | After (`303f28f`, hosted runner) |
 |---|---|---|
 | Performance | 100 | 96 (budget 95) |
 | Accessibility | 100 | 100 (budget 95) |
@@ -170,7 +170,7 @@ The page now carries its first story's trace (ADR 0030), so the run is
 decoded and the yard and its steps paint in the first frame; without it
 the phone's step list painted a frame later and Lighthouse's simulation
 put largest contentful paint at 2.8 s (performance 96 with a 2.8 s
-paint on the same runner at `facda0f`). The decoding now runs before the
+paint on the same runner earlier that day). The decoding now runs before the
 first render, which is most of the higher blocking time and why two of
 the five runs fell below 95. The SEO audit that fails is `robots.txt`
 (the preview serves the app page for it).

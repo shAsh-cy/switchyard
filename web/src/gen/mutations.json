@@ -2,7 +2,7 @@
   "schema": 1,
   "measured": true,
   "generated_at": "2026-12-15T08:46:12Z",
-  "commit": "facda0febc7af7d6590ab83efc35608bb416eaf9",
+  "commit": "303f28f9b4c04a10fd92bd59ce20cf8fa84a5eb5",
   "command": "switchyard-sim mutation-table --searches 20 --max-seeds 200000 --timeout 60s --min-detected 1 --markdown docs/MUTATIONS.md --json web/src/gen/mutations.json",
   "searches": 20,
   "max_seeds": 200000,

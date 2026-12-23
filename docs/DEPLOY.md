@@ -454,8 +454,8 @@ determinism job also fails if it finds a CR in `testdata`.
 
 ### What has run
 
-All of the following ran on GitHub-hosted runners on 2026-12-10, at
-commit `181e73e` unless stated:
+All of the following ran on GitHub-hosted runners on 2026-12-10,
+before the v0.1.0 tag, unless stated:
 
 - `check`, including `determinism (<os>)` on ubuntu-latest, macos-latest
   (arm64) and windows-latest: passed; the three platforms agree on every

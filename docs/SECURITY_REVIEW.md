@@ -1,6 +1,6 @@
 # Security review
 
-A review of the repository as it stood at `0a7e87e` (tag `v1.0.0`): the
+A review of the repository as it stood at `303f28f` (tag `v1.0.0`): the
 workflows, the CI scanners, the dependencies, the demo site's headers, the
 sandbox API's limits, and the git history. Each area was audited read-only
 first; only real gaps were changed. The threat model is

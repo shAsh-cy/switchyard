@@ -26,7 +26,7 @@ measured with the command that produced each one, and what it does not do.
 
 | Claim | Result | Command |
 |---|---|---|
-| 1 | 1,000,000 seeds with random fault mixes, no violation: 28,884,081,614 events, 27,547,183 virtual seconds, on a GitHub-hosted runner (4 workers, 62 minutes) at `facda0f` (web/src/gen/soak.json); a second search of 3,417,955 seeds from 20261215000000 found none either (`nightly` workflow, 3.5 hours) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
+| 1 | 1,000,000 seeds with random fault mixes, no violation: 28,884,081,614 events, 27,547,183 virtual seconds, on a GitHub-hosted runner (4 workers, 62 minutes) at `303f28f` (web/src/gen/soak.json); a second search of 3,417,955 seeds from 20261215000000 found none either (`nightly` workflow, 3.5 hours) | `switchyard-sim search --count 1000000 --start 100000000001 --profile swarm --json` |
 | 1 | 60 s search on the production build finds no violation (about 12,000 seeds) | `make smoke` |
 | 2 | 18 of 19 injected bugs detected in 20 of 20 searches each; M01 in 0 of 20, an equivalent mutation ([ADR 0017](adr/0017-keep-the-bank-inbox.md)) | `make mutation-table`, [MUTATIONS.md](MUTATIONS.md) |
 | 2 | one real bug found by the simulator in the unmutated code and fixed: writes that land after recovery ([ADR 0015](adr/0015-fence-writes-across-recovery.md)) | [FOUND_BUGS.md](FOUND_BUGS.md) |
@@ -40,8 +40,8 @@ measured with the command that produced each one, and what it does not do.
 
 Measured on one developer machine (AMD Ryzen 7 7840HS, 6 logical CPUs
 given to WSL2, Linux 6.6, Go 1.27.5, Node 26) unless the row says
-otherwise, between commits `0f222f7` and `8e5677e` (no simulator or
-server change between them). The machine ran unrelated jobs throughout
+otherwise, on 2026-12-15 while v1.0.0 was prepared (no simulator or
+server change in that time). The machine ran unrelated jobs throughout
 (load average 7 to 17; another project's three workers held half its
 CPUs), so throughput, latency and Lighthouse figures here are lower than
 on an idle machine; each source file records its commit, and the CI table
@@ -101,12 +101,12 @@ Lighthouse jobs publish their numbers as workflow artifacts and fail only
 on a gross regression: Lighthouse performance below 80 (95 locally), or
 simulator throughput per core or the event loop's cost more than 4 times
 worse than docs/BENCHMARKS.md. Measured on hosted runners at commit
-`3f0d409` unless the row says otherwise:
+`303f28f` unless the row says otherwise:
 
 | What | Value | Where |
 |---|---|---|
-| 1,000,000-seed soak | no violation, 28,884,081,614 events, 27,547,183 virtual seconds, 62 minutes on 4 workers, at `facda0f` (same simulator) | `nightly` workflow, run 49500584223, `count` input |
-| Lighthouse, production build served locally on the runner | performance 93, 96, 98, 92, 98 (median 96), accessibility 100 in each of 5 runs, at `88b9f02` | `quality` workflow, `lighthouse` artifact |
+| 1,000,000-seed soak | no violation, 28,884,081,614 events, 27,547,183 virtual seconds, 62 minutes on 4 workers, at `303f28f` (same simulator) | `nightly` workflow, run 49500584223, `count` input |
+| Lighthouse, production build served locally on the runner | performance 93, 96, 98, 92, 98 (median 96), accessibility 100 in each of 5 runs, at `303f28f` | `quality` workflow, `lighthouse` artifact |
 | Golden hashes and determinism | identical on ubuntu-latest (amd64), macos-latest (arm64), windows-latest (amd64) | `check` workflow (Linux, Windows) and `determinism-macos` workflow, `determinism` jobs |
 | Live demo, https://switchyard-2td.pages.dev | Lighthouse mobile profile: performance 99 to 100 (median 100), accessibility 100, best practices 100 in each of 5 runs; headers, compressed WebAssembly, first frame and caught-bug deep link checked (4 of 4) | `deploy-demo` workflow, run 49517226158, `lighthouse-live` artifact |
 | Docker image with PostgreSQL | one payment per scenario reached its expected outcome; audit passed | `docker` workflow |

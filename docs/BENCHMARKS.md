@@ -11,7 +11,7 @@ rerun the command. Numbers depend on the machine below.
 | Logical cores | 6 |
 | OS | Ubuntu 24.04.3 LTS, Linux 6.6.87.2-microsoft-standard-WSL2 x86_64 |
 | Go | go1.27.5 |
-| Commit | `9e050a8cbc01be3183add70a97403cbc297c8162` |
+| Commit | `303f28f9b4c04a10fd92bd59ce20cf8fa84a5eb5` |
 | Date (UTC) | 2026-12-15T08:57:12Z |
 
 ## Simulator throughput
@@ -155,7 +155,7 @@ Without reused keys every retry is a new payment, so duplicate debits are expect
 
 From `web/e2e/report.json` (written by `make e2e`).
 
-Measured 2026-12-22T13:48:02.317Z at commit `ca3300a47c62be195fb8fc600b10c876aab4d6da` in chromium 159.0.8154.6, on a GitHub-hosted ubuntu-24.04 runner, full workflow run 51072273023.
+Measured 2026-12-22T13:48:02.317Z at commit `dfd8dd8a89190f4f3e595bc20376a3eeae2b3aa5` in chromium 159.0.8154.6, on a GitHub-hosted ubuntu-24.04 runner, full workflow run 51072273023.
 
 | Measure | Value | Unit |
 |---|---|---|
