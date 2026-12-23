@@ -1604,7 +1604,7 @@ export class CanvasTimelineRenderer implements TimelineRenderer {
     // The ruler is drawn on every frame; its ticks change only with the view.
     const c = this.tickCache;
     const chain = this.labelMode(v) === "chain" ? v.chain : null;
-    if (c !== null && c.t0 === g.t0 && c.nsPerPx === g.nsPerPx && c.gutter === g.gutter && c.right === g.right && c.warp === g.warp && c.runEnd === g.runEnd && c.events === v.paymentEvents && c.chain === chain) return c.ticks;
+    if (c?.t0 === g.t0 && c.nsPerPx === g.nsPerPx && c.gutter === g.gutter && c.right === g.right && c.warp === g.warp && c.runEnd === g.runEnd && c.events === v.paymentEvents && c.chain === chain) return c.ticks;
     const plot = g.right - g.gutter;
     const uTo = g.t0 + plot * g.nsPerPx;
     const w = g.warp;

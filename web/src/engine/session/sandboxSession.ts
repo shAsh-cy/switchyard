@@ -345,7 +345,7 @@ export class SandboxSession {
     if (sb === null) return;
     const body = JSON.stringify({ sandbox: sb.sandbox_id, req });
     const last = this.unanswered;
-    const sent: Unanswered = last !== null && last.body === body ? last : { key: this.newKey(), body };
+    const sent: Unanswered = last?.body === body ? last : { key: this.newKey(), body };
     this.unanswered = sent;
     this.patch({ payment: null });
     const answer = await this.run("paying", async (api, signal): Promise<Payment> => {

@@ -95,7 +95,7 @@ export class RunTraffic implements TrafficText {
   private describe(seq: number): EventText | null {
     const d = this.run.decoder;
     const p = this.payment;
-    const mine = p !== null && d.txn(seq) === p.txn;
+    const mine = d.txn(seq) === p?.txn;
     switch (d.kind(seq)) {
       case EventKind.EvTransition:
         return mine ? this.signalText(p, seq) : stateText(d.node(seq), d.stateTo(seq));

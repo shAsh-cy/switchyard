@@ -70,8 +70,8 @@ function inr(paise: bigint): string {
 
 /** Names an account by its part in the payment where the trace shows one. */
 function accountName(a: bigint, f: PaymentFacts | null): string {
-  if (f !== null && a === f.payer) return `the payer (${accountLabel(a)})`;
-  if (f !== null && a === f.payee) return `the payee (${accountLabel(a)})`;
+  if (a === f?.payer) return `the payer (${accountLabel(a)})`;
+  if (a === f?.payee) return `the payee (${accountLabel(a)})`;
   switch (accountKind(a)) {
     case AccountKind.KindHolds:
       return "holds";
